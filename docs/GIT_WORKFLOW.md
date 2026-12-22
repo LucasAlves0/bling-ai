@@ -22,11 +22,11 @@ Use **Create a merge commit** enquanto houver branches empilhadas. Com branches 
 
 **Correções:** um defeito em uma branch aberta é corrigido nela. Um defeito já na `main` recebe uma branch `fix/...` própria, com o teste que o reproduz.
 
-**Versões:** depois do aceite de uma entrega, marque a `main` com uma tag anotada `v0.N.0`, em que N é o número da entrega. Correções incrementam o último número. A `v1.0.0` fica para a entrega 17.
+**Versões:** depois do aceite de uma entrega, marque a `main` com uma tag anotada `v0.N.0`, em que N é o número da entrega. Correções incrementam o último número. A `v1.0.0` fica para a entrega 17. Uma tag publicada não é movida nem recriada. A `v0.1.0` marca o commit `acd0d31`.
 
 ## Situação atual
 
-Em 22/12/2026 os PRs 1 a 5 entraram na `main`, que passou a conter todo o projeto. Até então as branches eram empilhadas, cada uma criada a partir da anterior, e a `main` ficava para trás. As próximas partem sempre da `main` atualizada:
+Em 22/12/2026 os PRs 1 a 6 entraram na `main`, que passou a conter todo o projeto. Até então as branches eram empilhadas, cada uma criada a partir da anterior, e a `main` ficava para trás. As próximas partem sempre da `main` atualizada:
 
 ```powershell
 git switch main

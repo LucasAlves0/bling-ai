@@ -65,7 +65,9 @@ Os pedidos nunca são enviados ao modelo. Um argumento inválido, ou um ano que 
 3. `GET /auth/bling/callback` entrega o retorno apenas à tentativa cujo `state` confere; o SDK valida `state` e `iss` outra vez.
 4. `GET /auth/bling/status` informa `idle`, `running`, `succeeded` ou `failed`, com etapa e mensagem fixa.
 
-Um token expirado é renovado pelo SDK. Se o Bling recusar o acesso durante uma consulta, a aplicação descarta a autorização e responde 409, pedindo reconexão.
+Um token expirado é renovado pelo SDK. Se o Bling recusar o acesso durante uma consulta, a aplicação descarta a autorização, volta o status para `idle` e responde 409, pedindo reconexão.
+
+**Reconexão.** A nova autorização pode ser de outra conta, então nada da anterior é reaproveitado. No servidor, tokens e catálogo são descartados, e a recusa atrasada de uma consulta antiga não afeta a conexão nova. Na página, `session.js` numera as conexões: reconectar limpa resultados, detalhe, situações e avisos, e toda resposta confere se ainda pertence à conexão atual antes de mudar a tela. Isso vale mais que cancelar a requisição, porque uma resposta já recebida não pode ser cancelada.
 
 ## Falhas
 

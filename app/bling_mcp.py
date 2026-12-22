@@ -66,6 +66,7 @@ def _client_metadata() -> OAuthClientMetadata:
 class _AuthorizationMode:
     interactive: bool
     required: bool = False
+    provider: OAuthClientProvider | None = None  # o que esta operação está usando
 
 
 # Modo da operação atual. Só a conexão explícita pode abrir o navegador.
@@ -75,16 +76,30 @@ _provider: OAuthClientProvider | None = None
 
 
 async def _on_authorization_needed(authorization_url: str) -> None:
-    global _provider
     mode = _mode.get()
     if not mode.interactive:
         mode.required = True
-        # O Bling não aceita mais este acesso. O provedor guarda uma cópia dos tokens; mantê-lo
-        # faria a reconexão usar essa cópia e deixar o armazenamento vazio.
-        _storage.tokens = None
-        _provider = None
+        # Uma consulta antiga pode ser recusada durante ou depois de uma nova conexão; ela não a desfaz.
+        if mode.provider is _provider and not _connecting():
+            _discard_authorization()
         raise AuthorizationRequired()
     await redirect_to_authorization(authorization_url)
+
+
+def _discard_authorization() -> None:
+    """O Bling não aceita mais este acesso: nada dele pode parecer válido.
+
+    O provedor guarda uma cópia dos tokens; mantê-lo faria a reconexão usar essa cópia. O
+    armazenamento é trocado, e não esvaziado, para que uma renovação ainda em andamento no
+    provedor antigo não grave seus tokens na conexão seguinte.
+    """
+    global _provider, _storage, _status, _catalog
+    client_info = _storage.client_info
+    _storage = InMemoryTokenStorage()
+    _storage.client_info = client_info  # o registro do cliente continua válido
+    _provider = None
+    _status = ConnectionStatus()
+    _catalog = []
 
 
 def _get_provider() -> OAuthClientProvider:
@@ -103,11 +118,12 @@ def _get_provider() -> OAuthClientProvider:
 
 @asynccontextmanager
 async def _open_session(mode: _AuthorizationMode, read_timeout: float | None = None) -> AsyncIterator[Client]:
+    mode.provider = _get_provider()
     token = _mode.set(mode)
     try:
         # Mesmos limites de tempo recomendados pelo SDK: 30 s, e 300 s para leitura do stream.
         timeout = httpx2.Timeout(30.0, read=read_timeout or 300.0)
-        async with httpx2.AsyncClient(auth=_get_provider(), timeout=timeout, transport=_http_transport) as http_client:
+        async with httpx2.AsyncClient(auth=mode.provider, timeout=timeout, transport=_http_transport) as http_client:
             transport = streamable_http_client(BLING_MCP_URL, http_client=http_client)
             async with Client(transport, read_timeout_seconds=read_timeout) as client:
                 yield client
@@ -133,7 +149,7 @@ async def call_read_tool(name: str, arguments: dict[str, Any]) -> CallToolResult
     """Executa uma ferramenta de leitura permitida, sem nunca abrir o navegador."""
     if name not in READ_TOOLS:
         raise ValueError("Ferramenta não permitida.")
-    if _task is not None and not _task.done():
+    if _connecting():
         raise AuthorizationInProgress()
     if await _storage.get_tokens() is None:
         raise AuthorizationRequired()
@@ -235,6 +251,10 @@ _catalog: list[Tool] = []  # contratos lidos na última conexão concluída
 _task: asyncio.Task[None] | None = None
 
 
+def _connecting() -> bool:
+    return _task is not None and not _task.done()
+
+
 def get_status() -> ConnectionStatus:
     return _status
 
@@ -259,9 +279,10 @@ async def _run() -> None:
 
 def start_connection() -> bool:
     """Inicia a conexão em segundo plano. Retorna False se já houver uma em andamento."""
-    global _status, _task
-    if _task is not None and not _task.done():
+    global _status, _catalog, _task
+    if _connecting():
         return False
     _status = ConnectionStatus(status="running")
+    _catalog = []  # se a tentativa falhar, o catálogo anterior não é apresentado como atual
     _task = asyncio.create_task(_run())
     return True
