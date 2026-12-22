@@ -1,0 +1,129 @@
+"""Interpretação da pergunta por um modelo da OpenAI.
+
+O provedor recebe só a mensagem do usuário e o esquema da ferramenta, que também traz as
+orientações de uso. O modelo propõe argumentos; quem valida e consulta é a aplicação, e o
+resultado do Bling não volta para o modelo.
+"""
+
+import json
+from typing import Any
+
+import httpx2
+import openai
+
+from app.config import load_model_settings
+from app.routers.sales_orders import DEFAULT_LIMIT, MAX_LIMIT
+
+MODEL_TIMEOUT_SECONDS = 30
+TOOL_NAME = "consultar_pedidos_de_venda"
+
+SALES_ORDERS_TOOL: dict[str, Any] = {
+    "type": "function",
+    "name": TOOL_NAME,
+    "description": (
+        "Lista uma página dos pedidos de venda registrados em um intervalo de datas. "
+        "Só consulta: não cria nem altera pedidos, não calcula totais e não filtra por situação, "
+        "cliente ou loja. Não a use se o pedido do usuário depender disso. "
+        "Nunca suponha datas nem o ano. Períodos relativos, como hoje ou esta semana, "
+        "não informam as datas: nesse caso, envie null."
+    ),
+    "strict": True,
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "data_inicial": {
+                "type": ["string", "null"],
+                "description": "Primeiro dia do período, em YYYY-MM-DD. null se a mensagem não informar dia, mês e ano.",
+            },
+            "data_final": {
+                "type": ["string", "null"],
+                "description": (
+                    "Último dia do período, incluído, em YYYY-MM-DD. Igual a data_inicial se for um só dia. "
+                    "null se a mensagem não informar dia, mês e ano."
+                ),
+            },
+            "pagina": {
+                "type": ["integer", "null"],
+                "description": "Página pedida, a partir de 1. null se a mensagem não mencionar.",
+            },
+            "limite": {
+                "type": ["integer", "null"],
+                "description": (
+                    f"Pedidos por página, de 1 a {MAX_LIMIT}. null se a mensagem não mencionar; "
+                    f"a aplicação usa {DEFAULT_LIMIT}. Repasse o número pedido, sem ajustá-lo."
+                ),
+            },
+        },
+        "required": ["data_inicial", "data_final", "pagina", "limite"],
+        "additionalProperties": False,
+    },
+}
+
+# Transporte alternativo usado pelos testes; None usa a rede.
+_http_transport: httpx2.AsyncBaseTransport | None = None
+
+
+class ModelFailure(Exception):
+    """Falha controlada: a mensagem é fixa e não traz textos do provedor."""
+
+    def __init__(self, message: str, status_code: int = 502) -> None:
+        self.message = message
+        self.status_code = status_code
+        super().__init__(message)
+
+
+def _describe(exc: openai.OpenAIError) -> ModelFailure:
+    # A ordem importa: APITimeoutError é um tipo de APIConnectionError.
+    if isinstance(exc, openai.APITimeoutError):
+        return ModelFailure("O modelo de linguagem não respondeu dentro do tempo limite.", 504)
+    if isinstance(exc, openai.APIConnectionError):
+        return ModelFailure("Não foi possível conectar ao provedor do modelo de linguagem.")
+    if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
+        return ModelFailure("O provedor do modelo recusou o acesso. Confira OPENAI_API_KEY e as permissões do projeto.")
+    if isinstance(exc, openai.NotFoundError):
+        return ModelFailure("O modelo configurado em OPENAI_MODEL não existe ou não está disponível para a chave.")
+    if isinstance(exc, openai.RateLimitError):
+        return ModelFailure("O provedor do modelo recusou a chamada por limite de uso ou falta de saldo.", 503)
+    if isinstance(exc, openai.APIStatusError):
+        return ModelFailure(f"O provedor do modelo respondeu com HTTP {exc.status_code}.")
+    return ModelFailure("Falha inesperada ao consultar o modelo de linguagem.")
+
+
+async def propose_query(message: str) -> dict[str, Any] | None:
+    """Argumentos propostos pelo modelo, ainda não validados; None se ele não chamou a ferramenta."""
+    settings = load_model_settings()
+    if settings is None:
+        raise ModelFailure("Configure OPENAI_API_KEY e OPENAI_MODEL no .env para usar o chat.", 503)
+    http_client = httpx2.AsyncClient(transport=_http_transport) if _http_transport else None
+    try:
+        async with openai.AsyncOpenAI(
+            api_key=settings.openai_api_key.get_secret_value(),
+            timeout=MODEL_TIMEOUT_SECONDS,
+            max_retries=1,
+            http_client=http_client,
+        ) as client:
+            response = await client.responses.create(
+                model=settings.openai_model,
+                input=message,
+                tools=[SALES_ORDERS_TOOL],
+                parallel_tool_calls=False,
+                store=False,
+            )
+    except openai.OpenAIError as exc:
+        raise _describe(exc) from None
+
+    unexpected = ModelFailure("O modelo de linguagem respondeu em um formato inesperado.")
+    if response.status != "completed":
+        raise unexpected
+    calls = [item for item in response.output if item.type == "function_call"]
+    if not calls:
+        return None
+    if len(calls) > 1 or calls[0].name != TOOL_NAME:
+        raise unexpected
+    try:
+        arguments = json.loads(calls[0].arguments)
+    except ValueError:
+        raise unexpected from None
+    if not isinstance(arguments, dict):
+        raise unexpected
+    return arguments

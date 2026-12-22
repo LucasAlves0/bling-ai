@@ -7,6 +7,7 @@ Backend em desenvolvimento para um assistente de IA voltado à consulta de pedid
 - Python 3.12
 - FastAPI
 - SDK MCP para Python (`mcp` 2.3.0)
+- SDK da OpenAI (`openai` 3.74.1)
 - HTTPX
 - Pydantic Settings
 
@@ -81,6 +82,36 @@ Invoke-RestMethod http://127.0.0.1:8000/pedidos/vendas/situacoes | ConvertTo-Jso
 Dados de contato do cliente não são devolvidos.
 
 Se a resposta for 409 pedindo autorização, refaça a conexão. A consulta nunca abre o navegador.
+
+## Perguntar pelo chat
+
+`POST /chat` interpreta uma pergunta em português e lista os pedidos do período. Crie as variáveis no `.env`, como em `.env.example`; a chamada ao modelo é cobrada pela OpenAI:
+
+- `OPENAI_API_KEY`: chave da API.
+- `OPENAI_MODEL`: identificador de um modelo com suporte a ferramentas, disponível para a chave.
+
+No Windows PowerShell 5.1, envie e leia a mensagem em UTF-8, com a conexão ao Bling ativa:
+
+```powershell
+$corpo = @{ mensagem = "Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026? Mostre 5 por página." } | ConvertTo-Json
+$r = Invoke-WebRequest -UseBasicParsing -Method Post http://127.0.0.1:8000/chat -ContentType "application/json" -Body ([Text.Encoding]::UTF8.GetBytes($corpo))
+$chat = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
+$chat.resposta
+$chat.consulta | ConvertTo-Json -Depth 5
+```
+
+`consulta` tem o mesmo formato de `GET /pedidos/vendas`. Informe as datas com o ano: cada pergunta é independente, e períodos como "esta semana" ainda não são aceitos.
+
+A OpenAI recebe só a mensagem digitada e o esquema da ferramenta, nunca os pedidos. Evite escrever dados de clientes na pergunta.
+
+## Acentos no PowerShell
+
+A API responde em UTF-8. O Windows PowerShell 5.1 lê o JSON com outra codificação e mostra, por exemplo, `Em digitaÃ§Ã£o`. Para conferir o texto correto, decodifique os bytes da resposta:
+
+```powershell
+$r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8000/pedidos/vendas/situacoes
+([Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json).situacoes
+```
 
 ## Testes
 

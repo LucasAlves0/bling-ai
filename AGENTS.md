@@ -63,7 +63,7 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 | HTTPX | Instalado; previsto para necessidades de comunicação HTTP |
 | Pydantic Settings | Instalado e utilizado para carregar configurações |
 | SDK MCP `mcp` | Versão 2.3.0 declarada no `requirements.txt` e validada com o Bling real |
-| API de modelo de linguagem e SDK | Integração futura; nenhuma chamada ao modelo foi confirmada |
+| SDK da OpenAI `openai` | Versão 3.74.1, usada no `POST /chat`; validada com o modelo e o Bling reais |
 | PostgreSQL | Escolhido para persistência futura; banco ainda não implementado |
 | Azure | Destino de hospedagem escolhido; deploy ainda não realizado |
 | Docker | Previsto no planejamento; configuração ainda não confirmada |
@@ -85,13 +85,16 @@ Organização acordada, a confirmar nos arquivos locais:
 | `app/mcp_auth.py` | Armazenamento em memória e ligação entre o callback HTTP e o fluxo OAuth do SDK |
 | `app/bling_mcp.py` | Cliente do MCP do Bling, conexão em segundo plano e mensagens de falha controladas |
 | `app/sales_orders.py` | Listagem, detalhe e situações de pedidos de venda: parâmetros e seleção de campos |
+| `app/chat_model.py` | Esquema da ferramenta oferecida ao modelo, chamada à OpenAI e mensagens de falha controladas |
 | `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP e seus erros |
 | `app/routers/sales_orders.py` | Endpoints `GET /pedidos/vendas`, `/pedidos/vendas/situacoes` e `/pedidos/vendas/{id}`: validação, paginação e erros HTTP |
-| `app/log_safety.py` | Logs das bibliotecas MCP e HTTP sem mensagens brutas |
+| `app/routers/chat.py` | Endpoint `POST /chat`: valida os argumentos propostos, consulta os pedidos e escreve a resposta |
+| `app/log_safety.py` | Logs das bibliotecas MCP, HTTP e OpenAI sem mensagens brutas |
 | `app/routers/__init__.py` | Inicialização do subpacote de rotas; pode ficar vazio |
 | `app/routers/bling_auth.py` | Endpoints HTTP relacionados à autorização do Bling |
 | `tests/` | Testes locais com dados fictícios, sem rede |
 | `.env` | Configuração local privada; não deve ser versionado |
+| `.env.example` | Modelo das variáveis do chat, sem valores secretos |
 | `.gitignore` | Exclusões do Git, incluindo ambiente virtual e segredos |
 | `requirements.txt` | Dependências para reproduzir o ambiente |
 | `README.md` | Apresentação curta e instruções de execução local |
@@ -157,6 +160,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 - **Marco concluído em 22 de dezembro de 2026: primeira consulta de vendas.** O usuário consultou duas páginas consecutivas de pedidos do Bling real por `GET /pedidos/vendas`, com `proxima_pagina` indicando a continuação.
 - **Marco concluído em 22 de dezembro de 2026: detalhe e situações.** O usuário abriu um pedido real a partir do `id` da listagem e identificou o nome da situação pelo catálogo da própria conta.
+- **Marco concluído em 22 de dezembro de 2026: primeira pergunta pelo chat.** O usuário perguntou pelos pedidos de um período em `POST /chat`, e a página devolvida foi idêntica à de `GET /pedidos/vendas` com os mesmos parâmetros. Foi uma pergunta; a avaliação com um conjunto variado ainda não foi feita.
 
 ### Limites dessas validações
 
@@ -172,17 +176,24 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Status e logs usam mensagens fixas por etapa. Não registre textos de exceções, corpos de resposta ou URLs de autorização.
 - A abertura do navegador serve ao uso local; o fluxo web deverá ser adaptado ao uso hospedado.
 
+### Como o chat funciona
+
+- O modelo recebe só a mensagem e o esquema de uma ferramenta. As orientações ficam na descrição da ferramenta; não há prompt de sistema nem data atual, e os pedidos nunca são enviados ao provedor.
+- O modelo propõe datas, página e limite. A aplicação valida com as regras de `GET /pedidos/vendas`, usa a mesma função `fetch_orders_page` e escreve a resposta.
+- Um ano que não aparece na mensagem foi suposto pelo modelo: a aplicação descarta a proposta e pede o período. Períodos relativos dependem da definição de fuso da seção 7.
+- Cada mensagem é independente; não há histórico de conversa.
+
 ### Ainda não confirmado
 
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
-- Integração com modelo de linguagem, chat, banco, contêiner ou Azure.
+- Interface de chat, banco, contêiner ou Azure.
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
 ## 6. Próximo objetivo: totais por período
 
-A listagem, o detalhe e as situações estão concluídos. **A próxima entrega calcula a quantidade e o total de pedidos de um período**, depois de acordar com quem usa o Bling as regras da seção 7: situações incluídas, separação por loja e tratamento de cancelamentos.
+A listagem, o detalhe, as situações e a pergunta por período no chat estão concluídos. **A próxima entrega calcula a quantidade e o total de pedidos de um período**, depois de acordar com quem usa o Bling as regras da seção 7: situações incluídas, separação por loja e tratamento de cancelamentos.
 
 Dados de referência:
 

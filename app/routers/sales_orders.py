@@ -17,6 +17,9 @@ logger = logging.getLogger("uvicorn.error")
 
 router = APIRouter()
 
+DEFAULT_LIMIT = 100
+MAX_LIMIT = 100
+
 
 @contextmanager
 def _bling_errors(operation: str) -> Iterator[None]:
@@ -73,23 +76,8 @@ class SalesOrdersResponse(BaseModel):
     pedidos: list[dict[str, Any]]
 
 
-@router.get("/pedidos/vendas", response_model=SalesOrdersResponse)
-async def get_sales_orders(
-    data_inicial: Annotated[IsoDate, Query(description="Início do intervalo, em YYYY-MM-DD.")],
-    data_final: Annotated[IsoDate, Query(description="Fim do intervalo, em YYYY-MM-DD.")],
-    pagina: Annotated[int, Query(ge=1)] = 1,
-    limite: Annotated[int, Query(ge=1, le=100)] = 100,
-):
-    """Lista uma página de pedidos de venda do Bling em um intervalo de datas.
-
-    O intervalo usa os filtros `dataInicial` e `dataFinal` da ferramenta `listSalesOrders`.
-    O contrato os separa dos filtros de alteração e de data prevista, mas não nomeia a data
-    filtrada. A interpretação adotada é a data do pedido, devolvida no campo `data`, com os
-    dois limites incluídos, como observado nas respostas reais.
-    """
-    if data_inicial > data_final:
-        raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
-
+async def fetch_orders_page(data_inicial: date, data_final: date, pagina: int, limite: int) -> SalesOrdersResponse:
+    """Consulta uma página com parâmetros já validados; usada também pelo chat."""
     with _bling_errors("Consulta de pedidos"):
         page = await list_sales_orders(data_inicial, data_final, pagina, limite)
 
@@ -105,6 +93,25 @@ async def get_sales_orders(
         proxima_pagina=pagina + 1 if may_continue else None,
         pedidos=page.orders,
     )
+
+
+@router.get("/pedidos/vendas", response_model=SalesOrdersResponse)
+async def get_sales_orders(
+    data_inicial: Annotated[IsoDate, Query(description="Início do intervalo, em YYYY-MM-DD.")],
+    data_final: Annotated[IsoDate, Query(description="Fim do intervalo, em YYYY-MM-DD.")],
+    pagina: Annotated[int, Query(ge=1)] = 1,
+    limite: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+):
+    """Lista uma página de pedidos de venda do Bling em um intervalo de datas.
+
+    O intervalo usa os filtros `dataInicial` e `dataFinal` da ferramenta `listSalesOrders`.
+    O contrato os separa dos filtros de alteração e de data prevista, mas não nomeia a data
+    filtrada. A interpretação adotada é a data do pedido, devolvida no campo `data`, com os
+    dois limites incluídos, como observado nas respostas reais.
+    """
+    if data_inicial > data_final:
+        raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
+    return await fetch_orders_page(data_inicial, data_final, pagina, limite)
 
 
 class SalesStatus(BaseModel):
