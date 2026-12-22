@@ -1,6 +1,6 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
-  "files": { "includes": ["app/static/**/*.js", "tests/ui/**/*.mjs"] },
+  "files": { "includes": ["app/static/**/*.js", "tests/ui/**/*.mjs", "experiments/**/*.js", "experiments/**/*.mjs", "!!**/.claude"] },
   "formatter": { "enabled": false },
   "assist": { "enabled": false },
   "linter": { "enabled": true }

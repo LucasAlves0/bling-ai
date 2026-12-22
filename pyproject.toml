@@ -13,6 +13,7 @@ ignore = ["ASYNC109"]
 [tool.ruff.lint.per-file-ignores]
 # Testes usam credenciais fictícias.
 "tests/*" = ["S105", "S106"]
+"experiments/*/tests/*" = ["S105", "S106"]
 
 [tool.ruff.format]
 # Arquivos anteriores ao formatador: mudariam centenas de linhas sem alterar comportamento.

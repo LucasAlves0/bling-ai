@@ -9,7 +9,8 @@
   "scripts": {
     "lint": "biome lint --error-on-warnings",
     "test": "node --test \"tests/ui/*.test.mjs\"",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"app/static/*.js\" --test-coverage-lines=90 \"tests/ui/*.test.mjs\""
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"app/static/*.js\" --test-coverage-lines=90 \"tests/ui/*.test.mjs\"",
+    "test:pos": "node --test --experimental-test-coverage --test-coverage-include=\"experiments/pos_monitoring/static/**/*.js\" --test-coverage-lines=90 \"experiments/pos_monitoring/tests/ui/*.test.mjs\""
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
