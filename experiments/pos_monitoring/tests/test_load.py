@@ -1,5 +1,6 @@
 """A verificação da carga precisa acusar os defeitos que ela existe para encontrar."""
 
+import itertools
 import unittest
 from unittest.mock import patch
 
@@ -16,7 +17,8 @@ ORIGINS = {"a": (1, 11.0), "b": (2, 11.0), "c": (3, 15.0), "tarde": (3, 21.0), "
 
 
 def check(*received: tuple[int, str, float]) -> dict:
-    return verify(SALES, [Reception(*item) for item in received], ORIGINS)
+    sent = {notice for _, notice, _ in received}  # só saiu o que alguém recebeu
+    return verify(SALES, [Reception(*item) for item in received], {k: v for k, v in ORIGINS.items() if k in sent})
 
 
 class VerificationTests(unittest.TestCase):
@@ -66,6 +68,57 @@ class VerificationTests(unittest.TestCase):
         ):
             with self.subTest(received=received):
                 self.assert_counts(check(*received), **counts)
+
+    def test_example_of_the_independent_review(self):
+        sale, reception = SaleRecord(1, 11, WITHDRAWN, 1.0, 2.0), Reception(22, "n", 3.0)
+        self.assert_counts(
+            verify([sale], [reception], {"n": (1, 2.5)}),
+            avisos_ao_vendedor_incorreto=1,
+            desistencias=1,
+            avisos_suprimidos_corretamente=0,
+        )
+
+    def test_a_withdrawn_sale_that_reached_anyone_is_not_a_correct_suppression(self):
+        for received in (
+            [(102, "tarde", 21)],  # obsoleto e ainda por cima para outro vendedor
+            [(102, "c", 15)],
+            [(104, "c", 15)],  # um controle
+            [(103, "?", 21)],  # origem desconhecida: não dá para afirmar que foi suprimido
+        ):
+            with self.subTest(received=received):
+                self.assert_counts(check(*received), avisos_suprimidos_corretamente=0, desistencias_com_aviso=1)
+
+    def test_notice_sent_and_never_received_is_not_a_correct_suppression(self):
+        result = verify(SALES, [], {"c": (3, 15.0)})
+        self.assert_counts(result, avisos_suprimidos_corretamente=0, desistencias_com_aviso=1, avisos_recebidos=0)
+        waiting = verify(SALES, [], {"c": (3, None)})  # criado e retirado antes de sair
+        self.assert_counts(waiting, avisos_suprimidos_corretamente=1, desistencias_com_aviso=0)
+
+    def test_a_control_is_counted_once(self):
+        result = check((104, "a", 11), (104, "b", 12))
+        self.assert_counts(result, controles=1, controles_com_aviso_indevido=1, avisos_ao_vendedor_incorreto=2)
+
+    def test_counts_close_for_every_combination(self):
+        possible = [(seller, notice, 30.0) for seller in (101, 102, 103, 104) for notice in (*ORIGINS, "?")]
+        for received in itertools.chain.from_iterable(
+            itertools.combinations_with_replacement(possible, size) for size in (0, 1, 2)
+        ):
+            result = check(*received)
+            total = result["avisos_recebidos"]
+            undue = rates(result, [])["indevidos_percentual"] or 0
+            with self.subTest(received=received):
+                self.assertEqual(total, len(received))
+                self.assertEqual(total, result["amostras_validas"] + sum(result["amostras_excluidas"].values()))
+                self.assertEqual(
+                    result["avisos_esperados"], result["avisos_esperados_entregues"] + result["avisos_ausentes"]
+                )
+                self.assertEqual(
+                    result["desistencias"],
+                    result["avisos_suprimidos_corretamente"] + result["desistencias_com_aviso"],
+                )
+                self.assertLessEqual(result["controles_com_aviso_indevido"], result["controles"])
+                # Cada recebimento é certo ou indevido, nunca os dois nem nenhum.
+                self.assertAlmostEqual(undue, 100 * (1 - result["avisos_com_vinculo_correto"] / total) if total else 0)
 
 
 class LoadTests(unittest.IsolatedAsyncioTestCase):

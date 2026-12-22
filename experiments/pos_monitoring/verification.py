@@ -33,22 +33,32 @@ class Reception:
 
 
 def verify(
-    sales: Iterable[SaleRecord], receptions: Iterable[Reception], origins: Mapping[str, tuple[int, float]]
+    sales: Iterable[SaleRecord], receptions: Iterable[Reception], origins: Mapping[str, tuple[int, float | None]]
 ) -> dict[str, Any]:
-    """`origins`: de cada aviso, o pedido de origem e o instante do envio."""
+    """`origins`: de cada aviso, o pedido de origem e o instante do envio, ou None se não saiu.
+
+    Cada recebimento cai em uma só categoria, e as somas fecham: recebidos = corretos + indevidos,
+    esperados = entregues + ausentes, desistências = suprimidas + com aviso.
+    """
     by_order = {sale.order_id: sale for sale in sales}
     controls = {sale.seller for sale in by_order.values() if sale.role == CONTROL}
+    # Uma venda só foi suprimida se o aviso dela não saiu para ninguém, certo ou errado.
+    sent = {order_id for order_id, sent_at in origins.values() if sent_at is not None}
+    unexplained: set[int] = set()  # receberam um aviso de origem desconhecida, que pode ser da venda deles
+    undue_controls: set[int] = set()
     found: Counter[str] = Counter()
     noticed: set[int] = set()
     latencies = []
-    received = undue_controls = 0
+    received = 0
     for reception in sorted(receptions, key=lambda item: item.at):
         received += 1
-        undue_controls += reception.seller in controls
+        if reception.seller in controls:
+            undue_controls.add(reception.seller)
         order_id, sent_at = origins.get(reception.notice_id, (None, 0.0))
         sale = by_order.get(order_id)
         if sale is None:
             found["origem_desconhecida"] += 1
+            unexplained.add(reception.seller)
         elif sale.seller != reception.seller:
             found["vendedor_incorreto"] += 1
         elif order_id in noticed:
@@ -64,7 +74,8 @@ def verify(
             latencies.append((reception.at - sale.included_at) * 1000)
 
     expected = sum(sale.role == EXPECTED for sale in by_order.values())
-    silent = [sale for sale in by_order.values() if sale.role != EXPECTED and sale.order_id not in noticed]
+    withdrawn = [sale for sale in by_order.values() if sale.role == WITHDRAWN]
+    suppressed = sum(sale.order_id not in sent and sale.seller not in unexplained for sale in withdrawn)
     return {
         "avisos_esperados": expected,
         "avisos_recebidos": received,
@@ -76,10 +87,11 @@ def verify(
         "avisos_ausentes": expected - found["correto"],
         "avisos_obsoletos": found["obsoleto"],
         "avisos_entregues_antes_da_desistencia": found["antes_da_desistencia"],
-        "desistencias": sum(sale.role == WITHDRAWN for sale in by_order.values()),
-        "avisos_suprimidos_corretamente": sum(sale.role == WITHDRAWN for sale in silent),
+        "desistencias": len(withdrawn),
+        "desistencias_com_aviso": len(withdrawn) - suppressed,
+        "avisos_suprimidos_corretamente": suppressed,
         "controles": len(controls),
-        "controles_com_aviso_indevido": undue_controls,
+        "controles_com_aviso_indevido": len(undue_controls),
         "amostras_coletadas": received,
         "amostras_validas": len(latencies),
         "amostras_excluidas": {key: count for key, count in found.items() if key != "correto"},
