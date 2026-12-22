@@ -44,7 +44,7 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 - Python e FastAPI são a base do backend.
 - A integração principal escolhida é o **servidor MCP oficial do Bling**. Nossa aplicação será cliente desse servidor.
 - Usaremos o SDK oficial do protocolo MCP para Python, pacote `mcp`. Ele é diferente de um SDK específico para a API REST do Bling.
-- A autorização e a listagem de ferramentas pelo MCP foram validadas com o Bling real. As consultas ainda precisam ser validadas. Se surgir uma limitação concreta de filtros, operações, paginação ou comportamento, avalie complementar com REST.
+- A autorização e a listagem de ferramentas pelo MCP foram validadas com o Bling real. A listagem de pedidos por período, o detalhe e as situações também. Se surgir uma limitação concreta de filtros, operações, paginação ou comportamento, avalie complementar com REST.
 - Não implemente um servidor MCP próprio apenas para acessar o servidor que o Bling já oferece.
 - Não é necessário programar uma operação para cada frase possível do usuário. A IA utilizará ferramentas reutilizáveis com parâmetros, e a aplicação controlará as operações permitidas.
 - As funções utilizadas pela IA não precisam, todas, virar endpoints HTTP públicos.
@@ -84,6 +84,9 @@ Organização acordada, a confirmar nos arquivos locais:
 | `app/config.py` | Configurações carregadas e validadas pelo Pydantic Settings |
 | `app/mcp_auth.py` | Armazenamento em memória e ligação entre o callback HTTP e o fluxo OAuth do SDK |
 | `app/bling_mcp.py` | Cliente do MCP do Bling, conexão em segundo plano e mensagens de falha controladas |
+| `app/sales_orders.py` | Listagem, detalhe e situações de pedidos de venda: parâmetros e seleção de campos |
+| `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP e seus erros |
+| `app/routers/sales_orders.py` | Endpoints `GET /pedidos/vendas`, `/pedidos/vendas/situacoes` e `/pedidos/vendas/{id}`: validação, paginação e erros HTTP |
 | `app/log_safety.py` | Logs das bibliotecas MCP e HTTP sem mensagens brutas |
 | `app/routers/__init__.py` | Inicialização do subpacote de rotas; pode ficar vazio |
 | `app/routers/bling_auth.py` | Endpoints HTTP relacionados à autorização do Bling |
@@ -152,9 +155,12 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Pacote `mcp` instalado e versão `2.3.0` exibida no terminal.
 - **Marco concluído em dezembro de 2026: autenticação MCP com o Bling real.** Após o login e o consentimento do usuário, `GET /auth/bling/status` retornou `succeeded` e a lista de ferramentas em `tools`. O procedimento está no README.
 
-### Limites dessa validação
+- **Marco concluído em 22 de dezembro de 2026: primeira consulta de vendas.** O usuário consultou duas páginas consecutivas de pedidos do Bling real por `GET /pedidos/vendas`, com `proxima_pagina` indicando a continuação.
+- **Marco concluído em 22 de dezembro de 2026: detalhe e situações.** O usuário abriu um pedido real a partir do `id` da listagem e identificou o nome da situação pelo catálogo da própria conta.
 
-- Até aqui, a validação real executou apenas `list_tools()`. Nenhuma ferramenta do Bling foi invocada pela aplicação.
+### Limites dessas validações
+
+- A validação da autenticação executou apenas `list_tools()`. Depois dela, foram invocadas somente as ferramentas de leitura de `READ_TOOLS`.
 - Os tokens e o registro do cliente ficam em memória. Reiniciar o processo exige nova autorização e novo registro dinâmico.
 - O consentimento inclui escrita (`bling:read bling:write`), porque o SDK adota o escopo exigido pelo servidor. A restrição a consultas é responsabilidade da aplicação.
 
@@ -168,16 +174,15 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 ### Ainda não confirmado
 
-- Chamada de uma ferramenta de consulta no Bling real.
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
 - Integração com modelo de linguagem, chat, banco, contêiner ou Azure.
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
-## 6. Próximo objetivo: consultar pedidos de venda
+## 6. Próximo objetivo: totais por período
 
-**A próxima entrega termina quando o usuário consultar uma página de pedidos do Bling real por um endpoint da aplicação e souber como buscar a próxima, se houver.**
+A listagem, o detalhe e as situações estão concluídos. **A próxima entrega calcula a quantidade e o total de pedidos de um período**, depois de acordar com quem usa o Bling as regras da seção 7: situações incluídas, separação por loja e tratamento de cancelamentos.
 
 Dados de referência:
 
@@ -191,7 +196,24 @@ Orientações:
 2. Permita na aplicação somente a ferramenta de leitura necessária.
 3. Uma consulta não abre o navegador. Se faltar autorização, a resposta indica como reconectar por `POST /auth/bling/connect`.
 4. Documente qual data do pedido o filtro representa.
-5. Deixe detalhes, situações e totais para as entregas seguintes.
+5. Calcule totais em código, com `Decimal`, percorrendo todas as páginas do período.
+
+### Contratos lidos no catálogo real em 22 de dezembro de 2026
+
+| Ferramenta | Parâmetros relevantes | O que o contrato afirma |
+| --- | --- | --- |
+| `listSalesOrders` | `dataInicial`, `dataFinal`, `idsSituacoes`, `pagina`, `limite`, `fields`, `buscar_tudo` | Uma página por chamada; `limite` máximo de 100; `has_more` no campo `_meta` indica continuação |
+| `getSalesOrder` | `idPedidoVenda` (obrigatório) | Um pedido pelo ID interno, não pelo número visível |
+| `listStatusModules` | nenhum | Lista módulos; sem filtro ou paginação declarados |
+| `listStatusModuleTransitions` e `listStatusModuleActions` | `idModuloSistema` (obrigatório) | Transições e ações de um módulo; sem paginação declarada |
+
+- Nenhuma dessas ferramentas publica esquema de saída. Na resposta real, `listSalesOrders` devolve um bloco de texto com um JSON (`_meta.has_more` e `data`) seguido de `---` e uma nota; leia só o JSON inicial.
+- `dataInicial` e `dataFinal` são descritos só como “Data inicial” e “Data final”, separados dos filtros de alteração e de data prevista. A aplicação assume a data do pedido (campo `data`). No teste real, todos os pedidos vieram com `data` dentro do intervalo, com os dois limites incluídos.
+- `READ_TOOLS`, em `app/bling_mcp.py`, é a lista das ferramentas que a aplicação pode executar. Hoje contém `listSalesOrders`, `getSalesOrder`, `listStatusModules` e `listStatusModuleTransitions`.
+- A listagem não pede o contato do pedido. `getSalesOrder` não permite escolher campos, então a aplicação descarta contato, etiqueta, observações, parcelas e vendedor antes de responder.
+- O MCP não tem ferramenta equivalente à consulta REST de situações de um módulo. O catálogo reúne as situações de origem e destino das transições do módulo de pedidos de venda, localizado por nome em `listStatusModules`. **Pendência:** situações sem transições não aparecem; trate um ID ausente como desconhecido, sem supor o nome. Em uma amostra real de dezembro de 2026, todas as situações usadas nos pedidos estavam no catálogo.
+- Datas não preenchidas vêm como `0000-00-00`; trate como ausentes, não como datas válidas.
+- Pedido inexistente: `getSalesOrder` responde com `is_error` e `RESOURCE_NOT_FOUND` no texto; a API devolve 404.
 
 Antes do uso contínuo, implemente persistência segura dos tokens e do registro do cliente, valide a renovação de acesso e trate a revogação.
 
@@ -202,6 +224,7 @@ A IA interpreta a pergunta, mas os critérios dos indicadores devem ser consiste
 - **Indicador:** distinguir total de pedidos de venda, valor faturado e valor recebido.
 - **Data:** escolher qual data do pedido será usada nos filtros e como tratar datas ausentes ou inválidas.
 - **Situações:** descobrir as situações existentes na conta e definir quais entram no total e nos pedidos em aberto. Não atribuir significado fixo a um ID visto em um exemplo.
+- **Lojas e unidades de negócio:** a conta tem pedidos de mais de uma. Definir se os totais serão somados ou separados.
 - **Cancelamentos, descontos e frete:** definir seu efeito no indicador escolhido.
 - **Períodos e fuso:** definir “hoje”, “esta semana” e “este mês”, com os limites de datas e o fuso da empresa. `America/Sao_Paulo` é a referência local a validar.
 
@@ -296,4 +319,4 @@ Consulte as referências relevantes à tarefa e à versão instalada:
 
 Leia este arquivo, o README e os arquivos relevantes da aplicação. Comece revisando `app/main.py`, `app/bling_mcp.py`, `app/mcp_auth.py`, os arquivos de `app/routers/`, os testes e as dependências declaradas.
 
-Identifique o que já funciona, o que ainda é uma estrutura inicial e qual é a menor etapa necessária para completar a consulta de pedidos. Em seguida, explique essa etapa para o usuário implementar, salvo pedido explícito de execução. Preserve o objetivo de aprendizado e não avance para IA, banco ou deploy antes de comprovar as consultas básicas.
+Identifique o que já funciona, o que ainda é uma estrutura inicial e qual é a menor etapa necessária para completar o próximo objetivo. Em seguida, explique essa etapa para o usuário implementar, salvo pedido explícito de execução. Preserve o objetivo de aprendizado e não avance para IA, banco ou deploy antes de comprovar as consultas básicas.

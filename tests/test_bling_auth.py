@@ -30,6 +30,7 @@ class FlowTestCase(unittest.IsolatedAsyncioTestCase):
         bling_mcp._task = None
         bling_mcp._catalog = []
         bling_mcp._storage = InMemoryTokenStorage()
+        bling_mcp._provider = None
         bling_mcp._http_transport = None
         self.browser = AsyncMock()
         patcher = patch("app.mcp_auth.open_browser", self.browser)

@@ -9,7 +9,8 @@ import logging
 import sys
 from typing import TextIO
 
-SDK_LOGGERS = ("mcp", "mcp_types", "httpx2", "httpcore2", "httpx", "httpcore")
+# "client" é o nome que o SDK 2.3.0 usa em mcp/client/session.py.
+SDK_LOGGERS = ("mcp", "client", "mcp_types", "httpx2", "httpcore2", "httpx", "httpcore")
 
 
 class RedactingFormatter(logging.Formatter):

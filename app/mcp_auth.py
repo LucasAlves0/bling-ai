@@ -60,6 +60,11 @@ class BrowserUnavailable(OAuthFlowError):
         super().__init__("Não foi possível abrir o navegador para a autorização.")
 
 
+class AuthorizationRequired(OAuthFlowError):
+    def __init__(self) -> None:
+        super().__init__("É necessário autorizar o acesso ao Bling. Reconecte por POST /auth/bling/connect.")
+
+
 class InvalidAuthorizationUrl(OAuthFlowError):
     def __init__(self) -> None:
         super().__init__("A URL de autorização gerada não contém um state válido.")

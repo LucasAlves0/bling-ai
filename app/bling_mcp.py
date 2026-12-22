@@ -1,7 +1,11 @@
 import asyncio
 import logging
 import re
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
+from typing import Any
 
 import httpx2
 from mcp.client import Client
@@ -9,11 +13,12 @@ from mcp.client.auth import OAuthClientProvider, OAuthFlowError, OAuthRegistrati
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import OAuthClientMetadata
 from mcp.shared.exceptions import MCPError
-from mcp_types import Tool
+from mcp_types import REQUEST_TIMEOUT, CallToolResult, Tool
 
 from app.mcp_auth import (
     AuthorizationDenied,
     AuthorizationInProgress,
+    AuthorizationRequired,
     AuthorizationTimeout,
     BrowserUnavailable,
     InMemoryTokenStorage,
@@ -26,6 +31,16 @@ logger = logging.getLogger("uvicorn.error")
 
 BLING_MCP_URL = "https://mcp.bling.com.br/mcp"
 REDIRECT_URI = "http://127.0.0.1:8000/auth/bling/callback"
+QUERY_TIMEOUT_SECONDS = 60
+
+# Únicas ferramentas que a aplicação pode executar. O token também permite escrita,
+# então este controle é o que restringe a aplicação a consultas.
+READ_TOOLS = frozenset({
+    "listSalesOrders",
+    "getSalesOrder",
+    "listStatusModules",
+    "listStatusModuleTransitions",
+})
 
 # Armazenamento em memória: perde tokens e registro do cliente ao encerrar o processo.
 _storage = InMemoryTokenStorage()
@@ -45,28 +60,87 @@ def _client_metadata() -> OAuthClientMetadata:
     )
 
 
+@dataclass
+class _AuthorizationMode:
+    interactive: bool
+    required: bool = False
+
+
+# Modo da operação atual. Só a conexão explícita pode abrir o navegador.
+_mode: ContextVar[_AuthorizationMode] = ContextVar("bling_authorization_mode")
+
+_provider: OAuthClientProvider | None = None
+
+
+async def _on_authorization_needed(authorization_url: str) -> None:
+    mode = _mode.get()
+    if not mode.interactive:
+        mode.required = True
+        _storage.tokens = None  # o Bling não aceita mais este acesso
+        raise AuthorizationRequired()
+    await redirect_to_authorization(authorization_url)
+
+
+def _get_provider() -> OAuthClientProvider:
+    """Reutiliza o provedor: é nele que o SDK guarda a validade usada para renovar o token."""
+    global _provider
+    if _provider is None:
+        _provider = OAuthClientProvider(
+            server_url=BLING_MCP_URL,
+            client_metadata=_client_metadata(),
+            storage=_storage,
+            redirect_handler=_on_authorization_needed,
+            callback_handler=wait_for_authorization,
+        )
+    return _provider
+
+
+@asynccontextmanager
+async def _open_session(mode: _AuthorizationMode, read_timeout: float | None = None) -> AsyncIterator[Client]:
+    token = _mode.set(mode)
+    try:
+        # Mesmos limites de tempo recomendados pelo SDK: 30 s, e 300 s para leitura do stream.
+        timeout = httpx2.Timeout(30.0, read=read_timeout or 300.0)
+        async with httpx2.AsyncClient(auth=_get_provider(), timeout=timeout, transport=_http_transport) as http_client:
+            transport = streamable_http_client(BLING_MCP_URL, http_client=http_client)
+            async with Client(transport, read_timeout_seconds=read_timeout) as client:
+                yield client
+    finally:
+        _mode.reset(token)
+
+
 async def list_tools() -> list[Tool]:
     """Autoriza (se necessário), inicializa a sessão MCP e lista as ferramentas, sem executá-las."""
-    provider = OAuthClientProvider(
-        server_url=BLING_MCP_URL,
-        client_metadata=_client_metadata(),
-        storage=_storage,
-        redirect_handler=redirect_to_authorization,
-        callback_handler=wait_for_authorization,
-    )
     tools: list[Tool] = []
-    # Mesmos limites de tempo recomendados pelo SDK: 30 s, e 300 s para leitura do stream.
-    timeout = httpx2.Timeout(30.0, read=300.0)
-    async with httpx2.AsyncClient(auth=provider, timeout=timeout, transport=_http_transport) as http_client:
-        async with Client(streamable_http_client(BLING_MCP_URL, http_client=http_client)) as client:
-            cursor: str | None = None
-            while True:
-                result = await client.list_tools(cursor=cursor)
-                tools.extend(result.tools)
-                cursor = result.next_cursor
-                if not cursor:
-                    break
+    async with _open_session(_AuthorizationMode(interactive=True)) as client:
+        cursor: str | None = None
+        while True:
+            result = await client.list_tools(cursor=cursor)
+            tools.extend(result.tools)
+            cursor = result.next_cursor
+            if not cursor:
+                break
     return tools
+
+
+async def call_read_tool(name: str, arguments: dict[str, Any]) -> CallToolResult:
+    """Executa uma ferramenta de leitura permitida, sem nunca abrir o navegador."""
+    if name not in READ_TOOLS:
+        raise ValueError("Ferramenta não permitida.")
+    if _task is not None and not _task.done():
+        raise AuthorizationInProgress()
+    if await _storage.get_tokens() is None:
+        raise AuthorizationRequired()
+
+    mode = _AuthorizationMode(interactive=False)
+    try:
+        async with _open_session(mode, read_timeout=QUERY_TIMEOUT_SECONDS) as client:
+            return await client.call_tool(name, arguments)
+    except Exception:
+        # O SDK pode embrulhar ou trocar a exceção; o modo registra a causa real.
+        if mode.required:
+            raise AuthorizationRequired() from None
+        raise
 
 
 # --- Diagnóstico com mensagens controladas -----------------------------------------
@@ -107,6 +181,8 @@ def describe_failure(exc: BaseException) -> Failure:
         return Failure("authorization", "Tempo esgotado aguardando a autorização no navegador.")
     if isinstance(leaf, AuthorizationInProgress):
         return Failure("authorization", "Já existe uma autorização em andamento.")
+    if isinstance(leaf, AuthorizationRequired):
+        return Failure("authorization", "É necessário autorizar o acesso ao Bling. Reconecte por POST /auth/bling/connect.")
     if isinstance(leaf, BrowserUnavailable):
         return Failure("authorization", "Não foi possível abrir o navegador.")
     if isinstance(leaf, InvalidAuthorizationUrl):
@@ -129,6 +205,8 @@ def describe_failure(exc: BaseException) -> Failure:
         if text.startswith("Protected resource"):
             return Failure("discovery", "Falha na descoberta dos metadados do recurso protegido.")
         return Failure("authorization", "Falha no fluxo OAuth.")
+    if isinstance(leaf, httpx2.TimeoutException) or (isinstance(leaf, MCPError) and leaf.code == REQUEST_TIMEOUT):
+        return Failure("timeout", "O Bling não respondeu dentro do tempo limite.")
     if isinstance(leaf, MCPError):
         return Failure("mcp_session", f"O servidor MCP retornou erro (código {leaf.code}).")
     if isinstance(leaf, httpx2.HTTPError):

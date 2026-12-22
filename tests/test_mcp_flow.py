@@ -135,6 +135,7 @@ class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
         bling_mcp._task = None
         bling_mcp._catalog = []
         bling_mcp._storage = InMemoryTokenStorage()
+        bling_mcp._provider = None
         self.addCleanup(setattr, bling_mcp, "_http_transport", None)
 
         self.browser = AsyncMock()
@@ -336,10 +337,11 @@ class SdkLogRedactionTests(unittest.TestCase):
         except ValueError:
             oauth_logger.exception("OAuth flow error %s", SHORT_SECRET)
         logging.getLogger("mcp.client.streamable_http").warning(f"Session termination failed: {SHORT_SECRET}")
+        logging.getLogger("client").warning("sessão %s", SHORT_SECRET)
         logging.getLogger("httpx2").warning("GET https://x.test/?code=%s", SHORT_SECRET)
 
         text = stream.getvalue()
-        self.assertEqual(len(text.strip().splitlines()), 3)
+        self.assertEqual(len(text.strip().splitlines()), 4)
         self.assertIn("[mcp.client.auth.oauth2]", text)
         self.assertIn("(exceção: ValueError)", text)
         for value in (SHORT_SECRET, LONG_SECRET, "?code"):
