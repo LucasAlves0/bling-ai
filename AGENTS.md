@@ -67,7 +67,8 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 | PostgreSQL | Escolhido para persistência futura; banco ainda não implementado |
 | Azure | Destino de hospedagem escolhido; deploy ainda não realizado |
 | Docker | Previsto no planejamento; configuração ainda não confirmada |
-| Interface de chat | Planejada; tecnologia e implementação ainda não definidas |
+| Interface de chat | HTML, CSS e JavaScript sem framework, servidos pelo FastAPI em `/`; testada com dados simulados |
+| GitHub Actions | Testes da API e da interface em pull requests, sem credenciais |
 
 Use as versões efetivamente instaladas como referência. Não misture exemplos de versões diferentes do SDK MCP nem recomende uma atualização apenas porque um exemplo consultado usa outra interface. Confira a documentação e, quando necessário, as assinaturas disponíveis localmente.
 
@@ -86,13 +87,18 @@ Organização acordada, a confirmar nos arquivos locais:
 | `app/bling_mcp.py` | Cliente do MCP do Bling, conexão em segundo plano e mensagens de falha controladas |
 | `app/sales_orders.py` | Listagem, detalhe e situações de pedidos de venda: parâmetros e seleção de campos |
 | `app/chat_model.py` | Esquema da ferramenta oferecida ao modelo, chamada à OpenAI e mensagens de falha controladas |
+| `app/sales_totals.py` | Critérios e soma do total por período, com `Decimal` |
+| `app/web.py` | Serve a interface e define os cabeçalhos de segurança da página |
+| `app/static/session.js` | Estado e chamadas da interface, sem acesso à página; testado com `node --test` |
+| `app/static/app.js` | Desenha o estado na página; textos do Bling entram como texto, nunca como HTML |
 | `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP e seus erros |
-| `app/routers/sales_orders.py` | Endpoints `GET /pedidos/vendas`, `/pedidos/vendas/situacoes` e `/pedidos/vendas/{id}`: validação, paginação e erros HTTP |
+| `app/routers/sales_orders.py` | Endpoints `GET /pedidos/vendas`, `/pedidos/vendas/situacoes`, `/pedidos/vendas/total` e `/pedidos/vendas/{id}`: validação, paginação e erros HTTP |
 | `app/routers/chat.py` | Endpoint `POST /chat`: valida os argumentos propostos, consulta os pedidos e escreve a resposta |
 | `app/log_safety.py` | Logs das bibliotecas MCP, HTTP e OpenAI sem mensagens brutas |
 | `app/routers/__init__.py` | Inicialização do subpacote de rotas; pode ficar vazio |
 | `app/routers/bling_auth.py` | Endpoints HTTP relacionados à autorização do Bling |
-| `tests/` | Testes locais com dados fictícios, sem rede |
+| `tests/` | Testes locais com dados fictícios, sem rede; os da interface ficam em `tests/ui/` |
+| `.github/workflows/tests.yml` | Execução dos testes em pull requests |
 | `.env` | Configuração local privada; não deve ser versionado |
 | `.env.example` | Modelo das variáveis do chat, sem valores secretos |
 | `.gitignore` | Exclusões do Git, incluindo ambiente virtual e segredos |
@@ -124,6 +130,9 @@ py -3.12 -m venv .venv
 # Executar os testes
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
+# Executar os testes da interface (Node.js 24 ou mais recente)
+node --test "tests/ui/*.test.mjs"
+
 # Consultar a versão instalada do SDK MCP
 .\.venv\Scripts\python.exe -c "from importlib.metadata import version; print(version('mcp'))"
 
@@ -136,6 +145,7 @@ Não é necessário ativar o ambiente virtual para executar esses comandos. Não
 Endereços locais já utilizados:
 
 - API: `http://127.0.0.1:8000`
+- Interface: `http://127.0.0.1:8000/`
 - Health check: `http://127.0.0.1:8000/health`
 - Documentação interativa: `http://127.0.0.1:8000/docs`
 
@@ -178,7 +188,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 ### Como o chat funciona
 
-- O modelo recebe só a mensagem e o esquema de uma ferramenta. As orientações ficam na descrição da ferramenta; não há prompt de sistema nem data atual, e os pedidos nunca são enviados ao provedor.
+- O modelo recebe só a mensagem e o esquema de duas ferramentas: listar pedidos e calcular o total. As orientações ficam na descrição das ferramentas; não há prompt de sistema nem data atual, e os pedidos nunca são enviados ao provedor.
 - O modelo propõe datas, página e limite. A aplicação valida com as regras de `GET /pedidos/vendas`, usa a mesma função `fetch_orders_page` e escreve a resposta.
 - Um ano que não aparece na mensagem foi suposto pelo modelo: a aplicação descarta a proposta e pede o período. Períodos relativos dependem da definição de fuso da seção 7.
 - Cada mensagem é independente; não há histórico de conversa.
@@ -187,13 +197,14 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
-- Interface de chat, banco, contêiner ou Azure.
+- Interface e totais por período com o Bling e o modelo reais. Estão implementados e testados com dados simulados.
+- Banco, contêiner ou Azure.
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
-## 6. Próximo objetivo: totais por período
+## 6. Próximo objetivo: validar o MVP no navegador
 
-A listagem, o detalhe, as situações e a pergunta por período no chat estão concluídos. **A próxima entrega calcula a quantidade e o total de pedidos de um período**, depois de acordar com quem usa o Bling as regras da seção 7: situações incluídas, separação por loja e tratamento de cancelamentos.
+A listagem, o detalhe, as situações, os totais e a interface estão implementados. **Falta o usuário validar a interface e os totais com dados reais**, comparando um total com o do próprio Bling. Depois, avaliar um conjunto variado de perguntas e seguir com a persistência dos tokens.
 
 Dados de referência:
 
@@ -207,7 +218,7 @@ Orientações:
 2. Permita na aplicação somente a ferramenta de leitura necessária.
 3. Uma consulta não abre o navegador. Se faltar autorização, a resposta indica como reconectar por `POST /auth/bling/connect`.
 4. Documente qual data do pedido o filtro representa.
-5. Calcule totais em código, com `Decimal`, percorrendo todas as páginas do período.
+5. Calcule totais em código, com `Decimal`, percorrendo todas as páginas do período. Uma falha depois da primeira página devolve `completo` falso; não apresente um resultado parcial como total.
 
 ### Contratos lidos no catálogo real em 22 de dezembro de 2026
 
@@ -228,15 +239,22 @@ Orientações:
 
 Antes do uso contínuo, implemente persistência segura dos tokens e do registro do cliente, valide a renovação de acesso e trate a revogação.
 
-## 7. Regras de negócio que ainda precisam ser acordadas
+## 7. Regras de negócio
 
-A IA interpreta a pergunta, mas os critérios dos indicadores devem ser consistentes. Confirme as escolhas com quem usa o Bling, sem inventar definições para terminar uma implementação.
+A IA interpreta a pergunta, mas os critérios dos indicadores devem ser consistentes. Não invente definições para terminar uma implementação.
 
-- **Indicador:** distinguir total de pedidos de venda, valor faturado e valor recebido.
-- **Data:** escolher qual data do pedido será usada nos filtros e como tratar datas ausentes ou inválidas.
-- **Situações:** descobrir as situações existentes na conta e definir quais entram no total e nos pedidos em aberto. Não atribuir significado fixo a um ID visto em um exemplo.
-- **Lojas e unidades de negócio:** a conta tem pedidos de mais de uma. Definir se os totais serão somados ou separados.
-- **Cancelamentos, descontos e frete:** definir seu efeito no indicador escolhido.
+### Confirmadas pelo usuário em 22 de dezembro de 2026
+
+- **Indicador:** total de pedidos de venda. Não é valor faturado nem recebido.
+- **Situações:** entram só os pedidos **Atendidos**. A situação é localizada pelo nome no catálogo da conta, sem ID fixo.
+- **Cancelados e em devolução:** fora do total, assim como as demais situações.
+- **Lojas:** visão consolidada, com todas somadas.
+- **Data:** data do pedido, campo `data`, com os dois limites incluídos.
+- **Valor:** campo `total` do Bling, o valor final do pedido. Desconto e frete não são recalculados.
+
+### Ainda pendentes
+
+- **Pedidos em aberto:** quais situações formam esse grupo.
 - **Períodos e fuso:** definir “hoje”, “esta semana” e “este mês”, com os limites de datas e o fuso da empresa. `America/Sao_Paulo` é a referência local a validar.
 
 Registre essas decisões quando forem tomadas e use os mesmos critérios em todas as ferramentas e respostas. Não proponha fine-tuning para resolver uma definição de negócio pendente.

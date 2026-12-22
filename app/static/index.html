@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bling AI</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Bling AI</h1>
+    <div id="connection" data-status="checking">
+      <span id="connection-text" role="status">Verificando a conexão…</span>
+      <button id="connect" type="button" hidden></button>
+    </div>
+  </header>
+  <main>
+    <p id="connection-help" class="notice" hidden></p>
+
+    <form id="question-form">
+      <label for="question">Pergunte sobre os pedidos de venda</label>
+      <div class="ask-row">
+        <input id="question" type="text" maxlength="1000" autocomplete="off" required
+               aria-describedby="question-help">
+        <button id="ask" type="submit" disabled>Perguntar</button>
+      </div>
+      <p id="question-help">Informe as datas com o ano. Evite escrever dados de clientes: a pergunta é enviada à OpenAI; os pedidos, não.</p>
+      <p id="ask-hint">Conecte ao Bling para perguntar.</p>
+      <div class="examples">
+        <span>Exemplos dos últimos 7 dias:</span>
+        <button id="example-orders" type="button" class="link">Pedidos registrados</button>
+        <button id="example-total" type="button" class="link">Total de vendas</button>
+      </div>
+    </form>
+
+    <p id="progress" role="status"></p>
+    <p id="error" class="warning" role="alert"></p>
+    <p id="answer" role="status"></p>
+    <div id="results"></div>
+  </main>
+
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="detail-heading">
+      <h2 id="detail-title">Detalhe do pedido</h2>
+      <button id="detail-close" type="button" class="secondary">Fechar</button>
+    </div>
+    <div id="detail-body"></div>
+  </dialog>
+</body>
+</html>

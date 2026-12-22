@@ -74,6 +74,7 @@ class SalesBling(FakeBling):
         self.calls: list[dict] = []
         self.result: dict = text_result({"data": []})
         self.results: dict[str, dict] = {}  # por ferramenta; sem entrada, usa `result`
+        self.pages: list[dict] = []  # páginas de listSalesOrders, na ordem; vazia, usa `result`
         self.rpc_error: dict | None = None
         self.accepted_token = ACCESS_TOKEN
         self.revoke_before_call = False
@@ -108,9 +109,11 @@ class SalesBling(FakeBling):
             return super().mcp(request)
         self.mcp_methods.append("tools/call")
         self.calls.append(message["params"])
-        body = {"error": self.rpc_error} if self.rpc_error else {
-            "result": self.results.get(message["params"]["name"], self.result)
-        }
+        name = message["params"]["name"]
+        result = self.results.get(name, self.result)
+        if name == "listSalesOrders" and self.pages:
+            result = self.pages[message["params"]["arguments"]["pagina"] - 1]
+        body = {"error": self.rpc_error} if self.rpc_error else {"result": result}
         return httpx2.Response(200, json={"jsonrpc": "2.0", "id": message["id"], **body})
 
 
