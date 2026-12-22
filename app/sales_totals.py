@@ -5,7 +5,6 @@ do Bling, com todas as lojas juntas. Pedidos em qualquer outra situação, como 
 em devolução, ficam fora.
 """
 
-import math
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -84,9 +83,11 @@ class TotalAccumulator:
         if not self._start <= day <= self._end:
             return None
         total = order.get("total")
-        if isinstance(total, bool) or not isinstance(total, (int, float)) or not math.isfinite(total):
+        if isinstance(total, bool) or not isinstance(total, (int, float)):
             raise InvalidOrder()
-        if abs(total) >= _AMOUNT_LIMIT:
+        # A comparação também recusa NaN e infinito e, ao contrário de math.isfinite, não converte
+        # o inteiro para float, o que falharia com números gigantes.
+        if not -_AMOUNT_LIMIT < total < _AMOUNT_LIMIT:
             raise InvalidOrder()
         # str() preserva o valor escrito no JSON; Decimal(float) traria o erro binário.
         return Decimal(str(total))

@@ -115,6 +115,15 @@ class SalesTotalTests(TotalTestCase):
         body = await self.total()
         self.assertEqual((body["completo"], body["quantidade"], body["valor"]), (False, 1, "10.50"))
 
+    async def test_amount_too_large_for_a_float_makes_the_total_incomplete(self):
+        # O JSON aceita inteiros de qualquer tamanho; este chegava à API como erro 500.
+        for broken in (10**350, -(10**350)):
+            with self.subTest(sign=broken > 0):
+                self.fake.pages = [page([sale(1)], True), page([sale(2), sale(3, broken)])]
+                body = await self.total()
+                self.assertEqual((body["completo"], body["quantidade"], body["valor"]), (False, 1, "10.50"))
+                self.assertIn("página 2", body["motivo_incompleto"])
+
     async def test_pagination_that_never_ends_is_incomplete(self):
         self.fake.pages = [page([sale(1)], True), page([sale(1)], True)]
         self.assertFalse((await self.total())["completo"])
@@ -188,6 +197,29 @@ class TotalAccumulatorTests(unittest.TestCase):
             with self.subTest(broken=json.dumps(broken)), self.assertRaises(InvalidOrder):
                 totals.add_page([sale(1), {**sale(2), **broken}])
         self.assertEqual((totals.count, totals.amount, totals.orders_read), (0, Decimal("0.00"), 0))
+
+    def test_unusable_amounts_are_invalid_orders(self):
+        limit = 10**12
+        for broken in (
+            10**350, -(10**350), limit, -limit, float(limit), float("inf"), float("-inf"), float("nan"),
+            True, False, "10", "", None, [10], {"valor": 10},
+        ):
+            totals = self.accumulator()
+            with self.subTest(type=type(broken).__name__, text=str(broken)[:12]):
+                with self.assertRaises(InvalidOrder):
+                    totals.add_page([sale(1), sale(2, broken)])
+                self.assertEqual((totals.count, totals.amount, totals.orders_read), (0, Decimal("0.00"), 0))
+
+    def test_amounts_inside_the_limit_keep_their_precision(self):
+        for amount, expected in (
+            (999_999_999_999, "999999999999.00"), (-999_999_999_999, "-999999999999.00"),
+            (999_999_999_999.99, "999999999999.99"), (0, "0.00"), (-0.01, "-0.01"),
+            (0.005, "0.01"), (1.004, "1.00"), (1e-7, "0.00"),
+        ):
+            with self.subTest(amount=amount):
+                totals = self.accumulator()
+                totals.add_page([sale(1, amount)])
+                self.assertEqual((totals.count, str(totals.amount)), (1, expected))
 
     def test_status_is_found_by_exact_name(self):
         statuses = [{"id": 5, "nome": "ATENDIDO "}, {"id": 6, "nome": "Atendido parcial"}]
