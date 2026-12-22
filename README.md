@@ -108,6 +108,10 @@ npm run test:coverage
 
 Em cada pull request e em cada push na `main`, o [GitHub Actions](.github/workflows/tests.yml) executa essas verificações e procura vulnerabilidades conhecidas nas dependências, sem usar credenciais. Mais em [docs/TESTING.md](docs/TESTING.md).
 
+## Experimento: avisos no Frente de Caixa
+
+Um programa separado, desligado por padrão, verifica se é possível avisar o vendedor durante a venda. Funciona em simulação e **ainda não foi validado com o Bling real**. Para experimentar sem credenciais e ver o roteiro da validação: [docs/experiments/POS_MONITORING.md](docs/experiments/POS_MONITORING.md).
+
 ## Limitações
 
 - Uma conta do Bling por vez, sem login na aplicação.

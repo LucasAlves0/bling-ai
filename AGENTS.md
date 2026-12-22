@@ -98,6 +98,7 @@ O papel de cada arquivo de `app/` está em [docs/ARCHITECTURE.md](docs/ARCHITECT
 | `requirements.txt` | Dependências de execução, com versões fixas |
 | `requirements-dev.txt`, `pyproject.toml` | Ferramentas de desenvolvimento da API e suas regras |
 | `package.json`, `biome.json` | Ferramentas de teste da interface |
+| `experiments/` | Provas de viabilidade, com testes e `.env` próprios; `app/` não importa nada daqui |
 | `.github/workflows/tests.yml` | Verificações automáticas |
 | `.env` | Configuração local privada; não deve ser aberta nem versionada |
 | `.env.example` | Modelo das variáveis do chat, sem valores secretos |
@@ -191,8 +192,16 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Um ano que não aparece na mensagem foi suposto pelo modelo: a aplicação descarta a proposta e pede o período. Períodos relativos dependem da definição de fuso da seção 7.
 - Cada mensagem é independente; não há histórico de conversa.
 
+### Experimento do PDV (entrega 2)
+
+- Implementado e validado **só em simulação**, em `experiments/pos_monitoring/`. Roteiro em [docs/experiments/POS_MONITORING.md](docs/experiments/POS_MONITORING.md); números em [POS_MONITORING_RESULTS.md](docs/experiments/POS_MONITORING_RESULTS.md).
+- Usa webhooks e REST de um aplicativo próprio do Bling, com autorização separada da do MCP. Só leitura.
+- Só a porta 8100 pode ser exposta por um túnel, com autorização explícita do usuário. Nunca 8000, 8101 ou 8102.
+- Na dúvida sobre o vendedor, ninguém é avisado. Nunca envie a todos os dispositivos.
+
 ### Ainda não confirmado
 
+- No PDV: se o evento chega antes do pagamento, quando o vendedor aparece no pedido, o atraso do webhook e a notificação na tela do caixa.
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
 - Totais em períodos longos e respostas do modelo a perguntas variadas.
@@ -202,7 +211,7 @@ As configurações REST anteriores usavam `bling_base_url` e `bling_access_token
 
 ## 6. Próximo objetivo: entregas 2 e 3
 
-A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. Seguem as entregas 2 (prova de viabilidade no Frente de Caixa) e 3 (banco de dados e ambiente reproduzível), que podem andar em paralelo. O que cada uma exige para começar está em [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md#prontidão-para-as-próximas-entregas).
+A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. Na entrega 2 (prova de viabilidade no Frente de Caixa), falta a validação real, feita pelo usuário com o roteiro; não a marque como concluída antes do aceite. A entrega 3 (banco de dados e ambiente reproduzível) pode andar em paralelo. O que cada uma exige para começar está em [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md#prontidão-para-as-próximas-entregas).
 
 Dados de referência:
 

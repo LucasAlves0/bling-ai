@@ -94,6 +94,10 @@ As mensagens são escritas pela aplicação. Textos do Bling e da OpenAI não vo
 | Interface sem framework | Duas telas; nenhum build e nenhuma dependência em execução | Reavaliar na entrega 5 |
 | Host e origem conferidos | Sem login, outro site aberto no navegador poderia ler ou acionar a API local | Não substitui a autenticação da entrega 4 |
 
+## Experimentos
+
+`experiments/pos_monitoring/` é a prova de viabilidade da entrega 2: um processo à parte, com portas, configuração e autorização próprias. Só reaproveita de `app/` a proteção de Host e origem e a limpeza de logs; `app/` não importa nada dele. A aplicação principal continua restrita a `127.0.0.1:8000` e nunca recebe webhooks. Desenho e decisões em [POS_MONITORING.md](experiments/POS_MONITORING.md).
+
 ## Arquitetura planejada
 
 Nada desta seção existe hoje. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).

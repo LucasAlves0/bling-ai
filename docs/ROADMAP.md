@@ -9,7 +9,8 @@ Atualizado em 22/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | Entrega | Estado | O que já existe |
 | --- | --- | --- |
 | 1 | **Concluída**, aceita em 22/12/2026 | Inventário, testes, pipeline e documentação |
-| 2 a 4 | Não iniciadas | — |
+| 2 | **Aguarda validação real** | Receptor, linha do tempo, pareamento e aviso, validados só em [simulação](experiments/POS_MONITORING_RESULTS.md) |
+| 3 e 4 | Não iniciadas | — |
 | 5 | Adiantada em parte | Interface local de uma página, com estados de carregamento e erro |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
 | 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
@@ -69,6 +70,8 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 - [ ] **2.2 · Linha do tempo da venda** — Medir inserção, alteração, remoção de item e finalização ou cancelamento. Comparar hora da ação, evento e disponibilidade dos itens no detalhe do pedido.
 - [ ] **2.3 · Identificação do vendedor** — Testar dois usuários em dois PCs ao mesmo tempo. Registrar quando loja, pedido e vendedor ou operador ficam identificáveis. Não presumir que o usuário logado é o vendedor registrado.
 - [ ] **2.4 · Aviso experimental e decisão** — Com permissão, testar um aviso fictício no Chrome com o caixa em primeiro plano. Se faltar vínculo ou tempo hábil, avaliar associação explícita do pedido ou integração autorizada. Registrar decisão e evidências, mesmo se o resultado for negativo.
+
+**Situação em 22/12/2026** — 2.1 a 2.4 implementados e validados em simulação; aguardam validação real. Roteiro em [POS_MONITORING.md](experiments/POS_MONITORING.md).
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
