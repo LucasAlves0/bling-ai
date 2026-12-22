@@ -189,3 +189,21 @@ test("os exemplos preenchem a pergunta com o ano e não a enviam", async () => {
   }
   assert.equal(calls.length, before);
 });
+
+test("reconectar tira da página os dados e os avisos da conexão anterior", async () => {
+  await connect();
+  routes.set("POST /chat", { tipo: "total", resposta: "Resposta anterior", consulta: PAGE, total: TOTAL });
+  await ask("pergunta");
+  routes.set("GET /pedidos/vendas/1001", DETAIL);
+  await click(button("Ver detalhe"));
+  routes.set("GET /pedidos/vendas", { httpStatus: 409, detail: "x" });
+  routes.set("GET /auth/bling/status", { status: "idle", error: null });
+  await click(button("Próxima página"));
+  assert.match(text("error"), /Conecte de novo/);
+  assert.equal($("detail").open, true);
+
+  await connect();
+  assert.deepEqual([text("results"), text("answer"), text("error"), text("progress")], ["", "", "", ""]);
+  assert.deepEqual([$("detail").open, text("detail-body")], [false, ""]);
+  assert.equal($("ask").disabled, false);
+});

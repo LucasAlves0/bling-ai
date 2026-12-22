@@ -73,12 +73,65 @@ class BlingHttpFailureTests(SalesOrdersTestCase):
             self.assertEqual((await self.finished_status())["status"], "failed")
         self.assertEqual((await self.query()).status_code, 409)
 
+    async def test_refusal_during_a_reconnection_does_not_discard_it(self):
+        await self.connect()
+        old_query = bling_mcp._AuthorizationMode(interactive=False, provider=bling_mcp._get_provider())
+        original = bling_mcp.list_tools
+
+        async def refused_while_connecting():
+            mode = bling_mcp._mode.set(old_query)
+            try:
+                with self.assertRaises(mcp_auth.AuthorizationRequired):
+                    await bling_mcp._on_authorization_needed("https://externo.example?state=s")
+            finally:
+                bling_mcp._mode.reset(mode)
+            self.assertEqual(bling_mcp.get_status().status, "running")
+            return await original()
+
+        with patch.object(bling_mcp, "list_tools", refused_while_connecting):
+            await self.http.post("/auth/bling/connect")  # o acesso ainda vale: não há novo login
+            self.assertEqual((await self.finished_status())["status"], "succeeded")
+        self.assertEqual((await self.query()).status_code, 200)
+
     async def test_simultaneous_queries_keep_their_own_parameters(self):
         await self.connect()
         self.fake.call_delay = 0.01
         responses = await asyncio.gather(*(self.query(pagina=number) for number in range(1, 7)))
         self.assertEqual([(r.status_code, r.json()["pagina"]) for r in responses], [(200, n) for n in range(1, 7)])
         self.assertEqual(sorted(c["arguments"]["pagina"] for c in self.fake.calls), list(range(1, 7)))
+
+    async def test_lost_authorization_is_no_longer_reported_as_connected(self):
+        await self.connect()
+        self.assertEqual((await self.http.get("/auth/bling/tools")).status_code, 200)
+        with self.fail_when(b"initialize", 401):
+            self.assertEqual((await self.query()).status_code, 409)
+        body = (await self.http.get("/auth/bling/status")).json()
+        self.assertEqual((body["status"], body["tools"]), ("idle", []))
+        self.assertEqual((await self.http.get("/auth/bling/tools")).status_code, 409)
+
+    async def test_failed_reconnection_does_not_keep_the_previous_catalog(self):
+        await self.connect()
+        with self.fail_when(b"tools/list", 500), self.assertLogs("uvicorn.error", level="ERROR"):
+            await self.http.post("/auth/bling/connect")
+            self.assertEqual((await self.http.get("/auth/bling/tools")).status_code, 409)
+            self.assertEqual((await self.finished_status())["status"], "failed")
+        self.assertEqual((await self.http.get("/auth/bling/tools")).status_code, 409)
+
+    async def test_late_refusal_of_an_old_query_keeps_the_new_authorization(self):
+        await self.connect()
+        old_provider = bling_mcp._get_provider()
+        with self.fail_when(b"initialize", 401):
+            self.assertEqual((await self.query()).status_code, 409)
+        await self.connect()
+        # Uma consulta iniciada na conexão anterior só agora recebe a recusa do Bling.
+        self.assertIsNot(bling_mcp._provider, old_provider)
+        with (
+            self.fail_when(b"initialize", 401),
+            patch.object(bling_mcp, "_get_provider", return_value=old_provider),
+        ):
+            self.assertEqual((await self.query()).status_code, 409)
+        self.assertEqual((await self.http.get("/auth/bling/status")).json()["status"], "succeeded")
+        self.assertEqual((await self.query()).status_code, 200)
 
 
 class UnexpectedDataTests(SalesOrdersTestCase):

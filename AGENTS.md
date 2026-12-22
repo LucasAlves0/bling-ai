@@ -312,6 +312,8 @@ A sequência de trabalho é a do [docs/ROADMAP.md](docs/ROADMAP.md). Execute só
 - Uma dependência nova precisa de justificativa. Dependência de execução vai para `requirements.txt`; ferramenta, para `requirements-dev.txt` ou `package.json`.
 - Branches, commits e PRs seguem [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md). Não faça commit, push, PR ou merge sem autorização do usuário.
 - Confira o diff e os arquivos incluídos antes de propor um commit; nunca inclua `.env` ou credenciais.
+- Versão publicada: `v0.1.0`, no commit `acd0d31` (entrega 1). Não mova nem recrie uma tag.
+- Nunca oriente um comando que sobrescreva um `.env` existente.
 
 ### Quando uma entrega está concluída
 

@@ -11,6 +11,10 @@ class RequestFailed extends Error {
   }
 }
 
+const NO_CATALOG = { status: "idle", names: new Map() };
+const NO_RESULTS = { loading: null, answer: null, page: null, total: null, error: null };
+const NO_DETAIL = { open: false, loading: false, order: null, error: null };
+
 export function createSession({
   fetch,
   onChange = () => {},
@@ -20,16 +24,27 @@ export function createSession({
     // checking | idle | running | connected | failed | reconnect | offline
     connection: { status: "checking", message: null },
     // idle | loading | ready | unavailable
-    catalog: { status: "idle", names: new Map() },
-    results: { loading: null, answer: null, page: null, total: null, error: null },
-    detail: { open: false, loading: false, order: null, error: null },
+    catalog: NO_CATALOG,
+    results: NO_RESULTS,
+    detail: NO_DETAIL,
   };
+  // Número da conexão atual. Toda resposta confere se ainda pertence a ela antes de mudar o estado.
+  let connection = 0;
   let polling = false;
   let detailRequest = 0;
 
   function update(key, changes) {
     state[key] = { ...state[key], ...changes };
     onChange(state);
+  }
+
+  // Outra conta pode ser autorizada: nada da conexão anterior continua na tela nem volta para ela.
+  function discardConnectionData() {
+    connection += 1;
+    detailRequest += 1;
+    update("catalog", NO_CATALOG);
+    update("results", NO_RESULTS);
+    update("detail", NO_DETAIL);
   }
 
   async function request(path, options = {}) {
@@ -50,8 +65,10 @@ export function createSession({
     throw new RequestFailed(response.status, detail ?? `A aplicação respondeu com um erro (HTTP ${response.status}).`);
   }
 
-  // Um 409 numa consulta significa falta de autorização ou conexão ainda em andamento.
-  async function explain(error) {
+  // Mensagem de uma falha, ou null se ela já não interessa. Um 409 numa consulta significa falta
+  // de autorização ou conexão ainda em andamento.
+  async function explain(error, origin) {
+    if (origin !== connection) return null;
     if (error.status !== 409) return error.message;
     let status = null;
     try {
@@ -59,10 +76,14 @@ export function createSession({
     } catch {
       // Sem o status, orienta a reconectar.
     }
+    if (origin !== connection) return null;
     if (status === "running") {
+      // A conexão foi iniciada fora desta página. O aviso vale até ela terminar.
+      discardConnectionData();
       update("connection", { status: "running", message: null });
+      update("results", { error: "A conexão com o Bling está em andamento. Conclua a autorização e repita a ação." });
       void poll();
-      return "A conexão com o Bling está em andamento. Conclua a autorização e repita a ação.";
+      return null;
     }
     update("connection", { status: "reconnect", message: null });
     return RECONNECT;
@@ -76,6 +97,7 @@ export function createSession({
         const { status, error } = await request("/auth/bling/status");
         if (status !== "running") {
           const connected = status === "succeeded";
+          if (connected && state.connection.status === "running") discardConnectionData();
           update("connection", { status: connected ? "connected" : status, message: error?.message ?? null });
           if (connected) void loadCatalog();
           return;
@@ -92,9 +114,8 @@ export function createSession({
 
   async function connect() {
     if (state.connection.status === "running") return;
+    discardConnectionData();
     update("connection", { status: "running", message: null });
-    // Outra conta pode ser autorizada; os nomes precisam ser lidos de novo.
-    update("catalog", { status: "idle", names: new Map() });
     try {
       await request("/auth/bling/connect", { method: "POST" });
     } catch (error) {
@@ -109,28 +130,34 @@ export function createSession({
 
   async function loadCatalog() {
     if (state.catalog.status === "loading" || state.catalog.status === "ready") return;
+    const origin = connection;
     update("catalog", { status: "loading" });
     try {
       const { situacoes } = await request("/pedidos/vendas/situacoes");
+      if (origin !== connection) return;
       update("catalog", { status: "ready", names: new Map(situacoes.map(({ id, nome }) => [id, nome])) });
     } catch (error) {
+      if (origin !== connection) return;
       update("catalog", { status: "unavailable" });
-      if (error.status === 409) await explain(error);
+      if (error.status === 409) await explain(error, origin);
     }
   }
 
   // Executa uma consulta por vez. `keep` mantém o resultado atual na tela até a resposta chegar.
   async function run(loading, keep, action) {
     if (state.results.loading) return;
+    const origin = connection;
     const cleared = keep ? {} : { answer: null, page: null, total: null };
     update("results", { ...cleared, loading, error: null });
     try {
       const changes = await action();
+      if (origin !== connection) return;
       update("results", { ...changes, loading: null });
       if (changes.page) void loadCatalog();
       if (changes.total?.precisa_reconectar) update("connection", { status: "reconnect", message: null });
     } catch (error) {
-      update("results", { loading: null, error: await explain(error) });
+      const message = await explain(error, origin);
+      if (origin === connection) update("results", { loading: null, error: message });
     }
   }
 
@@ -175,20 +202,21 @@ export function createSession({
   }
 
   async function openDetail(id) {
+    const origin = connection;
     const current = ++detailRequest;
     update("detail", { open: true, loading: true, order: null, error: null });
     try {
       const order = await request(`/pedidos/vendas/${id}`);
       if (current === detailRequest) update("detail", { loading: false, order });
     } catch (error) {
-      const message = await explain(error);
+      const message = await explain(error, origin);
       if (current === detailRequest) update("detail", { loading: false, error: message });
     }
   }
 
   function closeDetail() {
     detailRequest += 1;
-    update("detail", { open: false, loading: false, order: null, error: null });
+    update("detail", NO_DETAIL);
   }
 
   return { state, start: poll, connect, ask, nextPage, previousPage, calculateTotal, openDetail, closeDetail };

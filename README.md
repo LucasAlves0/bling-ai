@@ -40,11 +40,13 @@ Não exponha a aplicação na rede: ela não tem login.
 
 ## Configurar o modelo de IA
 
-Só o chat precisa disto; as demais consultas funcionam sem chave. Copie o modelo e preencha o `.env`, que não vai para o Git:
+Só o chat precisa disto; as demais consultas funcionam sem chave. O comando abaixo cria o `.env` a partir do modelo e mantém o arquivo se ele já existir:
 
 ```powershell
-Copy-Item .env.example .env
+if (Test-Path .env) { "O .env ja existe e foi mantido." } else { Copy-Item .env.example .env }
 ```
+
+Abra o `.env` no editor e preencha as variáveis. Se o arquivo já existia, acrescente só as que faltarem, sem apagar as outras. Ele não vai para o Git.
 
 - `OPENAI_API_KEY`: chave da API. Cada pergunta é cobrada pela OpenAI.
 - `OPENAI_MODEL`: modelo com suporte a ferramentas, disponível para a chave.
