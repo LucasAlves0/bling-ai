@@ -105,7 +105,7 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
         ):
             self.assertEqual((await client.get(path)).status_code, 404)
         self.assertEqual((await self.panel.post("/api/simulador/inexistente")).status_code, 404)
-        self.assertEqual(len((await self.panel.get("/api/simulador")).json()), 16)
+        self.assertEqual(len((await self.panel.get("/api/simulador")).json()), 20)
         self.assertEqual((await self.panel.get("/api/simulador/avisos")).json(), {})
 
     async def test_occupied_port_stops_everything(self):

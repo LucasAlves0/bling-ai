@@ -29,6 +29,11 @@ EXPECTED = {
     "detalhe_atrasado": (1, 0, {"detalhe_atrasado": 1}),
     "bling_indisponivel": (1, 0, {}),
     "complemento_presente": (0, 0, {}),
+    # Sem a página aberta, o aviso criado é retirado antes de sair.
+    "produto_removido": (1, 0, {"avisos_cancelados": 1}),
+    "complemento_incluido": (1, 0, {"avisos_cancelados": 1}),
+    "consulta_lenta": (1, 0, {}),
+    "aviso_em_dez_segundos": (1, 0, {}),
 }
 
 

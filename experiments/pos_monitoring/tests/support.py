@@ -80,7 +80,7 @@ class PosTestCase(unittest.IsolatedAsyncioTestCase):
         self.receiver = self.client(create_receiver(self.runtime))
         self.panel = self.client(create_panel(self.runtime))
         self.device_app = create_device_app(self.runtime)
-        self.sim = _SteadySimulator(self.bling, SECRET, self.receiver)
+        self.sim = _SteadySimulator(self.bling, SECRET, self.receiver, step=0.01)
         self.sim.settle = self.monitor.idle
         await self.monitor.prepare()
 

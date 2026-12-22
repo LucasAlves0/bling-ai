@@ -348,6 +348,36 @@ async def _complement_present(sim: Simulator) -> None:
     await sale.set(SIMULATED_TRIGGER, 1)
 
 
+async def _trigger_removed(sim: Simulator) -> None:
+    sale = sim.sale()
+    await sale.set(SIMULATED_TRIGGER, 1)
+    await sim.pause()
+    await sale.set(SIMULATED_TRIGGER, 0)
+
+
+async def _complement_added(sim: Simulator) -> None:
+    sale = sim.sale()
+    await sale.set(SIMULATED_TRIGGER, 1)
+    await sim.pause()
+    await sale.set(SIMULATED_SUGGESTION, 1)
+
+
+async def _slow_detail(sim: Simulator) -> None:
+    """Dá tempo de alguém desligar e religar os avisos enquanto a consulta está em andamento."""
+    normal, sim.bling.latency = sim.bling.latency, 8 * sim.step  # menos que o limite de 10 s do leitor
+    try:
+        await sim.sale().set(SIMULATED_TRIGGER, 1)
+        await sim.pause(9)
+    finally:
+        sim.bling.latency = normal
+
+
+async def _delayed_start(sim: Simulator) -> None:
+    """Dá tempo de colocar outra janela em primeiro plano."""
+    await sim.pause(10)
+    await sim.sale().set(SIMULATED_TRIGGER, 1)
+
+
 SCENARIOS = {
     "venda_completa": Scenario("Venda completa", "Um aviso ao vendedor A, ao incluir o produto X", _lifecycle),
     "dois_vendedores": Scenario("Dois vendedores ao mesmo tempo", "Um aviso para A e um para B", _two_sellers),
@@ -365,4 +395,18 @@ SCENARIOS = {
     "detalhe_atrasado": Scenario("Detalhe demora a atualizar", "Um aviso, depois de reler", _stale_detail),
     "bling_indisponivel": Scenario("Erro passageiro do Bling", "Um aviso, depois de tentar de novo", _outage),
     "complemento_presente": Scenario("Y já está no pedido", "Nenhum aviso", _complement_present),
+    "produto_removido": Scenario(
+        "X incluído e depois removido",
+        "Um aviso antes da remoção; com a página fechada, nenhum ao reabrir",
+        _trigger_removed,
+    ),
+    "complemento_incluido": Scenario(
+        "Y incluído depois do aviso", "Um aviso antes de Y; com a página fechada, nenhum ao reabrir", _complement_added
+    ),
+    "consulta_lenta": Scenario(
+        "Consulta de 8 segundos", "Um aviso após 8 s; nenhum se os avisos forem desligados e religados", _slow_detail
+    ),
+    "aviso_em_dez_segundos": Scenario(
+        "Aviso daqui a 10 segundos", "Um aviso, com tempo para trocar de janela", _delayed_start
+    ),
 }
