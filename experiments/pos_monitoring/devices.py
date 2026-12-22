@@ -3,8 +3,8 @@
 import asyncio
 import hashlib
 import secrets
-from collections import deque
-from collections.abc import AsyncIterator
+from collections import Counter, deque
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 
 from experiments.pos_monitoring.metrics import Clock
@@ -34,7 +34,10 @@ class Notice:
     expires_at: float
     created_at: float
     id: str = field(default_factory=lambda: secrets.token_urlsafe(9))
-    status: str = "pendente"  # pendente | enviado | expirado | cancelado, ou o resultado do recibo
+    # O que se sabe da entrega: pendente | enviado | expirado | cancelado, ou o resultado do recibo.
+    status: str = "pendente"
+    # Por que deixou de valer. Um aviso já enviado não é recolhido: só não sai de novo.
+    withdrawn: str | None = None
     sent_at: float | None = None
     rating: bool | None = None
     # Dados para completar as medições quando o recibo chegar.
@@ -68,8 +71,11 @@ class _Code:
 
 
 class DeviceRegistry:
-    def __init__(self, clock: Clock, session_seconds: float) -> None:
+    def __init__(self, clock: Clock, session_seconds: float, counters: Counter[str] | None = None) -> None:
         self._clock = clock
+        self._counters = Counter() if counters is None else counters
+        # Quem conhece os pedidos decide se um aviso ainda vale; sem essa resposta, nada sai.
+        self.may_send: Callable[[Device, Notice], bool] = lambda device, notice: False
         self._ends_at = clock.monotonic() + session_seconds
         self._codes: dict[str, _Code] = {}
         self._devices: dict[str, Device] = {}
@@ -132,8 +138,7 @@ class DeviceRegistry:
 
     def end(self, device: Device, reason: str) -> None:
         device.ended = reason
-        for notice in device.notices.values():
-            self.cancel(device, notice)
+        self.withdraw_all(device, f"dispositivo_{reason}")
         self._devices.pop(device.id, None)
         device.changed.set()
 
@@ -153,28 +158,34 @@ class DeviceRegistry:
     def pause(self, device: Device, paused: bool) -> None:
         device.paused = paused
         if paused:
-            for notice in device.notices.values():
-                self.cancel(device, notice)
+            self.withdraw_all(device, "dispositivo_pausado")
 
     def push(self, device: Device, notice: Notice) -> None:
         device.notices = {key: n for key, n in device.notices.items() if n.created_at > notice.created_at - 3600}
         device.notices[notice.id] = notice
         device.changed.set()
 
-    @staticmethod
-    def cancel(device: Device, notice: Notice) -> bool:
-        """Só o que ainda não saiu pode ser cancelado."""
-        if notice.status != "pendente":
-            return False
-        notice.status = "cancelado"
-        device.changed.set()
-        return True
+    def withdraw(self, notice: Notice, reason: str) -> None:
+        """Definitivo: nem uma reconexão nem religar os avisos traz de volta um aviso retirado."""
+        if notice.withdrawn or notice.status not in ("pendente", "enviado"):
+            return
+        notice.withdrawn = reason
+        if notice.status == "pendente":
+            notice.status = "cancelado"
+            self._counters["avisos_cancelados"] += 1
+        else:  # pode ter sido exibido: o recibo, se chegar, ainda conta
+            self._counters["avisos_sem_reenvio"] += 1
+
+    def withdraw_all(self, device: Device, reason: str) -> None:
+        for notice in device.notices.values():
+            self.withdraw(notice, reason)
 
     async def stream(self, device: Device) -> AsyncIterator[tuple[str, Notice | str | None]]:
         """Avisos deste dispositivo até ele ser encerrado ou aberto em outra aba.
 
         Um aviso sem recibo é reenviado depois de uma reconexão, enquanto valer; a página
-        descarta o repetido pelo `id`.
+        descarta o repetido pelo `id`. A validade é conferida aqui, no instante do envio: não
+        há `await` entre a conferência e a entrega a quem escreve no canal.
         """
         device.stream += 1
         current, delivered = device.stream, set()
@@ -192,12 +203,14 @@ class DeviceRegistry:
                     return
                 now, wait = self._clock.monotonic(), HEARTBEAT_SECONDS
                 for notice in list(device.notices.values()):
-                    if notice.status not in ("pendente", "enviado") or notice.id in delivered:
+                    if notice.withdrawn or notice.status not in ("pendente", "enviado") or notice.id in delivered:
                         continue
                     if notice.expires_at <= now:
                         if notice.status == "pendente":
                             notice.status = "expirado"
                         continue
+                    if not self.may_send(device, notice):
+                        continue  # retido: `changed` avisa quando o pedido for conferido
                     delivered.add(notice.id)
                     yield "aviso", notice
                 try:

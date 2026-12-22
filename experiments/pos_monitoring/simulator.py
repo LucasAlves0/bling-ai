@@ -41,6 +41,7 @@ class FakeBling:
     def __init__(self, latency: float = 0.12) -> None:
         self.orders: dict[int, Order] = {}
         self.latency = latency
+        self.company = COMPANY
         self.failures = 0  # próximas respostas com erro 503
         self.stale: dict[int, tuple[Order, int]] = {}  # versão antiga e quantas leituras ainda a mostram
         self.calls: list[str] = []
@@ -92,7 +93,9 @@ class FakeBling:
 
         @app.get("/Api/v3/empresas/me/dados-basicos")
         async def company():
-            return {"data": {"id": COMPANY, "nome": PERSONAL_DATA, "cnpj": "00000000000000", "email": "x@exemplo.test"}}
+            return {
+                "data": {"id": self.company, "nome": PERSONAL_DATA, "cnpj": "00000000000000", "email": "x@exemplo.test"}
+            }
 
         return app
 
@@ -165,6 +168,10 @@ class Sale:
 
     async def seller(self, seller: int) -> dict[str, Any]:
         self.order["vendedor"] = {"id": seller}
+        return await self._changed(True)
+
+    async def store(self, store: int) -> dict[str, Any]:
+        self.order["loja"] = {"id": store, "unidadeNegocio": {"id": store + 1000}}
         return await self._changed(True)
 
     async def discount(self, amount: float) -> dict[str, Any]:

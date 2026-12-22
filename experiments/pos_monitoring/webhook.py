@@ -37,6 +37,8 @@ class OrderEvent:
     store_id: int | None = None
     status_id: int | None = None
     total: Decimal | None = None
+    # Vínculos que o evento declarou vazios. Um campo ausente é diferente: não anuncia nada.
+    unlinked: frozenset[str] = frozenset()
 
 
 def sign(body: bytes, secret: str) -> str:
@@ -109,4 +111,5 @@ def parse_event(message: dict[str, Any]) -> OrderEvent:
         store_id=nested_id(data, "loja"),
         status_id=nested_id(data, "situacao"),
         total=decimal_or_none(data.get("total")),
+        unlinked=frozenset(key for key in ("vendedor", "loja") if data.get(key) == {"id": 0}),
     )

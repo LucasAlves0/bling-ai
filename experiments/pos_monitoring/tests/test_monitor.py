@@ -309,10 +309,13 @@ class DestinationTests(PosTestCase):
         a, sale = self.pair(A), self.sim.sale(A)
         await sale.set(X, 1)
         await self.monitor.idle()
-        self.bling.latency = 1
+        self.bling.latency = 0.2
         await sale.seller(B)
         self.assertEqual(await self.delivered(a), [])  # A se conecta antes de a consulta terminar
-        self.assertEqual(self.notices(a)[0].status, "cancelado")
+        self.assertEqual(self.notices(a)[0].status, "pendente")  # retido até a leitura responder
+        await self.monitor.idle()
+        self.assertEqual((self.notices(a)[0].status, self.notices(a)[0].withdrawn), ("cancelado", "sem_dispositivo"))
+        self.assertEqual(await self.delivered(a), [])
 
     async def test_leading_zeros_do_not_match_another_product(self):
         self.pair()

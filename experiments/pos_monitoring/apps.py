@@ -70,7 +70,7 @@ def build_runtime(
 ) -> Runtime:
     clock = clock or Clock()
     metrics, reader = Metrics(), BlingReader(settings, transport)
-    devices = DeviceRegistry(clock, settings.experiment_hours * 3600)
+    devices = DeviceRegistry(clock, settings.experiment_hours * 3600, metrics.counters)
     return Runtime(settings, clock, metrics, reader, devices, Monitor(settings, reader, devices, metrics, clock))
 
 
@@ -253,7 +253,7 @@ def create_panel(runtime: Runtime) -> FastAPI:
 
     @app.post("/api/avisos")
     async def switch(body: SwitchRequest) -> dict[str, bool]:
-        monitor.notices_on = body.ligados
+        monitor.switch(body.ligados)
         return {"avisos_ligados": monitor.notices_on}
 
     @app.post("/api/marcas", status_code=201)

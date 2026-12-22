@@ -14,7 +14,7 @@ from typing import Any
 
 from experiments.pos_monitoring.bling_api import BlingReader, OrderNotFound, ReadFailed, task_requests
 from experiments.pos_monitoring.config import PosSettings
-from experiments.pos_monitoring.devices import DeviceRegistry, Notice
+from experiments.pos_monitoring.devices import Device, DeviceRegistry, Notice
 from experiments.pos_monitoring.metrics import Clock, Metrics, Pseudonyms
 from experiments.pos_monitoring.orders import Change, Snapshot, classify, diff, normalize, reflects
 from experiments.pos_monitoring.webhook import OrderEvent
@@ -66,6 +66,7 @@ class Received:
     queries: int = 0
     times: dict[str, float] = field(default_factory=dict)
     mark: "Mark | None" = None
+    notice: Notice | None = None
     oldest: "Received | None" = None  # o primeiro evento do grupo: as esperas contam a partir dele
 
 
@@ -84,8 +85,10 @@ class OrderState:
     last_event_at: datetime | None = None
     last_activity: float = 0.0
     deleted: bool = False
+    status_name: str | None = None
+    confirmed: bool = False  # a última leitura refletiu o evento mais novo
     notice: Notice | None = None
-    notice_seller: int | None = None
+    target: tuple[int | None, ...] = ()  # vendedor, loja e unidade para quem o aviso foi criado
 
 
 class Monitor:
@@ -96,11 +99,14 @@ class Monitor:
         self.metrics, self.clock = metrics, clock
         self.names = Pseudonyms()
         self.company_id: str | None = settings.company_id or None
+        self._data_company = self.company_id  # de quem são os dados guardados
+        self._preparing = asyncio.Lock()
         self.statuses: dict[int, str] = {}
         self.notices_on = True
         self.ends_at = clock.monotonic() + settings.experiment_hours * 3600
         self._active_names = frozenset(normalize(name) for name in settings.active_statuses.split(","))
         self._statuses_at: float | None = None
+        devices.may_send = self.may_send
         self._reset()
 
     def _reset(self) -> None:
@@ -118,19 +124,34 @@ class Monitor:
     async def clear(self) -> None:
         """Apaga tudo o que veio do Bling. Os contadores e tempos não têm identificadores."""
         tasks = list(self._tasks.values())
+        # Primeiro esvazia, depois espera: um evento que chegue durante a espera já é do novo estado.
+        self.devices.clear()
+        self._reset()
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        self.devices.clear()
-        self._reset()
 
     # --- preparação ----------------------------------------------------------------
 
     async def prepare(self) -> None:
-        """Lê da conta autorizada a empresa esperada e as situações."""
-        if self.company_id is None:
-            self.company_id = await self.reader.company_id()
-        await self._load_statuses()
+        """Lê da conta autorizada a empresa e as situações. Se a empresa mudou, recomeça do zero.
+
+        Até a empresa ser conhecida, o receptor pede ao Bling que tente mais tarde e nenhum aviso sai.
+        """
+        self.company_id = None
+        async with self._preparing:
+            grant = self.reader.grant
+            company = await self.reader.company_id()
+            if self.reader.grant != grant:
+                return  # quem autorizou por último também está na fila para preparar
+            if self.settings.company_id and company != self.settings.company_id:
+                self.reader.forget_authorization()
+                raise ReadFailed("empresa_diferente_da_configurada")
+            if self._data_company not in (None, company):
+                self.statuses = {}
+                await self.clear()
+            self.company_id = self._data_company = company
+            await self._load_statuses()
 
     async def _load_statuses(self) -> None:
         self._statuses_at = self.clock.monotonic()
@@ -165,7 +186,10 @@ class Monitor:
         if event.event_id in self._event_ids:
             self.metrics.counters["duplicados"] += 1
             return False
+        state = self._orders.get(event.order_id)
         if sum(map(len, self._pending.values())) >= MAX_WAITING_EVENTS:
+            if state is not None:
+                state.confirmed = False  # há uma mudança que só será conhecida na nova tentativa
             raise Overloaded()
         self._event_ids[event.event_id] = now + DEDUP_SECONDS
         if len(self._event_ids) > MAX_EVENT_IDS:
@@ -184,10 +208,6 @@ class Monitor:
         self._mark = None
         self._notice_people(event.seller_id, event.store_id)
         self.timeline.append(record)
-
-        state = self._orders.get(event.order_id)
-        if state is not None and state.notice_seller != event.seller_id:
-            self._cancel_notice(state)  # não espera a consulta: o aviso guardado pode ser de outro vendedor
 
         self._pending.setdefault(event.order_id, []).append(record)
         if event.order_id not in self._tasks:
@@ -224,8 +244,10 @@ class Monitor:
                         logger.error("PDV: erro inesperado no processamento (%s).", type(exc).__name__)
                         self._finish(batch, "erro_interno")
         finally:
-            self._pending.pop(order_id, None)
-            self._tasks.pop(order_id, None)
+            if self._tasks.get(order_id) is asyncio.current_task():  # depois de uma limpeza, a fila é outra
+                self._pending.pop(order_id, None)
+                self._tasks.pop(order_id)
+                self._release(order_id)
 
     def _finish(self, records: list[Received], result: str, reason: str | None = None) -> None:
         for record in records:
@@ -244,7 +266,7 @@ class Monitor:
         if state.deleted or any(record.event.action == "deleted" for record in batch):
             state.deleted = True  # definitivo: um evento atrasado não ressuscita o pedido
             state.snapshot = None
-            self._cancel_notice(state)
+            self._recheck(state)
             self._finish(batch, "pedido_excluido")
             return
 
@@ -254,6 +276,7 @@ class Monitor:
             # O detalhe foi lido depois de um evento mais novo, então já inclui esta mudança.
             self._finish(batch, "fora_de_ordem")
             return
+        state.confirmed = False
         self._finish(others, "agrupado")
         newest.oldest = min(batch, key=lambda record: record.number)
         newest.mark = newest.mark or next((record.mark for record in others if record.mark), None)
@@ -262,7 +285,8 @@ class Monitor:
         try:
             snapshot = await self._read(order_id, newest)
         except OrderNotFound:
-            self._cancel_notice(state)
+            state.snapshot = None
+            self._recheck(state)
             self._finish([newest], "pedido_inexistente")
             return
         except ReadFailed as exc:
@@ -280,11 +304,12 @@ class Monitor:
             state.last_activity = read_at
         state.snapshot, state.last_event_at = snapshot, newest.event.sent_at
         newest.snapshot = snapshot
-        newest.status_name = await self._status_name(snapshot.status_id)
-        newest.activity = self._activity(state, newest.status_name)
+        newest.status_name = state.status_name = await self._status_name(snapshot.status_id)
+        newest.activity = self._activity(state)
         self._notice_people(snapshot.seller_id, snapshot.store_id)
-        if newest.activity == "encerrada" or state.notice_seller not in (None, snapshot.seller_id):
-            self._cancel_notice(state)
+        state.confirmed = newest.reason is None
+        if state.confirmed:
+            self._recheck(state)
         self._finish([newest], "processado", newest.reason)
         self._evaluate(order_id, state, newest, read_at)
 
@@ -306,21 +331,90 @@ class Monitor:
         self.metrics.counters["detalhe_divergente"] += 1
         return snapshot
 
-    def _activity(self, state: OrderState, status_name: str | None) -> str:
+    def _activity(self, state: OrderState) -> str:
         idle = self.clock.monotonic() - state.last_activity
         window = self.settings.inactivity_minutes * 60
-        return classify(status_name, self._active_names, state.deleted, idle, window)
+        return classify(state.status_name, self._active_names, state.deleted, idle, window)
 
     # --- decisão -------------------------------------------------------------------
 
-    def _evaluate(self, order_id: int, state: OrderState, record: Received, read_at: float) -> None:
+    def switch(self, on: bool) -> None:
+        """Desligar também retira o que ainda não foi confirmado; religar vale só para o que vier."""
+        self.notices_on = on
+        if not on:
+            for device in self.devices.active():
+                self.devices.withdraw_all(device, "avisos_desligados")
+
+    def _has_opportunity(self, snapshot: Snapshot) -> bool:
         """Regra fictícia: o produto X está no pedido e o Y não. Nenhum modelo de IA participa."""
-        settings, snapshot = self.settings, record.snapshot
-        opportunity = (
-            bool(settings.trigger_code)
-            and snapshot.has(settings.trigger_code)
-            and not snapshot.has(settings.suggestion_code)
+        trigger, suggestion = self.settings.trigger_code, self.settings.suggestion_code
+        return bool(trigger) and snapshot.has(trigger) and not snapshot.has(suggestion)
+
+    def _ineligible(self, state: OrderState) -> str | None:
+        """Por que este pedido não pode ter um aviso agora. Vale ao criar, ao reler e ao enviar."""
+        snapshot = state.snapshot
+        if self.finished:
+            return "experimento_encerrado"
+        if not self.notices_on:
+            return "avisos_desligados"
+        if self.company_id is None:
+            return "empresa_desconhecida"
+        if snapshot is None:
+            return "pedido_excluido"
+        activity = self._activity(state)
+        if activity != "ativa":
+            return f"pedido_{activity}" if activity != "situacao_desconhecida" else activity
+        if not self._has_opportunity(snapshot):
+            return "sem_oportunidade"
+        if snapshot.seller_id is None:
+            return "sem_vendedor"
+        device = self.devices.for_seller(snapshot.seller_id)
+        if device is None:
+            return "sem_dispositivo"
+        if device.store_id is not None and device.store_id != snapshot.store_id:
+            return "unidade_divergente"
+        if device.paused:
+            return "dispositivo_pausado"
+        return None
+
+    def _recheck(self, state: OrderState) -> None:
+        """Retira de vez o aviso que a leitura mais recente contradiz."""
+        if state.notice is None:
+            return
+        reason = self._ineligible(state)
+        if reason is None and state.target != _target(state.snapshot):
+            reason = "destino_mudou"
+        if reason is not None:
+            self.devices.withdraw(state.notice, reason)
+
+    def may_send(self, device: Device, notice: Notice) -> bool:
+        """Última conferência antes de o aviso sair, só com o que está em memória.
+
+        Com um evento na fila ou sem uma leitura que confirme o último, o aviso espera: o evento
+        não diz quais itens mudaram, e uma consulta por envio gastaria o limite do Bling.
+        """
+        order_id = notice.context["order_id"]
+        state = self._orders.get(order_id)
+        return (
+            state is not None
+            and state.notice is notice
+            and state.target[0] == device.seller_id
+            and state.confirmed
+            and order_id not in self._tasks
+            and self._ineligible(state) is None
         )
+
+    def _release(self, order_id: int) -> None:
+        """Acorda o canal que pode ter retido o aviso deste pedido."""
+        state = self._orders.get(order_id)
+        if state is not None and state.notice is not None:
+            device = self.devices.for_seller(state.target[0])
+            if device is not None:
+                device.changed.set()
+
+    def _evaluate(self, order_id: int, state: OrderState, record: Received, read_at: float) -> None:
+        settings, snapshot = self.settings, record.snapshot
+        opportunity = self._has_opportunity(snapshot)
         decided_at = self.clock.monotonic()
         record.times["decidir"] = self.metrics.add("decidir", decided_at - read_at)
         if not opportunity:
@@ -339,41 +433,25 @@ class Monitor:
             message=settings.suggestion_text,
             created_at=decided_at,
             expires_at=min(decided_at + settings.notice_ttl_seconds, self.ends_at),
-            context={"record": record, "decided_at": decided_at},
+            context={"record": record, "decided_at": decided_at, "order_id": order_id},
         )
-        state.notice, state.notice_seller = notice, snapshot.seller_id
+        state.notice, state.target, record.notice = notice, _target(snapshot), notice
         record.result = "aviso_criado"
         self.metrics.counters["avisos_criados"] += 1
         self.devices.push(device, notice)
 
     def _suppression(self, order_id: int, state: OrderState, record: Received) -> str | None:
         """Motivo para não avisar. Na dúvida sobre o destino, ninguém recebe."""
-        snapshot = record.snapshot
-        if self.finished:
-            return "experimento_encerrado"
-        if not self.notices_on:
-            return "avisos_desligados"
         if state.notice is not None and not self._undelivered(state.notice):
             return "ja_avisado"
-        if record.activity != "ativa":
-            return f"pedido_{record.activity}" if record.activity != "situacao_desconhecida" else record.activity
-        if self._outdated_by_queue(order_id, snapshot):
+        if self._outdated_by_queue(order_id, record.snapshot):
             return "evento_mais_novo_na_fila"
         if record.reason == "detalhe_divergente":
             return record.reason  # o vendedor ou a situação lidos podem ser os antigos
         age = (self.clock.now() - record.event.sent_at).total_seconds()
         if age > self.settings.notice_ttl_seconds:
             return "evento_atrasado"
-        if snapshot.seller_id is None:
-            return "sem_vendedor"
-        device = self.devices.for_seller(snapshot.seller_id)
-        if device is None:
-            return "sem_dispositivo"
-        if device.store_id is not None and device.store_id != snapshot.store_id:
-            return "unidade_divergente"
-        if device.paused:
-            return "dispositivo_pausado"
-        return None
+        return self._ineligible(state)
 
     def _undelivered(self, notice: Notice) -> bool:
         """Um aviso que não saiu não conta como dado: o pedido ainda pode ser avisado."""
@@ -390,12 +468,6 @@ class Monitor:
             if (event.seller_id, event.store_id) != (snapshot.seller_id, snapshot.store_id):
                 return True
         return False
-
-    def _cancel_notice(self, state: OrderState) -> None:
-        if state.notice is not None and state.notice_seller is not None:
-            device = self.devices.for_seller(state.notice_seller)
-            if device is not None and self.devices.cancel(device, state.notice):
-                self.metrics.counters["avisos_cancelados"] += 1
 
     # --- entrega e recibos -----------------------------------------------------------
 
@@ -418,6 +490,8 @@ class Monitor:
         now, now_wall = self.clock.monotonic(), self.clock.now()
         notice.status = outcome
         self.metrics.counters[OUTCOMES[outcome]] += 1
+        if notice.withdrawn:
+            self.metrics.counters["recibos_de_avisos_ja_invalidos"] += 1  # chegou à página mesmo assim
         record: Received = notice.context["record"]
         record.result = f"aviso_{outcome}"
         times = record.times
@@ -465,7 +539,7 @@ class Monitor:
             "recebido_em": record.received_at.isoformat(timespec="milliseconds"),
             "marca": record.mark.label if record.mark else None,
             "resultado": record.result,
-            "motivo": record.reason,
+            "motivo": record.reason or (record.notice and record.notice.withdrawn),
             "situacao": record.status_name,
             "atividade": record.activity,
             "vendedor_no_evento": alias("vend", event.seller_id),
@@ -495,6 +569,10 @@ class Monitor:
             "ids_guardados": len(self._event_ids),
             "gravado_em_disco_bytes": 0,
         }
+
+
+def _target(snapshot: Snapshot) -> tuple[int | None, ...]:
+    return snapshot.seller_id, snapshot.store_id, snapshot.unit_id
 
 
 _LINKS = {"vendedor": "vend", "loja": "loja", "unidade": "unid"}

@@ -89,12 +89,20 @@ def read_order(data: Any, order_id: int) -> Snapshot:
 
 
 def reflects(snapshot: Snapshot, event: OrderEvent) -> bool:
-    """O detalhe já mostra o que o evento anunciou? Uma troca de itens com o mesmo total escapa."""
+    """O detalhe já mostra o que o evento anunciou?
+
+    Uma troca de itens com o mesmo total escapa. A unidade de negócio também: o evento não a traz.
+    """
     return (
         (event.total is None or snapshot.total == event.total)
         and (event.status_id is None or snapshot.status_id == event.status_id)
-        and (event.seller_id is None or snapshot.seller_id == event.seller_id)
+        and (snapshot.seller_id == event.seller_id or _silent(event, "vendedor", event.seller_id))
+        and (snapshot.store_id == event.store_id or _silent(event, "loja", event.store_id))
     )
+
+
+def _silent(event: OrderEvent, key: str, value: int | None) -> bool:
+    return value is None and key not in event.unlinked
 
 
 def _text(value: Any) -> str | None:
