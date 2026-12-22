@@ -8,11 +8,11 @@ Atualizado em 22/12/2026. "Adiantado" indica código que já existe, mas ainda n
 
 | Entrega | Estado | O que já existe |
 | --- | --- | --- |
-| 1 | Implementada, aguarda aceite e a primeira execução do CI no GitHub | Inventário, testes, pipeline e documentação |
+| 1 | Implementada, com CI aprovado no GitHub; aguarda merge e aceite | Inventário, testes, pipeline e documentação |
 | 2 a 4 | Não iniciadas | — |
 | 5 | Adiantada em parte | Interface local de uma página, com estados de carregamento e erro |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
-| 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais; faltam a conciliação real, produtos e estoque |
+| 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
 | 8 e 9 | Não iniciadas | — |
 | 10 | Adiantada em parte | Perguntas independentes sobre pedidos e totais, sem histórico |
 | 11 | Adiantada em parte | Um provedor, sem medição de consumo |
@@ -57,7 +57,7 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 - [ ] **1.3 · Testes de regressão** — Rodar a suíte e cobrir saúde da API, autorização, paginação, detalhes, situações e chat com dados fictícios. Registrar falhas preexistentes.
 - [ ] **1.4 · Integração contínua** — Executar testes em PRs sem depender de Bling ou IA reais. Documentar execução em PowerShell e manter README e AGENTS.md coerentes com a versão verificada.
 
-**Registro de aceite** — Data ___ · Versão `chore/project-foundation` · Evidência [PROJECT_AUDIT.md](PROJECT_AUDIT.md) · Pendências: aceite, publicação e primeira execução do GitHub Actions
+**Registro de aceite** — Data ___ · Versão `chore/project-foundation` · Evidência [PROJECT_AUDIT.md](PROJECT_AUDIT.md) · Pendências: merge dos PRs e aceite
 
 ## 2. Prova de viabilidade no Frente de Caixa
 

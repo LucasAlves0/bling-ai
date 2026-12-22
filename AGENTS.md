@@ -82,7 +82,7 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 | Docker | Previsto no planejamento; configuração ainda não confirmada |
 | Interface de chat | HTML, CSS e JavaScript sem framework, servidos pelo FastAPI em `/`; testada com dados simulados |
 | Ruff, Coverage.py, Biome e jsdom | Só desenvolvimento e CI, em `requirements-dev.txt` e `package.json`; a aplicação não usa npm em execução |
-| GitHub Actions | Lint, testes, cobertura e vulnerabilidades, sem credenciais; ainda não executado no GitHub |
+| GitHub Actions | Lint, testes, cobertura e vulnerabilidades, sem credenciais; primeira execução aprovada em 22/12/2026 |
 
 Use as versões efetivamente instaladas como referência. Não misture exemplos de versões diferentes do SDK MCP nem recomende uma atualização apenas porque um exemplo consultado usa outra interface. Confira a documentação e, quando necessário, as assinaturas disponíveis localmente.
 
@@ -167,6 +167,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Marco concluído em 22 de dezembro de 2026: primeira consulta de vendas.** O usuário consultou duas páginas consecutivas de pedidos do Bling real por `GET /pedidos/vendas`, com `proxima_pagina` indicando a continuação.
 - **Marco concluído em 22 de dezembro de 2026: detalhe e situações.** O usuário abriu um pedido real a partir do `id` da listagem e identificou o nome da situação pelo catálogo da própria conta.
 - **Marco concluído em 22 de dezembro de 2026: primeira pergunta pelo chat.** O usuário perguntou pelos pedidos de um período em `POST /chat`, e a página devolvida foi idêntica à de `GET /pedidos/vendas` com os mesmos parâmetros. Foi uma pergunta; a avaliação com um conjunto variado ainda não foi feita.
+- **Marco concluído em 22 de dezembro de 2026: MVP no navegador.** O usuário seguiu o roteiro do README com o Bling e o modelo reais (conexão, listagem, detalhe, total na página e no chat, comparação com o Bling) e informou que estava tudo certo. Foi um período; não há registro dos números comparados.
 
 ### Limites dessas validações
 
@@ -194,19 +195,17 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
-- Interface e totais por período com o Bling e o modelo reais. Estão implementados e testados com dados simulados.
+- Totais em períodos longos e respostas do modelo a perguntas variadas.
 - Banco, contêiner ou Azure.
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
 ## 6. Próximo objetivo: consolidar a base
 
-A entrega 1 (base validada e testes automáticos) está implementada na branch `chore/project-foundation`, com commits locais. Faltam, nesta ordem:
+A entrega 1 (base validada e testes automáticos) está implementada, publicada e aprovada no GitHub Actions. Faltam, nesta ordem:
 
-1. autorização do usuário para a publicação (push e pull requests);
-2. primeira execução do GitHub Actions;
-3. merge dos PRs na ordem de [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md#consolidar-as-branches-empilhadas);
-4. **validação da interface e dos totais com dados reais, pelo usuário**, comparando um total com o do próprio Bling.
+1. merge dos PRs 1 a 5 na `main`, na ordem de [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md#consolidar-as-branches-empilhadas);
+2. aceite do usuário, com o registro no roadmap e a tag `v0.1.0`.
 
 Depois, seguem as entregas 2 e 3, que podem andar em paralelo.
 

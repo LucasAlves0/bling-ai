@@ -34,17 +34,17 @@ Situação em 22/12/2026. Cada linha contém a anterior e não há conflitos com
 | 1 | `feat/mcp-oauth-callback` | [1](https://github.com/LucasAlves0/bling-ai/pull/1), aberto | `main` | `d2629e0` |
 | 2 | `feat/bling-sales-queries` | [2](https://github.com/LucasAlves0/bling-ai/pull/2), aberto | `feat/mcp-oauth-callback` | `2d0b505` |
 | 3 | `feat/bling-sales-chat` | [3](https://github.com/LucasAlves0/bling-ai/pull/3), aberto | `main` | `25e7023` |
-| 4 | `feat/bling-sales-mvp` | sem PR, só local | — | `95b0564` |
-| 5 | `chore/project-foundation` | sem PR, só local | — | o mais recente da branch |
+| 4 | `feat/bling-sales-mvp` | [4](https://github.com/LucasAlves0/bling-ai/pull/4), aberto | `feat/bling-sales-chat` | `95b0564` |
+| 5 | `chore/project-foundation` | [5](https://github.com/LucasAlves0/bling-ai/pull/5), aberto | `feat/bling-sales-mvp` | o mais recente da branch |
 
 O empilhamento serviu para dividir a revisão, mas deixou a `main` só com o health check. Recomendação: consolidar e parar de empilhar.
 
 1. Fazer o merge do PR 1 com *merge commit*.
 2. **Mudar a base do PR 2 para `main`** e então fazer o merge. Sem essa troca, ele entraria na branch do PR 1, e não na `main`.
 3. Fazer o merge do PR 3.
-4. Publicar as branches 4 e 5 e abrir um PR para cada uma, com base na `main`, nessa ordem.
+4. Repetir o passo 2 com o PR 4 e depois com o PR 5: trocar a base para `main` e só então fazer o merge.
 5. Criar as próximas branches a partir da `main`.
 
-Não use *squash* nos PRs 1 a 3: ele troca os commits por outros, e as branches seguintes passariam a mostrar mudanças repetidas e conflitos.
+Não use *squash* nos PRs 1 a 5: ele troca os commits por outros, e as branches seguintes passariam a mostrar mudanças repetidas e conflitos.
 
-Depois do primeiro CI aprovado, vale proteger a `main` exigindo pull request e as verificações `API` e `Interface`. Hoje ela não tem proteção.
+O CI já foi aprovado nos PRs 4 e 5. Depois dos merges, vale proteger a `main` exigindo pull request e as verificações `API` e `Interface`. Hoje ela não tem proteção.

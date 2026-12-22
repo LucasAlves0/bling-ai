@@ -12,7 +12,7 @@ A arquitetura é adequada para continuar. O monólito tem responsabilidades sepa
 
 - **Auto:** testes automáticos, executados nesta sessão contra serviços simulados.
 - **Navegador:** uso em um navegador real, com Bling e modelo simulados, nesta sessão ou na anterior.
-- **Real:** validação do usuário com o Bling, e com a OpenAI quando indicado, em dezembro de 2026 e antes desta entrega. Nenhuma validação real foi feita nesta sessão.
+- **Real:** validação do usuário com o Bling, e com a OpenAI quando indicado, em dezembro de 2026. A interface e os totais foram conferidos em 22/12/2026, depois da implementação, em um período; o usuário informou que estava tudo certo, sem registrar os números.
 
 | Funcionalidade | Interface | Arquivos em `app/` | Evidência | Estado | Limitações |
 | --- | --- | --- | --- | --- | --- |
@@ -24,10 +24,10 @@ A arquitetura é adequada para continuar. O monólito tem responsabilidades sepa
 | Pedidos por período, com paginação | `GET /pedidos/vendas` | `sales_orders.py`, `routers/sales_orders.py` | Auto, Navegador, Real | Implementado e validado | Filtra só por data |
 | Detalhe do pedido | `GET /pedidos/vendas/{id}` | os mesmos | Auto, Navegador, Real | Implementado e validado | Busca pelo ID interno |
 | Situações | `GET /pedidos/vendas/situacoes` | os mesmos | Auto, Navegador, Real | Implementado e validado | Situação sem transição não aparece (DT-09) |
-| Totais por período | `GET /pedidos/vendas/total` | `sales_totals.py`, `routers/sales_orders.py` | Auto, Navegador | Implementado e parcialmente validado | Falta comparar com o Bling real |
-| Chat: listar pedidos | `POST /chat` | `chat_model.py`, `routers/chat.py` | Auto, Navegador, Real (uma pergunta) | Implementado e parcialmente validado | Sem histórico nem períodos relativos |
-| Chat: total do período | `POST /chat` | os mesmos | Auto, Navegador | Implementado e parcialmente validado | Falta testar com o modelo real |
-| Interface do navegador | `GET /` | `web.py`, `static/` | Auto, Navegador | Implementado e parcialmente validado | Falta usar com dados reais |
+| Totais por período | `GET /pedidos/vendas/total` | `sales_totals.py`, `routers/sales_orders.py` | Auto, Navegador, Real | Implementado e validado | Períodos longos ainda não medidos (DT-05) |
+| Chat: listar pedidos | `POST /chat` | `chat_model.py`, `routers/chat.py` | Auto, Navegador, Real (poucas perguntas) | Implementado e parcialmente validado | Sem histórico nem períodos relativos |
+| Chat: total do período | `POST /chat` | os mesmos | Auto, Navegador, Real (uma pergunta) | Implementado e parcialmente validado | Falta um conjunto variado de perguntas (DT-11) |
+| Interface do navegador | `GET /` | `web.py`, `static/` | Auto, Navegador, Real | Implementado e validado | Uma pessoa, uso local |
 | Logs sem segredos | interna | `log_safety.py` | Auto | Implementado e validado | Sem métricas (DT-17) |
 | Proteção de Host e origem | todas as rotas | `http_security.py` | Auto, Navegador | Implementado e validado | Não substitui login |
 | Integração REST com o Bling | — | `config.py` | — | Não implementado | Restaram só variáveis sem uso (DT-15). O teste no Postman foi externo à aplicação |
@@ -66,7 +66,7 @@ O usuário ainda pode digitar dados de clientes na pergunta, e eles iriam para a
 
 ## Git
 
-A situação das branches, dos PRs e a ordem recomendada de merge estão em [GIT_WORKFLOW.md](GIT_WORKFLOW.md#consolidar-as-branches-empilhadas). A `main` tem só o health check; todo o restante está nos PRs 1 a 3 e em duas branches locais.
+A situação das branches, dos PRs e a ordem recomendada de merge estão em [GIT_WORKFLOW.md](GIT_WORKFLOW.md#consolidar-as-branches-empilhadas). A `main` tem só o health check; todo o restante está nos PRs 1 a 5.
 
 **Versão de referência:** a branch `chore/project-foundation`, que contém tudo o que existe nas demais. Depois do aceite e dos merges, a `main` recebe a tag `v0.1.0`.
 
@@ -82,11 +82,12 @@ A situação das branches, dos PRs e a ordem recomendada de merge estão em [GIT
 
 - Os comandos do pipeline para a API passaram em Linux (Ubuntu, Python 3.12), em uma cópia sem `.env`. Os da interface passaram em uma cópia limpa no Windows.
 - A suíte da API passou em três ordens aleatórias.
+- O GitHub Actions foi aprovado nos PRs 4 e 5 em 22/12/2026, na [primeira execução do pipeline completo](https://github.com/LucasAlves0/bling-ai/actions/runs/51115187089).
 
 ## Pendências
 
-- **GitHub Actions:** o workflow ainda não foi executado no GitHub. Depende de push autorizado.
-- **Validação real:** interface e totais com o Bling, e a pergunta de total com a OpenAI. O roteiro está no [README](../README.md#validar-com-dados-reais).
+- **Integração na `main`:** merge dos PRs 1 a 5, feito pelo usuário.
+- **Aceite da entrega:** registro no [ROADMAP.md](ROADMAP.md).
 - **Decisões de negócio:** quais situações formam "em aberto" e como definir "hoje" e "esta semana".
 
 ## Prontidão para as próximas entregas
