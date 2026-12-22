@@ -1,17 +1,42 @@
-import asyncio
-import secrets
-
 from fastapi import APIRouter, HTTPException
-from mcp.client.auth import AuthorizationCodeResult, OAuthFlowError
+from mcp.client.auth import AuthorizationCodeResult
 
-from app.mcp_auth import (
-    begin_authorization,
-    deliver_authorization,
-    fail_authorization,
-    wait_for_authorization,
-)
+from app import bling_mcp
+from app.mcp_auth import AuthorizationDenied, Delivery, deliver_authorization, fail_authorization
 
 router = APIRouter()
+
+
+@router.post("/auth/bling/connect", status_code=202)
+async def bling_connect():
+    if not bling_mcp.start_connection():
+        raise HTTPException(status_code=409, detail="Já existe uma conexão em andamento.")
+    return {"status": "running"}
+
+
+@router.get("/auth/bling/status")
+async def bling_status():
+    return bling_mcp.get_status()
+
+
+@router.get("/auth/bling/tools")
+async def bling_tools(search: str | None = None):
+    """Contratos das ferramentas lidos na última conexão; não consulta o Bling."""
+    catalog = bling_mcp.get_catalog()
+    if not catalog:
+        raise HTTPException(
+            status_code=409,
+            detail="Nenhum catálogo carregado. Conecte por POST /auth/bling/connect.",
+        )
+    return [
+        tool.model_dump(
+            mode="json",
+            include={"name", "description", "input_schema", "output_schema", "annotations"},
+            exclude_none=True,
+        )
+        for tool in catalog
+        if search is None or search.lower() in tool.name.lower()
+    ]
 
 
 @router.get("/auth/bling/callback")
@@ -22,46 +47,23 @@ async def bling_callback(
     error: str | None = None,
     error_description: str | None = None,
 ):
+    # Os valores recebidos nunca voltam na resposta.
     if error is not None:
-        if not fail_authorization(OAuthFlowError(f"Autorização recusada pelo provedor: {error}")):
+        outcome = fail_authorization(state, AuthorizationDenied(error))
+        if outcome is Delivery.NO_ATTEMPT:
             raise HTTPException(status_code=409, detail="Nenhuma autorização em andamento.")
+        if outcome is Delivery.STATE_MISMATCH:
+            raise HTTPException(status_code=400, detail="Retorno não corresponde à autorização em andamento.")
         raise HTTPException(status_code=400, detail="Autorização não concedida.")
 
     if code is None or state is None:
         raise HTTPException(status_code=400, detail="Parâmetros code e state são obrigatórios.")
 
-    # O state e o iss são validados pelo SDK; aqui apenas repassamos os valores.
-    if not deliver_authorization(AuthorizationCodeResult(code=code, state=state, iss=iss)):
+    # Conferimos que o state pertence à tentativa ativa; o SDK valida state e iss novamente.
+    outcome = deliver_authorization(AuthorizationCodeResult(code=code, state=state, iss=iss))
+    if outcome is Delivery.NO_ATTEMPT:
         raise HTTPException(status_code=409, detail="Nenhuma autorização em andamento.")
+    if outcome is Delivery.STATE_MISMATCH:
+        raise HTTPException(status_code=400, detail="Retorno não corresponde à autorização em andamento.")
 
     return {"status": "authorization_received", "message": "Pode fechar esta aba."}
-
-
-# --- Rota TEMPORÁRIA de teste local. Remover ao ligar o fluxo real do SDK. ---
-
-_dev_tasks: set[asyncio.Task] = set()
-
-
-async def _simular_sdk(state_esperado: str, timeout: float) -> None:
-    try:
-        result = await wait_for_authorization(timeout)
-        confere = result.state is not None and secrets.compare_digest(result.state, state_esperado)
-        print(
-            f"[teste OAuth] recebido: code presente={bool(result.code)}, "
-            f"state confere={confere}, iss presente={result.iss is not None}"
-        )
-    except OAuthFlowError as exc:
-        print(f"[teste OAuth] falhou: {exc}")
-
-
-@router.post("/auth/bling/dev/aguardar")
-async def dev_aguardar(state_esperado: str, timeout: float = 30):
-    try:
-        begin_authorization()
-    except RuntimeError as exc:
-        raise HTTPException(status_code=409, detail=str(exc))
-
-    task = asyncio.create_task(_simular_sdk(state_esperado, timeout))
-    _dev_tasks.add(task)
-    task.add_done_callback(_dev_tasks.discard)
-    return {"status": "waiting"}

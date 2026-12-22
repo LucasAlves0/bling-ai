@@ -1,7 +1,7 @@
 # AGENTS.md — Bling AI
 
 Contexto e instruções para assistentes que trabalham neste repositório.
-Estado de referência: 7 de dezembro de 2026. Os arquivos locais e as decisões mais recentes do usuário devem ser consultados para confirmar o progresso.
+Estado de referência: 22 de dezembro de 2026. Os arquivos locais e as decisões mais recentes do usuário devem ser consultados para confirmar o progresso.
 
 ## 1. Como colaborar com o usuário
 
@@ -44,7 +44,7 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 - Python e FastAPI são a base do backend.
 - A integração principal escolhida é o **servidor MCP oficial do Bling**. Nossa aplicação será cliente desse servidor.
 - Usaremos o SDK oficial do protocolo MCP para Python, pacote `mcp`. Ele é diferente de um SDK específico para a API REST do Bling.
-- A escolha do MCP ainda precisa ser validada de ponta a ponta na aplicação. Se surgir uma limitação concreta de filtros, operações, paginação ou comportamento, avalie complementar com REST.
+- A autorização e a listagem de ferramentas pelo MCP foram validadas com o Bling real. As consultas ainda precisam ser validadas. Se surgir uma limitação concreta de filtros, operações, paginação ou comportamento, avalie complementar com REST.
 - Não implemente um servidor MCP próprio apenas para acessar o servidor que o Bling já oferece.
 - Não é necessário programar uma operação para cada frase possível do usuário. A IA utilizará ferramentas reutilizáveis com parâmetros, e a aplicação controlará as operações permitidas.
 - As funções utilizadas pela IA não precisam, todas, virar endpoints HTTP públicos.
@@ -62,7 +62,7 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 | FastAPI | API inicial funcionando |
 | HTTPX | Instalado; previsto para necessidades de comunicação HTTP |
 | Pydantic Settings | Instalado e utilizado para carregar configurações |
-| SDK MCP `mcp` | Versão 2.3.0 confirmada pelo usuário |
+| SDK MCP `mcp` | Versão 2.3.0 declarada no `requirements.txt` e validada com o Bling real |
 | API de modelo de linguagem e SDK | Integração futura; nenhuma chamada ao modelo foi confirmada |
 | PostgreSQL | Escolhido para persistência futura; banco ainda não implementado |
 | Azure | Destino de hospedagem escolhido; deploy ainda não realizado |
@@ -82,9 +82,12 @@ Organização acordada, a confirmar nos arquivos locais:
 | `app/__init__.py` | Inicialização do pacote Python da aplicação; pode ficar vazio |
 | `app/main.py` | Criar o FastAPI, configurar a aplicação e registrar os routers; contém o health check inicial |
 | `app/config.py` | Configurações carregadas e validadas pelo Pydantic Settings |
-| `app/mcp_auth.py` | Armazenamento temporário e funções de suporte à autorização MCP |
+| `app/mcp_auth.py` | Armazenamento em memória e ligação entre o callback HTTP e o fluxo OAuth do SDK |
+| `app/bling_mcp.py` | Cliente do MCP do Bling, conexão em segundo plano e mensagens de falha controladas |
+| `app/log_safety.py` | Logs das bibliotecas MCP e HTTP sem mensagens brutas |
 | `app/routers/__init__.py` | Inicialização do subpacote de rotas; pode ficar vazio |
 | `app/routers/bling_auth.py` | Endpoints HTTP relacionados à autorização do Bling |
+| `tests/` | Testes locais com dados fictícios, sem rede |
 | `.env` | Configuração local privada; não deve ser versionado |
 | `.gitignore` | Exclusões do Git, incluindo ambiente virtual e segredos |
 | `requirements.txt` | Dependências para reproduzir o ambiente |
@@ -109,6 +112,12 @@ py -3.12 -m venv .venv
 # Executar a API em desenvolvimento
 .\.venv\Scripts\fastapi.exe dev app/main.py
 
+# Executar a API para autorizar no Bling (sem registrar a query string do callback)
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+
+# Executar os testes
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
 # Consultar a versão instalada do SDK MCP
 .\.venv\Scripts\python.exe -c "from importlib.metadata import version; print(version('mcp'))"
 
@@ -132,7 +141,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 - Ambiente virtual e dependências iniciais preparados.
 - FastAPI com aplicação chamada `app` e título orientado como `Bling AI API`.
-- `GET /health` funcionando, com retorno esperado `{"status":"ok"}`.
+- `GET /health` funcionando, com retorno `{"status":"OK"}`.
 - Acesso à documentação em `/docs` funcionando.
 - Repositório Git iniciado na branch `main` e primeiro commit enviado ao GitHub. A URL do repositório não foi informada nesta documentação.
 - README simplificado, voltado ao objetivo do projeto, tecnologias utilizadas e execução local.
@@ -141,65 +150,50 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Aplicativo privado cadastrado na própria conta Bling da empresa para a etapa anterior de integração REST.
 - Autorização REST utilizada no Postman para consultar `GET /pedidos/vendas` com sucesso.
 - Pacote `mcp` instalado e versão `2.3.0` exibida no terminal.
+- **Marco concluído em dezembro de 2026: autenticação MCP com o Bling real.** Após o login e o consentimento do usuário, `GET /auth/bling/status` retornou `succeeded` e a lista de ferramentas em `tools`. O procedimento está no README.
 
-### Código discutido e revisado na conversa
+### Limites dessa validação
 
-- Classe `InMemoryTokenStorage`, com atributos `tokens` e `client_info` inicialmente iguais a `None`.
-- Métodos assíncronos `get_tokens`, `set_tokens`, `get_client_info` e `set_client_info` implementados corretamente no trecho enviado.
-- Orientação para importar `OAuthToken` e `OAuthClientInformationFull` de `mcp.shared.auth`.
-- Função independente `open_browser(authorization_url: str) -> None`, com orientação para importar `webbrowser` separadamente e chamar `webbrowser.open(authorization_url)`.
-- A abertura do navegador serve ao teste local; o fluxo web deverá ser adaptado ao uso hospedado.
+- Até aqui, a validação real executou apenas `list_tools()`. Nenhuma ferramenta do Bling foi invocada pela aplicação.
+- Os tokens e o registro do cliente ficam em memória. Reiniciar o processo exige nova autorização e novo registro dinâmico.
+- O consentimento inclui escrita (`bling:read bling:write`), porque o SDK adota o escopo exigido pelo servidor. A restrição a consultas é responsabilidade da aplicação.
 
-### Organização e callback: conferir a implementação local
+### Como a autenticação funciona
 
-Foi orientada a criação de `app/routers/bling_auth.py` e dos arquivos `__init__.py` correspondentes. O usuário informou que implementou a organização após a explicação sobre esses arquivos, mas os conteúdos finais e o resultado do teste HTTP não foram revisados na conversa de origem.
-
-O callback planejado é `GET /auth/bling/callback`, recebendo `code`, `state` e `iss` opcional. Na primeira verificação, a rota retorna apenas `{"status":"callback_received"}`.
-
-O teste proposto usa exclusivamente valores fictícios:
-
-```text
-http://127.0.0.1:8000/auth/bling/callback?code=teste&state=teste
-```
-
-Esse retorno confirma o recebimento HTTP. Ele não prova autorização, validação de `state`, emissão de tokens ou conexão MCP.
+- `POST /auth/bling/connect` inicia a conexão em segundo plano; `GET /auth/bling/status` informa `idle`, `running`, `succeeded` ou `failed`; `GET /auth/bling/tools` mostra os contratos das ferramentas lidos na última conexão.
+- `GET /auth/bling/callback` só entrega o retorno, ou a recusa, à tentativa cujo `state` confere. O SDK valida `state` e `iss` em seguida; não desligue essas validações.
+- Há uma tentativa por vez, no mesmo processo. Vários usuários ou processos exigirão isolamento por sessão.
+- Status e logs usam mensagens fixas por etapa. Não registre textos de exceções, corpos de resposta ou URLs de autorização.
+- A abertura do navegador serve ao uso local; o fluxo web deverá ser adaptado ao uso hospedado.
 
 ### Ainda não confirmado
 
-- Ligação entre a rota de callback e o fluxo OAuth do SDK.
-- Autenticação MCP concluída pela própria aplicação Python.
-- Sessão MCP inicializada e listagem de ferramentas realizada pelo projeto.
+- Chamada de uma ferramenta de consulta no Bling real.
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
-- Atualização de `requirements.txt` após a instalação do MCP.
 - Integração com modelo de linguagem, chat, banco, contêiner ou Azure.
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
-## 6. Próximo objetivo: autenticar o MCP pela aplicação
+## 6. Próximo objetivo: consultar pedidos de venda
 
-**A próxima entrega termina quando a aplicação Python concluir a autorização do Bling e listar os nomes das ferramentas disponíveis.** Conectar o Bling ao Codex, ao ChatGPT ou a outro cliente não substitui essa validação na aplicação.
+**A próxima entrega termina quando o usuário consultar uma página de pedidos do Bling real por um endpoint da aplicação e souber como buscar a próxima, se houver.**
 
 Dados de referência:
 
-- Servidor MCP oficial: `https://mcp.bling.com.br/mcp`
-- Transporte documentado: Streamable HTTP sobre HTTPS.
-- Autorização documentada pelo Bling: OAuth 2.1 com PKCE.
-- Callback local proposto: `http://127.0.0.1:8000/auth/bling/callback`.
-- O endereço de retorno efetivamente configurado no fluxo deve corresponder ao endereço que a aplicação recebe.
+- Servidor MCP oficial: `https://mcp.bling.com.br/mcp`, por Streamable HTTP.
+- Autorização: OAuth com PKCE e registro dinâmico de cliente público.
+- Callback local: `http://127.0.0.1:8000/auth/bling/callback`. Deve corresponder ao endereço que a aplicação recebe.
 
-### Sequência para orientar a implementação
+Orientações:
 
-1. **Revisar os arquivos locais.** Confira o registro do router, a classe de armazenamento e a função que abre o navegador. Identifique o que existe antes de propor novas alterações.
-2. **Concluir o recebimento HTTP.** Valide o callback com dados fictícios. Antes do login real, trate também recusa da autorização, parâmetros ausentes e erros retornados pelo provedor.
-3. **Conectar o callback ao SDK.** Implemente a função de espera que entregará ao SDK os dados recebidos como `AuthorizationCodeResult`, conforme a interface da versão instalada. Inclua um limite de tempo para a espera.
-4. **Configurar o provedor OAuth e o cliente MCP.** Use os componentes oficiais do SDK, com o servidor, os metadados do cliente, o armazenamento e os callbacks necessários. Consulte a descoberta do servidor para os dados de autorização; não copie escopos ou credenciais de exemplos genéricos.
-5. **Concluir a autorização real.** O usuário faz login no navegador e autoriza o acesso. Preserve os valores de `state` e de emissor recebidos para a validação do SDK. Os tokens ficam sob controle da aplicação, sem aparecer na resposta HTTP ou no chat.
-6. **Inicializar a sessão e listar ferramentas.** Apresente inicialmente os nomes e os contratos das ferramentas necessários para avaliar o MVP. Ainda não é preciso integrar um modelo de linguagem para esse teste.
+1. Baseie nomes, parâmetros, filtros e paginação no esquema retornado pelo servidor. A documentação pública cita ferramentas, mas não publica seus esquemas.
+2. Permita na aplicação somente a ferramenta de leitura necessária.
+3. Uma consulta não abre o navegador. Se faltar autorização, a resposta indica como reconectar por `POST /auth/bling/connect`.
+4. Documente qual data do pedido o filtro representa.
+5. Deixe detalhes, situações e totais para as entregas seguintes.
 
-Se usar uma fila ou outro mecanismo em memória para ligar o callback ao fluxo OAuth, as duas partes precisam compartilhar o mesmo processo e contexto de execução. Um script em outro terminal não compartilha automaticamente os objetos da aplicação FastAPI. Garanta que o servidor consiga receber o callback enquanto o fluxo aguarda a autorização.
-
-O armazenamento em memória é aceitável para essa validação local. Ele perde tokens e dados do cliente ao encerrar o processo. Antes do uso contínuo, implemente persistência segura de ambos, renovação de acesso e tratamento de revogação. Antes de atender múltiplos usuários ou processos, isole cada tentativa de autorização por sessão; uma variável global única não resolve esse cenário.
+Antes do uso contínuo, implemente persistência segura dos tokens e do registro do cliente, valide a renovação de acesso e trate a revogação.
 
 ## 7. Regras de negócio que ainda precisam ser acordadas
 
@@ -283,7 +277,7 @@ Use esta lista para evitar aulas repetidas, sem presumir que o usuário já domi
 - MCP, API REST, SDK e separação entre ferramentas, IA e regras de negócio.
 - Uso inicial de `APIRouter` e papel dos arquivos `__init__.py`.
 
-Parâmetros de consulta e o callback HTTP foram introduzidos, mas a implementação final ainda precisa ser revista nos arquivos locais.
+O callback, o `asyncio.Future` por tentativa e o transporte simulado dos testes foram implementados pelo assistente a pedido do usuário; explique-os quando surgirem dúvidas.
 
 ## 12. Referências oficiais
 
@@ -300,6 +294,6 @@ Consulte as referências relevantes à tarefa e à versão instalada:
 
 ## 13. Ao assumir a próxima sessão
 
-Leia este arquivo, o README e os arquivos relevantes da aplicação. Comece revisando `app/main.py`, `app/config.py`, `app/mcp_auth.py`, `app/routers/bling_auth.py` e as dependências declaradas, se existirem.
+Leia este arquivo, o README e os arquivos relevantes da aplicação. Comece revisando `app/main.py`, `app/bling_mcp.py`, `app/mcp_auth.py`, os arquivos de `app/routers/`, os testes e as dependências declaradas.
 
-Identifique o que já funciona, o que ainda é uma estrutura inicial e qual é a menor etapa necessária para completar a autenticação MCP. Em seguida, explique essa etapa para o usuário implementar. Preserve o objetivo de aprendizado e não avance para IA, banco ou deploy antes de comprovar a integração básica.
+Identifique o que já funciona, o que ainda é uma estrutura inicial e qual é a menor etapa necessária para completar a consulta de pedidos. Em seguida, explique essa etapa para o usuário implementar, salvo pedido explícito de execução. Preserve o objetivo de aprendizado e não avance para IA, banco ou deploy antes de comprovar as consultas básicas.
