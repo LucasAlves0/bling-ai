@@ -66,9 +66,9 @@ O usuário ainda pode digitar dados de clientes na pergunta, e eles iriam para a
 
 ## Git
 
-A situação das branches, dos PRs e a ordem recomendada de merge estão em [GIT_WORKFLOW.md](GIT_WORKFLOW.md#consolidar-as-branches-empilhadas). A `main` tem só o health check; todo o restante está nos PRs 1 a 5.
+No início da entrega, a `main` tinha só o health check, os PRs 1 a 3 estavam abertos em branches empilhadas e o MVP era trabalho local sem commit. Os PRs 1 a 5 entraram na `main` em 22/12/2026, com *merge commit* e sem perda de histórico. O fluxo daqui em diante está em [GIT_WORKFLOW.md](GIT_WORKFLOW.md).
 
-**Versão de referência:** a branch `chore/project-foundation`, que contém tudo o que existe nas demais. Depois do aceite e dos merges, a `main` recebe a tag `v0.1.0`.
+**Versão de referência:** `main` em `a713558`, aceita pelo usuário em 22/12/2026. A tag `v0.1.0` deve ser criada depois do merge do registro de aceite.
 
 ## Verificações desta entrega
 
@@ -82,15 +82,14 @@ A situação das branches, dos PRs e a ordem recomendada de merge estão em [GIT
 
 - Os comandos do pipeline para a API passaram em Linux (Ubuntu, Python 3.12), em uma cópia sem `.env`. Os da interface passaram em uma cópia limpa no Windows.
 - A suíte da API passou em três ordens aleatórias.
-- O GitHub Actions foi aprovado nos PRs 4 e 5 em 22/12/2026, na [primeira execução do pipeline completo](https://github.com/LucasAlves0/bling-ai/actions/runs/51115187089).
+- O GitHub Actions foi aprovado nos PRs 4 e 5 em 22/12/2026, na [primeira execução do pipeline completo](https://github.com/LucasAlves0/bling-ai/actions/runs/51115187089), e depois na [`main`](https://github.com/LucasAlves0/bling-ai/actions/runs/51123971350).
 
 ## Pendências
 
-- **Integração na `main`:** merge dos PRs 1 a 5, feito pelo usuário.
-- **Aceite da entrega:** registro no [ROADMAP.md](ROADMAP.md).
+- **Versão:** criar a tag `v0.1.0`.
 - **Decisões de negócio:** quais situações formam "em aberto" e como definir "hoje" e "esta semana".
 
 ## Prontidão para as próximas entregas
 
 - **Entrega 2 (Frente de Caixa): pronta para começar.** Exige um aplicativo no Bling para receber eventos, um endereço HTTPS de teste e acesso a dois computadores com caixa. O receptor deve ficar isolado desta aplicação.
-- **Entrega 3 (banco de dados): pronta para começar.** O ambiente é reproduzível e o CI aceita um serviço PostgreSQL. Convém fazer antes o merge dos PRs, para partir da `main`. O Docker Desktop está instalado, mas não estava em execução nesta sessão.
+- **Entrega 3 (banco de dados): pronta para começar.** O ambiente é reproduzível e o CI aceita um serviço PostgreSQL. O Docker Desktop está instalado, mas não estava em execução nesta sessão.

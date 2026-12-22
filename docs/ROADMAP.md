@@ -8,7 +8,7 @@ Atualizado em 22/12/2026. "Adiantado" indica código que já existe, mas ainda n
 
 | Entrega | Estado | O que já existe |
 | --- | --- | --- |
-| 1 | Implementada, com CI aprovado no GitHub; aguarda merge e aceite | Inventário, testes, pipeline e documentação |
+| 1 | **Concluída**, aceita em 22/12/2026 | Inventário, testes, pipeline e documentação |
 | 2 a 4 | Não iniciadas | — |
 | 5 | Adiantada em parte | Interface local de uma página, com estados de carregamento e erro |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
@@ -52,12 +52,12 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
 **Aceite do tópico** — Uma pessoa consegue reproduzir o projeto e verificar as funcionalidades existentes sem usar credenciais reais.
 
-- [ ] **1.1 · Inventário do projeto** — Comparar o checkout local, a main, as branches, os PRs 1–3 e o plano v2. Registrar por recurso o que funciona, o que existe parcialmente e o que falta, incluindo UI e totais.
-- [ ] **1.2 · Versão de referência** — Identificar a base que preserva o trabalho local e documentar a ordem de integração dos PRs, sem sobrescrever alterações, publicar ou fazer merge automaticamente.
-- [ ] **1.3 · Testes de regressão** — Rodar a suíte e cobrir saúde da API, autorização, paginação, detalhes, situações e chat com dados fictícios. Registrar falhas preexistentes.
-- [ ] **1.4 · Integração contínua** — Executar testes em PRs sem depender de Bling ou IA reais. Documentar execução em PowerShell e manter README e AGENTS.md coerentes com a versão verificada.
+- [x] **1.1 · Inventário do projeto** — Comparar o checkout local, a main, as branches, os PRs 1–3 e o plano v2. Registrar por recurso o que funciona, o que existe parcialmente e o que falta, incluindo UI e totais.
+- [x] **1.2 · Versão de referência** — Identificar a base que preserva o trabalho local e documentar a ordem de integração dos PRs, sem sobrescrever alterações, publicar ou fazer merge automaticamente.
+- [x] **1.3 · Testes de regressão** — Rodar a suíte e cobrir saúde da API, autorização, paginação, detalhes, situações e chat com dados fictícios. Registrar falhas preexistentes.
+- [x] **1.4 · Integração contínua** — Executar testes em PRs sem depender de Bling ou IA reais. Documentar execução em PowerShell e manter README e AGENTS.md coerentes com a versão verificada.
 
-**Registro de aceite** — Data ___ · Versão `chore/project-foundation` · Evidência [PROJECT_AUDIT.md](PROJECT_AUDIT.md) · Pendências: merge dos PRs e aceite
+**Registro de aceite** — Data 22/12/2026 · Versão `main` em `a713558` · Evidência [PROJECT_AUDIT.md](PROJECT_AUDIT.md) e [GitHub Actions na `main`](https://github.com/LucasAlves0/bling-ai/actions/runs/51123971350) · Pendências: nenhuma que impeça as próximas entregas; limitações em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md)
 
 ## 2. Prova de viabilidade no Frente de Caixa
 
