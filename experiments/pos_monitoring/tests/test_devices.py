@@ -247,6 +247,18 @@ class PanelTests(PosTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertNotIn("segredo", response.text)
 
+    async def test_strange_callbacks_never_become_an_internal_error(self):
+        for query in (
+            "",
+            "?state=",
+            "?code=c",
+            "?code=c&state=%ED%A0%80",
+            "?code=c&state=%FF",
+            "?state=a&state=b&code=c",
+        ):
+            with self.subTest(query=query):
+                self.assertEqual((await self.panel.get(f"/oauth/callback{query}")).status_code, 400)
+
 
 class RealModeTests(PosTestCase):
     changes = {"mode": "real", "bling_client_id": "cliente", "company_id": ""}
@@ -255,7 +267,7 @@ class RealModeTests(PosTestCase):
         from experiments.pos_monitoring.bling_api import BlingReader
 
         async def simulated_token(reader, form):
-            reader._access_token, reader._refresh_token = "a", "b"
+            return "a", "b"
 
         patcher = patch.object(BlingReader, "_request_token", simulated_token)
         patcher.start()
@@ -274,6 +286,9 @@ class RealModeTests(PosTestCase):
         self.assertEqual(await self.sim.sale().set(X, 1) and self.last().result, "na_fila")
         await self.monitor.idle()
         self.assertEqual(self.last().reason, "sem_oportunidade")  # sem regra autorizada, só observa
+
+    async def test_panel_does_not_link_notices_to_real_orders(self):
+        self.assertEqual((await self.panel.get("/api/simulador/avisos")).status_code, 404)
 
     async def test_preparation_failure_is_reported_by_code(self):
         self.bling.failures = 9

@@ -7,6 +7,7 @@ import asyncio
 import re
 import secrets
 import time
+from contextlib import suppress
 from contextvars import ContextVar
 from typing import Any
 from urllib.parse import urlencode
@@ -76,6 +77,8 @@ class BlingReader:
         self._refresh_token: str | None = None
         self._state: tuple[str, float] | None = None
         self._refreshing = asyncio.Lock()
+        self._attempts = 0
+        self.grant = 0  # número da autorização em vigor; muda quando alguém autoriza de novo
         self.requests = 0
         if settings.mode == "simulated":
             self._access_token = "simulado"  # noqa: S105 (o servidor simulado não confere)
@@ -96,19 +99,35 @@ class BlingReader:
         return f"{AUTHORIZE_URL}?{urlencode(query)}"
 
     async def finish_authorization(self, code: str, state: str) -> bool:
-        """False se o retorno não pertence à autorização iniciada no painel."""
-        expected, self._state = self._state, None
-        if expected is None or time.monotonic() > expected[1]:
+        """False se o retorno não pertence à autorização iniciada no painel.
+
+        Um `state` errado não consome a tentativa: qualquer página aberta no navegador pode
+        chamar este endereço. O certo é consumido antes do primeiro `await`, então dois retornos
+        simultâneos não passam os dois.
+        """
+        if self._state is None:
             return False
-        if not secrets.compare_digest(state.encode(), expected[0].encode()):
+        expected, expires_at = self._state
+        if time.monotonic() > expires_at:
+            self._state = None
             return False
-        await self._request_token({"grant_type": "authorization_code", "code": code})
+        # A query pode trazer caracteres que não existem em UTF-8 válido.
+        if not secrets.compare_digest(state.encode("utf-8", "surrogatepass"), expected.encode()):
+            return False
+        self._state = None
+        self._attempts += 1
+        attempt = self._attempts
+        tokens = await self._request_token({"grant_type": "authorization_code", "code": code})
+        if attempt < self.grant:
+            return False  # uma autorização mais nova terminou antes desta
+        self.grant = attempt
+        self._access_token, self._refresh_token = tokens
         return True
 
     def forget_authorization(self) -> None:
         self._access_token = self._refresh_token = None
 
-    async def _request_token(self, form: dict[str, str]) -> None:
+    async def _request_token(self, form: dict[str, str]) -> tuple[str, str]:
         credentials = (self._settings.bling_client_id, self._settings.bling_client_secret.get_secret_value())
         try:
             response = await self._http.post("/Api/v3/oauth/token", data=form, auth=credentials)
@@ -118,19 +137,22 @@ class BlingReader:
         access, refresh = body.get("access_token"), body.get("refresh_token")
         if not isinstance(access, str) or not isinstance(refresh, str):
             raise ReadFailed("falha_na_autorizacao")
-        self._access_token, self._refresh_token = access, refresh
+        return access, refresh
 
     async def _refresh(self, rejected: str) -> None:
         async with self._refreshing:
             if self._access_token != rejected:
                 return  # outra consulta já renovou
-            refresh, self._access_token = self._refresh_token, None
-            if refresh is None:
+            grant, tokens = self.grant, (None, None)
+            if self._refresh_token is not None:
+                with suppress(ReadFailed):
+                    form = {"grant_type": "refresh_token", "refresh_token": self._refresh_token}
+                    tokens = await self._request_token(form)
+            if self.grant != grant:
+                return  # alguém autorizou de novo enquanto isso; o resultado antigo não vale
+            self._access_token, self._refresh_token = tokens
+            if tokens[0] is None:
                 raise NotAuthorized()
-            try:
-                await self._request_token({"grant_type": "refresh_token", "refresh_token": refresh})
-            except ReadFailed:
-                raise NotAuthorized() from None
 
     # --- consultas -----------------------------------------------------------------
 
@@ -167,7 +189,8 @@ class BlingReader:
                 await self._refresh(token)
                 continue
             if status == 401:
-                self.forget_authorization()
+                if self._access_token == token:  # uma autorização nova não é culpada pelo token antigo
+                    self.forget_authorization()
                 raise NotAuthorized()
             daily = status == 429 and self._is_daily_limit(response)
             if daily or attempt == len(_RETRY_DELAYS) or 400 <= status < 500 and status != 429:

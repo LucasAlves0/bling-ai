@@ -124,6 +124,87 @@ class ReaderTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(self.seen[0].headers["authorization"].startswith("Basic "))
         self.assertNotIn(SECRET, self.seen[0].content.decode())
 
+    async def test_wrong_state_does_not_consume_the_attempt(self):
+        reader = self.reader((200, {"access_token": "novo", "refresh_token": "novo"}))
+        state = self.start(reader)
+        for wrong in ("", "x", state[:-1], state + "x", "é", "\ud800", "x" * 10_000):
+            with self.subTest(wrong=wrong[:5].encode("utf-8", "replace")):
+                self.assertFalse(await reader.finish_authorization("codigo", wrong))
+        self.assertEqual(self.seen, [])
+        self.assertTrue(await reader.finish_authorization("codigo", state))
+
+    async def test_expired_attempt_is_dropped_even_by_a_wrong_state(self):
+        reader = self.reader()
+        state = self.start(reader)
+        reader._state = (state, time.monotonic() - 1)
+        self.assertFalse(await reader.finish_authorization("codigo", "x"))
+        self.assertIsNone(reader._state)
+
+    async def test_callback_of_an_old_attempt_does_not_affect_the_new_one(self):
+        reader = self.reader((200, {"access_token": "novo", "refresh_token": "novo"}))
+        old, new = self.start(reader), self.start(reader)
+        self.assertFalse(await reader.finish_authorization("codigo", old))
+        self.assertTrue(await reader.finish_authorization("codigo", new))
+
+    async def test_simultaneous_callbacks_use_the_state_once(self):
+        reader = self.reader((200, {"access_token": "novo", "refresh_token": "novo"}))
+        state = self.start(reader)
+        results = await asyncio.gather(*(reader.finish_authorization("c", s) for s in ("x", state, state, "y", state)))
+        self.assertEqual((sorted(results), len(self.seen)), ([False] * 4 + [True], 1))
+
+    async def test_slow_exchange_does_not_replace_a_newer_authorization(self):
+        for slow_kind in ("code", "refresh_token"):
+            with self.subTest(slow_kind):
+                release = asyncio.Event()
+
+                async def answer(request: httpx.Request, release=release, slow_kind=slow_kind) -> httpx.Response:
+                    if not request.url.path.endswith("/oauth/token"):
+                        valid = request.headers["authorization"] == "Bearer novo"
+                        return httpx.Response(200 if valid else 401, json=ORDER)
+                    form = parse_qs(request.content.decode())
+                    name = (form.get("code") or form["refresh_token"])[0]
+                    if name == "novo":
+                        return httpx.Response(200, json={"access_token": "novo", "refresh_token": "novo"})
+                    await release.wait()
+                    return httpx.Response(200, json={"access_token": "antigo", "refresh_token": "antigo"})
+
+                reader = self.reader()
+                await reader._http.aclose()
+                reader._http = httpx.AsyncClient(base_url=bling_api.API_URL, transport=httpx.MockTransport(answer))
+                if slow_kind == "code":
+                    old = asyncio.create_task(reader.finish_authorization("antigo", self.start(reader)))
+                else:
+                    old = asyncio.create_task(reader.order(1))  # 401: começa a renovar
+                await asyncio.sleep(0.02)
+                self.assertTrue(await reader.finish_authorization("novo", self.start(reader)))
+                release.set()
+                result = await old
+                self.assertEqual((reader._access_token, reader._refresh_token), ("novo", "novo"))
+                if slow_kind == "code":
+                    self.assertFalse(result)
+
+    async def test_read_during_a_renewal_waits_for_it(self):
+        release = asyncio.Event()
+
+        async def answer(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/oauth/token"):
+                await release.wait()
+                return httpx.Response(200, json={"access_token": "acesso-2", "refresh_token": "renovacao-2"})
+            return httpx.Response(200 if request.headers["authorization"].endswith("acesso-2") else 401, json=ORDER)
+
+        reader = self.reader()
+        await reader._http.aclose()
+        reader._http = httpx.AsyncClient(base_url=bling_api.API_URL, transport=httpx.MockTransport(answer))
+        first = asyncio.create_task(reader.order(1))
+        await asyncio.sleep(0.02)
+        second = asyncio.create_task(reader.order(1))
+        await asyncio.sleep(0.02)
+        release.set()
+        self.assertEqual([order.order_id for order in await asyncio.gather(first, second)], [1, 1])
+
+    def start(self, reader: BlingReader) -> str:
+        return parse_qs(urlsplit(reader.authorization_url()).query)["state"][0]
+
     async def test_authorization_failures(self):
         for answer in (400, (200, b"x"), (200, {"access_token": 1}), httpx.ConnectError("x")):
             reader = self.reader(answer)
