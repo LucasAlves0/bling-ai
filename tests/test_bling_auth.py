@@ -36,7 +36,7 @@ class FlowTestCase(unittest.IsolatedAsyncioTestCase):
         patcher = patch("app.mcp_auth.open_browser", self.browser)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000")
 
     async def asyncTearDown(self) -> None:
         await self.http.aclose()

@@ -73,10 +73,14 @@ _provider: OAuthClientProvider | None = None
 
 
 async def _on_authorization_needed(authorization_url: str) -> None:
+    global _provider
     mode = _mode.get()
     if not mode.interactive:
         mode.required = True
-        _storage.tokens = None  # o Bling não aceita mais este acesso
+        # O Bling não aceita mais este acesso. O provedor guarda uma cópia dos tokens; mantê-lo
+        # faria a reconexão usar essa cópia e deixar o armazenamento vazio.
+        _storage.tokens = None
+        _provider = None
         raise AuthorizationRequired()
     await redirect_to_authorization(authorization_url)
 

@@ -1,8 +1,10 @@
-"""Logs das bibliotecas de MCP, HTTP e OpenAI sem mensagens brutas.
+"""Logs sem segredos: bibliotecas de MCP, HTTP e OpenAI, e log de acesso do Uvicorn.
 
 O SDK MCP pode registrar exceções com o texto original (por exemplo, o corpo de uma
 resposta de token ou o state divergente). Aqui os registros dessas bibliotecas passam
 por um handler próprio que escreve só o nível, o logger e o tipo da exceção.
+
+O log de acesso perde a query string, que no callback do OAuth traz code e state.
 """
 
 import logging
@@ -37,3 +39,20 @@ def install_sdk_log_redaction(stream: TextIO | None = None) -> logging.Handler:
         lib_logger.setLevel(logging.WARNING)
         lib_logger.propagate = False
     return handler
+
+
+class _QueryStringFilter(logging.Filter):
+    """Corta a query string do caminho, terceiro argumento dos registros de acesso do Uvicorn."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple) and len(record.args) == 5:
+            client, method, path, *rest = record.args
+            record.args = (client, method, str(path).split("?", 1)[0], *rest)
+            return True
+        return False  # formato desconhecido: melhor não registrar do que expor a query string
+
+
+def install_access_log_redaction() -> None:
+    access_logger = logging.getLogger("uvicorn.access")
+    if not any(isinstance(item, _QueryStringFilter) for item in access_logger.filters):
+        access_logger.addFilter(_QueryStringFilter())

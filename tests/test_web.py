@@ -11,7 +11,7 @@ from app.web import STATIC_DIR
 
 class WebInterfaceTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000")
         self.addAsyncCleanup(self.http.aclose)
 
     async def test_page_and_its_files_are_served(self):

@@ -148,7 +148,7 @@ class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(install_sdk_log_redaction)  # volta a escrever no stderr
         handler.setLevel(logging.DEBUG)
 
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000")
         self.addAsyncCleanup(self.http.aclose)
 
     def use(self, fake: FakeBling) -> FakeBling:
