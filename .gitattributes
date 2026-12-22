@@ -1,0 +1,2 @@
+# Fim de linha LF em qualquer sistema: o formatador e o CI veem os mesmos bytes que o Windows.
+* text=auto eol=lf

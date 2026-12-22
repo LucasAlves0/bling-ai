@@ -73,8 +73,7 @@ SALES_TOTAL_TOOL: dict[str, Any] = {
         "Calcula a quantidade e o valor total das vendas em um intervalo de datas. "
         "Use para perguntas como quanto vendemos ou quantas vendas houve. "
         "Considera só pedidos atendidos, com todas as lojas somadas. Não a use se o usuário pedir o total "
-        "de outra situação, de uma loja, de um cliente ou de um produto, nem valor faturado ou recebido. "
-        + _DATE_RULES
+        "de outra situação, de uma loja, de um cliente ou de um produto, nem valor faturado ou recebido. " + _DATE_RULES
     ),
     "strict": True,
     "parameters": {

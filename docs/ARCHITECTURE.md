@@ -1,0 +1,107 @@
+# Arquitetura
+
+Como o Bling AI funciona hoje e por que foi feito assim. O que ainda é plano está em [Arquitetura planejada](#arquitetura-planejada); as limitações, em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+
+## Visão geral
+
+Um único processo Python (FastAPI) serve a página, a API e as integrações. Não há banco de dados: a autorização do Bling fica em memória.
+
+```mermaid
+flowchart LR
+    N[Navegador<br>app/static] -->|mesma origem| R[Rotas<br>app/routers]
+    P[PowerShell] --> R
+    R --> V[Pedidos e totais<br>sales_orders · sales_totals]
+    R --> C[Interpretação da pergunta<br>chat_model]
+    V --> M[Cliente MCP<br>bling_mcp + READ_TOOLS]
+    C -->|mensagem e esquema das ferramentas| O[(OpenAI)]
+    M -->|OAuth, só leitura| B[(MCP oficial do Bling)]
+```
+
+## Componentes
+
+| Caminho | Responsabilidade |
+| --- | --- |
+| `app/main.py` | Cria o FastAPI, instala as proteções e registra os routers |
+| `app/config.py` | Configurações lidas do `.env` |
+| `app/http_security.py` | Recusa Host externo e ações vindas de outro site |
+| `app/log_safety.py` | Logs das bibliotecas sem mensagens brutas; log de acesso sem query string |
+| `app/mcp_auth.py` | Tokens em memória e ligação entre o callback HTTP e o OAuth do SDK |
+| `app/bling_mcp.py` | Sessão MCP, lista de ferramentas permitidas e mensagens de falha fixas |
+| `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP |
+| `app/sales_orders.py` | Listagem, detalhe e situações: parâmetros e seleção de campos |
+| `app/sales_totals.py` | Critérios e soma do total, com `Decimal` |
+| `app/chat_model.py` | Esquema das ferramentas oferecidas ao modelo e chamada à OpenAI |
+| `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP |
+| `app/web.py` | Serve a página e define seus cabeçalhos de segurança |
+| `app/static/session.js` | Estado e chamadas da interface, sem acesso à página |
+| `app/static/app.js` | Desenha o estado; textos do Bling entram como texto, nunca como HTML |
+
+## Fluxo de uma pergunta
+
+```mermaid
+sequenceDiagram
+    actor U as Usuário
+    participant A as Aplicação
+    participant O as OpenAI
+    participant B as Bling (MCP)
+    U->>A: "Qual o total entre 1 e 7 de dezembro de 2026?"
+    A->>O: mensagem + esquema de duas ferramentas
+    O-->>A: ferramenta e argumentos propostos
+    A->>A: valida ferramenta, datas, ano e limites
+    loop até a última página
+        A->>B: listSalesOrders
+        B-->>A: pedidos
+    end
+    A->>A: soma com Decimal e escreve a resposta
+    A-->>U: texto, período, critérios e números
+```
+
+Os pedidos nunca são enviados ao modelo. Um argumento inválido, ou um ano que não aparece na mensagem, vira um pedido de esclarecimento e não chega ao Bling.
+
+## Autorização do Bling
+
+1. `POST /auth/bling/connect` inicia a conexão em segundo plano. Só essa ação pode abrir o navegador.
+2. O SDK descobre o servidor, registra o cliente e gera `state` e PKCE.
+3. `GET /auth/bling/callback` entrega o retorno apenas à tentativa cujo `state` confere; o SDK valida `state` e `iss` outra vez.
+4. `GET /auth/bling/status` informa `idle`, `running`, `succeeded` ou `failed`, com etapa e mensagem fixa.
+
+Um token expirado é renovado pelo SDK. Se o Bling recusar o acesso durante uma consulta, a aplicação descarta a autorização e responde 409, pedindo reconexão.
+
+## Falhas
+
+| Situação | Resposta da API |
+| --- | --- |
+| Sem autorização, ou autorização em andamento | 409 |
+| Host ou origem de outro site | 400 ou 403 |
+| Parâmetro inválido | 422 |
+| Pedido inexistente | 404 |
+| Bling com erro, fora do ar ou com resposta inesperada | 502 |
+| Tempo esgotado no Bling ou no modelo | 504 |
+| Modelo sem configuração, sem saldo ou com limite de uso | 503 |
+| Total interrompido depois da primeira página | 200 com `completo: false` |
+
+As mensagens são escritas pela aplicação. Textos do Bling e da OpenAI não voltam na resposta nem vão para o log.
+
+## Decisões
+
+| Decisão | Motivo | Alternativa e custo |
+| --- | --- | --- |
+| Monólito modular | Uma pessoa mantém o projeto; um processo é simples de executar e depurar | Microsserviços trariam rede, deploy e observabilidade sem necessidade atual |
+| MCP oficial do Bling | Autorização e ferramentas prontas, sem cadastrar aplicativo | A API REST fica como complemento se o MCP não atender um requisito |
+| Ferramentas permitidas em código (`READ_TOOLS`) | O consentimento inclui escrita; só a aplicação consegue garantir a leitura | Pedir "só leitura" no prompt não é um controle |
+| O modelo propõe, a aplicação valida e calcula | Resultado verificável, menos tokens e nenhum dado de pedido no provedor | Devolver os pedidos ao modelo daria respostas mais livres, com custo e risco de erro |
+| `Decimal` e todas as páginas | Dinheiro não tolera erro binário nem soma parcial apresentada como total | — |
+| Interface sem framework | Duas telas; nenhum build e nenhuma dependência em execução | Reavaliar na entrega 5 |
+| Host e origem conferidos | Sem login, outro site aberto no navegador poderia ler ou acionar a API local | Não substitui a autenticação da entrega 4 |
+
+## Arquitetura planejada
+
+Nada desta seção existe hoje. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
+
+- **Entrega 3:** PostgreSQL, migrações e tarefas em segundo plano persistentes.
+- **Entrega 4:** login, perfis e unidades, com permissões aplicadas no servidor.
+- **Entrega 6:** autorização por empresa, protegida e persistente, no lugar das variáveis globais.
+- **Entregas 10 e 11:** histórico, memória e um contrato comum para vários provedores de IA.
+- **Entrega 16:** empacotamento, ambientes separados e hospedagem. A Azure é o destino pretendido.
+
+A estrutura atual favorece essa evolução em três pontos: regras de negócio separadas do HTTP e do modelo, `InMemoryTokenStorage` com a interface que o SDK exige (basta outra implementação) e transporte HTTP substituível nos testes.

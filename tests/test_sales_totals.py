@@ -7,12 +7,12 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import httpx2
+from test_chat import ChatTestCase, function_call
+from test_sales_orders import CUSTOMER, PERIOD, PROVIDER_TEXT, module, order, text_result, transition
 
 from app import chat_model
 from app.routers import sales_orders as router
 from app.sales_totals import IncludedStatusNotFound, InvalidOrder, TotalAccumulator, included_status_ids
-from test_chat import ChatTestCase, function_call
-from test_sales_orders import CUSTOMER, PERIOD, PROVIDER_TEXT, module, order, text_result, transition
 
 # IDs fictícios: o cálculo precisa achar a situação pelo nome no catálogo.
 DONE, OPEN, CANCELED, RETURNED = 71, 72, 73, 74
@@ -177,19 +177,21 @@ class TotalAccumulatorTests(unittest.TestCase):
     def test_decimal_sum_and_period_limits(self):
         totals = self.accumulator()
         totals.add_page([sale(n, 0.1) for n in range(10)])
-        totals.add_page([sale(20, 1, data="2026-12-07"), sale(21, 1, data="2026-11-30"), sale(22, 1, data="2026-12-08")])
+        days = {20: "2026-12-07", 21: "2026-11-30", 22: "2026-12-08"}
+        totals.add_page([sale(n, 1, data=day) for n, day in days.items()])
         self.assertEqual((totals.count, totals.amount), (11, Decimal("2.00")))
 
     def test_invalid_page_is_not_partially_counted(self):
         totals = self.accumulator()
-        for broken in ({"total": "10"}, {"total": True}, {"total": float("nan")}, {"data": "0000-00-00"},
-                       {"situacao": None}, {"id": None}):
+        for broken in ({"total": "10"}, {"total": True}, {"total": float("nan")}, {"total": 1e30},
+                       {"data": "0000-00-00"}, {"situacao": None}, {"id": None}):
             with self.subTest(broken=json.dumps(broken)), self.assertRaises(InvalidOrder):
                 totals.add_page([sale(1), {**sale(2), **broken}])
         self.assertEqual((totals.count, totals.amount, totals.orders_read), (0, Decimal("0.00"), 0))
 
     def test_status_is_found_by_exact_name(self):
-        self.assertEqual(included_status_ids([{"id": 5, "nome": "ATENDIDO "}, {"id": 6, "nome": "Atendido parcial"}]), {5})
+        statuses = [{"id": 5, "nome": "ATENDIDO "}, {"id": 6, "nome": "Atendido parcial"}]
+        self.assertEqual(included_status_ids(statuses), {5})
         with self.assertRaises(IncludedStatusNotFound):
             included_status_ids([{"id": 6, "nome": "Atendido parcial"}])
 

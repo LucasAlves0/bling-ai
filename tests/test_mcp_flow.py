@@ -17,11 +17,14 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import httpx2
+from isolation import block_external_access
 
 from app import bling_mcp, mcp_auth
 from app.log_safety import install_sdk_log_redaction
 from app.main import app
 from app.mcp_auth import InMemoryTokenStorage
+
+block_external_access()
 
 ISSUER = "https://mcp.bling.com.br"
 CODE = "codigo-ficticio"
@@ -148,7 +151,7 @@ class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(install_sdk_log_redaction)  # volta a escrever no stderr
         handler.setLevel(logging.DEBUG)
 
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000")
         self.addAsyncCleanup(self.http.aclose)
 
     def use(self, fake: FakeBling) -> FakeBling:

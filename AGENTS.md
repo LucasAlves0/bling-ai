@@ -3,6 +3,15 @@
 Contexto e instruções para assistentes que trabalham neste repositório.
 Estado de referência: 22 de dezembro de 2026. Os arquivos locais e as decisões mais recentes do usuário devem ser consultados para confirmar o progresso.
 
+| Para saber | Consulte |
+| --- | --- |
+| O que fazer a seguir e em que ordem | [docs/ROADMAP.md](docs/ROADMAP.md) |
+| Como o sistema funciona e por quê | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| O que está pronto e com qual evidência | [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md) |
+| O que precisa melhorar | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) |
+| Como testar | [docs/TESTING.md](docs/TESTING.md) |
+| Branches, commits e PRs | [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md) |
+
 ## 1. Como colaborar com o usuário
 
 **Este é um projeto de aprendizado. O usuário implementa; o assistente orienta.**
@@ -11,6 +20,7 @@ Estado de referência: 22 de dezembro de 2026. Os arquivos locais e as decisões
 - Para programação, correção de bugs, instalações, Git, banco de dados, nuvem e outras tarefas práticas, ensine o usuário a executar. Por padrão, não edite arquivos nem execute mudanças por ele.
 - Pode ler arquivos e fazer inspeções sem alteração para entender o projeto e revisar o código. Se tiver acesso ao repositório, consulte os arquivos antes de pedir que o usuário copie seus conteúdos no chat.
 - Um pedido como “me ajude a implementar” deve ser atendido com orientação. Mude esse modo de colaboração somente diante de um pedido explícito para executar uma ação específica.
+- Um pedido para executar uma entrega ou um tópico do roadmap é um pedido explícito de execução. Implemente, teste e documente dentro do escopo, e explique as principais decisões: por que a solução foi escolhida, que problema resolve, quais alternativas havia e como afeta a evolução do projeto. Não é preciso explicar linha por linha.
 - Pedidos explícitos para redigir documentação, como README ou este arquivo, autorizam produzir o documento solicitado.
 - Explique o propósito de cada etapa antes de apresentar os requisitos ou comandos. Trabalhe com incrementos que o usuário consiga implementar e revisar.
 - Para conceitos novos, forneça um exemplo pequeno ou uma assinatura e deixe uma parte significativa para o usuário implementar. Evite entregar arquivos completos como solução automática de um exercício.
@@ -25,6 +35,8 @@ Estado de referência: 22 de dezembro de 2026. Os arquivos locais e as decisões
 Bling AI é um assistente de IA para consultar informações do ERP Bling em linguagem natural. O primeiro uso real será na empresa da mãe do usuário, com testes feitos pelo próprio usuário e pelos funcionários.
 
 O projeto também serve como aprendizado e portfólio para atuação em Conversational AI e Applied AI Engineering. Há interesse em divulgar o código para estudo e obter feedback de outras pessoas. Disponibilizar o código não autoriza publicar dados ou credenciais da empresa.
+
+**Visão do produto:** evoluir para um assistente empresarial da loja, do segmento de peças de eletrodomésticos: consultas de vendas, produtos e estoque, sugestões de venda no balcão, histórico de conversas e base de conhecimento. São 17 entregas, uma de cada vez. Use o roadmap para não bloquear a evolução, sem antecipar funcionalidades.
 
 ### MVP definido
 
@@ -41,7 +53,8 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 
 ## 3. Decisões de arquitetura
 
-- Python e FastAPI são a base do backend.
+- Python e FastAPI são a base do backend, em um monólito modular. Não introduza microsserviços.
+- O modelo propõe; a aplicação decide. O modelo nunca escolhe sozinho quais operações são permitidas.
 - A integração principal escolhida é o **servidor MCP oficial do Bling**. Nossa aplicação será cliente desse servidor.
 - Usaremos o SDK oficial do protocolo MCP para Python, pacote `mcp`. Ele é diferente de um SDK específico para a API REST do Bling.
 - A autorização e a listagem de ferramentas pelo MCP foram validadas com o Bling real. A listagem de pedidos por período, o detalhe e as situações também. Se surgir uma limitação concreta de filtros, operações, paginação ou comportamento, avalie complementar com REST.
@@ -68,7 +81,8 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 | Azure | Destino de hospedagem escolhido; deploy ainda não realizado |
 | Docker | Previsto no planejamento; configuração ainda não confirmada |
 | Interface de chat | HTML, CSS e JavaScript sem framework, servidos pelo FastAPI em `/`; testada com dados simulados |
-| GitHub Actions | Testes da API e da interface em pull requests, sem credenciais |
+| Ruff, Coverage.py, Biome e jsdom | Só desenvolvimento e CI, em `requirements-dev.txt` e `package.json`; a aplicação não usa npm em execução |
+| GitHub Actions | Lint, testes, cobertura e vulnerabilidades, sem credenciais; primeira execução aprovada em 22/12/2026 |
 
 Use as versões efetivamente instaladas como referência. Não misture exemplos de versões diferentes do SDK MCP nem recomende uma atualização apenas porque um exemplo consultado usa outra interface. Confira a documentação e, quando necessário, as assinaturas disponíveis localmente.
 
@@ -76,35 +90,17 @@ Use as versões efetivamente instaladas como referência. Não misture exemplos 
 
 O usuário desenvolve no Windows, utilizando VS Code e PowerShell. O repositório se chama `bling-ai`. Os comandos devem partir da raiz do repositório e utilizar o ambiente virtual `.venv`.
 
-Organização acordada, a confirmar nos arquivos locais:
+O papel de cada arquivo de `app/` está em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md#componentes). Fora dele:
 
 | Caminho | Responsabilidade |
 | --- | --- |
-| `app/__init__.py` | Inicialização do pacote Python da aplicação; pode ficar vazio |
-| `app/main.py` | Criar o FastAPI, configurar a aplicação e registrar os routers; contém o health check inicial |
-| `app/config.py` | Configurações carregadas e validadas pelo Pydantic Settings |
-| `app/mcp_auth.py` | Armazenamento em memória e ligação entre o callback HTTP e o fluxo OAuth do SDK |
-| `app/bling_mcp.py` | Cliente do MCP do Bling, conexão em segundo plano e mensagens de falha controladas |
-| `app/sales_orders.py` | Listagem, detalhe e situações de pedidos de venda: parâmetros e seleção de campos |
-| `app/chat_model.py` | Esquema da ferramenta oferecida ao modelo, chamada à OpenAI e mensagens de falha controladas |
-| `app/sales_totals.py` | Critérios e soma do total por período, com `Decimal` |
-| `app/web.py` | Serve a interface e define os cabeçalhos de segurança da página |
-| `app/static/session.js` | Estado e chamadas da interface, sem acesso à página; testado com `node --test` |
-| `app/static/app.js` | Desenha o estado na página; textos do Bling entram como texto, nunca como HTML |
-| `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP e seus erros |
-| `app/routers/sales_orders.py` | Endpoints `GET /pedidos/vendas`, `/pedidos/vendas/situacoes`, `/pedidos/vendas/total` e `/pedidos/vendas/{id}`: validação, paginação e erros HTTP |
-| `app/routers/chat.py` | Endpoint `POST /chat`: valida os argumentos propostos, consulta os pedidos e escreve a resposta |
-| `app/log_safety.py` | Logs das bibliotecas MCP, HTTP e OpenAI sem mensagens brutas |
-| `app/routers/__init__.py` | Inicialização do subpacote de rotas; pode ficar vazio |
-| `app/routers/bling_auth.py` | Endpoints HTTP relacionados à autorização do Bling |
 | `tests/` | Testes locais com dados fictícios, sem rede; os da interface ficam em `tests/ui/` |
-| `.github/workflows/tests.yml` | Execução dos testes em pull requests |
-| `.env` | Configuração local privada; não deve ser versionado |
+| `requirements.txt` | Dependências de execução, com versões fixas |
+| `requirements-dev.txt`, `pyproject.toml` | Ferramentas de desenvolvimento da API e suas regras |
+| `package.json`, `biome.json` | Ferramentas de teste da interface |
+| `.github/workflows/tests.yml` | Verificações automáticas |
+| `.env` | Configuração local privada; não deve ser aberta nem versionada |
 | `.env.example` | Modelo das variáveis do chat, sem valores secretos |
-| `.gitignore` | Exclusões do Git, incluindo ambiente virtual e segredos |
-| `requirements.txt` | Dependências para reproduzir o ambiente |
-| `README.md` | Apresentação curta e instruções de execução local |
-| `AGENTS.md` | Regras de colaboração, contexto, decisões e próximos marcos |
 
 Use `APIRouter` para agrupar as rotas de autorização e `app.include_router(...)` para registrá-las em `main.py`. Não crie outra instância de `FastAPI` dentro do arquivo de rotas. Mantenha o caminho final do callback consistente; evite duplicar um prefixo no router e no decorador.
 
@@ -119,28 +115,28 @@ Use somente quando forem relevantes à etapa e oriente o usuário a executá-los
 py -3.12 -m venv .venv
 
 # Instalar as dependências declaradas
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 
 # Executar a API em desenvolvimento
 .\.venv\Scripts\fastapi.exe dev app/main.py
 
-# Executar a API para autorizar no Bling (sem registrar a query string do callback)
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+# Executar a API sem recarregar, para autorizar no Bling (cada recarga perde a autorização)
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 # Executar os testes
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 
-# Executar os testes da interface (Node.js 24 ou mais recente)
-node --test "tests/ui/*.test.mjs"
+# Executar os testes da interface (Node.js 24.15 ou mais recente)
+npm test
 
 # Consultar a versão instalada do SDK MCP
 .\.venv\Scripts\python.exe -c "from importlib.metadata import version; print(version('mcp'))"
 
-# Atualizar a lista de dependências após uma mudança validada no ambiente
-.\.venv\Scripts\python.exe -m pip freeze | Set-Content -Encoding utf8 requirements.txt
+# Ver o que mudou no ambiente; copie para requirements.txt só o que a aplicação usa
+.\.venv\Scripts\python.exe -m pip freeze -r requirements-dev.txt
 ```
 
-Não é necessário ativar o ambiente virtual para executar esses comandos. Não sugira alterar a política de execução do PowerShell apenas para usar a `.venv`.
+As demais verificações estão em [docs/TESTING.md](docs/TESTING.md). Não é necessário ativar o ambiente virtual para executar esses comandos. Não sugira alterar a política de execução do PowerShell apenas para usar a `.venv`.
 
 Endereços locais já utilizados:
 
@@ -171,6 +167,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Marco concluído em 22 de dezembro de 2026: primeira consulta de vendas.** O usuário consultou duas páginas consecutivas de pedidos do Bling real por `GET /pedidos/vendas`, com `proxima_pagina` indicando a continuação.
 - **Marco concluído em 22 de dezembro de 2026: detalhe e situações.** O usuário abriu um pedido real a partir do `id` da listagem e identificou o nome da situação pelo catálogo da própria conta.
 - **Marco concluído em 22 de dezembro de 2026: primeira pergunta pelo chat.** O usuário perguntou pelos pedidos de um período em `POST /chat`, e a página devolvida foi idêntica à de `GET /pedidos/vendas` com os mesmos parâmetros. Foi uma pergunta; a avaliação com um conjunto variado ainda não foi feita.
+- **Marco concluído em 22 de dezembro de 2026: MVP no navegador.** O usuário seguiu o roteiro do README com o Bling e o modelo reais (conexão, listagem, detalhe, total na página e no chat, comparação com o Bling) e informou que estava tudo certo. Foi um período; não há registro dos números comparados.
 
 ### Limites dessas validações
 
@@ -183,6 +180,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - `POST /auth/bling/connect` inicia a conexão em segundo plano; `GET /auth/bling/status` informa `idle`, `running`, `succeeded` ou `failed`; `GET /auth/bling/tools` mostra os contratos das ferramentas lidos na última conexão.
 - `GET /auth/bling/callback` só entrega o retorno, ou a recusa, à tentativa cujo `state` confere. O SDK valida `state` e `iss` em seguida; não desligue essas validações.
 - Há uma tentativa por vez, no mesmo processo. Vários usuários ou processos exigirão isolamento por sessão.
+- Ao descartar uma autorização recusada, descarte também o provedor do SDK: ele guarda uma cópia dos tokens.
 - Status e logs usam mensagens fixas por etapa. Não registre textos de exceções, corpos de resposta ou URLs de autorização.
 - A abertura do navegador serve ao uso local; o fluxo web deverá ser adaptado ao uso hospedado.
 
@@ -197,14 +195,19 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
-- Interface e totais por período com o Bling e o modelo reais. Estão implementados e testados com dados simulados.
+- Totais em períodos longos e respostas do modelo a perguntas variadas.
 - Banco, contêiner ou Azure.
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
-## 6. Próximo objetivo: validar o MVP no navegador
+## 6. Próximo objetivo: consolidar a base
 
-A listagem, o detalhe, as situações, os totais e a interface estão implementados. **Falta o usuário validar a interface e os totais com dados reais**, comparando um total com o do próprio Bling. Depois, avaliar um conjunto variado de perguntas e seguir com a persistência dos tokens.
+A entrega 1 (base validada e testes automáticos) está implementada, publicada e aprovada no GitHub Actions. Faltam, nesta ordem:
+
+1. merge dos PRs 1 a 5 na `main`, na ordem de [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md#consolidar-as-branches-empilhadas);
+2. aceite do usuário, com o registro no roadmap e a tag `v0.1.0`.
+
+Depois, seguem as entregas 2 e 3, que podem andar em paralelo.
 
 Dados de referência:
 
@@ -259,19 +262,9 @@ A IA interpreta a pergunta, mas os critérios dos indicadores devem ser consiste
 
 Registre essas decisões quando forem tomadas e use os mesmos critérios em todas as ferramentas e respostas. Não proponha fine-tuning para resolver uma definição de negócio pendente.
 
-## 8. Evolução depois da autenticação
+## 8. Evolução e critérios de qualidade
 
-Avance por entregas verificáveis, sem implementar todas de uma vez:
-
-1. Validar as ferramentas de consulta: pedidos, detalhes e situações; conferir filtros, paginação e permissões reais.
-2. Concluir persistência e renovação do acesso para uso contínuo.
-3. Implementar os critérios de negócio e os cálculos de totais por período.
-4. Montar um conjunto de perguntas e resultados esperados para avaliar o MVP.
-5. Integrar o modelo de linguagem com ferramentas de consulta restritas e resultados validados.
-6. Criar a interface de chat e o controle de acesso dos usuários da aplicação.
-7. Preparar logs sem segredos, tratamento de falhas e observabilidade proporcional ao piloto.
-8. Preparar empacotamento, PostgreSQL quando houver necessidade de persistência e deploy na Azure.
-9. Executar um piloto com os funcionários, analisar erros e feedback e documentar as limitações do portfólio.
+A sequência de trabalho é a do [docs/ROADMAP.md](docs/ROADMAP.md). Execute só a entrega ou o tópico pedido.
 
 ### Critérios de qualidade das respostas
 
@@ -291,7 +284,17 @@ Avance por entregas verificáveis, sem implementar todas de uma vez:
 - Para inspecionar configuração, prefira nomes das variáveis, código de carregamento e mensagens de erro sem valores secretos.
 - Não reutilize automaticamente no projeto tokens de outro cliente, do Codex ou dos testes REST. A conexão MCP deve seguir sua própria autorização.
 - Exemplos e dados de avaliação públicos devem ser sintéticos ou anonimizados. Evite identificadores e dados reais de clientes e pedidos quando não forem necessários.
-- O controle de acesso à nossa aplicação será implementado separadamente da autorização que permite consultar o Bling.
+- O controle de acesso à nossa aplicação será implementado separadamente da autorização que permite consultar o Bling. Até lá, a aplicação só pode escutar em `127.0.0.1`.
+- Uma ferramenta nova do Bling só entra em `READ_TOOLS` se for de leitura e necessária. Uma rota nova precisa ser incluída em `PUBLIC_API`, em `tests/test_app.py`.
+- Peça e devolva só os campos necessários. Descarte dados pessoais antes de a resposta sair da camada de vendas.
+
+### Tokens e custos
+
+- Resolva em código o que for determinístico: datas, filtros, somas e textos padronizados.
+- Envie ao modelo só o necessário para interpretar a pergunta. Não envie pedidos, catálogos nem históricos inteiros.
+- Reaproveite o resultado já consultado. A paginação e o total na página não passam de novo pelo modelo.
+- Toda chamada paga nova precisa de limite de uso e registro de consumo. Isso ainda falta no chat atual (DT-04).
+- Testes e CI nunca fazem chamadas pagas.
 
 ## 10. Verificação, Git e documentação
 
@@ -299,17 +302,26 @@ Avance por entregas verificáveis, sem implementar todas de uma vez:
 - Ao autenticar o MCP, faça uma verificação real de ponta a ponta. Um teste com callback fictício ou um import bem-sucedido não substitui essa evidência.
 - Nas funcionalidades do MVP, priorize testes dos critérios de negócio, totais, paginação, permissões e falhas relevantes.
 - Diferencie claramente “código revisado”, “implementado”, “executado” e “validado”. Não declare sucesso com base apenas em uma orientação dada no chat.
-- Oriente commits pequenos que representem entregas compreensíveis. Não faça commit ou push automaticamente neste modo de aprendizado.
-- Confira o diff e os arquivos incluídos antes de orientar um commit; nunca inclua `.env` ou credenciais.
-- Ao adicionar uma dependência e validar seu uso, oriente a atualização de `requirements.txt` antes de fechar a entrega.
+- Estilo: Ruff e Biome definem o formato. Nomes no código em inglês; textos ao usuário, comentários e documentação em português. Comentários explicam motivos, não repetem o código.
+- Toda correção de defeito vem com um teste que falhava antes dela.
+- Uma dependência nova precisa de justificativa. Dependência de execução vai para `requirements.txt`; ferramenta, para `requirements-dev.txt` ou `package.json`.
+- Branches, commits e PRs seguem [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md). Não faça commit, push, PR ou merge sem autorização do usuário.
+- Confira o diff e os arquivos incluídos antes de propor um commit; nunca inclua `.env` ou credenciais.
 
-### Preferência específica para o README
+### Quando uma entrega está concluída
 
-O usuário escolheu manter o README curto: objetivo, tecnologias atuais, requisitos e execução local.
+1. O comportamento pedido funciona, e as funcionalidades anteriores continuam funcionando.
+2. Lint, formatação, testes e cobertura passam localmente e no GitHub Actions.
+3. Falhas, permissões e privacidade foram testadas, não só o caminho feliz.
+4. README, documentação técnica e roadmap refletem o resultado, e as limitações estão em `TECHNICAL_DEBT.md`.
+5. Está claro o que foi simulado, o que foi validado com dados reais e o que falta.
+6. O usuário deu o aceite.
 
-Avise quando uma mudança tornar essas informações incorretas ou insuficientes, especialmente se alterar dependências, variáveis obrigatórias, comandos, pré-requisitos ou configuração necessária para iniciar o projeto. Faça isso ao fechar uma entrega relevante.
+### Documentação
 
-Não proponha uma alteração de README a cada função ou organização interna. Não transforme o README em diário de desenvolvimento nem liste como prontas tecnologias apenas planejadas.
+O README apresenta o projeto e ensina a instalar, configurar, usar e testar. Em 22 de dezembro de 2026 o usuário ampliou seu conteúdo, mas ele deve continuar direto: detalhes técnicos vão para `docs/`, com referência em vez de cópia.
+
+Atualize o README quando uma mudança alterar dependências, variáveis, comandos, pré-requisitos ou o que o usuário consegue fazer. Não o transforme em diário de desenvolvimento nem liste como pronto o que é só plano.
 
 Mantenha este `AGENTS.md` útil para continuidade: revise o estado e os próximos marcos quando houver uma conclusão relevante ou mudança de decisão. Não acumule transcrições, erros já resolvidos ou um histórico de cada edição. No modo de orientação, indique ao usuário o trecho a atualizar.
 
@@ -346,6 +358,10 @@ Consulte as referências relevantes à tarefa e à versão instalada:
 
 ## 13. Ao assumir a próxima sessão
 
-Leia este arquivo, o README e os arquivos relevantes da aplicação. Comece revisando `app/main.py`, `app/bling_mcp.py`, `app/mcp_auth.py`, os arquivos de `app/routers/`, os testes e as dependências declaradas.
+1. Leia este arquivo e o trecho do roadmap que será trabalhado.
+2. Confira `git status`, a branch atual e o que ainda não tem commit. Preserve o trabalho local.
+3. Rode os testes para ter uma linha de base.
+4. Leia a dívida técnica associada à entrega.
+5. Ao terminar, atualize o estado no roadmap, na dívida técnica e na seção 6 deste arquivo.
 
-Identifique o que já funciona, o que ainda é uma estrutura inicial e qual é a menor etapa necessária para completar o próximo objetivo. Em seguida, explique essa etapa para o usuário implementar, salvo pedido explícito de execução. Preserve o objetivo de aprendizado e não avance para IA, banco ou deploy antes de comprovar as consultas básicas.
+Identifique o que já funciona, o que ainda é uma estrutura inicial e qual é a menor etapa necessária para completar o próximo objetivo. Em seguida, explique essa etapa para o usuário implementar, salvo pedido explícito de execução. Preserve o objetivo de aprendizado.

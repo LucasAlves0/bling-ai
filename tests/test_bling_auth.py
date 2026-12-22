@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import httpx
+from isolation import block_external_access
 from mcp.client.auth import OAuthClientProvider, OAuthFlowError
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthMetadata
 from mcp_types import Tool
@@ -17,6 +18,8 @@ from mcp_types import Tool
 from app import bling_mcp, mcp_auth
 from app.main import app
 from app.mcp_auth import InMemoryTokenStorage, redirect_to_authorization, wait_for_authorization
+
+block_external_access()
 
 STATE = "state-ficticio"
 AUTH_URL = f"https://auth.example.test/authorize?client_id=teste&state={STATE}"
@@ -36,7 +39,7 @@ class FlowTestCase(unittest.IsolatedAsyncioTestCase):
         patcher = patch("app.mcp_auth.open_browser", self.browser)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000")
 
     async def asyncTearDown(self) -> None:
         await self.http.aclose()
@@ -64,7 +67,9 @@ class CallbackTests(FlowTestCase):
         response = await self.callback(code="codigo-ficticio", state=STATE, iss="https://auth.example.test")
         self.assertEqual(response.status_code, 200)
         result = await waiter
-        self.assertEqual((result.code, result.state, result.iss), ("codigo-ficticio", STATE, "https://auth.example.test"))
+        self.assertEqual(
+            (result.code, result.state, result.iss), ("codigo-ficticio", STATE, "https://auth.example.test")
+        )
         self.assertIsNone(mcp_auth._attempt)
 
     async def test_invalid_states_keep_attempt_for_success_and_refusal(self):

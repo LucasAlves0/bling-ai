@@ -1,0 +1,36 @@
+# Configuração das ferramentas de desenvolvimento. As dependências ficam nos requirements*.txt.
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+
+[tool.ruff.lint]
+# Erros reais, imports, sintaxe atual, armadilhas comuns, segurança e uso de asyncio.
+select = ["E", "W", "F", "I", "UP", "B", "S", "ASYNC", "SIM", "C4"]
+# O tempo limite é parâmetro porque o SDK MCP chama a função sem argumentos e os testes o reduzem.
+ignore = ["ASYNC109"]
+
+[tool.ruff.lint.per-file-ignores]
+# Testes usam credenciais fictícias.
+"tests/*" = ["S105", "S106"]
+
+[tool.ruff.format]
+# Arquivos anteriores ao formatador: mudariam centenas de linhas sem alterar comportamento.
+# Ao mexer bastante em um deles, retire-o daqui e formate-o em um commit só de estilo.
+exclude = [
+    "tests/test_chat.py",
+    "tests/test_mcp_flow.py",
+    "tests/test_sales_orders.py",
+    "tests/test_sales_totals.py",
+]
+
+[tool.coverage.run]
+branch = true
+source = ["app"]
+relative_files = true
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+# Piso, não meta: a base da entrega 1 fica acima dele. Subir quando a cobertura real subir.
+fail_under = 95

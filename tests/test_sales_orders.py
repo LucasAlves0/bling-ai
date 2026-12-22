@@ -8,11 +8,11 @@ from urllib.parse import parse_qs
 
 import httpx2
 from mcp_types import CallToolResult
+from test_mcp_flow import ACCESS_TOKEN, FakeBling, McpFlowTestCase
 
 from app import bling_mcp
 from app.sales_orders import SalesModuleNotFound, find_sales_module, parse_page
 from app.tool_response import UnexpectedToolResponse
-from test_mcp_flow import ACCESS_TOKEN, FakeBling, McpFlowTestCase
 
 CUSTOMER = "Cliente Fictício da Silva"
 PROVIDER_TEXT = "detalhe-interno-ficticio"

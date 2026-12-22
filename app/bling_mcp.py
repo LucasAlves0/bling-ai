@@ -35,12 +35,14 @@ QUERY_TIMEOUT_SECONDS = 60
 
 # Únicas ferramentas que a aplicação pode executar. O token também permite escrita,
 # então este controle é o que restringe a aplicação a consultas.
-READ_TOOLS = frozenset({
-    "listSalesOrders",
-    "getSalesOrder",
-    "listStatusModules",
-    "listStatusModuleTransitions",
-})
+READ_TOOLS = frozenset(
+    {
+        "listSalesOrders",
+        "getSalesOrder",
+        "listStatusModules",
+        "listStatusModuleTransitions",
+    }
+)
 
 # Armazenamento em memória: perde tokens e registro do cliente ao encerrar o processo.
 _storage = InMemoryTokenStorage()
@@ -56,7 +58,7 @@ def _client_metadata() -> OAuthClientMetadata:
         redirect_uris=[REDIRECT_URI],
         grant_types=["authorization_code", "refresh_token"],
         response_types=["code"],
-        token_endpoint_auth_method="none",
+        token_endpoint_auth_method="none",  # noqa: S106 (cliente público, sem segredo)
     )
 
 
@@ -73,10 +75,14 @@ _provider: OAuthClientProvider | None = None
 
 
 async def _on_authorization_needed(authorization_url: str) -> None:
+    global _provider
     mode = _mode.get()
     if not mode.interactive:
         mode.required = True
-        _storage.tokens = None  # o Bling não aceita mais este acesso
+        # O Bling não aceita mais este acesso. O provedor guarda uma cópia dos tokens; mantê-lo
+        # faria a reconexão usar essa cópia e deixar o armazenamento vazio.
+        _storage.tokens = None
+        _provider = None
         raise AuthorizationRequired()
     await redirect_to_authorization(authorization_url)
 
@@ -182,7 +188,7 @@ def describe_failure(exc: BaseException) -> Failure:
     if isinstance(leaf, AuthorizationInProgress):
         return Failure("authorization", "Já existe uma autorização em andamento.")
     if isinstance(leaf, AuthorizationRequired):
-        return Failure("authorization", "É necessário autorizar o acesso ao Bling. Reconecte por POST /auth/bling/connect.")
+        return Failure("authorization", str(leaf))
     if isinstance(leaf, BrowserUnavailable):
         return Failure("authorization", "Não foi possível abrir o navegador.")
     if isinstance(leaf, InvalidAuthorizationUrl):
@@ -195,7 +201,7 @@ def describe_failure(exc: BaseException) -> Failure:
         return Failure("token_exchange", "Resposta de token inválida ou não utilizável.")
     if isinstance(leaf, OAuthFlowError):
         if text.startswith("Authorization response iss mismatch"):
-            return Failure("issuer", "O iss do retorno não corresponde ao emissor publicado pelo servidor de autorização.")
+            return Failure("issuer", "O iss do retorno não corresponde ao emissor publicado pelo servidor.")
         if text.startswith("Authorization response missing iss"):
             return Failure("issuer", "O retorno não trouxe o iss que o servidor de autorização anuncia.")
         if text.startswith("Authorization server metadata issuer mismatch"):

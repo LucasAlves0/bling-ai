@@ -1,0 +1,4 @@
+# Ferramentas de desenvolvimento e do CI. Não são necessárias para executar a aplicação.
+-r requirements.txt
+coverage==7.18.0
+ruff==0.17.8

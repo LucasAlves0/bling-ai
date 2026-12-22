@@ -8,11 +8,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx2
+from test_mcp_flow import ACCESS_TOKEN
+from test_sales_orders import CUSTOMER, PROVIDER_TEXT, SalesOrdersTestCase, order, text_result
 
 from app import chat_model
 from app.config import ModelSettings, Settings, load_model_settings
-from test_mcp_flow import ACCESS_TOKEN
-from test_sales_orders import CUSTOMER, PROVIDER_TEXT, SalesOrdersTestCase, order, text_result
 
 API_KEY = "chave-ficticia"
 MODEL = "modelo-ficticio"

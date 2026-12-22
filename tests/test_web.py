@@ -4,14 +4,17 @@ import re
 import unittest
 
 import httpx
+from isolation import block_external_access
 
 from app.main import app
 from app.web import STATIC_DIR
 
+block_external_access()
+
 
 class WebInterfaceTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test")
+        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000")
         self.addAsyncCleanup(self.http.aclose)
 
     async def test_page_and_its_files_are_served(self):
@@ -33,7 +36,8 @@ class WebInterfaceTests(unittest.IsolatedAsyncioTestCase):
     def test_browser_code_has_no_credentials_or_provider_calls(self):
         for file in STATIC_DIR.glob("*.*"):
             text = file.read_text(encoding="utf-8")
-            self.assertNotRegex(text, r"(?i)api[_-]?key|bearer|access_token|mcp\.bling|api\.openai|innerHTML", file.name)
+            forbidden = r"(?i)api[_-]?key|bearer|access_token|mcp\.bling|api\.openai|innerHTML"
+            self.assertNotRegex(text, forbidden, file.name)
 
 
 if __name__ == "__main__":

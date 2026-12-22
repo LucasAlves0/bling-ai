@@ -6,12 +6,12 @@ from enum import Enum
 from urllib.parse import parse_qs, urlparse
 
 from mcp.client.auth import AuthorizationCodeResult, OAuthFlowError
-from mcp.shared.auth import OAuthToken, OAuthClientInformationFull
+from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
 AUTH_TIMEOUT_SECONDS = 300
 
 
-class InMemoryTokenStorage():
+class InMemoryTokenStorage:
     def __init__(self) -> None:
         self.tokens: OAuthToken | None = None
         self.client_info: OAuthClientInformationFull | None = None
@@ -35,10 +35,17 @@ class InMemoryTokenStorage():
 
 class AuthorizationDenied(OAuthFlowError):
     # Códigos de erro do RFC 6749 §4.1.2.1; qualquer outro valor vira "other".
-    KNOWN_CODES = frozenset({
-        "access_denied", "invalid_request", "unauthorized_client", "unsupported_response_type",
-        "invalid_scope", "server_error", "temporarily_unavailable",
-    })
+    KNOWN_CODES = frozenset(
+        {
+            "access_denied",
+            "invalid_request",
+            "unauthorized_client",
+            "unsupported_response_type",
+            "invalid_scope",
+            "server_error",
+            "temporarily_unavailable",
+        }
+    )
 
     def __init__(self, provider_error: str) -> None:
         self.code = provider_error if provider_error in self.KNOWN_CODES else "other"

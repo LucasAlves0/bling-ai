@@ -1,4 +1,4 @@
-name: Testes
+name: Verificações
 
 on:
   pull_request:
@@ -8,11 +8,17 @@ on:
 permissions:
   contents: read
 
+# Um novo push no mesmo PR cancela a execução anterior.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# Nenhum job usa segredos: o Bling e a OpenAI são simulados nos testes.
 jobs:
-  testes:
+  api:
+    name: API (lint, testes e cobertura)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Sem segredos: o Bling e a OpenAI são simulados nos testes.
     steps:
       - uses: actions/checkout@v7
         with:
@@ -21,11 +27,52 @@ jobs:
         with:
           python-version: "3.12"
           cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Lint
+        run: ruff check --output-format=github .
+      - name: Formatação
+        run: ruff format --check .
+      - name: Testes
+        run: coverage run -m unittest discover -s tests -v
+      - name: Resumo da cobertura
+        run: coverage report --format=markdown --fail-under=0 >> "$GITHUB_STEP_SUMMARY"
+      - name: Piso de cobertura
+        run: coverage report
+
+  interface:
+    name: Interface (lint, testes e cobertura)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: "24"
-      - run: python -m pip install -r requirements.txt
-      - name: Testes da API
-        run: python -m unittest discover -s tests -v
-      - name: Testes da interface
-        run: node --test "tests/ui/*.test.mjs"
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run lint
+      - run: npm run test:coverage
+
+  dependencias:
+    name: Vulnerabilidades conhecidas
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Python
+        run: |
+          python -m pip install pip-audit==2.10.1
+          pip-audit -r requirements-dev.txt --no-deps --disable-pip
+      - name: npm
+        run: npm audit --package-lock-only

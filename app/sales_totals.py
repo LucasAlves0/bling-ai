@@ -13,6 +13,8 @@ from typing import Any
 from app.sales_orders import normalize_label
 
 INCLUDED_STATUS = "Atendido"
+# Um pedido a partir de R$ 1 trilhão é dado corrompido e excederia a precisão do arredondamento.
+_AMOUNT_LIMIT = 10**12
 
 
 class IncludedStatusNotFound(Exception):
@@ -83,6 +85,8 @@ class TotalAccumulator:
             return None
         total = order.get("total")
         if isinstance(total, bool) or not isinstance(total, (int, float)) or not math.isfinite(total):
+            raise InvalidOrder()
+        if abs(total) >= _AMOUNT_LIMIT:
             raise InvalidOrder()
         # str() preserva o valor escrito no JSON; Decimal(float) traria o erro binário.
         return Decimal(str(total))
