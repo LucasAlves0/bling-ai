@@ -55,6 +55,33 @@ A aplicação é cliente do [servidor MCP oficial do Bling](https://developer.bl
 
 Os tokens e o registro do cliente ficam só em memória. Ao encerrar o servidor, é preciso conectar de novo.
 
+## Consultar pedidos de venda
+
+Com a conexão ativa, `GET /pedidos/vendas` devolve uma página de pedidos do período:
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8000/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-07&limite=5" | ConvertTo-Json -Depth 5
+```
+
+As datas são obrigatórias, em `YYYY-MM-DD`. `limite` vai de 1 a 100 (padrão 100). Para continuar, repita a chamada com `pagina` igual ao valor de `proxima_pagina`; `null` indica que não há próxima.
+
+Para ver um pedido, com itens e valores, use o `id` devolvido pela listagem, e não o `numero`:
+
+```powershell
+$lista = Invoke-RestMethod "http://127.0.0.1:8000/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-07&limite=5"
+Invoke-RestMethod "http://127.0.0.1:8000/pedidos/vendas/$($lista.pedidos[0].id)" | ConvertTo-Json -Depth 5
+```
+
+Para saber o nome de cada situação da conta, compare o `id` de `situacao` com o catálogo:
+
+```powershell
+Invoke-RestMethod http://127.0.0.1:8000/pedidos/vendas/situacoes | ConvertTo-Json -Depth 5
+```
+
+Dados de contato do cliente não são devolvidos.
+
+Se a resposta for 409 pedindo autorização, refaça a conexão. A consulta nunca abre o navegador.
+
 ## Testes
 
 Os testes usam dados fictícios e não acessam a rede:
