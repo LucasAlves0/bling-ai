@@ -68,7 +68,13 @@ O usuário ainda pode digitar dados de clientes na pergunta, e eles iriam para a
 
 No início da entrega, a `main` tinha só o health check, os PRs 1 a 3 estavam abertos em branches empilhadas e o MVP era trabalho local sem commit. Os PRs 1 a 5 entraram na `main` em 22/12/2026, com *merge commit* e sem perda de histórico. O fluxo daqui em diante está em [GIT_WORKFLOW.md](GIT_WORKFLOW.md).
 
-**Versão de referência:** `main` em `a713558`, aceita pelo usuário em 22/12/2026. A tag `v0.1.0` deve ser criada depois do merge do registro de aceite.
+**Versão de referência**, com o papel de cada commit:
+
+| Commit | Papel |
+| --- | --- |
+| `a713558` | Merge do PR 5: implementação da entrega 1, aceita pelo usuário em 22/12/2026 |
+| `a47858c` | Registro do aceite na documentação |
+| `acd0d31` | Merge do PR 6, que levou o aceite à `main`. É o alvo da tag anotada `v0.1.0`, criada em 22/12/2026 |
 
 ## Verificações desta entrega
 
@@ -84,9 +90,30 @@ No início da entrega, a `main` tinha só o health check, os PRs 1 a 3 estavam a
 - A suíte da API passou em três ordens aleatórias.
 - O GitHub Actions foi aprovado nos PRs 4 e 5 em 22/12/2026, na [primeira execução do pipeline completo](https://github.com/LucasAlves0/bling-ai/actions/runs/51115187089), e depois na [`main`](https://github.com/LucasAlves0/bling-ai/actions/runs/51123971350).
 
+## Correções depois do aceite
+
+Uma revisão independente do código publicado apontou quatro pontos. Os defeitos foram reproduzidos com testes que falhavam antes da correção. Versão proposta: `v0.1.1`.
+
+| Ponto | Consequência | Correção |
+| --- | --- | --- |
+| Reconectar mantinha na tela pedidos, totais, detalhe e avisos da conexão anterior, e uma resposta atrasada podia trazê-los de volta | Dados de uma conta poderiam aparecer depois de autorizar outra | Cada conexão tem um número; reconectar limpa tudo, e respostas de outra conexão são ignoradas |
+| Um inteiro com centenas de dígitos no total causava `OverflowError` | Erro 500 no lugar de total incompleto | O limite é comparado sem converter para `float` |
+| O README mandava copiar `.env.example` por cima do `.env` | Perda das chaves já configuradas | O comando só cria o arquivo se ele não existir |
+| A criação da tag `v0.1.0` constava como pendente | Documentação desatualizada | Tabela acima |
+
+A verificação do backend no primeiro ponto encontrou mais três defeitos, também corrigidos com teste: o status seguia `succeeded` depois de o Bling recusar o acesso; o catálogo de ferramentas anterior continuava disponível após uma reconexão que falhou; e a recusa atrasada de uma consulta antiga apagava a autorização nova.
+
+| Verificação | Antes | Depois |
+| --- | --- | --- |
+| Testes da API | 116 | 123 |
+| Testes da interface | 23 | 33 |
+| Cobertura da API | 99% | 99% |
+| Cobertura da interface (linhas) | 99,50% | 99,54% |
+
+Pisos de cobertura mantidos: 95% e 90%. Tudo foi verificado com dados simulados; a troca real de conta no Bling não foi testada.
+
 ## Pendências
 
-- **Versão:** criar a tag `v0.1.0`.
 - **Decisões de negócio:** quais situações formam "em aberto" e como definir "hoje" e "esta semana".
 
 ## Prontidão para as próximas entregas
