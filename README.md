@@ -1,155 +1,127 @@
 # Bling AI
 
-Assistente de IA em desenvolvimento para consultar pedidos de venda, situações e totais por período no Bling, com interface local no navegador.
+Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-## Tecnologias
+**Estado:** uso local, por uma pessoa, só para consulta. Ainda não há login, banco de dados nem hospedagem.
 
-- Python 3.12
-- FastAPI
-- SDK MCP para Python (`mcp` 2.3.0)
-- SDK da OpenAI (`openai` 3.74.1)
-- HTTPX
-- Pydantic Settings
+## O que já faz
 
-## Execução local
+- Conecta uma conta do Bling por OAuth, pelo [servidor MCP oficial](https://developer.bling.com.br/mcp-server).
+- Lista pedidos de venda por período, com paginação, detalhe e nome da situação.
+- Calcula quantidade e valor dos pedidos atendidos em um período.
+- Interpreta perguntas em português sobre pedidos e totais, com um modelo da OpenAI.
+- Oferece tudo isso em uma página no navegador e em uma API.
 
-É necessário ter o Python 3.12 instalado.
+A aplicação nunca cria nem altera registros no Bling.
 
-Clone o repositório e abra o PowerShell na raiz do projeto. Execute:
+## Como funciona
+
+O modelo de IA só interpreta a pergunta e propõe datas e limites. A aplicação valida a proposta, consulta o Bling, calcula e escreve a resposta. Os pedidos não são enviados à OpenAI. Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+**Tecnologias:** Python 3.12, FastAPI, Pydantic Settings, SDK MCP (`mcp` 2.3.0), SDK da OpenAI (`openai` 3.74.1) e HTML, CSS e JavaScript sem framework.
+
+## Instalar e executar
+
+É necessário ter o Python 3.12. No PowerShell, na raiz do projeto:
 
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-O `--no-access-log` evita registrar a query string do retorno da autorização.
-
-Com o servidor em execução:
+Use a porta 8000: é o endereço de retorno registrado na autorização do Bling. Com o servidor em execução:
 
 - [Interface](http://127.0.0.1:8000/)
 - [Documentação da API](http://127.0.0.1:8000/docs)
-- [Health check](http://127.0.0.1:8000/health): retorna `{"status":"OK"}`.
+- [Health check](http://127.0.0.1:8000/health)
 
-## Usar pelo navegador
+Não exponha a aplicação na rede: ela não tem login.
 
-Para perguntar em português, crie antes no `.env` as variáveis `OPENAI_API_KEY` e `OPENAI_MODEL` (veja [Perguntar pelo chat](#perguntar-pelo-chat)).
+## Configurar o modelo de IA
 
-1. Com o servidor em execução, abra <http://127.0.0.1:8000/>.
-2. Clique em **Conectar ao Bling** e conclua o login e o consentimento na aba que abrir. Leia antes o aviso sobre permissões em [Conectar ao Bling](#conectar-ao-bling).
-3. Pergunte, por exemplo, "Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?". Informe as datas com o ano.
-4. Use **Próxima página** para continuar no mesmo período e **Ver detalhe** para abrir um pedido.
-5. Clique em **Calcular total do período** ou pergunte "Qual o total de vendas entre 1 e 7 de dezembro de 2026?".
-
-A interface não tem login próprio. Use-a só no seu computador, em `127.0.0.1`.
-
-## Conectar ao Bling
-
-A aplicação é cliente do [servidor MCP oficial do Bling](https://developer.bling.com.br/mcp-server). Não é preciso cadastrar um aplicativo: basta uma conta Bling com acesso autorizado.
-
-**O consentimento pede leitura e escrita** (`bling:read bling:write`). Prefira uma conta de teste ou com permissões restritas.
-
-1. Pare qualquer outro servidor na porta 8000 e inicie a API sem log de acesso, para não registrar a query string do callback:
-
-   ```powershell
-   .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
-   ```
-
-2. Em outro terminal, inicie a conexão. O navegador abre no Bling; conclua o login e o consentimento em até 5 minutos.
-
-   ```powershell
-   Invoke-RestMethod -Method Post http://127.0.0.1:8000/auth/bling/connect
-   ```
-
-3. Quando a página informar que a aba pode ser fechada, consulte o resultado:
-
-   ```powershell
-   Invoke-RestMethod http://127.0.0.1:8000/auth/bling/status | ConvertTo-Json
-   ```
-
-   O esperado é `"status": "succeeded"` com os nomes das ferramentas em `tools`. Se vier `"running"`, repita a consulta; se vier `"failed"`, veja `stage` e `message` em `error`.
-
-Os tokens e o registro do cliente ficam só em memória. Ao encerrar o servidor, é preciso conectar de novo.
-
-## Consultar pedidos de venda
-
-Com a conexão ativa, `GET /pedidos/vendas` devolve uma página de pedidos do período:
+Só o chat precisa disto; as demais consultas funcionam sem chave. Copie o modelo e preencha o `.env`, que não vai para o Git:
 
 ```powershell
-Invoke-RestMethod "http://127.0.0.1:8000/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-07&limite=5" | ConvertTo-Json -Depth 5
+Copy-Item .env.example .env
 ```
 
-As datas são obrigatórias, em `YYYY-MM-DD`. `limite` vai de 1 a 100 (padrão 100). Para continuar, repita a chamada com `pagina` igual ao valor de `proxima_pagina`; `null` indica que não há próxima.
+- `OPENAI_API_KEY`: chave da API. Cada pergunta é cobrada pela OpenAI.
+- `OPENAI_MODEL`: modelo com suporte a ferramentas, disponível para a chave.
 
-Para ver um pedido, com itens e valores, use o `id` devolvido pela listagem, e não o `numero`:
+Evite escrever dados de clientes nas perguntas: o texto digitado é enviado à OpenAI.
+
+## Usar
+
+1. Abra <http://127.0.0.1:8000/> e clique em **Conectar ao Bling**. Conclua o login e o consentimento em até 5 minutos.
+2. Pergunte, por exemplo, "Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?". Informe as datas com o ano.
+3. Use **Próxima página**, **Ver detalhe** e **Calcular total do período**.
+
+**O consentimento do Bling pede leitura e escrita**, embora a aplicação só consulte. Prefira uma conta com permissões restritas. A autorização fica em memória: reiniciar o servidor exige conectar de novo.
+
+**O total** soma o campo `total` dos pedidos na situação **Atendido**, pela data do pedido, com todas as lojas juntas. Não é valor faturado nem recebido. Se uma página falhar no meio do cálculo, o resultado aparece como incompleto.
+
+### Validar com dados reais
+
+1. Liste um período curto na página e compare alguns pedidos, com suas situações, com o Bling.
+2. Clique em **Calcular total do período** e depois pergunte "Qual o total de vendas entre …?" para as mesmas datas. Os dois resultados devem ser iguais.
+3. No Bling, filtre os pedidos do mesmo período pela situação Atendido e compare quantidade e valor.
+
+## Usar pela API
 
 ```powershell
-$lista = Invoke-RestMethod "http://127.0.0.1:8000/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-07&limite=5"
-Invoke-RestMethod "http://127.0.0.1:8000/pedidos/vendas/$($lista.pedidos[0].id)" | ConvertTo-Json -Depth 5
+$api = "http://127.0.0.1:8000"
+Invoke-RestMethod -Method Post "$api/auth/bling/connect"    # abre o navegador
+Invoke-RestMethod "$api/auth/bling/status"                  # espere "succeeded"
+$periodo = "data_inicial=2026-12-01&data_final=2026-12-07"
+$lista = Invoke-RestMethod "$api/pedidos/vendas?$periodo&limite=5"
+$lista | ConvertTo-Json -Depth 5
+Invoke-RestMethod "$api/pedidos/vendas/$($lista.pedidos[0].id)" | ConvertTo-Json -Depth 5
+Invoke-RestMethod "$api/pedidos/vendas/situacoes" | ConvertTo-Json -Depth 5
+Invoke-RestMethod "$api/pedidos/vendas/total?$periodo"
 ```
 
-Para saber o nome de cada situação da conta, compare o `id` de `situacao` com o catálogo:
+Para continuar uma listagem, repita a chamada com `pagina` igual a `proxima_pagina`. O detalhe usa o `id` da listagem, não o `numero` do pedido. Uma resposta 409 pede para conectar de novo.
+
+O Windows PowerShell 5.1 lê o JSON com a codificação errada e mostra acentos trocados. Para perguntar pelo chat, envie e leia em UTF-8:
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:8000/pedidos/vendas/situacoes | ConvertTo-Json -Depth 5
+$corpo = @{ mensagem = "Qual o total de vendas entre 1 e 7 de dezembro de 2026?" } | ConvertTo-Json
+$r = Invoke-WebRequest -UseBasicParsing -Method Post "http://127.0.0.1:8000/chat" -ContentType "application/json" -Body ([Text.Encoding]::UTF8.GetBytes($corpo))
+[Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json | ConvertTo-Json -Depth 5
 ```
 
-Dados de contato do cliente não são devolvidos.
+## Testes e qualidade
 
-Se a resposta for 409 pedindo autorização, refaça a conexão. A consulta nunca abre o navegador.
-
-## Total por período
+Os testes usam dados fictícios e não acessam a rede. Os da interface precisam do Node.js 24.15 ou mais recente.
 
 ```powershell
-Invoke-RestMethod "http://127.0.0.1:8000/pedidos/vendas/total?data_inicial=2026-12-01&data_final=2026-12-07"
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m ruff format --check .
+.\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
+.\.venv\Scripts\python.exe -m coverage report
+npm ci --ignore-scripts
+npm run lint
+npm run test:coverage
 ```
 
-O total soma o campo `total` dos pedidos na situação **Atendido**, pela data do pedido, com todas as lojas juntas. Cancelados, em devolução e as demais situações ficam fora. Ele mede pedidos de venda, não valor faturado ou recebido.
+Em cada pull request e em cada push na `main`, o [GitHub Actions](.github/workflows/tests.yml) executa essas verificações e procura vulnerabilidades conhecidas nas dependências, sem usar credenciais. Mais em [docs/TESTING.md](docs/TESTING.md).
 
-A aplicação percorre todas as páginas do período. Se uma falhar depois da primeira, `completo` vem como `false`, com o motivo em `motivo_incompleto`: os números são parciais.
+## Limitações
 
-## Perguntar pelo chat
+- Uma conta do Bling por vez, sem login na aplicação.
+- Cada pergunta é independente; "hoje" e "esta semana" ainda não funcionam.
+- Pedidos são filtrados só por data. Não há consulta de produtos nem de estoque.
+- O total percorre todas as páginas, então períodos longos demoram.
 
-`POST /chat` interpreta uma pergunta em português e lista os pedidos do período ou calcula o total. Crie as variáveis no `.env`, como em `.env.example`; a chamada ao modelo é cobrada pela OpenAI:
+A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 
-- `OPENAI_API_KEY`: chave da API.
-- `OPENAI_MODEL`: identificador de um modelo com suporte a ferramentas, disponível para a chave.
+## Documentação
 
-No Windows PowerShell 5.1, envie e leia a mensagem em UTF-8, com a conexão ao Bling ativa:
-
-```powershell
-$corpo = @{ mensagem = "Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026? Mostre 5 por página." } | ConvertTo-Json
-$r = Invoke-WebRequest -UseBasicParsing -Method Post http://127.0.0.1:8000/chat -ContentType "application/json" -Body ([Text.Encoding]::UTF8.GetBytes($corpo))
-$chat = [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json
-$chat.resposta
-$chat.consulta | ConvertTo-Json -Depth 5
-```
-
-`consulta` tem o mesmo formato de `GET /pedidos/vendas`; nas perguntas sobre total, `total` tem o de `GET /pedidos/vendas/total`. Informe as datas com o ano: cada pergunta é independente, e períodos como "esta semana" ainda não são aceitos.
-
-A OpenAI recebe só a mensagem digitada e o esquema das ferramentas, nunca os pedidos nem os totais. Evite escrever dados de clientes na pergunta.
-
-## Acentos no PowerShell
-
-A API responde em UTF-8. O Windows PowerShell 5.1 lê o JSON com outra codificação e mostra, por exemplo, `Em digitaÃ§Ã£o`. Para conferir o texto correto, decodifique os bytes da resposta:
-
-```powershell
-$r = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8000/pedidos/vendas/situacoes
-([Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json).situacoes
-```
-
-## Testes
-
-Os testes usam dados fictícios e não acessam a rede:
-
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-```
-
-Os testes da interface precisam do Node.js 24 ou mais recente, sem instalar pacotes:
-
-```powershell
-node --test "tests/ui/*.test.mjs"
-```
-
-O GitHub Actions executa os dois conjuntos em cada pull request, sem credenciais.
+- [Roadmap](docs/ROADMAP.md): as 17 entregas e o progresso
+- [Arquitetura](docs/ARCHITECTURE.md)
+- [Testes](docs/TESTING.md)
+- [Fluxo de Git](docs/GIT_WORKFLOW.md)
+- [Dívida técnica](docs/TECHNICAL_DEBT.md)
+- [Auditoria da entrega 1](docs/PROJECT_AUDIT.md)

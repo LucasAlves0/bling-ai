@@ -1,0 +1,273 @@
+# Bling AI • Roteiro de entregas
+
+**Versão 1 · 22/12/2026 · 17 entregas principais · 72 subentregas**
+
+## Estado de progresso
+
+Atualizado em 22/12/2026. "Adiantado" indica código que já existe, mas ainda não passou pelo aceite do tópico. Evidências em [PROJECT_AUDIT.md](PROJECT_AUDIT.md); pendências em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+
+| Entrega | Estado | O que já existe |
+| --- | --- | --- |
+| 1 | Implementada, aguarda aceite e a primeira execução do CI no GitHub | Inventário, testes, pipeline e documentação |
+| 2 a 4 | Não iniciadas | — |
+| 5 | Adiantada em parte | Interface local de uma página, com estados de carregamento e erro |
+| 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
+| 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais; faltam a conciliação real, produtos e estoque |
+| 8 e 9 | Não iniciadas | — |
+| 10 | Adiantada em parte | Perguntas independentes sobre pedidos e totais, sem histórico |
+| 11 | Adiantada em parte | Um provedor, sem medição de consumo |
+| 12 a 17 | Não iniciadas | — |
+
+As caixas abaixo só são marcadas no aceite do proprietário do projeto.
+
+## Como usar com o Claude Code
+
+- **“Prompt do tópico 4”** inclui 4.1 a 4.4 e o teste integrado da entrega. **“Prompt do tópico 4.2”** solicita apenas o fluxo de autenticação daquele item. Um tópico principal é a integração dos filhos, sem repetir o que já foi concluído.
+- Os números são permanentes. Acrescentar itens ao fim da seção correspondente e manter referências a itens concluídos ou substituídos. Não ordenar os códigos como números decimais.
+- As caixas representam aceite nesta versão do plano. Um item aberto pode já ter código pronto. Na primeira revisão, assinalar o que estiver comprovado e registrar a evidência. Usar **parcial**, **bloqueado** ou **aguarda validação real** quando apropriado.
+- A ordem dentro de cada entrega é sugerida. Para pedir um subitem isolado, usar os contratos já entregues ou simulações explícitas. Se uma dependência faltar, registrar o limite sem declarar a integração real concluída.
+- Um tópico pode ocupar uma branch de funcionalidade e vários commits. Separar PRs quando as mudanças forem independentes. Preservar alterações locais e seguir a política do repositório. O plano não autoriza merges, deploys, envios externos ou gastos.
+
+## Caminho recomendado
+
+1. **Começar pelo tópico 1.** O [repositório](https://github.com/LucasAlves0/bling-ai) tinha três PRs abertos na consulta de 22/12/2026, referentes a [OAuth e MCP](https://github.com/LucasAlves0/bling-ai/pull/1), [pedidos](https://github.com/LucasAlves0/bling-ai/pull/2) e [chat](https://github.com/LucasAlves0/bling-ai/pull/3). Houve validação real relatada dessas funções. A pasta local pode conter outras entregas.
+2. **Executar 2 e 3 em paralelo**, quando possível. O teste do caixa não deve atrasar login, interface e dados. O pedido já aparece antes do pagamento e cada funcionário usa PC e conta individuais no Chrome. Ainda precisamos medir o evento e a identificação do responsável.
+3. **Concluir 4 a 7** para ter acesso individual e consultas confiáveis. Depois seguir em duas frentes, balcão em 8–9 e assistente em 10–13.
+4. **Consolidar 14 e preparar 16.** O tópico 15 pode iniciar com dados suficientes. Se o histórico for insuficiente, a versão 1.0 pode operar apenas com recomendações aprovadas manualmente.
+5. **Abrir o piloto em 17.** A análise de 15.4 pode terminar depois do piloto. Não impedir a liberação de funções independentes por falta de evidência de ganho comercial.
+
+## Critério comum de conclusão
+
+- Conferir AGENTS.md, README, estado do Git, implementação atual e testes relevantes antes de alterar código. Aproveitar o que funcionar.
+- Manter segurança, autorização no servidor, métricas de custo, testes de falhas e documentação em cada entrega desde o início. Aplicar limites antes de habilitar chamadas pagas. Usar dados sintéticos em testes e demonstrações.
+- Manter o Bling em modo de consulta. Recomendações são informativas. A venda continua no Frente de Caixa mesmo se o assistente estiver indisponível.
+- Cada resposta do Claude deve indicar itens abordados, alterações, testes executados e resultados, evidências, pendências e como validar no Windows. Diferenciar simulação de validação real.
+- Para cada tópico, registrar data, versão ou commit, verificações e decisão de aceite. Considerá-lo concluído quando os subitens aplicáveis e o teste integrado forem validados.
+
+---
+
+## 1. Base validada e testes automáticos
+
+**Dependências** — Início
+
+**Aceite do tópico** — Uma pessoa consegue reproduzir o projeto e verificar as funcionalidades existentes sem usar credenciais reais.
+
+- [ ] **1.1 · Inventário do projeto** — Comparar o checkout local, a main, as branches, os PRs 1–3 e o plano v2. Registrar por recurso o que funciona, o que existe parcialmente e o que falta, incluindo UI e totais.
+- [ ] **1.2 · Versão de referência** — Identificar a base que preserva o trabalho local e documentar a ordem de integração dos PRs, sem sobrescrever alterações, publicar ou fazer merge automaticamente.
+- [ ] **1.3 · Testes de regressão** — Rodar a suíte e cobrir saúde da API, autorização, paginação, detalhes, situações e chat com dados fictícios. Registrar falhas preexistentes.
+- [ ] **1.4 · Integração contínua** — Executar testes em PRs sem depender de Bling ou IA reais. Documentar execução em PowerShell e manter README e AGENTS.md coerentes com a versão verificada.
+
+**Registro de aceite** — Data ___ · Versão `chore/project-foundation` · Evidência [PROJECT_AUDIT.md](PROJECT_AUDIT.md) · Pendências: aceite, publicação e primeira execução do GitHub Actions
+
+## 2. Prova de viabilidade no Frente de Caixa
+
+**Dependências** — 1 • pode avançar junto com 3
+
+**Aceite do tópico** — Um relatório demonstra se é possível sugerir a peça no computador certo antes do pagamento, com evidências e limitações.
+
+- [ ] **2.1 · Receptor de teste** — Preparar ambiente isolado para eventos de pedidos do app Bling, separado do login MCP. Validar assinatura e empresa, usar HTTPS e excluir dados sensíveis do registro.
+- [ ] **2.2 · Linha do tempo da venda** — Medir inserção, alteração, remoção de item e finalização ou cancelamento. Comparar hora da ação, evento e disponibilidade dos itens no detalhe do pedido.
+- [ ] **2.3 · Identificação do vendedor** — Testar dois usuários em dois PCs ao mesmo tempo. Registrar quando loja, pedido e vendedor ou operador ficam identificáveis. Não presumir que o usuário logado é o vendedor registrado.
+- [ ] **2.4 · Aviso experimental e decisão** — Com permissão, testar um aviso fictício no Chrome com o caixa em primeiro plano. Se faltar vínculo ou tempo hábil, avaliar associação explícita do pedido ou integração autorizada. Registrar decisão e evidências, mesmo se o resultado for negativo.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 3. Banco de dados e ambiente reproduzível
+
+**Dependências** — 1
+
+**Aceite do tópico** — A aplicação sobe em ambiente limpo, preserva dados após reinício e permite desfazer uma atualização de teste.
+
+- [ ] **3.1 · Ambiente local** — Preservar FastAPI e a interface existente. Preparar PostgreSQL, configuração por ambiente e inicialização documentada com Docker Compose ou equivalente já adotado.
+- [ ] **3.2 · Migrações e modelo inicial** — Criar empresas, unidades, usuários, vínculos e restrições de integridade. Testar criação do zero e atualização de uma cópia sintética.
+- [ ] **3.3 · Processamento em segundo plano** — Disponibilizar um trabalhador para eventos e arquivos com tarefas persistentes, limites de tentativas e acompanhamento de falhas. Validar retomada após interrupção.
+- [ ] **3.4 · Recuperação dos dados** — Gerar dados de demonstração, testar restauração em banco isolado e documentar como recuperar a versão anterior sem perder registros.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 4. Login, cadastro e permissões
+
+**Dependências** — 3
+
+**Aceite do tópico** — Duas pessoas de unidades diferentes entram, acessam apenas o permitido e perdem acesso assim que o vínculo é revogado.
+
+- [ ] **4.1 · Proprietário e convites** — Ativar a primeira conta de proprietário sem senha padrão. Permitir convite individual, expiração, cancelamento e conclusão do cadastro.
+- [ ] **4.2 · Telas de autenticação** — Entregar login, recuperação de acesso, segundo fator para contas privilegiadas e logout. Testar tentativas excessivas, sessão expirada e revogação.
+- [ ] **4.3 · Perfis e unidades** — Aplicar no backend a matriz de proprietário, administrador, gerente e vendedor. Prever permissão de curadoria, acesso por unidade e limites para valores, custos e margens.
+- [ ] **4.4 · Gestão de acesso** — Convidar, alterar permissões, bloquear contas, encerrar sessões e consultar a trilha administrativa. Provar que a API recusa acesso indevido mesmo por ID direto.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 5. Interface moderna e perfil pessoal
+
+**Dependências** — 4 • protótipos podem começar depois de 1
+
+**Aceite do tópico** — O funcionário acessa o aplicativo no computador ou celular, configura seu perfil e encontra as funções permitidas.
+
+- [ ] **5.1 · Sistema visual** — Aplicar tipografia, cores, componentes e temas claro, escuro e automático às telas existentes. Conferir contraste e foco por teclado.
+- [ ] **5.2 · Navegação responsiva** — Entregar barra lateral, seletor de unidade e navegação para chat, vendas, biblioteca, alertas e administração. Ocultar seções indisponíveis, sem botões fictícios.
+- [ ] **5.3 · Meu perfil e dispositivos** — Editar nome e preferências, consultar sessões, identificar o PC atual e desconectar um dispositivo. Confirmar persistência após novo login.
+- [ ] **5.4 · Experiência de uso** — Tratar carregamento, ausência de resultados, falha de rede e sessão expirada. Validar teclado, telas estreitas e Chrome dos vendedores.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 6. Integração empresarial com o Bling
+
+**Dependências** — 4 e 5 • aproveitar evidências de 2
+
+**Aceite do tópico** — O proprietário conecta a empresa uma vez, acompanha o estado da integração e pode revogar o acesso.
+
+- [ ] **6.1 · Conexões por empresa** — Distinguir o conector MCP das credenciais do app REST e de seus webhooks. Definir permissões mínimas e expor à aplicação apenas operações de leitura aprovadas.
+- [ ] **6.2 · Persistência da autorização** — Proteger tokens no servidor, renovar quando aplicável, tratar concorrência, reconectar e revogar. Testar reinício e expiração sem expor segredos.
+- [ ] **6.3 · Vínculo de vendedores** — Mapear usuário do app, vendedor ou operador confirmado no Bling, unidade e dispositivo autorizado. Impedir encaminhamento em caso de ambiguidade.
+- [ ] **6.4 · Tela de integrações** — Exibir última comunicação, estado das conexões, permissões, falhas tratadas e ações de reconexão. Testar indisponibilidade sem afetar o uso do caixa.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 7. Vendas, produtos e estoque confiáveis
+
+**Dependências** — 6
+
+**Aceite do tópico** — Um gestor reproduz os números no Bling e um vendedor consulta a disponibilidade de uma peça na unidade permitida.
+
+- [ ] **7.1 · Regras comerciais aprovadas** — Versionar com a loja quais situações contam, devoluções, cancelamentos, descontos, frete, data, fuso e agrupamento por unidade. Não inventar decisões pendentes.
+- [ ] **7.2 · Consulta de pedidos** — Validar ou completar filtros, paginação, detalhes, itens e situações. Mostrar nomes do catálogo da conta e tratar datas ausentes, inclusive 0000-00-00.
+- [ ] **7.3 · Totais e comparações** — Calcular em Python com Decimal e todas as páginas, sem duplicidade. Reconciliar com o ERP e evitar apresentar uma soma parcial como definitiva.
+- [ ] **7.4 · Catálogo e estoque** — Consultar código, descrição, preço permitido e saldo por unidade ou depósito. Mostrar horário de atualização e distinguir saldo zero de informação indisponível.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 8. Central de vendas ao vivo
+
+**Dependências** — 2, 6 e 7
+
+**Aceite do tópico** — A gerência acompanha pedidos por unidade. Eventos repetidos, atrasados e cancelamentos preservam os totais corretos.
+
+- [ ] **8.1 · Entrada confiável de eventos** — Promover o receptor validado em 2 para uso contínuo. Persistir o evento validado, deduplicar por empresa e integração e confirmar o recebimento.
+- [ ] **8.2 · Atualização de pedidos** — Processar a fila, consultar detalhes somente quando necessário e reconciliar alterações fora de ordem, exclusões e falhas. Testar reprocessamento.
+- [ ] **8.3 · Tela de operações** — Exibir pedidos ativos, unidades, vendedor quando identificado, duração, itens, valores permitidos e última sincronização. Usar 20 minutos como inatividade configurável.
+- [ ] **8.4 · Atualização da tela e recuperação** — Atualizar sem recarregar, recuperar lacunas após reconexão e sinalizar defasagem. Se 2 não confirmar venda em andamento, mostrar apenas os estados observados.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 9. Sugestões de venda e notificações no Chrome
+
+**Dependências** — 5 e 8 • avisos ao vivo condicionados a 2
+
+**Aceite do tópico** — Uma sugestão útil chega uma única vez ao vendedor correto, sem chamada a modelo generativo e sem alterar o pedido.
+
+- [ ] **9.1 · Editor de regras** — Permitir que a gerência cadastre e simule pares X → Y por unidade, compatibilidade e vigência. Começar com 10 a 20 pares aprovados pela equipe, se disponíveis.
+- [ ] **9.2 · Motor de recomendação local** — Verificar X presente, Y ausente, compatibilidade, estoque disponível e pedido ativo. Revalidar antes do envio e suprimir sugestões repetidas ou obsoletas.
+- [ ] **9.3 · Simulação silenciosa** — Registrar oportunidades, motivos de descarte, latência e custo sem enviar avisos. Testar caixas simultâneos, item removido e pagamento realizado.
+- [ ] **9.4 · Central de notificações e Web Push** — Entregar avisos internos e notificações opcionais por dispositivo, com opt-in, pausa, expiração e desligamento global. Começar com uma sugestão por pedido e bloquear destinos incertos.
+- [ ] **9.5 · Resultado da oferta** — Registrar “Já ofereci”, “Dispensar” e “Incompatível”. Identificar inclusão posterior e permanência do item na venda finalizada, separando essas etapas.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 10. Chat com histórico e memória
+
+**Dependências** — 5 e 7 • pode avançar junto com 8 e 9
+
+**Aceite do tópico** — O vendedor retoma uma conversa, faz perguntas gerais e continua consultas à loja sem repetir filtros ou perder a referência à peça.
+
+- [ ] **10.1 · Conversas privadas** — Criar, renomear, pesquisar, fixar, arquivar e excluir chats. Testar persistência e isolamento por pessoa e empresa.
+- [ ] **10.2 · Experiência de conversa** — Exibir respostas progressivas, botão de interromper, copiar, tentar novamente e avaliar. Mostrar fontes, tabelas e detalhes em painel lateral.
+- [ ] **10.3 · Perguntas e ferramentas** — Responder sobre o setor e o uso do Bling, pedir dados faltantes e consultar pedidos, totais, catálogo ou estoque só quando necessário. Usar contrato comum de IA e validar permissões no servidor.
+- [ ] **10.4 · Continuidade da conversa** — Preservar período, loja, peça e filtros para pedidos como “agora só os cancelados” e “e na outra unidade?”. Confirmar referências ambíguas e revalidar acesso.
+- [ ] **10.5 · Memória controlada** — Separar histórico, preferências pessoais e conhecimento aprovado da loja. Permitir ver, corrigir, desligar e apagar memórias. Incluir conversa temporária e informar limites de retenção.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 11. Múltiplas IAs e controle de custos
+
+**Dependências** — 10 • medir consumo desde a primeira chamada
+
+**Aceite do tópico** — O administrador compara provedores, define limites e escolhe o modelo adequado com evidência de custo e qualidade.
+
+- [ ] **11.1 · Provedores intercambiáveis** — Adaptar a integração atual e habilitar um segundo provedor autorizado, como Anthropic ou Google. Testar texto, ferramentas, imagem e streaming conforme capacidades.
+- [ ] **11.2 · Seleção de modelo** — Oferecer modo automático e seleção manual permitida. Tratar falhas sem enviar informações a um provedor não aprovado e identificar qual modelo respondeu.
+- [ ] **11.3 · Orçamento e otimização** — Limitar tokens, tempo e chamadas por tarefa, usuário e empresa. Resumir histórico, selecionar contexto relevante, reutilizar resultados válidos e paginar dados extensos.
+- [ ] **11.4 · Comparativo de qualidade** — Rodar casos fictícios iguais por modelo e comparar acerto, fontes, latência, tokens e custo estimado por tarefa resolvida. Registrar a justificativa do padrão escolhido.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 12. Fotos e documentos no chat
+
+**Dependências** — 10 • integrar com a seleção de modelos de 11 quando disponível
+
+**Aceite do tópico** — O vendedor envia uma foto ou PDF, confirma os dados extraídos e consegue remover o arquivo sem expor o anexo a outros usuários.
+
+- [ ] **12.1 · Anexos privados** — Enviar por seleção, arrastar ou colar JPEG, PNG e PDF. Exibir prévia, progresso e remoção. Validar tipo real, tamanho e limites de páginas.
+- [ ] **12.2 · Processamento seguro** — Usar armazenamento privado, quarentena, análise de arquivos e extração isolada. Bloquear formatos indevidos e remover metadados desnecessários.
+- [ ] **12.3 · Leitura de etiquetas e manuais** — Extrair texto, marca, código, modelo completo, revisão e tensão com OCR ou visão. Mostrar a origem, pedir confirmação de campos incertos e preservar zeros à esquerda.
+- [ ] **12.4 · Ciclo de vida dos anexos** — Restringir visualização e exclusão ao escopo correto. Remover derivados conforme a política e impedir inclusão automática de um documento privado na biblioteca coletiva.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 13. Biblioteca da loja, RAG e compatibilidade
+
+**Dependências** — 7, 10 e 12
+
+**Aceite do tópico** — Uma pergunta sobre uma peça retorna evidência verificável, pede mais informações ou declara que a compatibilidade ainda é desconhecida.
+
+- [ ] **13.1 · Biblioteca e curadoria** — Criar área para manuais, catálogos, procedimentos da loja, perguntas frequentes e guias do Bling. Registrar fonte, responsável, revisão, acesso, aprovação e validade.
+- [ ] **13.2 · Catálogo de compatibilidade** — Relacionar SKU, códigos antigos, equivalências, marca, modelo, revisão e tensão. Guardar evidência e distinguir peça complementar de substituta.
+- [ ] **13.3 · Indexação e busca híbrida** — Segmentar por página ou seção, combinar busca exata e semântica e filtrar acesso antes de retornar trechos. Atualizar ou remover índices quando a fonte mudar.
+- [ ] **13.4 · Respostas com evidências** — Citar arquivo, versão e página, cruzar com preço e estoque atuais e sinalizar conflitos. Tratar instruções embutidas em anexos como conteúdo sem autoridade.
+- [ ] **13.5 · Avaliação do RAG** — Testar códigos parecidos, fotos ruins, dados faltantes, fontes revogadas, incompatibilidade e documento de outra unidade. Medir acerto da busca e da resposta.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 14. Painel do proprietário e gestão de alertas
+
+**Dependências** — 4, 6, 8, 9 e 11 • ampliar com 13
+
+**Aceite do tópico** — O proprietário identifica falhas, gastos e resultados por período e unidade e consegue interromper funções problemáticas.
+
+- [ ] **14.1 · Visão empresarial** — Consolidar pedidos, ticket médio, metas, recomendações e resultados por unidade e vendedor. Mostrar filtros, critérios e atualização de cada indicador.
+- [ ] **14.2 · Saúde técnica** — Exibir disponibilidade, erros, tempo de resposta p95, filas, atrasos dos eventos e última sincronização. Disponibilizar identificadores para investigação sem registrar segredos.
+- [ ] **14.3 · Uso e despesas** — Detalhar consumo por usuário, provedor, modelo e recurso. Separar estimativas de custo, mostrar gasto por mil sugestões e alertar antes de exceder o orçamento.
+- [ ] **14.4 · Regras de alertas** — Configurar nova venda, cancelamento, valor alto, pedido parado, estoque baixo, meta e queda de vendas. Definir condições, destinatários, horários e limites de repetição.
+- [ ] **14.5 · Auditoria e controles** — Disponibilizar histórico de alterações, sessões, bloqueios e falhas de acesso. Centralizar suspensão de integrações, modelos e recomendações sem exibir chaves ou conversas privadas por padrão.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 15. Recomendações aprendidas com as vendas
+
+**Dependências** — 7, 9 e 14 • requer histórico suficiente
+
+**Aceite do tópico** — A gerência revisa associações sugeridas pelo histórico e mede o resultado incremental sem depender de um modelo generativo no caixa.
+
+- [ ] **15.1 · Histórico de compras** — Construir cestas de pedidos válidos, segmentar por unidade quando houver volume e tratar cancelamentos e devoluções. Excluir identificadores de clientes desnecessários.
+- [ ] **15.2 · Descoberta de pares** — Calcular em lote frequência, confiança e lift. Comparar com a popularidade normal de Y e evitar recomendações apoiadas em poucas vendas.
+- [ ] **15.3 · Aprovação e publicação** — Permitir aceitar, corrigir ou rejeitar pares. Validar compatibilidade e margem quando disponível, publicar uma versão local e permitir reversão às regras manuais.
+- [ ] **15.4 · Experimento comercial** — Definir grupo de controle, acompanhar oferta, item comprado, devoluções e margem adicional quando mensurável. Registrar incerteza e manter resultado inconclusivo quando faltar amostra.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 16. Homologação e implantação controlada
+
+**Dependências** — 1 a 14 • 15 pode permanecer desligado
+
+**Aceite do tópico** — A versão candidata passa por testes completos e pode ser restaurada ou revertida antes da abertura aos funcionários.
+
+- [ ] **16.1 · Infraestrutura de homologação** — Empacotar interface, API, trabalhador, banco e armazenamento. Separar ambientes e segredos, configurar HTTPS, orçamento e monitoramento. Definir hospedagem antes de contratar serviços.
+- [ ] **16.2 · Revisão de segurança e privacidade** — Validar isolamento entre contas e unidades, acesso a documentos, retenção, exclusão, proteção de credenciais, limites de chamadas e registros de auditoria.
+- [ ] **16.3 · Testes de jornada, carga e falhas** — Reproduzir venda, chat, imagem, consulta, alerta e bloqueio com dados de teste. Simular picos, queda do Bling, repetição de eventos, modelo indisponível e reconexão.
+- [ ] **16.4 · Publicação e recuperação** — Preparar implantação versionada, migrações, cópias de segurança, restauração testada e retorno à versão anterior. Documentar como pausar recursos sem parar o caixa.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
+## 17. Piloto com a equipe e versão 1.0
+
+**Dependências** — 16 • ativar 15 apenas quando validado
+
+**Aceite do tópico** — A equipe usa a versão aprovada na rotina, sabe pedir ajuda e dispõe de métricas para decidir as próximas melhorias.
+
+- [ ] **17.1 · Piloto em uma unidade** — Treinar um pequeno grupo, registrar tempo de resposta e dificuldades. Começar com sugestões silenciosas e liberar alertas por dispositivo após confirmar o destino correto.
+- [ ] **17.2 · Validação de valor** — Comparar com o Bling, entrevistar vendedores e gerência e medir tarefas resolvidas, custo, erros, aceitação e impacto no atendimento. Alimentar o experimento de 15.4 se aplicável.
+- [ ] **17.3 · Versão 1.0 e operação** — Corrigir bloqueadores, registrar aceite, liberar gradualmente por unidade e entregar guias do vendedor e do administrador, suporte e rotina de manutenção.
+- [ ] **17.4 · Portfólio e próxima versão** — Preparar demonstração separada com dados fictícios, arquitetura, decisões e resultados autorizados. Priorizar melhorias como reposição, produtos parados e alternativas de maior valor. A publicação externa é opcional.
+
+**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+
