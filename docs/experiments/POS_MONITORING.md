@@ -89,8 +89,11 @@ Criar um aviso não garante que ele saia. As mesmas regras valem em três moment
 | Situação | O que acontece |
 | --- | --- |
 | X saiu, Y entrou, venda encerrada, excluída ou inativa, ou mudou de vendedor, loja ou unidade | **Retirado** de vez |
-| Dispositivo pausado, revogado ou trocado; avisos desligados | **Retirado** de vez. Religar vale só para o que vier |
+| Dispositivo pausado, revogado ou trocado; avisos desligados | **Retirado** de vez |
+| O evento foi recebido antes de ligar os avisos, retomar o dispositivo ou parear | Atualiza o pedido, mas **não gera aviso** |
 | Há evento na fila, a última consulta falhou ou o detalhe ainda diverge | **Retido** até uma leitura confirmar o pedido, ou até vencer (60 segundos) |
+
+Cada evento recebido ganha um número, e ligar, retomar e parear guardam o número atual: só vale o que vier depois. Em um grupo de eventos, conta o último **recebido**. Ligar o que já está ligado não muda nada.
 
 Reter não custa consultas: usa a leitura que o próprio evento já provoca. O preço é esperar um pouco mais quando a venda muda sem parar.
 
@@ -162,13 +165,9 @@ $env:POS_MODE = "simulated"
 .\.venv\Scripts\python.exe -m experiments.pos_monitoring
 ```
 
-1. Abra o painel em <http://127.0.0.1:8101/>, escolha **Vendedor A**, dê um nome ao dispositivo e gere o código.
-2. No Chrome, abra <http://127.0.0.1:8102/>, digite o código e clique em **Permitir notificações**.
-3. No painel, execute **Venda completa**. Deve aparecer **uma** notificação.
-4. Repita com outra janela em primeiro plano, em tela cheia. Anote se a notificação aparece.
-5. Para dois vendedores, abra a página do dispositivo em **outro perfil do Chrome**, pareie o Vendedor B e execute **Dois vendedores ao mesmo tempo**.
+Abra o painel em <http://127.0.0.1:8101/> e a página do vendedor em <http://127.0.0.1:8102/>.
 
-Se a página mostrar o aviso como "exibido pelo Chrome", mas nada surgir na tela, confira no Windows as notificações do Chrome e o modo "Não incomodar". O navegador só sabe que entregou o aviso ao sistema.
+**O passo a passo está no [roteiro do teste manual](POS_MANUAL_TEST.md):** pareamento, permissão, 12 testes com o resultado esperado, coleta, interpretação e encerramento.
 
 Testes e carga simulada: [TESTING.md](../TESTING.md#experimento-do-pdv).
 
