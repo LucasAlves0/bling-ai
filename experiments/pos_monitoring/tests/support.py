@@ -2,7 +2,7 @@
 
 import asyncio
 import unittest
-from contextlib import suppress
+from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
@@ -94,10 +94,26 @@ class PosTestCase(unittest.IsolatedAsyncioTestCase):
         while not any("/pedidos/" in call for call in self.bling.calls):  # noqa: ASYNC110 (condição do simulador)
             await asyncio.sleep(0.001)
 
-    async def hold_reads(self) -> None:
-        """Ocupa a vez atual: a próxima consulta só sai em 0,2 s, e os eventos até lá se agrupam."""
-        limiter = self.runtime.reader._limiter = bling_api.RateLimiter(5)
-        await limiter.wait()
+    @asynccontextmanager
+    async def blocked(self, method: str = "order"):
+        """Segura `turn` (a vez de consultar) ou `order` (a consulta) enquanto durar o `with`.
+
+        Entrega o evento que avisa quando alguém chegou lá. Sem tempos: o resultado não depende
+        da velocidade da máquina.
+        """
+        entered, release, original = asyncio.Event(), asyncio.Event(), getattr(bling_api.BlingReader, method)
+
+        async def wait(reader, *args, **options):
+            entered.set()
+            await release.wait()
+            return await original(reader, *args, **options)
+
+        with patch.object(bling_api.BlingReader, method, wait):
+            try:
+                yield entered
+            finally:
+                release.set()
+            await self.monitor.idle()
 
     def pair(self, seller: int = A, store: int | None = None, label: str = "Caixa") -> Device:
         return self.runtime.devices.redeem(self.runtime.devices.create_code(seller, store, label))[0]

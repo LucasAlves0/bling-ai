@@ -133,23 +133,22 @@ class LifecycleTests(PosTestCase):
 
     async def test_events_waiting_for_the_rate_limit_join_the_same_read(self):
         self.pair()
-        await self.hold_reads()
         sale = self.sim.sale()
-        for quantity in (1, 2, 3):
-            await sale.set(X, quantity)
-            await asyncio.sleep(0)
-        await self.monitor.idle()
+        async with self.blocked("turn") as waiting:
+            await sale.set(X, 1)
+            await waiting.wait()
+            await sale.set(X, 2)
+            await sale.set(X, 3)
         self.assertEqual([r.result for r in self.monitor.timeline], ["agrupado", "agrupado", "aviso_criado"])
 
     async def test_grouping_keeps_the_mark_and_measures_from_the_oldest_event(self):
         device = self.pair()
-        await self.hold_reads()
         self.monitor.mark("incluir X")
         sale = self.sim.sale()
-        await sale.set(X, 1)
-        self.clock.extra = 5
-        await sale.set(X, 2)
-        await self.monitor.idle()
+        async with self.blocked("turn"):
+            await sale.set(X, 1)
+            self.clock.extra = 5
+            await sale.set(X, 2)
         notice = (await self.delivered(device))[0]
         self.monitor.receipt(notice, "exibido", self.clock.now(), 1)
         times = self.last().times
@@ -309,11 +308,10 @@ class DestinationTests(PosTestCase):
         a, sale = self.pair(A), self.sim.sale(A)
         await sale.set(X, 1)
         await self.monitor.idle()
-        self.bling.latency = 0.2
-        await sale.seller(B)
-        self.assertEqual(await self.delivered(a), [])  # A se conecta antes de a consulta terminar
-        self.assertEqual(self.notices(a)[0].status, "pendente")  # retido até a leitura responder
-        await self.monitor.idle()
+        async with self.blocked():
+            await sale.seller(B)
+            self.assertEqual(await self.delivered(a), [])  # A se conecta antes de a consulta terminar
+            self.assertEqual(self.notices(a)[0].status, "pendente")  # retido até a leitura responder
         self.assertEqual((self.notices(a)[0].status, self.notices(a)[0].withdrawn), ("cancelado", "sem_dispositivo"))
         self.assertEqual(await self.delivered(a), [])
 

@@ -113,14 +113,12 @@ class QueueTests(ValidityTestCase):
         for already_sent in (False, True):
             for change, expected in (("remove_trigger", 0), ("unrelated", 1)):
                 with self.subTest(already_sent=already_sent, change=change):
-                    self.bling.latency = 0
                     device, sale = await self.notified()
                     if already_sent:
                         await self.delivered(device)
-                    self.bling.latency = 0.2
-                    await (sale.set(X, 0) if change == "remove_trigger" else sale.set(Z, 1))
-                    self.assertEqual(await self.delivered(device), [])  # o evento não diz o que mudou
-                    await self.monitor.idle()
+                    async with self.blocked():
+                        await (sale.set(X, 0) if change == "remove_trigger" else sale.set(Z, 1))
+                        self.assertEqual(await self.delivered(device), [])  # o evento não diz o que mudou
                     self.assertEqual(len(await self.delivered(device)), expected)
 
     async def test_a_held_notice_leaves_as_soon_as_the_order_is_confirmed(self):
