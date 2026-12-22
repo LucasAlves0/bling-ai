@@ -1,4 +1,4 @@
-"""Logs das bibliotecas de MCP e HTTP sem mensagens brutas.
+"""Logs das bibliotecas de MCP, HTTP e OpenAI sem mensagens brutas.
 
 O SDK MCP pode registrar exceções com o texto original (por exemplo, o corpo de uma
 resposta de token ou o state divergente). Aqui os registros dessas bibliotecas passam
@@ -10,7 +10,7 @@ import sys
 from typing import TextIO
 
 # "client" é o nome que o SDK 2.3.0 usa em mcp/client/session.py.
-SDK_LOGGERS = ("mcp", "client", "mcp_types", "httpx2", "httpcore2", "httpx", "httpcore")
+SDK_LOGGERS = ("mcp", "client", "mcp_types", "httpx2", "httpcore2", "httpx", "httpcore", "openai")
 
 
 class RedactingFormatter(logging.Formatter):
