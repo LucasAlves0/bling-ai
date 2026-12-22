@@ -1,7 +1,7 @@
 import logging
 import re
 from datetime import date
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -93,7 +93,9 @@ def _describe_total(total: SalesTotalResponse) -> str:
     numbers = f"{total.quantidade} {noun} {_period(total.data_inicial, total.data_final)}, somando R$ {amount}"
     if total.completo:
         return f"Foram {numbers}."
-    return f"Cálculo incompleto: {total.motivo_incompleto} Até a falha, contei {numbers}. Não use como total do período."
+    return (
+        f"Cálculo incompleto: {total.motivo_incompleto} Até a falha, contei {numbers}. Não use como total do período."
+    )
 
 
 @router.post("/chat", response_model=ChatResponse)

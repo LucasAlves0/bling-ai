@@ -12,7 +12,13 @@ from pydantic import BaseModel, BeforeValidator, Field
 from app.bling_mcp import describe_failure
 from app.mcp_auth import AuthorizationInProgress, AuthorizationRequired
 from app.sales_orders import SalesModuleNotFound, get_sales_order, list_sales_orders, list_sales_statuses
-from app.sales_totals import INCLUDED_STATUS, IncludedStatusNotFound, InvalidOrder, TotalAccumulator, included_status_ids
+from app.sales_totals import (
+    INCLUDED_STATUS,
+    IncludedStatusNotFound,
+    InvalidOrder,
+    TotalAccumulator,
+    included_status_ids,
+)
 from app.tool_response import ResourceNotFound, ToolCallFailed, UnexpectedToolResponse
 
 logger = logging.getLogger("uvicorn.error")

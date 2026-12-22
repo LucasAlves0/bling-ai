@@ -29,8 +29,15 @@ ORDER_FIELDS = ("id", "numero", "numeroLoja", "data", "total", "situacao", "loja
 # Campos do detalhe. getSalesOrder não permite escolher campos, então a seleção é feita
 # aqui: contato, etiqueta de entrega, observações, parcelas e vendedor são descartados.
 _DETAIL_FIELDS = (
-    "id", "numero", "numeroLoja", "data", "dataSaida", "dataPrevista",
-    "totalProdutos", "outrasDespesas", "total",
+    "id",
+    "numero",
+    "numeroLoja",
+    "data",
+    "dataSaida",
+    "dataPrevista",
+    "totalProdutos",
+    "outrasDespesas",
+    "total",
 )
 _ITEM_FIELDS = ("codigo", "descricao", "unidade", "quantidade", "valor", "desconto")
 
@@ -67,13 +74,16 @@ def parse_page(result: CallToolResult) -> SalesOrdersPage:
 
 async def list_sales_orders(start: date, end: date, page: int, limit: int) -> SalesOrdersPage:
     """Busca uma única página; `buscar_tudo` não é usado."""
-    result = await bling_mcp.call_read_tool(LIST_TOOL, {
-        "dataInicial": start.isoformat(),
-        "dataFinal": end.isoformat(),
-        "pagina": page,
-        "limite": limit,
-        "fields": list(ORDER_FIELDS),
-    })
+    result = await bling_mcp.call_read_tool(
+        LIST_TOOL,
+        {
+            "dataInicial": start.isoformat(),
+            "dataFinal": end.isoformat(),
+            "pagina": page,
+            "limite": limit,
+            "fields": list(ORDER_FIELDS),
+        },
+    )
     return parse_page(result)
 
 
@@ -116,7 +126,8 @@ def normalize_label(value: Any) -> str:
 def find_sales_module(modules: list[dict[str, Any]]) -> int:
     """ID do módulo de pedidos de venda, sem supor um valor fixo."""
     ids = {
-        module["id"] for module in modules
+        module["id"]
+        for module in modules
         if isinstance(module.get("id"), int)
         and _SALES_MODULE_LABELS & {normalize_label(module.get("nome")), normalize_label(module.get("descricao"))}
     }
