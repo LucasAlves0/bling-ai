@@ -3,6 +3,7 @@ import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
+from decimal import Decimal
 from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Path, Query
@@ -11,6 +12,7 @@ from pydantic import BaseModel, BeforeValidator, Field
 from app.bling_mcp import describe_failure
 from app.mcp_auth import AuthorizationInProgress, AuthorizationRequired
 from app.sales_orders import SalesModuleNotFound, get_sales_order, list_sales_orders, list_sales_statuses
+from app.sales_totals import INCLUDED_STATUS, IncludedStatusNotFound, InvalidOrder, TotalAccumulator, included_status_ids
 from app.tool_response import ResourceNotFound, ToolCallFailed, UnexpectedToolResponse
 
 logger = logging.getLogger("uvicorn.error")
@@ -19,6 +21,8 @@ router = APIRouter()
 
 DEFAULT_LIMIT = 100
 MAX_LIMIT = 100
+# Trava contra uma paginação que não termina: 20 mil pedidos em um período.
+MAX_TOTAL_PAGES = 200
 
 
 @contextmanager
@@ -37,6 +41,12 @@ def _bling_errors(operation: str) -> Iterator[None]:
         logger.error("%s: módulo de pedidos de venda não identificado.", operation)
         raise HTTPException(
             status_code=502, detail="Não foi possível identificar o módulo de pedidos de venda no Bling."
+        ) from None
+    except IncludedStatusNotFound:
+        logger.error("%s: situação do total ausente no catálogo.", operation)
+        raise HTTPException(
+            status_code=502,
+            detail=f"A situação “{INCLUDED_STATUS}” não foi encontrada na conta, e o total depende dela.",
         ) from None
     except UnexpectedToolResponse as exc:
         logger.error("%s: formato de resposta inesperado (%s).", operation, exc.shape)
@@ -124,7 +134,7 @@ class SalesStatusesResponse(BaseModel):
     situacoes: list[SalesStatus]
 
 
-# Precisa vir antes de /pedidos/vendas/{id_pedido}, que também casaria com este caminho.
+# As rotas fixas precisam vir antes de /pedidos/vendas/{id_pedido}, que também casaria com elas.
 @router.get("/pedidos/vendas/situacoes", response_model=SalesStatusesResponse)
 async def get_sales_statuses():
     """Lista IDs e nomes das situações de pedidos de venda da conta.
@@ -135,6 +145,84 @@ async def get_sales_statuses():
     with _bling_errors("Consulta de situações"):
         catalog = await list_sales_statuses()
     return SalesStatusesResponse(id_modulo=catalog.module_id, situacoes=catalog.statuses)
+
+
+class TotalCriteria(BaseModel):
+    situacoes: list[str] = [INCLUDED_STATUS]
+    data: str = "Data do pedido"
+    valor: str = "Campo total do pedido no Bling"
+    lojas: str = "Todas as lojas somadas"
+
+
+class SalesTotalResponse(BaseModel):
+    data_inicial: date
+    data_final: date
+    completo: bool = Field(description="false se alguma página não pôde ser somada; os números são parciais.")
+    motivo_incompleto: str | None = None
+    precisa_reconectar: bool = False
+    quantidade: int = Field(description="Pedidos que atendem aos critérios.")
+    valor: Decimal = Field(description="Soma em reais, enviada como texto para não perder precisão.")
+    pedidos_consultados: int = Field(description="Pedidos lidos no período, em qualquer situação.")
+    criterios: TotalCriteria = TotalCriteria()
+
+
+async def compute_total(data_inicial: date, data_final: date) -> SalesTotalResponse:
+    """Percorre todas as páginas de um período já validado; usada também pelo chat.
+
+    Uma falha antes de somar a primeira página é um erro comum da consulta. Depois dela, o
+    resultado parcial é devolvido com `completo` falso.
+    """
+    with _bling_errors("Total do período"):
+        status_ids = included_status_ids((await list_sales_statuses()).statuses)
+    accumulator = TotalAccumulator(data_inicial, data_final, status_ids)
+
+    def result(reason: str | None = None, reconnect: bool = False) -> SalesTotalResponse:
+        if reason is not None:
+            logger.warning("Total do período incompleto: %s", reason)
+        return SalesTotalResponse(
+            data_inicial=data_inicial,
+            data_final=data_final,
+            completo=reason is None,
+            motivo_incompleto=reason,
+            precisa_reconectar=reconnect,
+            quantidade=accumulator.count,
+            valor=accumulator.amount,
+            pedidos_consultados=accumulator.orders_read,
+        )
+
+    for number in range(1, MAX_TOTAL_PAGES + 1):
+        try:
+            page = await fetch_orders_page(data_inicial, data_final, number, MAX_LIMIT)
+        except HTTPException as exc:
+            if number == 1:
+                raise
+            if exc.status_code == 409:
+                return result(f"A autorização do Bling foi perdida na página {number}.", reconnect=True)
+            return result(f"A página {number} falhou. {exc.detail}")
+        try:
+            new_orders = accumulator.add_page(page.pedidos)
+        except InvalidOrder:
+            return result(f"A página {number} tem um pedido sem os dados necessários para o cálculo.")
+        if page.proxima_pagina is None:
+            return result()
+        if new_orders == 0:
+            return result(f"O Bling indicou continuação, mas a página {number} não trouxe pedidos novos.")
+    return result(f"O período passa do limite de {MAX_TOTAL_PAGES} páginas. Escolha um intervalo menor.")
+
+
+@router.get("/pedidos/vendas/total", response_model=SalesTotalResponse)
+async def get_sales_total(
+    data_inicial: Annotated[IsoDate, Query(description="Início do intervalo, em YYYY-MM-DD.")],
+    data_final: Annotated[IsoDate, Query(description="Fim do intervalo, em YYYY-MM-DD.")],
+):
+    """Quantidade e valor dos pedidos atendidos do período, com todas as lojas somadas.
+
+    Mede pedidos de venda, não valor faturado ou recebido. Se `completo` for false, os
+    números cobrem só as páginas somadas antes da falha.
+    """
+    if data_inicial > data_final:
+        raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
+    return await compute_total(data_inicial, data_final)
 
 
 @router.get("/pedidos/vendas/{id_pedido}")

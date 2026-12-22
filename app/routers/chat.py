@@ -6,15 +6,23 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from app.chat_model import ModelFailure, propose_query
-from app.routers.sales_orders import DEFAULT_LIMIT, MAX_LIMIT, IsoDate, SalesOrdersResponse, fetch_orders_page
+from app.chat_model import TOTAL_SALES, ModelFailure, propose_query
+from app.routers.sales_orders import (
+    DEFAULT_LIMIT,
+    MAX_LIMIT,
+    IsoDate,
+    SalesOrdersResponse,
+    SalesTotalResponse,
+    compute_total,
+    fetch_orders_page,
+)
 
 logger = logging.getLogger("uvicorn.error")
 
 router = APIRouter()
 
 ASK_PERIOD = (
-    "Por enquanto, eu só listo os pedidos de venda registrados entre duas datas. "
+    "Eu listo os pedidos de venda registrados entre duas datas ou calculo o total dos atendidos. "
     "Informe a data inicial e a final com o ano, por exemplo: "
     "“Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?”"
 )
@@ -25,20 +33,26 @@ class ChatRequest(BaseModel):
 
 
 class ChatResponse(BaseModel):
-    tipo: Literal["pedidos", "periodo_necessario", "parametros_invalidos"]
+    tipo: Literal["pedidos", "total", "periodo_necessario", "parametros_invalidos"]
     resposta: str = Field(description="Texto curto para exibir ao usuário.")
     consulta: SalesOrdersResponse | None = Field(
-        default=None, description="Mesmo conteúdo de `GET /pedidos/vendas`; null se nada foi consultado."
+        default=None, description="Mesmo conteúdo de `GET /pedidos/vendas`; null se nada foi listado."
+    )
+    total: SalesTotalResponse | None = Field(
+        default=None, description="Mesmo conteúdo de `GET /pedidos/vendas/total`; null se nada foi calculado."
     )
 
 
-class _ProposedQuery(BaseModel):
-    """Argumentos do modelo, com as mesmas regras do endpoint de pedidos."""
+class _ProposedPeriod(BaseModel):
+    """Argumentos do modelo, com as mesmas regras dos endpoints de pedidos."""
 
     model_config = ConfigDict(extra="forbid")
 
     data_inicial: IsoDate
     data_final: IsoDate
+
+
+class _ProposedQuery(_ProposedPeriod):
     pagina: Annotated[int, Field(ge=1, strict=True)] = 1
     limite: Annotated[int, Field(ge=1, le=MAX_LIMIT, strict=True)] = DEFAULT_LIMIT
 
@@ -53,9 +67,12 @@ def _br(day: date) -> str:
     return day.strftime("%d/%m/%Y")
 
 
+def _period(start: date, end: date) -> str:
+    return f"em {_br(start)}" if start == end else f"entre {_br(start)} e {_br(end)}"
+
+
 def _describe_page(page: SalesOrdersResponse) -> str:
-    start, end = _br(page.data_inicial), _br(page.data_final)
-    period = f"em {start}" if start == end else f"entre {start} e {end}"
+    period = _period(page.data_inicial, page.data_final)
     if page.quantidade:
         noun = "pedido registrado" if page.quantidade == 1 else "pedidos registrados"
         text = f"A página {page.pagina} traz {page.quantidade} {noun} {period}."
@@ -65,19 +82,26 @@ def _describe_page(page: SalesOrdersResponse) -> str:
         text = f"A página {page.pagina} não tem pedidos registrados {period}."
     if page.proxima_pagina is None:
         return text
-    lead = "Há mais pedidos." if page.tem_mais else "O Bling não informou se há mais pedidos."
-    return (
-        f"{text} {lead} Para continuar, repita a pergunta com o período e "
-        f"peça a página {page.proxima_pagina}, com {page.limite} por página."
-    )
+    if page.tem_mais:
+        return f"{text} Há mais pedidos na página {page.proxima_pagina}."
+    return f"{text} O Bling não informou se há mais pedidos; confira a página {page.proxima_pagina}."
+
+
+def _describe_total(total: SalesTotalResponse) -> str:
+    amount = f"{total.valor:,.2f}".translate(str.maketrans(",.", ".,"))
+    noun = "pedido atendido" if total.quantidade == 1 else "pedidos atendidos"
+    numbers = f"{total.quantidade} {noun} {_period(total.data_inicial, total.data_final)}, somando R$ {amount}"
+    if total.completo:
+        return f"Foram {numbers}."
+    return f"Cálculo incompleto: {total.motivo_incompleto} Até a falha, contei {numbers}. Não use como total do período."
 
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
-    """Responde a uma pergunta sobre os pedidos de venda registrados em um período.
+    """Lista os pedidos de venda de um período ou calcula o total dos atendidos.
 
-    Cada mensagem é independente. O provedor do modelo recebe só a mensagem e o esquema da
-    ferramenta; os pedidos ficam na aplicação, que também escreve a resposta.
+    Cada mensagem é independente. O provedor do modelo recebe só a mensagem e o esquema das
+    ferramentas; os pedidos ficam na aplicação, que também escreve a resposta.
     """
     try:
         proposed = await propose_query(request.mensagem)
@@ -86,11 +110,12 @@ async def chat(request: ChatRequest):
         raise HTTPException(status_code=failure.status_code, detail=failure.message) from None
 
     # null equivale a não informado, e então valem os padrões da consulta.
-    arguments: dict[str, Any] = {key: value for key, value in (proposed or {}).items() if value is not None}
+    proposed_arguments = proposed.arguments if proposed else {}
+    arguments = {key: value for key, value in proposed_arguments.items() if value is not None}
     if "data_inicial" not in arguments or "data_final" not in arguments:
         return ChatResponse(tipo="periodo_necessario", resposta=ASK_PERIOD)
     try:
-        query = _ProposedQuery(**arguments)
+        query = (_ProposedPeriod if proposed.tool == TOTAL_SALES else _ProposedQuery)(**arguments)
     except ValidationError as exc:
         fields = {error["loc"][0] for error in exc.errors() if error["loc"]}
         if fields & {"data_inicial", "data_final"}:
@@ -109,5 +134,8 @@ async def chat(request: ChatRequest):
             ),
         )
 
-    page = await fetch_orders_page(query.data_inicial, query.data_final, query.pagina, query.limite)
-    return ChatResponse(tipo="pedidos", resposta=_describe_page(page), consulta=page)
+    if isinstance(query, _ProposedQuery):
+        page = await fetch_orders_page(query.data_inicial, query.data_final, query.pagina, query.limite)
+        return ChatResponse(tipo="pedidos", resposta=_describe_page(page), consulta=page)
+    total = await compute_total(query.data_inicial, query.data_final)
+    return ChatResponse(tipo="total", resposta=_describe_total(total), total=total)

@@ -106,7 +106,7 @@ async def get_sales_order(order_id: int) -> dict[str, Any]:
     return parse_detail(result, order_id)
 
 
-def _normalize(value: Any) -> str:
+def normalize_label(value: Any) -> str:
     if not isinstance(value, str):
         return ""
     plain = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode()
@@ -118,7 +118,7 @@ def find_sales_module(modules: list[dict[str, Any]]) -> int:
     ids = {
         module["id"] for module in modules
         if isinstance(module.get("id"), int)
-        and _SALES_MODULE_LABELS & {_normalize(module.get("nome")), _normalize(module.get("descricao"))}
+        and _SALES_MODULE_LABELS & {normalize_label(module.get("nome")), normalize_label(module.get("descricao"))}
     }
     if len(ids) != 1:
         raise SalesModuleNotFound()

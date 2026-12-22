@@ -1,11 +1,12 @@
 """Interpretação da pergunta por um modelo da OpenAI.
 
-O provedor recebe só a mensagem do usuário e o esquema da ferramenta, que também traz as
+O provedor recebe só a mensagem do usuário e o esquema das ferramentas, que também traz as
 orientações de uso. O modelo propõe argumentos; quem valida e consulta é a aplicação, e o
 resultado do Bling não volta para o modelo.
 """
 
 import json
+from dataclasses import dataclass
 from typing import Any
 
 import httpx2
@@ -15,33 +16,39 @@ from app.config import load_model_settings
 from app.routers.sales_orders import DEFAULT_LIMIT, MAX_LIMIT
 
 MODEL_TIMEOUT_SECONDS = 30
-TOOL_NAME = "consultar_pedidos_de_venda"
+LIST_ORDERS = "consultar_pedidos_de_venda"
+TOTAL_SALES = "calcular_total_de_vendas"
+
+_START_DATE = {
+    "type": ["string", "null"],
+    "description": "Primeiro dia do período, em YYYY-MM-DD. null se a mensagem não informar dia, mês e ano.",
+}
+_END_DATE = {
+    "type": ["string", "null"],
+    "description": (
+        "Último dia do período, incluído, em YYYY-MM-DD. Igual a data_inicial se for um só dia. "
+        "null se a mensagem não informar dia, mês e ano."
+    ),
+}
+_DATE_RULES = (
+    "Nunca suponha datas nem o ano. Períodos relativos, como hoje ou esta semana, "
+    "não informam as datas: nesse caso, envie null."
+)
 
 SALES_ORDERS_TOOL: dict[str, Any] = {
     "type": "function",
-    "name": TOOL_NAME,
+    "name": LIST_ORDERS,
     "description": (
         "Lista uma página dos pedidos de venda registrados em um intervalo de datas. "
         "Só consulta: não cria nem altera pedidos, não calcula totais e não filtra por situação, "
-        "cliente ou loja. Não a use se o pedido do usuário depender disso. "
-        "Nunca suponha datas nem o ano. Períodos relativos, como hoje ou esta semana, "
-        "não informam as datas: nesse caso, envie null."
+        "cliente ou loja. Não a use se o pedido do usuário depender disso. " + _DATE_RULES
     ),
     "strict": True,
     "parameters": {
         "type": "object",
         "properties": {
-            "data_inicial": {
-                "type": ["string", "null"],
-                "description": "Primeiro dia do período, em YYYY-MM-DD. null se a mensagem não informar dia, mês e ano.",
-            },
-            "data_final": {
-                "type": ["string", "null"],
-                "description": (
-                    "Último dia do período, incluído, em YYYY-MM-DD. Igual a data_inicial se for um só dia. "
-                    "null se a mensagem não informar dia, mês e ano."
-                ),
-            },
+            "data_inicial": _START_DATE,
+            "data_final": _END_DATE,
             "pagina": {
                 "type": ["integer", "null"],
                 "description": "Página pedida, a partir de 1. null se a mensagem não mencionar.",
@@ -58,6 +65,34 @@ SALES_ORDERS_TOOL: dict[str, Any] = {
         "additionalProperties": False,
     },
 }
+
+SALES_TOTAL_TOOL: dict[str, Any] = {
+    "type": "function",
+    "name": TOTAL_SALES,
+    "description": (
+        "Calcula a quantidade e o valor total das vendas em um intervalo de datas. "
+        "Use para perguntas como quanto vendemos ou quantas vendas houve. "
+        "Considera só pedidos atendidos, com todas as lojas somadas. Não a use se o usuário pedir o total "
+        "de outra situação, de uma loja, de um cliente ou de um produto, nem valor faturado ou recebido. "
+        + _DATE_RULES
+    ),
+    "strict": True,
+    "parameters": {
+        "type": "object",
+        "properties": {"data_inicial": _START_DATE, "data_final": _END_DATE},
+        "required": ["data_inicial", "data_final"],
+        "additionalProperties": False,
+    },
+}
+
+TOOLS = [SALES_ORDERS_TOOL, SALES_TOTAL_TOOL]
+
+
+@dataclass
+class ToolProposal:
+    tool: str
+    arguments: dict[str, Any]
+
 
 # Transporte alternativo usado pelos testes; None usa a rede.
 _http_transport: httpx2.AsyncBaseTransport | None = None
@@ -89,8 +124,8 @@ def _describe(exc: openai.OpenAIError) -> ModelFailure:
     return ModelFailure("Falha inesperada ao consultar o modelo de linguagem.")
 
 
-async def propose_query(message: str) -> dict[str, Any] | None:
-    """Argumentos propostos pelo modelo, ainda não validados; None se ele não chamou a ferramenta."""
+async def propose_query(message: str) -> ToolProposal | None:
+    """Ferramenta e argumentos propostos pelo modelo, ainda não validados; None se ele não chamou a ferramenta."""
     settings = load_model_settings()
     if settings is None:
         raise ModelFailure("Configure OPENAI_API_KEY e OPENAI_MODEL no .env para usar o chat.", 503)
@@ -105,7 +140,7 @@ async def propose_query(message: str) -> dict[str, Any] | None:
             response = await client.responses.create(
                 model=settings.openai_model,
                 input=message,
-                tools=[SALES_ORDERS_TOOL],
+                tools=TOOLS,
                 parallel_tool_calls=False,
                 store=False,
             )
@@ -118,7 +153,7 @@ async def propose_query(message: str) -> dict[str, Any] | None:
     calls = [item for item in response.output if item.type == "function_call"]
     if not calls:
         return None
-    if len(calls) > 1 or calls[0].name != TOOL_NAME:
+    if len(calls) > 1 or calls[0].name not in {tool["name"] for tool in TOOLS}:
         raise unexpected
     try:
         arguments = json.loads(calls[0].arguments)
@@ -126,4 +161,4 @@ async def propose_query(message: str) -> dict[str, Any] | None:
         raise unexpected from None
     if not isinstance(arguments, dict):
         raise unexpected
-    return arguments
+    return ToolProposal(calls[0].name, arguments)

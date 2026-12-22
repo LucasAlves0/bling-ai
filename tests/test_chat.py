@@ -20,7 +20,7 @@ QUESTION = "Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?"
 ARGUMENTS = {"data_inicial": "2026-12-01", "data_final": "2026-12-07", "pagina": None, "limite": None}
 
 
-def function_call(arguments: object, name: str = chat_model.TOOL_NAME) -> dict:
+def function_call(arguments: object, name: str = chat_model.LIST_ORDERS) -> dict:
     text = arguments if isinstance(arguments, str) else json.dumps(arguments)
     return {"type": "function_call", "id": "fc_1", "call_id": "call_1", "name": name, "arguments": text}
 
@@ -95,12 +95,12 @@ class ChatTests(ChatTestCase):
         self.assertEqual(self.fake.calls[0]["arguments"], self.fake.calls[1]["arguments"])
         self.assertNotIn(CUSTOMER, json.dumps(body, ensure_ascii=False))
 
-    async def test_model_receives_only_the_message_and_the_tool(self):
+    async def test_model_receives_only_the_message_and_the_tools(self):
         await self.connect()
         self.fake.result = text_result({"data": [order(1)], "_meta": {"has_more": False}})
         await self.answer()
         self.assertEqual(self.model.requests, [{
-            "model": MODEL, "input": QUESTION, "tools": [chat_model.SALES_ORDERS_TOOL],
+            "model": MODEL, "input": QUESTION, "tools": chat_model.TOOLS,
             "parallel_tool_calls": False, "store": False,
         }])
 
@@ -108,8 +108,7 @@ class ChatTests(ChatTestCase):
         await self.connect()
         self.fake.result = text_result({"data": [order(1), order(2)], "_meta": {"has_more": True}})
         body = await self.answer(limite=2)
-        self.assertIn("Há mais pedidos.", body["resposta"])
-        self.assertIn("página 2, com 2 por página", body["resposta"])
+        self.assertIn("Há mais pedidos na página 2.", body["resposta"])
         self.assertEqual((body["consulta"]["tem_mais"], body["consulta"]["proxima_pagina"]), (True, 2))
 
         self.fake.result = text_result({"data": [order(3)], "_meta": {"has_more": False}})

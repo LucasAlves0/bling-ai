@@ -1,0 +1,198 @@
+"""Total por período: critérios, paginação e falha em uma página posterior."""
+
+import json
+import unittest
+from datetime import date
+from decimal import Decimal
+from unittest.mock import patch
+
+import httpx2
+
+from app import chat_model
+from app.routers import sales_orders as router
+from app.sales_totals import IncludedStatusNotFound, InvalidOrder, TotalAccumulator, included_status_ids
+from test_chat import ChatTestCase, function_call
+from test_sales_orders import CUSTOMER, PERIOD, PROVIDER_TEXT, module, order, text_result, transition
+
+# IDs fictícios: o cálculo precisa achar a situação pelo nome no catálogo.
+DONE, OPEN, CANCELED, RETURNED = 71, 72, 73, 74
+START, END = date(2026, 12, 1), date(2026, 12, 7)
+
+
+def sale(number: int, total: object = 10.5, status: int = DONE, **extra: object) -> dict:
+    return {**order(number), "total": total, "situacao": {"id": status, "valor": 1}, **extra}
+
+
+def page(orders: list[dict], has_more: bool | None = False) -> dict:
+    return text_result({"data": orders, "_meta": {} if has_more is None else {"has_more": has_more}})
+
+
+TOOL_ERROR = {"content": [{"type": "text", "text": f"{PROVIDER_TEXT} {CUSTOMER}"}], "isError": True}
+
+
+class TotalTestCase(ChatTestCase):
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        await self.connect()
+        self.fake.results = {
+            "listStatusModules": text_result({"data": [module(20, "Vendas", "Pedidos de Venda")]}),
+            "listStatusModuleTransitions": text_result({"data": [
+                transition((OPEN, "Em aberto"), (DONE, "Atendido")),
+                transition((CANCELED, "Cancelado"), (RETURNED, "Em devolução")),
+            ]}),
+        }
+
+    async def total(self, status_code: int = 200, **params: str) -> dict:
+        response = await self.http.get("/pedidos/vendas/total", params={**PERIOD, **params})
+        self.assertEqual(response.status_code, status_code, response.text)
+        for value in (CUSTOMER, PROVIDER_TEXT):
+            self.assertNotIn(value, response.text)
+        return response.json()
+
+    def pages_read(self) -> list[int]:
+        return [c["arguments"]["pagina"] for c in self.fake.calls if c["name"] == "listSalesOrders"]
+
+
+class SalesTotalTests(TotalTestCase):
+    async def test_sums_only_fulfilled_orders_from_every_page(self):
+        self.fake.pages = [
+            page([sale(1, 0.1), sale(2, 99, OPEN), sale(3, 0.2)], True),
+            page([sale(4, 500, CANCELED), sale(5, 700, RETURNED), sale(6, 1000)], True),
+            page([sale(7, 5, loja={"id": 999})]),
+        ]
+        self.assertEqual(await self.total(), {
+            "data_inicial": "2026-12-01", "data_final": "2026-12-07", "completo": True,
+            "motivo_incompleto": None, "precisa_reconectar": False,
+            "quantidade": 4, "valor": "1005.30", "pedidos_consultados": 7,
+            "criterios": {
+                "situacoes": ["Atendido"], "data": "Data do pedido",
+                "valor": "Campo total do pedido no Bling", "lojas": "Todas as lojas somadas",
+            },
+        })
+        self.assertEqual(self.pages_read(), [1, 2, 3])
+        self.assertTrue(all(c["arguments"]["limite"] == 100 for c in self.fake.calls if c["name"] == "listSalesOrders"))
+
+    async def test_empty_period(self):
+        self.fake.pages = [page([])]
+        body = await self.total()
+        self.assertEqual((body["completo"], body["quantidade"], body["valor"]), (True, 0, "0.00"))
+
+    async def test_without_indicator_reads_until_an_empty_page(self):
+        self.fake.pages = [page([sale(1)], None), page([], None)]
+        self.assertEqual(((await self.total())["completo"], self.pages_read()), (True, [1, 2]))
+
+    async def test_order_repeated_between_pages_counts_once(self):
+        self.fake.pages = [page([sale(1), sale(2)], True), page([sale(2), sale(3)])]
+        body = await self.total()
+        self.assertEqual((body["quantidade"], body["valor"], body["pedidos_consultados"]), (3, "31.50", 3))
+
+    async def test_failure_after_the_first_page_is_reported_as_incomplete(self):
+        self.fake.pages = [page([sale(1)], True), TOOL_ERROR]
+        body = await self.total()
+        self.assertEqual((body["completo"], body["quantidade"], body["valor"]), (False, 1, "10.50"))
+        self.assertIn("página 2", body["motivo_incompleto"])
+        self.assertFalse(body["precisa_reconectar"])
+
+    async def test_authorization_lost_after_the_first_page(self):
+        self.fake.pages = [page([sale(1)], True), page([sale(2)])]
+        original = router.list_sales_orders
+
+        async def revoke_on_second(start, end, number, limit):
+            self.fake.revoke_before_call = number == 2
+            return await original(start, end, number, limit)
+
+        with patch.object(router, "list_sales_orders", revoke_on_second), \
+                patch.object(self.fake, "token", lambda request: httpx2.Response(400, json={"error": "invalid_grant"})):
+            body = await self.total()
+        self.assertEqual((body["completo"], body["precisa_reconectar"], body["quantidade"]), (False, True, 1))
+
+    async def test_failure_before_any_sum_is_an_error(self):
+        self.fake.pages = [TOOL_ERROR]
+        await self.total(502)
+
+    async def test_order_without_required_data_makes_the_total_incomplete(self):
+        self.fake.pages = [page([sale(1)], True), page([sale(2), sale(3, None)])]
+        body = await self.total()
+        self.assertEqual((body["completo"], body["quantidade"], body["valor"]), (False, 1, "10.50"))
+
+    async def test_pagination_that_never_ends_is_incomplete(self):
+        self.fake.pages = [page([sale(1)], True), page([sale(1)], True)]
+        self.assertFalse((await self.total())["completo"])
+        self.fake.pages = [page([sale(1)], True), page([sale(2)], True), page([sale(3)])]
+        with patch.object(router, "MAX_TOTAL_PAGES", 2):
+            body = await self.total()
+        self.assertEqual((body["completo"], body["quantidade"]), (False, 2))
+
+    async def test_status_missing_from_the_catalog_stops_the_calculation(self):
+        self.fake.results["listStatusModuleTransitions"] = text_result(
+            {"data": [transition((9, "Em aberto"), (10, "Verificado"))]})
+        self.assertIn("Atendido", (await self.total(502))["detail"])
+        self.assertEqual(self.pages_read(), [])
+
+    async def test_invalid_period_never_reaches_bling(self):
+        for params in ({"data_inicial": "2026-12-08"}, {"data_final": "07/12/2026"}):
+            await self.total(422, **params)
+        self.assertEqual(self.fake.calls, [])
+
+
+class ChatTotalTests(TotalTestCase):
+    async def ask_total(self, **arguments: object) -> dict:
+        period = {"data_inicial": "2026-12-01", "data_final": "2026-12-07", **arguments}
+        self.model.output = [function_call(period, chat_model.TOTAL_SALES)]
+        response = await self.ask("Quanto vendemos entre 1 e 7 de dezembro de 2026?")
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()
+
+    async def test_answer_has_the_same_total_as_the_endpoint(self):
+        self.fake.pages = [page([sale(1, 1234.5), sale(2, 8, CANCELED)], True), page([sale(3, 1000000)])]
+        body = await self.ask_total()
+        self.assertEqual((body["tipo"], body["consulta"]), ("total", None))
+        self.assertEqual(
+            body["resposta"],
+            "Foram 2 pedidos atendidos entre 01/12/2026 e 07/12/2026, somando R$ 1.001.234,50.",
+        )
+        self.assertEqual(body["total"], await self.total())
+        # O modelo foi chamado uma vez, antes da consulta, e não recebeu o resultado.
+        self.assertEqual(len(self.model.requests), 1)
+        self.assertEqual(self.model.requests[0]["input"], "Quanto vendemos entre 1 e 7 de dezembro de 2026?")
+
+    async def test_incomplete_total_is_explicit_in_the_answer(self):
+        self.fake.pages = [page([sale(1)], True), TOOL_ERROR]
+        body = await self.ask_total()
+        self.assertFalse(body["total"]["completo"])
+        self.assertTrue(body["resposta"].startswith("Cálculo incompleto"))
+        self.assertIn("Não use como total", body["resposta"])
+
+    async def test_period_rules_also_apply_to_the_total(self):
+        self.assertEqual((await self.ask_total(data_final=None))["tipo"], "periodo_necessario")
+        self.assertEqual((await self.ask_total(data_inicial="2026-12-08"))["tipo"], "parametros_invalidos")
+        self.assertEqual((await self.ask_total(limite=5))["tipo"], "parametros_invalidos")
+        self.assertEqual(self.fake.calls, [])
+
+
+class TotalAccumulatorTests(unittest.TestCase):
+    def accumulator(self) -> TotalAccumulator:
+        return TotalAccumulator(START, END, frozenset({DONE}))
+
+    def test_decimal_sum_and_period_limits(self):
+        totals = self.accumulator()
+        totals.add_page([sale(n, 0.1) for n in range(10)])
+        totals.add_page([sale(20, 1, data="2026-12-07"), sale(21, 1, data="2026-11-30"), sale(22, 1, data="2026-12-08")])
+        self.assertEqual((totals.count, totals.amount), (11, Decimal("2.00")))
+
+    def test_invalid_page_is_not_partially_counted(self):
+        totals = self.accumulator()
+        for broken in ({"total": "10"}, {"total": True}, {"total": float("nan")}, {"data": "0000-00-00"},
+                       {"situacao": None}, {"id": None}):
+            with self.subTest(broken=json.dumps(broken)), self.assertRaises(InvalidOrder):
+                totals.add_page([sale(1), {**sale(2), **broken}])
+        self.assertEqual((totals.count, totals.amount, totals.orders_read), (0, Decimal("0.00"), 0))
+
+    def test_status_is_found_by_exact_name(self):
+        self.assertEqual(included_status_ids([{"id": 5, "nome": "ATENDIDO "}, {"id": 6, "nome": "Atendido parcial"}]), {5})
+        with self.assertRaises(IncludedStatusNotFound):
+            included_status_ids([{"id": 6, "nome": "Atendido parcial"}])
+
+
+if __name__ == "__main__":
+    unittest.main()
