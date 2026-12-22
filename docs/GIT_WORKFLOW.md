@@ -24,27 +24,16 @@ Use **Create a merge commit** enquanto houver branches empilhadas. Com branches 
 
 **Versões:** depois do aceite de uma entrega, marque a `main` com uma tag anotada `v0.N.0`, em que N é o número da entrega. Correções incrementam o último número. A `v1.0.0` fica para a entrega 17.
 
-## Consolidar as branches empilhadas
+## Situação atual
 
-Situação em 22/12/2026. Cada linha contém a anterior e não há conflitos com a `main`.
+Em 22/12/2026 os PRs 1 a 5 entraram na `main`, que passou a conter todo o projeto. Até então as branches eram empilhadas, cada uma criada a partir da anterior, e a `main` ficava para trás. As próximas partem sempre da `main` atualizada:
 
-| Ordem | Branch | PR | Base do PR | Último commit |
-| --- | --- | --- | --- | --- |
-| — | `main` | — | — | `4b786f2` |
-| 1 | `feat/mcp-oauth-callback` | [1](https://github.com/LucasAlves0/bling-ai/pull/1), aberto | `main` | `d2629e0` |
-| 2 | `feat/bling-sales-queries` | [2](https://github.com/LucasAlves0/bling-ai/pull/2), aberto | `feat/mcp-oauth-callback` | `2d0b505` |
-| 3 | `feat/bling-sales-chat` | [3](https://github.com/LucasAlves0/bling-ai/pull/3), aberto | `main` | `25e7023` |
-| 4 | `feat/bling-sales-mvp` | [4](https://github.com/LucasAlves0/bling-ai/pull/4), aberto | `feat/bling-sales-chat` | `95b0564` |
-| 5 | `chore/project-foundation` | [5](https://github.com/LucasAlves0/bling-ai/pull/5), aberto | `feat/bling-sales-mvp` | o mais recente da branch |
+```powershell
+git switch main
+git pull
+git switch -c feat/assunto-curto
+```
 
-O empilhamento serviu para dividir a revisão, mas deixou a `main` só com o health check. Recomendação: consolidar e parar de empilhar.
+Se um PR precisar depender de outro ainda aberto, troque a base dele para `main` antes do merge; sem isso, ele entra na branch do outro PR. Nesse caso, não use *squash*: ele troca os commits por outros, e a branch seguinte passa a mostrar mudanças repetidas e conflitos.
 
-1. Fazer o merge do PR 1 com *merge commit*.
-2. **Mudar a base do PR 2 para `main`** e então fazer o merge. Sem essa troca, ele entraria na branch do PR 1, e não na `main`.
-3. Fazer o merge do PR 3.
-4. Repetir o passo 2 com o PR 4 e depois com o PR 5: trocar a base para `main` e só então fazer o merge.
-5. Criar as próximas branches a partir da `main`.
-
-Não use *squash* nos PRs 1 a 5: ele troca os commits por outros, e as branches seguintes passariam a mostrar mudanças repetidas e conflitos.
-
-O CI já foi aprovado nos PRs 4 e 5. Depois dos merges, vale proteger a `main` exigindo pull request e as verificações `API` e `Interface`. Hoje ela não tem proteção.
+A `main` ainda não tem proteção no GitHub. Vale exigir pull request e as verificações da API e da interface (DT-13).

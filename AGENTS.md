@@ -200,14 +200,9 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
-## 6. Próximo objetivo: consolidar a base
+## 6. Próximo objetivo: entregas 2 e 3
 
-A entrega 1 (base validada e testes automáticos) está implementada, publicada e aprovada no GitHub Actions. Faltam, nesta ordem:
-
-1. merge dos PRs 1 a 5 na `main`, na ordem de [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md#consolidar-as-branches-empilhadas);
-2. aceite do usuário, com o registro no roadmap e a tag `v0.1.0`.
-
-Depois, seguem as entregas 2 e 3, que podem andar em paralelo.
+A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. Seguem as entregas 2 (prova de viabilidade no Frente de Caixa) e 3 (banco de dados e ambiente reproduzível), que podem andar em paralelo. O que cada uma exige para começar está em [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md#prontidão-para-as-próximas-entregas).
 
 Dados de referência:
 
