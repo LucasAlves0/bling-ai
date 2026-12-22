@@ -52,6 +52,7 @@ class Device:
     store_id: int | None
     token_digest: str
     expires_at: float
+    after_event: int  # só recebe avisos de eventos com número maior que este
     paused: bool = False
     ended: str | None = None  # motivo do encerramento
     stream: int = 0  # número da conexão atual; uma nova substitui a anterior
@@ -76,6 +77,7 @@ class DeviceRegistry:
         self._counters = Counter() if counters is None else counters
         # Quem conhece os pedidos decide se um aviso ainda vale; sem essa resposta, nada sai.
         self.may_send: Callable[[Device, Notice], bool] = lambda device, notice: False
+        self.last_event: Callable[[], int] = lambda: 0  # número do último evento recebido
         self._ends_at = clock.monotonic() + session_seconds
         self._codes: dict[str, _Code] = {}
         self._devices: dict[str, Device] = {}
@@ -114,6 +116,7 @@ class DeviceRegistry:
             store_id=code.store_id,
             token_digest=_digest(token),
             expires_at=self._ends_at,  # nenhum pareamento dura mais que o experimento
+            after_event=self.last_event(),
         )
         self._devices[device.id] = device
         return device, token
@@ -156,6 +159,8 @@ class DeviceRegistry:
     # --- entrega -------------------------------------------------------------------
 
     def pause(self, device: Device, paused: bool) -> None:
+        if device.paused and not paused:
+            device.after_event = self.last_event()
         device.paused = paused
         if paused:
             self.withdraw_all(device, "dispositivo_pausado")

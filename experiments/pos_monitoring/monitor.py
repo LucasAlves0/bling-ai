@@ -67,6 +67,7 @@ class Received:
     times: dict[str, float] = field(default_factory=dict)
     mark: "Mark | None" = None
     notice: Notice | None = None
+    latest: int = 0  # número do último evento recebido do grupo, que diz se ele é novo
     oldest: "Received | None" = None  # o primeiro evento do grupo: as esperas contam a partir dele
 
 
@@ -106,7 +107,10 @@ class Monitor:
         self.ends_at = clock.monotonic() + settings.experiment_hours * 3600
         self._active_names = frozenset(normalize(name) for name in settings.active_statuses.split(","))
         self._statuses_at: float | None = None
-        devices.may_send = self.may_send
+        # Nunca volta a zero, nem na limpeza: é o que separa os eventos de antes e de depois.
+        self._number = 0
+        self._after_event = 0
+        devices.may_send, devices.last_event = self.may_send, lambda: self._number
         self._reset()
 
     def _reset(self) -> None:
@@ -119,7 +123,6 @@ class Monitor:
         self._tasks: dict[int, asyncio.Task[None]] = {}
         self._parallel = asyncio.Semaphore(MAX_PARALLEL_ORDERS)
         self._mark: Mark | None = None
-        self._number = 0
 
     async def clear(self) -> None:
         """Apaga tudo o que veio do Bling. Os contadores e tempos não têm identificadores."""
@@ -279,6 +282,7 @@ class Monitor:
         state.confirmed = False
         self._finish(others, "agrupado")
         newest.oldest = min(batch, key=lambda record: record.number)
+        newest.latest = max(record.number for record in batch)
         newest.mark = newest.mark or next((record.mark for record in others if record.mark), None)
 
         requests_before = task_requests.get()
@@ -339,7 +343,12 @@ class Monitor:
     # --- decisão -------------------------------------------------------------------
 
     def switch(self, on: bool) -> None:
-        """Desligar também retira o que ainda não foi confirmado; religar vale só para o que vier."""
+        """Desligar também retira o que ainda não foi confirmado; religar vale só para o que vier.
+
+        Um evento que já estava na fila continua atualizando o pedido, mas não gera aviso.
+        """
+        if on and not self.notices_on:
+            self._after_event = self._number
         self.notices_on = on
         if not on:
             for device in self.devices.active():
@@ -451,7 +460,13 @@ class Monitor:
         age = (self.clock.now() - record.event.sent_at).total_seconds()
         if age > self.settings.notice_ttl_seconds:
             return "evento_atrasado"
-        return self._ineligible(state)
+        reason = self._ineligible(state)
+        if reason is not None:
+            return reason
+        device = self.devices.for_seller(record.snapshot.seller_id)
+        if record.latest <= max(self._after_event, device.after_event):
+            return "evento_anterior_a_ativacao"
+        return None
 
     def _undelivered(self, notice: Notice) -> bool:
         """Um aviso que não saiu não conta como dado: o pedido ainda pode ser avisado."""
