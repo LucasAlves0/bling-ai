@@ -63,6 +63,17 @@ def add_scenarios(panel: FastAPI, simulator: Simulator) -> None:
         return {"status": "iniciado"}
 
 
+def add_origins(panel: FastAPI, runtime: Runtime) -> None:
+    @panel.get("/api/simulador/avisos")
+    async def origins() -> dict[str, tuple[int, float | None]]:
+        """Pedido de origem e instante do envio de cada aviso, para a carga conferir. Só pedidos fictícios."""
+        return {
+            notice.id: (notice.context["order_id"], notice.sent_at)
+            for device in runtime.devices.active()
+            for notice in device.notices.values()
+        }
+
+
 class _Server(uvicorn.Server):
     """Os três servidores param juntos, então quem trata o Ctrl+C é o processo, não cada um."""
 
@@ -79,6 +90,8 @@ async def serve(settings: PosSettings) -> None:
     else:
         runtime, bling = build_runtime(settings), None
     panel = create_panel(runtime)
+    if settings.mode == "simulated":
+        add_origins(panel, runtime)
     receiver_client = httpx.AsyncClient(base_url=f"http://{HOST}:{settings.webhook_port}")
     if bling is not None:
         simulator = Simulator(bling, settings.bling_client_secret.get_secret_value(), receiver_client)

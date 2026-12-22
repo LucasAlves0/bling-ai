@@ -100,10 +100,13 @@ class ProcessTests(unittest.IsolatedAsyncioTestCase):
             (self.receiver, "/api/estado"),
             (self.panel, "/webhooks/bling"),
             (self.device, "/api/estado"),
+            (self.receiver, "/api/simulador/avisos"),
+            (self.device, "/api/simulador/avisos"),
         ):
             self.assertEqual((await client.get(path)).status_code, 404)
         self.assertEqual((await self.panel.post("/api/simulador/inexistente")).status_code, 404)
         self.assertEqual(len((await self.panel.get("/api/simulador")).json()), 16)
+        self.assertEqual((await self.panel.get("/api/simulador/avisos")).json(), {})
 
     async def test_occupied_port_stops_everything(self):
         second = start(self.ports, POS_MODE="simulated")
