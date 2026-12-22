@@ -116,6 +116,158 @@ test("autorização expirada pede para reconectar", async () => {
   assert.match(state.results.error, /Conecte de novo/);
 });
 
+// Ciclo de vida da conexão: nada de uma conexão anterior pode continuar ou voltar para a tela.
+
+const NO_RESULTS = { loading: null, answer: null, page: null, total: null, error: null };
+const NO_DETAIL = { open: false, loading: false, order: null, error: null };
+const EXPIRED = { httpStatus: 409, detail: "x" };
+
+// Rota que só responde quando o teste chamar `release`.
+function held() {
+  const waiting = [];
+  return { route: () => new Promise((resolve) => waiting.push(resolve)), release: (reply) => waiting.shift()(reply) };
+}
+
+// Conta A com página e total na tela, e autorização expirada ao avançar de página.
+async function expired(routes = {}) {
+  const context = await connected({
+    "GET /pedidos/vendas/total": TOTAL, "GET /pedidos/vendas": EXPIRED,
+    "POST /auth/bling/connect": { status: "running" }, ...routes,
+  });
+  await context.session.ask("pergunta");
+  await context.session.calculateTotal();
+  await context.session.nextPage();
+  assert.equal(context.state.connection.status, "reconnect");
+  // Até reconectar, a página que já estava na tela continua disponível.
+  assert.deepEqual([context.state.results.page, context.state.results.total], [PAGE, TOTAL]);
+  return context;
+}
+
+test("reconectar limpa pedidos, totais, respostas e a mensagem de reconexão", async () => {
+  const { session, state, table } = await expired();
+  const polling = held();
+  table["GET /auth/bling/status"] = polling.route;
+  const reconnecting = session.connect();
+  assert.deepEqual([state.connection.status, state.results, state.catalog.names.size], ["running", NO_RESULTS, 0]);
+  await settle();
+  polling.release({ status: "succeeded" });
+  await reconnecting;
+  await settle();
+  assert.equal(state.connection.status, "connected");
+  assert.deepEqual([state.results, state.detail, state.catalog.status], [NO_RESULTS, NO_DETAIL, "ready"]);
+});
+
+test("uma reconexão que falha também não traz de volta os dados anteriores", async () => {
+  const { session, state, table } = await expired();
+  table["GET /auth/bling/status"] = { status: "failed", error: { message: "Motivo fictício" } };
+  await session.connect();
+  assert.deepEqual(state.connection, { status: "failed", message: "Motivo fictício" });
+  assert.deepEqual(state.results, NO_RESULTS);
+});
+
+test("depois de trocar de conta só aparecem dados da nova conta", async () => {
+  const { session, state, table } = await expired();
+  table["GET /pedidos/vendas/situacoes"] = { id_modulo: 30, situacoes: [{ id: 9, nome: "Situação da conta B" }] };
+  const pageB = { ...PAGE, pedidos: [{ id: 5005, numero: 50, situacao: { id: 9 } }] };
+  table["POST /chat"] = { resposta: "Resposta da conta B", consulta: pageB, total: null };
+  await session.connect();
+  await settle();
+  assert.equal(statusLabel(state.catalog, { id: 9 }), "Situação da conta B");
+  await session.nextPage(); // sem página exibida, não há consulta com o período da conta anterior
+  await session.calculateTotal();
+  assert.deepEqual(state.results, NO_RESULTS);
+  await session.ask("pergunta");
+  assert.deepEqual(state.results, { ...NO_RESULTS, answer: "Resposta da conta B", page: pageB });
+});
+
+test("reconectar fecha o detalhe aberto e ignora a resposta atrasada dele", async () => {
+  const detail = held();
+  const { session, state } = await expired({ "GET /pedidos/vendas/1001": { id: 1001 }, "GET /pedidos/vendas/1002": detail.route });
+  await session.openDetail(1001);
+  assert.equal(state.detail.order.id, 1001);
+  const late = session.openDetail(1002);
+  await session.connect();
+  assert.deepEqual(state.detail, NO_DETAIL);
+  detail.release({ id: 1002 });
+  await late;
+  assert.deepEqual(state.detail, NO_DETAIL);
+});
+
+test("uma consulta pendente na reconexão não bloqueia a nova conexão nem restaura dados", async () => {
+  const [page, total] = [held(), held()];
+  for (const [action, pending, reply] of [["nextPage", page, LAST_PAGE], ["calculateTotal", total, TOTAL]]) {
+    const { session, state, table } = await connected({
+      "GET /pedidos/vendas": page.route, "GET /pedidos/vendas/total": total.route,
+      "POST /auth/bling/connect": { status: "running" },
+    });
+    await session.ask("pergunta");
+    const late = session[action]();
+    await session.connect();
+    assert.deepEqual(state.results, NO_RESULTS);
+
+    table["POST /chat"] = { resposta: "Nova", consulta: null, total: null };
+    await session.ask("pergunta"); // a consulta antiga ainda não respondeu
+    pending.release(reply);
+    await late;
+    assert.deepEqual(state.results, { ...NO_RESULTS, answer: "Nova" });
+  }
+});
+
+test("um erro atrasado da conexão anterior não derruba a nova", async () => {
+  const [page, detail] = [held(), held()];
+  const { session, state } = await connected({
+    "GET /pedidos/vendas": page.route, "GET /pedidos/vendas/1001": detail.route,
+    "POST /auth/bling/connect": { status: "running" },
+  });
+  await session.ask("pergunta");
+  const late = [session.nextPage(), session.openDetail(1001)];
+  await session.connect();
+  page.release(EXPIRED);
+  detail.release(EXPIRED);
+  await Promise.all(late);
+  assert.deepEqual([state.connection.status, state.results, state.detail], ["connected", NO_RESULTS, NO_DETAIL]);
+});
+
+test("reconectar enquanto a recusa ainda é investigada não marca a nova conexão como perdida", async () => {
+  const { session, state, table } = await connected({ "POST /auth/bling/connect": { status: "running" } });
+  const checking = held();
+  table["POST /chat"] = EXPIRED;
+  table["GET /auth/bling/status"] = [checking.route, { status: "succeeded" }];
+  const late = session.ask("pergunta");
+  await settle();
+  await session.connect();
+  checking.release({ status: "idle" });
+  await late;
+  assert.deepEqual([state.connection.status, state.results], ["connected", NO_RESULTS]);
+});
+
+test("um catálogo atrasado não substitui o da nova conexão", async () => {
+  const catalog = held();
+  const { session, state, table } = await connected({
+    "GET /pedidos/vendas/situacoes": catalog.route, "POST /auth/bling/connect": { status: "running" },
+  });
+  table["GET /pedidos/vendas/situacoes"] = { situacoes: [{ id: 9, nome: "Conta B" }] };
+  await session.connect();
+  await settle();
+  catalog.release({ situacoes: [{ id: 9, nome: "Conta A" }] });
+  await settle();
+  assert.equal(statusLabel(state.catalog, { id: 9 }), "Conta B");
+});
+
+test("uma conexão iniciada em outra aba também descarta os dados anteriores", async () => {
+  const { session, state, table } = await expired();
+  const polling = held();
+  table["GET /auth/bling/status"] = [{ status: "running" }, polling.route];
+  await session.nextPage();
+  assert.equal(state.connection.status, "running");
+  assert.deepEqual([state.results.page, state.results.total], [null, null]);
+  assert.match(state.results.error, /em andamento/);
+  polling.release({ status: "succeeded" });
+  await settle();
+  assert.equal(state.connection.status, "connected");
+  assert.deepEqual(state.results, NO_RESULTS); // o aviso já não se aplica
+});
+
 test("nomes das situações: catálogo, ID ausente e catálogo indisponível", async () => {
   const { session, state, table, paths } = await connected({ "GET /pedidos/vendas/situacoes": { httpStatus: 502, detail: "x" } });
   assert.equal(statusLabel(state.catalog, { id: 9 }), "Nome indisponível (ID 9)");
