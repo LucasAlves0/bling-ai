@@ -17,11 +17,14 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 import httpx2
+from isolation import block_external_access
 
 from app import bling_mcp, mcp_auth
 from app.log_safety import install_sdk_log_redaction
 from app.main import app
 from app.mcp_auth import InMemoryTokenStorage
+
+block_external_access()
 
 ISSUER = "https://mcp.bling.com.br"
 CODE = "codigo-ficticio"

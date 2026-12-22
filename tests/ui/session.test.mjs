@@ -167,6 +167,32 @@ test("servidor fora do ar", async () => {
   assert.match(state.connection.message, /servidor está em execução/);
 });
 
+test("resposta que não é JSON vira uma mensagem genérica", async () => {
+  const fetch = async () => ({ ok: false, status: 500, json: async () => { throw new SyntaxError("html"); } });
+  const session = createSession({ fetch });
+  await session.ask("pergunta");
+  assert.equal(session.state.results.error, "A aplicação respondeu com um erro (HTTP 500).");
+});
+
+test("consulta feita durante a autorização orienta a concluí-la", async () => {
+  const { session, state, table } = await connected();
+  table["POST /chat"] = { httpStatus: 409, detail: "x" };
+  table["GET /auth/bling/status"] = [{ status: "running" }, { status: "running" }, { status: "succeeded" }];
+  await session.ask("pergunta");
+  assert.match(state.results.error, /em andamento/);
+  await settle();
+  assert.equal(state.connection.status, "connected");
+});
+
+test("falha ao iniciar a conexão distingue recusa de servidor fora do ar", async () => {
+  const { session, state, table } = setup({ "POST /auth/bling/connect": { httpStatus: 403, detail: "Origem não permitida." } });
+  await session.connect();
+  assert.deepEqual(state.connection, { status: "failed", message: "Origem não permitida." });
+  table["POST /auth/bling/connect"] = () => { throw new TypeError("rede"); };
+  await session.connect();
+  assert.equal(state.connection.status, "offline");
+});
+
 test("formatação de datas e valores", () => {
   assert.equal(formatDate("2026-12-07"), "07/12/2026");
   assert.equal(formatDate("0000-00-00"), "Não informada");

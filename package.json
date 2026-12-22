@@ -1,0 +1,18 @@
+{
+  "name": "bling-ai-interface",
+  "description": "Ferramentas de teste da interface. A aplicação não usa pacotes do npm em execução.",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.15"
+  },
+  "scripts": {
+    "lint": "biome lint --error-on-warnings",
+    "test": "node --test \"tests/ui/*.test.mjs\"",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"app/static/*.js\" --test-coverage-lines=90 \"tests/ui/*.test.mjs\""
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "jsdom": "31.3.0"
+  }
+}
