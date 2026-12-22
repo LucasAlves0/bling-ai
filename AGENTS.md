@@ -198,6 +198,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Usa webhooks e REST de um aplicativo próprio do Bling, com autorização separada da do MCP. Só leitura.
 - Só a porta 8100 pode ser exposta por um túnel, com autorização explícita do usuário. Nunca 8000, 8101 ou 8102.
 - Na dúvida sobre o vendedor, ninguém é avisado. Nunca envie a todos os dispositivos.
+- As regras de validade de um aviso ficam só em `Monitor._ineligible` e valem ao criar, ao reler e ao enviar. Receber não é exibir: não trate o recibo do gerador de carga como prova de notificação no Chrome.
 
 ### Ainda não confirmado
 

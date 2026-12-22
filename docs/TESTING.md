@@ -78,7 +78,7 @@ npm run test:pos
 
 `test_process.py` inicia o programa real em outro processo, em portas livres de `127.0.0.1`; na cobertura, o que roda nesse processo não é contado.
 
-A carga simulada leva cerca de 40 segundos por repetição (`--repeticoes 3` junta as amostras), não faz parte do CI e nunca usa o Bling real:
+A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de 40 segundos por repetição (`--repeticoes 10` junta as amostras) e nunca usa o Bling real. Com `--trocar`, dois avisos são trocados de propósito, e a conferência deve acusar. O CI roda só uma versão curta, sem medir desempenho:
 
 ```powershell
 .\.venv\Scripts\python.exe -m experiments.pos_monitoring.load_test

@@ -6,7 +6,7 @@ Medido em 22/12/2026, em um computador com Windows 11, sobre `acd0d31` com as mu
 
 ## Conclusão preliminar
 
-O nosso lado funciona: do evento ao navegador, com o destino certo e sem repetição. **Ainda não dá para dizer se a ideia é viável**, porque as duas respostas que decidem dependem do Bling: se o evento chega antes do pagamento e se o vendedor já está no pedido nesse momento. Um artigo da ajuda do Bling, lido só no resumo da busca, sugere que o vendedor é informado no pagamento.
+Na simulação, o nosso lado entrega ao destino certo e sem repetição, mas fica lento com muitas vendas ao mesmo tempo. **Ainda não dá para dizer se a ideia é viável**, porque as duas respostas que decidem dependem do Bling: se o evento chega antes do pagamento e se o vendedor já está no pedido nesse momento. Um artigo da ajuda do Bling, lido só no resumo da busca, sugere que o vendedor é informado no pagamento.
 
 | Item | Estado |
 | --- | --- |
@@ -19,10 +19,16 @@ O nosso lado funciona: do evento ao navegador, com o destino certo e sem repeti�
 
 - **Testes automáticos:** receptor, consulta, regra, pareamento, páginas e o programa inteiro em outro processo.
 - **Cenários:** os 16 do simulador tiveram o resultado esperado, inclusive repetição, eventos fora de ordem, assinatura falsa, venda cancelada e troca de vendedor.
-- **Navegador real, embutido no aplicativo Claude:** pareamento, uma venda com 7 eventos, um único aviso ao incluir o produto X, recibo e revogação. Esse navegador bloqueia notificações, então o aviso apareceu só na página. **A notificação do Windows ainda não foi vista.**
+- **Navegador real, embutido no aplicativo Claude:** pareamento, uma venda com 7 eventos, um único aviso ao incluir o produto X e recibo. Com a página fechada, dois avisos ficaram pendentes; desligar e religar os avisos os retirou, e nada chegou ao reabrir. Esse navegador bloqueia notificações, então o aviso apareceu só na página. **A notificação do Windows ainda não foi vista.**
 
 Defeitos encontrados pelos testes e corrigidos:
 
+- um aviso continuava saindo depois de X ser removido, Y ser incluído, a loja mudar ou os avisos serem desligados;
+- um aviso enviado sem recibo era reenviado na reconexão mesmo depois de perder a validade;
+- um evento com loja diferente da do detalhe não impedia o aviso;
+- um retorno de autorização com `state` errado cancelava a tentativa verdadeira;
+- autorizar outra empresa mantinha a empresa, os pedidos e os pareamentos da anterior;
+- um evento recebido durante a limpeza podia se perder;
 - com o detalhe atrasado, o aviso podia ir ao vendedor anterior;
 - com a troca de vendedor já na fila, o aviso ainda podia sair para o anterior;
 - parear outra pessoa no mesmo navegador deixava ativo o pareamento anterior;
@@ -33,7 +39,7 @@ Defeitos encontrados pelos testes e corrigidos:
 
 ## Tempos sem carga
 
-Uma venda, 7 eventos, no navegador embutido:
+Medido antes das correções de validade, em uma venda com 7 eventos no navegador embutido:
 
 | Etapa | Tempo |
 | --- | --- |
@@ -47,59 +53,96 @@ O tempo que o Bling leva para enviar o evento (T0 a T2) **não foi medido** e de
 
 ## Carga simulada
 
-Três execuções de cada nível, com os cinco níveis ao mesmo tempo. Cada vendedor faz **uma** venda com três ações, uma a cada 3 segundos, o que é mais rápido que um atendimento comum:
+Cada vendedor faz **uma** venda e tem um cliente HTTP no lugar do navegador. As ações saem a cada 3 segundos, mais rápido que um atendimento comum: inclui Z, inclui X, muda a quantidade de Z. De cada cinco vendedores:
 
-1. inclui o produto Z;
-2. inclui o produto X, que deve gerar o aviso;
-3. muda a quantidade de Z.
+- **três** mantêm X e esperam um aviso;
+- **um** desiste: remove X em até 1 segundo. O aviso só é aceitável se tiver saído antes da remoção;
+- **um** é controle: nunca inclui X e não pode receber nada.
 
-**Um em cada cinco vendedores é controle:** pula a ação 2 e não pode receber nada. Ele serve para revelar um aviso entregue à pessoa errada. Por isso os avisos esperados são menos que os vendedores:
+Com 1 vendedor, só existe o primeiro tipo.
 
-| Vendedores | Com X (esperam aviso) | Controles | Eventos por execução | Avisos esperados em 3 execuções |
-| ---: | ---: | ---: | ---: | ---: |
-| 1 | 1 | 0 | 3 | 3 |
-| 5 | 4 | 1 | 14 | 12 |
-| 10 | 8 | 2 | 28 | 24 |
-| 20 | 16 | 4 | 56 | 48 |
-| 50 | 40 | 10 | 140 | 120 |
+### Como cada aviso é conferido
 
-Taxa de acerto = vendedores com X que receberam **exatamente um** aviso ÷ vendedores com X. Deu **207 de 207**. Os 51 controles receberam zero avisos, e não houve repetição.
+O gerador sabe de quem é cada venda e qual cliente recebeu cada aviso. O experimento informa apenas de qual **pedido** o aviso nasceu, por uma rota que só existe no modo simulado. Um aviso é correto quando as duas pontas batem, e não mais quando "cada vendedor recebeu um".
 
-**Da inclusão de X até o navegador receber o aviso**, medido fora do experimento, pelo gerador de carga. Inclui 0,12 s de atraso fictício do Bling:
+**Prova negativa.** Com dois navegadores trocados de propósito (`--trocar`), a conferência acusou os dois avisos: a entrega correta caiu para 66,7% com 10 vendedores e 93,3% com 50. O critério antigo daria 100% nos dois casos. O CI repete essa prova com 2 vendedores.
+
+### Destino dos avisos
+
+| Vendedores | Execuções | Esperados | Recebidos | Vínculo correto | Vendedor incorreto | Duplicados | Ausentes | Obsoletos |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 30 | 30 | 30 | 30 | 0 | 0 | 0 | 0 |
+| 5 | 20 | 60 | 72 | 72 | 0 | 0 | 0 | 0 |
+| 10 | 10 | 60 | 60 | 60 | 0 | 0 | 0 | 0 |
+| 20 | 10 | 120 | 124 | 124 | 0 | 0 | 0 | 0 |
+| 50 | 10 | 300 | 300 | 300 | 0 | 0 | 0 | 0 |
+| **Total** | | **570** | **586** | **586** | **0** | **0** | **0** | **0** |
+
+Os 16 recebidos além dos esperados são de vendas com desistência, enviados **antes** da remoção de X. Das 180 desistências, 164 foram suprimidas corretamente. Nenhum dos 180 controles recebeu aviso.
+
+"Obsoleto" é o aviso enviado depois de o experimento confirmar o recebimento da remoção.
+
+### Tempo da inclusão de X até o cliente simulado receber
+
+Inclui 0,12 s de atraso fictício do Bling. Amostras coletadas: 586. Válidas: 570. Excluídas: 16, todas de vendas com desistência, que não são avisos esperados.
+
+| Vendedores | Coletadas | Válidas | Média | Mediana | P95 | P99 | Máximo | Até 3 s |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 30 | 30 | 0,13 s | 0,13 s | 0,15 s | — | 0,15 s | 100,0% |
+| 5 | 72 | 60 | 0,36 s | 0,16 s | 0,89 s | — | 1,2 s | 100,0% |
+| 10 | 60 | 60 | 3,3 s | 2,7 s | 7,5 s | — | 8,1 s | 58,3% |
+| 20 | 124 | 120 | 4,8 s | 3,7 s | 9,4 s | 13,0 s | 13,1 s | 44,2% |
+| 50 | 300 | 300 | 11,4 s | 11,2 s | 23,2 s | 24,5 s | 28,2 s | 15,0% |
+
+Limitações estatísticas:
+
+- O P95 exige 20 amostras e o P99, 100; abaixo disso aparece um traço.
+- As vendas de uma execução disputam a mesma fila, então as amostras não são independentes. São só 10 execuções por nível (30 com 1 vendedor e 20 com 5): leia os percentis altos como ordem de grandeza.
+- Zero erros em 570 não prova taxa zero. Se as amostras fossem independentes, o limite superior de 95% seria perto de 0,5%.
+- O ritmo dos eventos e o atraso do Bling são hipóteses.
+
+### Resposta ao webhook
+
+Medida por quem envia. O Bling espera até 5 segundos:
 
 | Vendedores | Amostras | Média | Mediana | P95 | P99 | Máximo |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 3 | 0,13 s | 0,13 s | — | — | 0,15 s |
-| 5 | 12 | 0,29 s | 0,30 s | — | — | 0,53 s |
-| 10 | 24 | 3,3 s | 2,5 s | 8,1 s | — | 8,1 s |
-| 20 | 48 | 4,9 s | 5,4 s | 8,7 s | — | 13,1 s |
-| 50 | 120 | 11,3 s | 10,6 s | 23,4 s | 24,2 s | 28,1 s |
+| 1 | 90 | 5,6 ms | 4,6 ms | 12,3 ms | — | 25,6 ms |
+| 5 | 300 | 5,1 ms | 4,1 ms | 11,0 ms | 16,9 ms | 20,6 ms |
+| 10 | 300 | 5,2 ms | 4,4 ms | 11,5 ms | 18,8 ms | 37,6 ms |
+| 20 | 600 | 4,7 ms | 3,9 ms | 9,2 ms | 13,9 ms | 59,4 ms |
+| 50 | 1500 | 4,9 ms | 4,1 ms | 10,9 ms | 17,5 ms | 32,2 ms |
 
-**Resposta ao webhook**, medida por quem envia. O Bling espera até 5 segundos:
+### Consultas e recursos
 
-| Vendedores | Amostras | Média | Mediana | P95 | P99 | Máximo |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 9 | 7,5 ms | 7,3 ms | — | — | 12,5 ms |
-| 5 | 42 | 4,7 ms | 2,9 ms | 12,3 ms | — | 18,1 ms |
-| 10 | 84 | 5,2 ms | 4,2 ms | 11,8 ms | — | 17,2 ms |
-| 20 | 168 | 5,2 ms | 3,9 ms | 13,4 ms | 18,6 ms | 19,5 ms |
-| 50 | 420 | 5,1 ms | 3,9 ms | 12,5 ms | 17,4 ms | 22,1 ms |
-
-O traço indica amostras insuficientes: o P95 exige 20 e o P99, 100. Mesmo acima disso, as amostras de uma execução disputam a mesma fila e não são independentes; leia os percentis altos como ordem de grandeza.
-
-**Consultas e recursos do processo**, com o pior caso das três execuções em CPU e memória:
+CPU e memória do processo do experimento, no pior caso entre as execuções:
 
 | Vendedores | Eventos | Consultas | Consultas por venda | CPU (um núcleo) | Memória |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1 | 9 | 9 | 3,0 | 1,1% | 65 MB |
-| 5 | 42 | 42 | 2,8 | 1,2% | 66 MB |
-| 10 | 84 | 79 | 2,6 | 1,9% | 67 MB |
-| 20 | 168 | 114 | 1,9 | 2,3% | 69 MB |
-| 50 | 420 | 193 | 1,3 | 3,3% | 74 MB |
+| 1 | 90 | 90 | 3,0 | 1,3% | 65 MB |
+| 5 | 300 | 294 | 2,9 | 2,1% | 66 MB |
+| 10 | 300 | 260 | 2,6 | 1,7% | 67 MB |
+| 20 | 600 | 377 | 1,9 | 2,6% | 69 MB |
+| 50 | 1.500 | 644 | 1,3 | 3,4% | 74 MB |
 
 O Bling fictício recusa a quarta consulta no mesmo segundo, como o real. Não houve recusa: o experimento faz no máximo 2 por segundo.
 
-**Leitura:** o gargalo é o limite de consultas do Bling, não o computador. Agrupar eventos reduz as consultas (193 para 420 eventos), mas não elimina a fila. Um servidor maior não ajudaria.
+**Leitura:** o destino está certo, mas **o tempo não escala**. Com 10 vendedores vendendo ao mesmo tempo, 58% dos avisos chegam em até 3 segundos; com 50, 15%. O gargalo é o limite de consultas do Bling, não o computador. Um servidor maior não ajudaria.
+
+### O que cada medida prova
+
+| Nível | O que foi observado | Onde |
+| --- | --- | --- |
+| Recebido pelo cliente HTTP simulado | 586 avisos | Carga simulada |
+| Recebido por um navegador real | 3 avisos com o código final | Navegador embutido no aplicativo Claude |
+| Exibição pedida ao sistema operacional | **Nenhuma.** O navegador embutido bloqueia notificações, e a página nem chega a pedir | — |
+| Exibição confirmada | **Nenhuma** | Falta o teste manual no Chrome |
+
+O recibo do gerador diz "solicitado" só para completar o fluxo. **Ele não prova exibição no Chrome.**
+
+### Correção sobre os números anteriores
+
+Uma mensagem de acompanhamento citou 184 amostras, e a tabela publicada somava 207. O arquivo daquela medição tem 207 avisos e 207 amostras, sem exclusões (3 + 12 + 24 + 48 + 120). O 184 foi um erro de redação do assistente, sem origem nos dados. Aquela medição também usava o critério antigo, que não detectaria avisos trocados, e foi substituída por esta.
 
 ## Custo
 
@@ -108,7 +151,7 @@ O Bling fictício recusa a quarta consulta no mesmo segundo, como o real. Não h
 | Tokens de IA | Zero |
 | Consultas ao Bling | 1 por evento, menos com agrupamento. Até 2 novas leituras se o detalhe estiver atrasado e até 2 novas tentativas por falha. Mais 3 na preparação e 1 a cada renovação do token (6 horas) |
 | Disco | Zero |
-| Processo | 65 a 74 MB de memória e até 3,3% de um núcleo |
+| Processo | 65 a 74 MB de memória e até 3,4% de um núcleo |
 
 O limite diário do Bling, 120.000 requisições por conta, não preocupa: em uma conta ilustrativa, 200 pedidos por dia com 7 consultas cada somam 1.400, ou 1,2%. O limite de 3 por segundo é o que importa, e ele é **dividido com as outras integrações da empresa**. Não encontrei na documentação uma cobrança por requisição; confirme no plano contratado. O custo de hospedagem não foi estimado: depende do serviço da entrega 16.
 

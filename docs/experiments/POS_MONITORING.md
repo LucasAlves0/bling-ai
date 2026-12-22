@@ -71,7 +71,7 @@ sequenceDiagram
 | `monitor.py` | Repetição, agrupamento, regra, destino e medições |
 | `devices.py` | Pareamento e entrega por dispositivo |
 | `apps.py` | As três aplicações HTTP |
-| `simulator.py`, `load_test.py` | Bling fictício, cenários e carga |
+| `simulator.py`, `load_test.py`, `verification.py` | Bling fictício, cenários, carga e conferência de cada aviso |
 | `static/` | Painel e página do vendedor |
 
 **Janela da venda.** Uma venda é ativa se a situação está em `POS_ACTIVE_STATUSES` e houve mudança nos últimos `POS_INACTIVITY_MINUTES` (20). A janela mede inatividade, não a duração do atendimento.
@@ -79,6 +79,22 @@ sequenceDiagram
 **Regra fictícia.** O produto X está no pedido e o Y não. No modo real só existe se a empresa informar um par autorizado; sem ele, o experimento apenas observa.
 
 **Quando não avisa.** Em qualquer dúvida, ninguém recebe: sem vendedor, sem dispositivo pareado, loja diferente, venda encerrada ou inativa, evento com mais de 60 segundos, detalhe que ainda não reflete o evento, evento mais novo na fila que muda vendedor, loja ou situação, ou pedido já avisado. O motivo aparece no painel.
+
+O detalhe reflete o evento quando vendedor, loja, situação e total coincidem. Um campo que o evento não traz não é comparado; um vínculo que ele declara vazio (`0`), sim. A unidade de negócio só existe no detalhe, então não há com que compará-la.
+
+### Validade de um aviso
+
+Criar um aviso não garante que ele saia. As mesmas regras valem em três momentos, em um só lugar (`_ineligible`, em `monitor.py`): ao criar, a cada nova leitura do pedido e no instante do envio, inclusive em um reenvio.
+
+| Situação | O que acontece |
+| --- | --- |
+| X saiu, Y entrou, venda encerrada, excluída ou inativa, ou mudou de vendedor, loja ou unidade | **Retirado** de vez |
+| Dispositivo pausado, revogado ou trocado; avisos desligados | **Retirado** de vez. Religar vale só para o que vier |
+| Há evento na fila, a última consulta falhou ou o detalhe ainda diverge | **Retido** até uma leitura confirmar o pedido, ou até vencer (60 segundos) |
+
+Reter não custa consultas: usa a leitura que o próprio evento já provoca. O preço é esperar um pouco mais quando a venda muda sem parar.
+
+**Enviado não é exibido.** Um aviso sem recibo pode ter aparecido ou não. Se perde a validade, não é reenviado (`avisos_sem_reenvio`), mas o experimento **não afirma que o recolheu**: a notificação que já está na tela continua lá. Se o recibo chegar depois, conta em `recibos_de_avisos_ja_invalidos`.
 
 ### Quem recebe o aviso
 
@@ -100,6 +116,8 @@ Quem liga o vendedor ao navegador é uma pessoa, no pareamento. O experimento n�
 - Se alguém vende sem trocar o vendedor do pedido, o aviso vai para o vendedor registrado. O experimento não tem como perceber; por isso a página pergunta "Era a minha venda?".
 
 ### Dados em memória e retenção
+
+Se alguém autorizar **outra empresa**, tudo o que veio da anterior é apagado, com os pareamentos. Com `POS_COMPANY_ID` preenchida, uma conta diferente é recusada. Até a empresa ser conhecida, nenhum aviso sai e o Bling é orientado a reenviar os eventos.
 
 Nada é gravado em disco, exceto o relatório, se alguém o baixar. Encerrar o programa ou clicar em **Apagar dados e pareamentos** apaga tudo o que veio dos pedidos e os pareamentos. Tokens, identificador da empresa, nomes das situações e contadores ficam até encerrar.
 
@@ -329,6 +347,8 @@ Nenhum modelo de IA participa: tudo aqui é determinístico, e o custo com token
 - Evento de outra empresa é recusado. O leitor REST só faz `GET`, em quatro caminhos.
 - Contato, documento, observações e parcelas são descartados na leitura. Pedidos, vendedores e lojas viram apelidos com chave sorteada a cada execução. O painel local mostra códigos de produto; o relatório, não.
 - O aviso não leva dados do pedido, do cliente ou do produto, só o texto configurado.
+- No retorno da autorização, um `state` errado é recusado sem consumir a tentativa verdadeira; o certo vale uma vez, por 10 minutos. Uma autorização ou renovação antiga que termine depois não substitui a mais nova.
+- A rota que liga cada aviso ao pedido de origem só existe no modo simulado e no painel local; serve para conferir a carga.
 - O código de pareamento vale 5 minutos e uma vez, com limite de tentativas. O cookie não é acessível a scripts nem enviado por outros sites.
 - Painel e dispositivo recusam Host e origem externos, com a mesma proteção da aplicação principal, que não foi alterada.
 
@@ -338,7 +358,8 @@ Nenhum modelo de IA participa: tudo aqui é determinístico, e o custo com token
 
 - Um processo, uma empresa e estado só em memória.
 - O ritmo de 2 consultas por segundo vale só para este programa. As outras integrações da empresa não são vistas; se elas ocuparem o limite, o Bling responde 429 e há duas novas tentativas, depois de 0,5 e 1 segundo.
-- Um aviso já entregue não pode ser recolhido se o vendedor for trocado em seguida.
+- Um aviso já entregue não pode ser recolhido se a venda mudar em seguida.
+- Uma troca de itens que mantém o mesmo total não é percebida se o detalhe estiver atrasado: o evento não traz os itens.
 - Um evento repetido depois de reiniciar é tratado como novo; se tiver mais de 60 segundos, não gera aviso.
 - Uma mudança desfeita entre duas consultas não é vista: o detalhe mostra o estado atual, não o histórico.
 - "Exibido" é o que o Chrome informou. O Windows pode ocultar o aviso.
