@@ -80,14 +80,16 @@ npm audit
 | `test_sales_totals.py` | Critérios do total, `Decimal`, todas as páginas e resultado incompleto |
 | `test_chat.py` | O que o modelo recebe, validação do que ele propõe e falhas do provedor |
 | `test_database_config.py` | Configuração, loop de eventos e a API sem banco |
-| `test_jobs.py`, `test_backup_protection.py` | Novas tentativas, comandos e proteções que não precisam do banco |
+| `test_jobs.py`, `test_backup_protection.py`, `test_provision.py` | Novas tentativas, comandos e proteções que não precisam do banco |
 | `integration/test_connection.py` | Transações, limite de conexões, quedas e encerramento |
 | `integration/test_organization.py` | Regras de integridade, isolamento entre empresas e dados fictícios |
 | `integration/test_migrations.py` | Do zero, sobre dados existentes, reversão, falha no meio e execução simultânea |
+| `integration/test_permissions.py` | O que cada papel pode e não pode, e um banco criado antes dos papéis |
+| `integration/test_errors.py` | Respostas, logs e tracebacks sem os valores recusados |
 | `integration/test_queue.py` | Transação, tentativas, concorrência, idempotência e recuperação |
 | `integration/test_processes.py` | Worker morto no meio da tarefa, parada pedida e reinício da API |
 | `integration/test_container.py` | `compose.yaml` real: exposição, persistência, queda e volta do banco |
-| `integration/test_backup.py` | Cópia, restauração, conferência e recusas |
+| `integration/test_backup.py` | Cópia, restauração, conferência, execuções simultâneas, falhas em cada etapa e recusas de exclusão |
 | `test_web.py` | Arquivos servidos, cabeçalhos e ausência de credenciais no navegador |
 | `ui/session.test.mjs` | Estado da interface e chamadas à API |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
@@ -114,6 +116,7 @@ A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de
 
 - `tests/isolation.py` bloqueia conexões fora de `127.0.0.1` e a abertura do navegador. Todo arquivo que faz requisições deve chamar `block_external_access()` ou importar um módulo que chame.
 - Na integração, cada teste cria e apaga o próprio banco, com o prefixo `bling_ai_test_`. O endereço vem só de `banco.env`; variáveis do ambiente e o `.env` são ignorados. `test_container.py` cria um projeto com nome sorteado e só apaga esse.
+- O código testado entra no banco com o papel que teria em uso. O administrador só prepara e confere.
 - Não use *mocks* onde o objetivo é comprovar o PostgreSQL.
 - Use só dados fictícios. Nunca copie uma resposta real do Bling para um teste.
 - Cada teste recria o estado global da conexão no `asyncSetUp`. A suíte deve passar em qualquer ordem.
@@ -136,7 +139,7 @@ A suíte usa `unittest`: ele já atende aos testes assíncronos, aos subtestes e
 | Interface, `session.js` (linhas) | 94% | 99% |
 | Interface, `app.js` (linhas) | sem teste | 100% |
 
-Na entrega 3, em 23/12/2026: 99% no código anterior, medido só com os testes sem banco, e 96% no total com a integração. O número menor vem de `app/jobs/__main__.py` (60%): os comandos são testados em processos separados, que a medida não alcança.
+Na entrega 3, em 23/12/2026: 99% no código anterior, medido só com os testes sem banco, e 96% no total com a integração. O número menor vem de `app/jobs/__main__.py` (56%): os comandos são testados em processos separados, que a medida não alcança.
 
 A cobertura inicial já era alta e mesmo assim havia quatro defeitos: a porcentagem mostra o que foi executado, não o que foi conferido. Por isso o CI usa **pisos**, e não metas: 95% na API e 90% das linhas na interface. Suba um piso quando a cobertura real ficar estável acima dele; não o reduza para fazer um PR passar.
 

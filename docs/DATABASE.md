@@ -6,25 +6,29 @@ PostgreSQL 18, em um contêiner. A API e o worker rodam na `.venv`, fora do Dock
 
 É necessário o Docker Desktop aberto. No PowerShell, na raiz do projeto:
 
-1. Gere uma senha só para este projeto. Ela usa letras, números, `-` e `_`; evite `$`, `#`, aspas e espaços, que o Docker Compose e o Python leem de formas diferentes.
+1. Gere as cinco senhas, uma para cada [papel](#papéis-e-permissões). O comando só mostra as linhas; não abre nem altera arquivos:
 
    ```powershell
-   .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(24))"
+   .\.venv\Scripts\python.exe -m ops.provision --senhas
    ```
 
-2. No seu `.env`, acrescente a linha `POSTGRES_PASSWORD=` com a senha gerada. As demais variáveis de [.env.example](../.env.example) são opcionais.
+2. Copie para o seu `.env` as linhas que ainda não existem nele. Se já houver `POSTGRES_PASSWORD`, mantenha a que está lá. As demais variáveis de [.env.example](../.env.example) são opcionais.
 
-3. Inicie o banco e crie as tabelas:
+3. Inicie o banco, crie os papéis e depois as tabelas:
 
    ```powershell
    docker compose up -d --wait
    ```
 
    ```powershell
+   .\.venv\Scripts\python.exe -m ops.provision
+   ```
+
+   ```powershell
    .\.venv\Scripts\python.exe -m alembic upgrade head
    ```
 
-4. Se quiser, crie dados fictícios (2 empresas, 5 unidades e 7 pessoas). Repetir não duplica, e o comando recusa um banco com outras empresas:
+4. Se quiser, crie dados fictícios (2 empresas, 5 unidades e 7 pessoas). Repetir não duplica. O comando recusa um banco com outras empresas ou pessoas, um servidor que não seja local e produção:
 
    ```powershell
    .\.venv\Scripts\python.exe -m app.database.seed
@@ -44,11 +48,42 @@ PostgreSQL 18, em um contêiner. A API e o worker rodam na `.venv`, fora do Dock
 | Parar, mantendo os dados | `docker compose stop` |
 | Remover o contêiner, mantendo os dados | `docker compose down` |
 | Ver o estado | `docker compose ps` |
-| Abrir o SQL | `docker compose exec postgres psql -U bling_ai bling_ai` |
+| Abrir o SQL, como administrador | `docker compose exec postgres psql -U bling_ai bling_ai` |
 
 **`docker compose down -v` apaga o volume, ou seja, todos os dados.** Faça um [backup](BACKUP.md) antes.
 
-A senha é gravada na criação do volume. Mudar o `.env` depois não a altera no banco.
+**Senhas:** a do administrador, `POSTGRES_PASSWORD`, é gravada na criação do volume, e mudar o `.env` depois não a altera no banco. Para trocar as outras quatro, mude o `.env` e repita `ops.provision`.
+
+**Banco criado antes dos papéis:** acrescente as quatro senhas novas, execute `ops.provision` e depois `alembic upgrade head`. Os dados continuam; só muda o dono das tabelas.
+
+## Papéis e permissões
+
+Cada processo entra no banco com um papel que só faz o necessário. Assim, um defeito na API não alcança a estrutura, a fila nem outros bancos.
+
+| Papel | Quem usa | Variável da senha | Pode |
+| --- | --- | --- | --- |
+| `bling_ai` (`POSTGRES_USER`) | `ops.provision`, `ops.backup restore` e `discard` | `POSTGRES_PASSWORD` | Tudo: é o administrador do servidor |
+| `bling_ai_migracao` | Alembic | `POSTGRES_MIGRATION_PASSWORD` | É dono das tabelas e muda a estrutura deste banco |
+| `bling_ai_api` | API, `app.jobs demo` e dados fictícios | `POSTGRES_API_PASSWORD` | Cadastros e criação de tarefas |
+| `bling_ai_worker` | `app.jobs worker`, `status` e `retry` | `POSTGRES_WORKER_PASSWORD` | Execução das tarefas |
+| `bling_ai_backup` | `ops.backup create` | `POSTGRES_BACKUP_PASSWORD` | Ler tudo, sem gravar |
+
+Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais são recusadas.
+
+| Tabela | API | Worker | Backup | Migração |
+| --- | --- | --- | --- | --- |
+| `companies`, `units`, `users`, `company_memberships`, `unit_memberships` | ler, inserir, alterar | — | ler | dona |
+| `task_results` | — | ler, inserir | ler | dona |
+| `fila.procrastinate_jobs` | inserir e ler só a coluna `id` | ler, alterar | ler | dona |
+| `fila.procrastinate_events` | inserir | ler, inserir | ler | dona |
+| `fila.procrastinate_workers` | — | ler, inserir, alterar, apagar | ler | dona |
+| `fila.procrastinate_periodic_defers`, `alembic_version` | — | — | ler | dona |
+
+Nenhum dos quatro cria bancos ou papéis, ignora permissões ou lê arquivos do servidor. A API e o worker também não criam tabelas, nem temporárias. `tests/integration/test_permissions.py` confere a matriz inteira e as recusas.
+
+- **O Procrastinate não precisa de administrador.** As funções dele rodam com o acesso de quem chama. A API só acrescenta tarefas, e não lê os argumentos das que existem.
+- **Tabela nova nasce fechada.** Conceda o acesso na migração que a cria, como em `0003_permissoes.py`, inclusive ao worker, se uma tarefa gravar nela.
+- **Um administrador continua existindo**, porque alguém precisa criar os papéis e restaurar. Nenhum processo contínuo usa a senha dele. Quem opera o Docker neste computador também tem esse poder.
 
 ## Como a aplicação se conecta
 
@@ -63,6 +98,19 @@ A senha é gravada na criação do volume. Mudar o `.env` depois não a altera n
 | `APP_ENV=production` exige `POSTGRES_SSLMODE=verify-full` | Cifrar sem conferir o servidor não protege contra um intermediário |
 
 `GET /health` continua dizendo só que o processo está vivo. `GET /ready` diz se o banco responde, sem o motivo: ele vai para o log, sem senha nem endereço. Se o banco cair, as rotas que não dependem dele continuam, e `/ready` volta a 200 sozinho.
+
+### Erros sem dados
+
+O PostgreSQL cita o valor recusado: `Key (email)=(ana@…) already exists`. Esse texto é trocado assim que o erro nasce e não chega a respostas, logs ou tracebacks. Ficam a categoria, o código do PostgreSQL (SQLSTATE), a restrição e uma **ocorrência**, que liga a resposta à linha do log.
+
+| Situação | Resposta HTTP |
+| --- | --- |
+| Registro repetido, ou relacionado inexistente ou em uso | 409 |
+| Campo vazio, fora da regra ou em formato inválido | 422 |
+| Permissão, estrutura ou erro inesperado | 500 |
+| Banco indisponível | 503 |
+
+A resposta traz só `detail` e `ocorrencia`. O log do próprio servidor também não registra comandos recusados (`command`, no `compose.yaml`); quedas e avisos do servidor continuam lá. Para investigar, procure a ocorrência no log da API e repita a operação com dados fictícios.
 
 ### Windows e o loop de eventos
 
@@ -136,7 +184,7 @@ Todas, menos `task_results`, têm também `created_at` e `updated_at`. As tabela
 
 **Desativar uma empresa não desativa os vínculos.** A entrega 4 deve conferir empresa, vínculo e pessoa ao autorizar.
 
-**Ainda não existe:** senha, sessão, convite, perfil, dados do Bling e histórico. Também não há *row-level security*, que faria o banco filtrar por empresa em cada consulta: ela depende de saber quem está logado (DT-24).
+**Ainda não existe:** senha, sessão, convite, perfil, dados do Bling e histórico. Também não há *row-level security*, que faria o banco filtrar por empresa em cada consulta: ela depende de saber quem está logado (DT-24). Hoje, a API enxerga todas as empresas.
 
 ## Migrações
 
@@ -152,21 +200,23 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0003 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0004 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.
 - Cada execução é uma transação: se um passo falha, nada fica pela metade.
-- Duas pessoas migrando ao mesmo tempo não conflitam: a segunda espera a primeira.
+- Duas pessoas migrando ao mesmo tempo não conflitam: a segunda espera a primeira por até 10 s.
 - Uma alteração que não consegue o bloqueio da tabela em 10 s desiste, em vez de parar a aplicação.
 - Uma coluna obrigatória em tabela com dados tem três passos: criar vazia, preencher e só então exigir.
-- `downgrade` recusa apagar cadastros ou tarefas pendentes. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
+- `downgrade` recusa apagar cadastros, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
 
 ## Problemas comuns
 
 | Sintoma | Causa provável |
 | --- | --- |
-| `preencha POSTGRES_PASSWORD no .env` | A variável está vazia ou ausente |
-| `/ready` responde 503 | Banco parado, senha diferente da usada na criação ou falta do `--loop`. O log da API diz se é configuração |
+| `preencha POSTGRES_…_PASSWORD no .env` | A senha daquele papel está vazia ou ausente |
+| `Faltam os papéis do banco`, ou `ops.provision já foi executado?` | Falta `ops.provision`, ou a senha do `.env` mudou depois dele |
+| `permissão negada` | Falta `alembic upgrade head`, ou a migração não concedeu o acesso |
+| `/ready` responde 503 | Banco parado, `ops.provision` não executado, senha diferente ou falta do `--loop`. O log da API diz se é configuração |
 | `port is already allocated` | Outro programa usa a 5433. Defina `POSTGRES_PORT` no `.env` |
-| `As tabelas não existem` | Falta `alembic upgrade head` |
+| `Faltam tabelas ou permissões` | Falta `alembic upgrade head` |

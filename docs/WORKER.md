@@ -52,10 +52,13 @@ Cada tarefa tem uma **chave**, como o número de um evento. O efeito e a linha d
 | Quem enfileira desfaz a transação | A tarefa não existe: ela entra na mesma transação |
 | Mesma chave já esperando | A segunda é ignorada |
 | Mesma chave depois de concluída | Executa e percebe que já foi feita |
-| Tarefa passa do tempo limite | É interrompida e conta como falha temporária |
+| Tarefa passa do tempo limite, ou cancela a si mesma | É interrompida e conta como falha temporária |
 | Worker recebe pedido de parada | Não pega novas e espera as atuais; a que passar do prazo volta à fila |
 | Worker morre | Sem sinal de vida por 30 s, a tarefa volta e gasta uma tentativa |
 | Banco cai | O worker espera e retoma sozinho |
+| Banco cai na hora de registrar o fim | Um minuto depois do tempo limite da tarefa, ela volta à fila; a chave evita repetir o efeito |
+| Falta uma tabela ou permissão | O worker encerra e diz o que executar: insistir não resolveria |
+| `retry` com uma igual já esperando | Avisa e não faz nada: a que espera fará o trabalho |
 
 **A garantia vale só para efeitos no nosso banco.** Um e-mail ou uma chamada externa pode se repetir; nesse caso, o serviço de destino precisa aceitar uma chave de repetição. Um sistema externo também não é desfeito com a transação.
 
@@ -73,6 +76,7 @@ async def read_sale(*, attempt: int, sale_id: str) -> dict:
 - Enfileire com `enqueue(session, queue, "vendas.evento", chave, sale_id=…)`.
 - Argumentos ficam gravados na fila: envie identificadores, nunca conteúdo nem dados pessoais. Os logs mostram nome, número, tentativa e tipo do erro, sem argumentos nem mensagem.
 - Registre a função em `_queue`, em `app/jobs/__main__.py`.
+- Se `effect` grava em uma tabela nova para o worker, [conceda o acesso](DATABASE.md#papéis-e-permissões) em uma migração.
 
 Use `async` com pausas reais. Um cálculo longo sem `await` impede o worker de avisar que está vivo, e outro pode assumir a tarefa.
 

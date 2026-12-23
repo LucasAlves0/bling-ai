@@ -35,12 +35,14 @@ flowchart LR
 | `app/chat_model.py` | Esquema das ferramentas oferecidas ao modelo e chamada à OpenAI |
 | `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP |
 | `app/runtime.py` | Loop de eventos compatível com o banco no Windows |
-| `app/database/engine.py` | Conexões, transações, `/ready` e falhas do banco |
+| `app/database/engine.py` | Conexões, transações, `/ready` e resposta HTTP para falhas do banco |
+| `app/database/errors.py` | Erros do banco sem os valores que os causaram |
 | `app/database/models.py` | Empresas, unidades, usuários, vínculos e resultados de tarefas |
 | `app/database/migrations/` | Mudanças de estrutura, aplicadas à parte da API |
 | `app/database/seed.py` | Dados fictícios de demonstração |
 | `app/jobs/` | Fila, worker e linha de comando |
-| `ops/backup.py` | Backup, restauração e conferência; a aplicação não o importa |
+| `ops/provision.py` | Papéis do PostgreSQL e o acesso de cada um |
+| `ops/backup.py` | Backup, restauração, conferência e exclusão com prova de origem. A aplicação não importa nada de `ops/` |
 | `app/web.py` | Serve a página e define seus cabeçalhos de segurança |
 | `app/static/session.js` | Estado e chamadas da interface, sem acesso à página |
 | `app/static/app.js` | Desenha o estado; textos do Bling entram como texto, nunca como HTML |
@@ -90,9 +92,10 @@ Um token expirado é renovado pelo SDK. Se o Bling recusar o acesso durante uma 
 | Tempo esgotado no Bling ou no modelo | 504 |
 | Modelo sem configuração, sem saldo ou com limite de uso | 503 |
 | Banco indisponível | 503, só nas rotas que dependem dele |
+| Banco recusou a operação | 409, 422 ou 500, com um [código de ocorrência](DATABASE.md#erros-sem-dados) |
 | Total interrompido depois da primeira página | 200 com `completo: false` |
 
-As mensagens são escritas pela aplicação. Textos do Bling e da OpenAI não voltam na resposta nem vão para o log.
+As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do PostgreSQL não voltam na resposta nem vão para o log.
 
 ## Decisões
 
@@ -105,6 +108,7 @@ As mensagens são escritas pela aplicação. Textos do Bling e da OpenAI não vo
 | `Decimal` e todas as páginas | Dinheiro não tolera erro binário nem soma parcial apresentada como total | — |
 | PostgreSQL também para a fila | Um serviço a menos para operar, e a tarefa entra na mesma transação do dado | Redis ou RabbitMQ aguentam mais volume, que uma loja não tem. [Comparação](WORKER.md#por-que-o-procrastinate) |
 | Regras de integridade no banco | Valem também para scripts e correções manuais | Mudá-las exige migração. [Modelo](DATABASE.md#modelo-de-dados) |
+| Um papel do PostgreSQL por processo | Um defeito na API não alcança a estrutura, a fila nem outros bancos | Cinco senhas e um passo de preparação. [Matriz](DATABASE.md#papéis-e-permissões) |
 | A API inicia sem o banco | O que já funcionava não ganha um novo ponto de falha | `/ready` precisa ser consultado para saber do banco |
 | Interface sem framework | Duas telas; nenhum build e nenhuma dependência em execução | Reavaliar na entrega 5 |
 | Host e origem conferidos | Sem login, outro site aberto no navegador poderia ler ou acionar a API local | Não substitui a autenticação da entrega 4 |

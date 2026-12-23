@@ -100,7 +100,7 @@ O papel de cada arquivo de `app/` está em [docs/ARCHITECTURE.md](docs/ARCHITECT
 | `tests/` | Testes locais com dados fictícios, sem rede; os da interface ficam em `tests/ui/` |
 | `tests/integration/` | Testes com PostgreSQL real, em um banco descartável |
 | `compose.yaml` | PostgreSQL local |
-| `ops/` | Backup e restauração; `app/` não importa nada daqui |
+| `ops/` | Papéis do banco, backup e restauração; `app/` não importa nada daqui |
 | `requirements.txt` | Dependências de execução, com versões fixas |
 | `requirements-dev.txt`, `pyproject.toml` | Ferramentas de desenvolvimento da API e suas regras |
 | `package.json`, `biome.json` | Ferramentas de teste da interface |
@@ -130,8 +130,9 @@ py -3.12 -m venv .venv
 # Executar a API sem recarregar, para autorizar no Bling (cada recarga perde a autorização)
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --loop app.runtime:new_event_loop
 
-# Banco, migrações e worker
+# Banco, papéis, migrações e worker
 docker compose up -d --wait
+.\.venv\Scripts\python.exe -m ops.provision
 .\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m app.jobs worker
 
@@ -205,7 +206,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 ### Experimento do PDV (entrega 2)
 
-- **Viável com restrições, validação parcial.** Código em `experiments/pos_monitoring/`, validado em simulação e, em 23 de dezembro de 2026, em parte com o Bling real. Roteiro em [docs/experiments/POS_MONITORING.md](docs/experiments/POS_MONITORING.md); evidências e hipóteses em [POS_MONITORING_RESULTS.md](docs/experiments/POS_MONITORING_RESULTS.md).
+- **Prova aceita pelo usuário em 23 de dezembro de 2026, como viável com restrições e validação parcial.** O que não foi testado passou para as entregas 8.5 e 9.6 e não deve ser descrito como feito. Código em `experiments/pos_monitoring/`, validado em simulação e, em 23 de dezembro de 2026, em parte com o Bling real. Roteiro em [docs/experiments/POS_MONITORING.md](docs/experiments/POS_MONITORING.md); evidências e hipóteses em [POS_MONITORING_RESULTS.md](docs/experiments/POS_MONITORING_RESULTS.md).
 - O Bling real enviou eventos antes do pagamento, mas só depois de salvar a venda. Nos testes, isso exigiu o vendedor já escolhido. **Não afirme que a opção "Vendedor obrigatório" é a causa:** não foi testado.
 - A identificação antecipada do vendedor está em espera por decisão do usuário. Não a retome sem pedido.
 - Usa webhooks e REST de um aplicativo próprio do Bling, com autorização separada da do MCP. Só leitura.
@@ -215,11 +216,14 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 ### Banco, fila e backup (entrega 3)
 
-- **Implementada e testada com dados fictícios; aguarda o aceite do usuário.** O banco do usuário ainda não foi criado por ele.
+- **Implementada e testada com dados fictícios; aguarda o aceite definitivo.** O usuário aprovou a arquitetura, as tecnologias e a modelagem inicial. O banco do usuário ainda não foi criado por ele.
 - No Windows, o Psycopg assíncrono não aceita o loop padrão. Mantenha `--loop app.runtime:new_event_loop`; não mude a política global do asyncio.
 - Tabelas mudam só por migração do Alembic, aplicada à parte. Nunca use `create_all` nem edite uma migração publicada.
+- Cada processo entra no banco com o próprio papel, e a matriz está em [docs/DATABASE.md](docs/DATABASE.md#papéis-e-permissões). A API e o worker nunca usam o administrador, nem como reserva de uma senha ausente. Uma tabela nova só é acessível se a migração conceder o acesso.
+- Erros do banco saem por `app/database/errors.py`, sem os valores recusados. Não registre nem devolva o texto de uma exceção do banco.
 - Toda tabela que pertence a uma empresa tem `company_id`, e vínculos usam chave estrangeira composta, para o banco recusar cruzamentos.
 - A fila entrega ao menos uma vez. Uma tarefa nova usa `idempotent_task`, com efeito e chave na mesma transação. Argumentos levam identificadores, nunca dados pessoais.
+- `ops.backup discard` só apaga um banco com prova de origem. O nome não é prova; não afrouxe essa verificação.
 - A restauração vai sempre para um banco novo. Testes e restaurações nunca apontam para o banco de desenvolvimento.
 - O Docker Compose, o Pydantic e o Alembic carregam o `.env` da pasta atual. Ao validar algo, use uma cópia sem `.env` ou configuração explícita, como em `tests/integration/support.py`.
 
@@ -235,7 +239,7 @@ As configurações REST anteriores usavam `bling_base_url` e `bling_access_token
 
 ## 6. Próximo objetivo: aceite da entrega 3
 
-A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. A entrega 2 (prova de viabilidade no Frente de Caixa) está parcial e em espera; não a marque como concluída antes do aceite. A entrega 3 (banco de dados e ambiente reproduzível) está implementada e aguarda o aceite; não a marque antes dele. Depois vem a entrega 4 (login, cadastro e permissões), que usa as tabelas de empresas, unidades, usuários e vínculos. Antes de gravar pessoas, resolva a DT-24 e a DT-25.
+A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. A entrega 2 (prova de viabilidade no Frente de Caixa) foi aceita em 23 de dezembro de 2026, com validação parcial. A entrega 3 (banco de dados e ambiente reproduzível) está implementada, passou por uma revisão independente e aguarda o aceite; não a marque antes dele. Depois vem a entrega 4 (login, cadastro e permissões), que usa as tabelas de empresas, unidades, usuários e vínculos. Antes da primeira consulta que separa empresas, resolva o que resta da DT-24 (filtro de linhas por empresa).
 
 Dados de referência do Bling, para a entrega 6:
 

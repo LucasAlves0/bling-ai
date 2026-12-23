@@ -57,10 +57,17 @@ Evite escrever dados de clientes nas perguntas: o texto digitado é enviado à O
 
 ## Preparar o banco de dados
 
-Opcional por enquanto: pedidos, totais e chat funcionam sem ele. Exige o Docker Desktop aberto e uma senha em `POSTGRES_PASSWORD`, no `.env`.
+Opcional por enquanto: pedidos, totais e chat funcionam sem ele. Exige o Docker Desktop aberto e cinco senhas no `.env`, uma para cada papel do banco. O primeiro comando gera as linhas para você copiar, sem alterar arquivos:
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.provision --senhas
+```
+
+Depois de salvar o `.env`:
 
 ```powershell
 docker compose up -d --wait
+.\.venv\Scripts\python.exe -m ops.provision
 .\.venv\Scripts\python.exe -m alembic upgrade head
 ```
 
