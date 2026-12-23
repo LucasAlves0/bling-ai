@@ -14,12 +14,13 @@ from unittest.mock import patch
 
 import psycopg
 from access_support import ANA, DAVI, A, B
-from invitation_support import CHEAP
+from invitation_support import CHEAP, PASSWORD
 from psycopg import sql
+from session_support import SETTINGS
 from sqlalchemy import insert, select
 from support import PROJECT, DatabaseTestCase, admin, create_database, test_settings
 
-from app.access import invitations, passwords
+from app.access import invitations, passwords, sessions
 from app.access.accounts import sign_in
 from app.access.context import Identity, company_transaction
 from app.access.permissions import AccessDenied, Role
@@ -249,6 +250,53 @@ class IsolationTests(BackupTestCase):
         with self.assertRaisesRegex(OpsError, "pg_dump falhou"):
             backup.create(reader, self.folder)
         self.assertEqual(list(self.folder.iterdir()), [])
+
+    async def test_sessions_do_not_come_back(self):
+        """Quem estava dentro entra de novo. A trilha da conta e a estrutura da tabela voltam inteiras."""
+        with patch.object(passwords, "_HASHER", CHEAP):
+            stored = passwords.compute_hash(PASSWORD)
+            self.query("INSERT INTO user_credentials (user_id, password_hash) VALUES (%s, %s)", ANA, stored)
+            opened = await sessions.open_session(self.open(), SETTINGS, "ana@demo.example", PASSWORD)
+            path = self.create()
+            manifest = json.loads((path / backup.MANIFEST).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["sem_dados"], ["public.sessions"])
+            self.assertEqual(manifest["conteudo"]["tabelas"]["public.sessions"], {"linhas": 0, "resumo": "0"})
+            self.assertEqual(self.restore(path), [])
+            self.assertEqual(self.value("SELECT count(*) FROM sessions"), 1)  # a origem não muda
+            counts = "SELECT (SELECT count(*) FROM sessions) || ' ' || (SELECT count(*) FROM account_events)"
+            self.assertEqual(self.query_in(self.target, counts), "0 1")
+
+            restored = self.open(ApiDatabase, db=self.target)
+            self.assertIs((await sessions.read_session(restored, SETTINGS, opened.token)).step, sessions.Step.NONE)
+            again = await sessions.open_session(restored, SETTINGS, "ana@demo.example", PASSWORD)
+            self.assertTrue((await sessions.read_session(restored, SETTINGS, again.token)).identity())
+        # Uma sessão aberta no restaurado é uso de verdade: ele não pode mais ser apagado como cópia.
+        with self.assertRaises(OpsError):
+            backup.discard(self.admin, self.target)
+        self.assertTrue(self.exists(self.target))
+
+    async def test_session_found_after_the_restore_is_a_problem(self):
+        """Se um dia o pg_dump copiar as sessões, a restauração acusa, sem depender da comparação."""
+        with patch.object(passwords, "_HASHER", CHEAP):
+            stored = passwords.compute_hash(PASSWORD)
+            self.query("INSERT INTO user_credentials (user_id, password_hash) VALUES (%s, %s)", ANA, stored)
+            await sessions.open_session(self.open(), SETTINGS, "ana@demo.example", PASSWORD)
+        tool = backup.Server.tool
+
+        def copy_everything(server, name, *arguments, **options):
+            kept = [value for value in arguments if not str(value).startswith("--exclude-table-data")]
+            return tool(server, name, *kept, **options)
+
+        with patch.object(backup.Server, "tool", copy_everything):
+            path = self.create()
+        with patch.object(backup, "differences", return_value=[]):
+            self.assertEqual(self.restore(path), ["dados temporários: public.sessions deveria voltar vazia"])
+
+    async def test_backup_of_a_previous_version_has_no_sessions_table(self):
+        self.query("DROP TABLE sessions CASCADE")  # com a função que recebe uma linha dela
+        path = self.create()
+        manifest = json.loads((path / backup.MANIFEST).read_text(encoding="utf-8"))
+        self.assertEqual((manifest["sem_dados"], self.restore(path)), ([], []))
 
     async def test_missing_protection_is_a_difference(self):
         before = self.snapshot(self.name)

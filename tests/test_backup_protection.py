@@ -49,9 +49,37 @@ class BackupProtectionTests(unittest.TestCase):
             dump.write_bytes(b"conteudo")
             with self.assertRaisesRegex(OpsError, "Informe a pasta"):
                 backup._read_manifest(path)
-            content = {"formato": 3, "sha256": backup._sha256(dump)}
-            manifest.write_text(json.dumps(content), encoding="utf-8")
-            self.assertEqual(backup._read_manifest(path), content)
+            empty, filled = {"linhas": 0, "resumo": "0"}, {"linhas": 2, "resumo": "9"}
+
+            def content(without: object, **changes) -> dict:
+                tables = {"public.users": filled, "public.sessions": empty} | changes.pop("tables", {})
+                return {
+                    "formato": 4,
+                    "sha256": backup._sha256(dump),
+                    "sem_dados": without,
+                    "conteudo": {"tabelas": tables},
+                } | changes
+
+            def read(value: object) -> dict:
+                manifest.write_text(json.dumps(value), encoding="utf-8")
+                return backup._read_manifest(path)
+
+            correct = content(["public.sessions"])
+            self.assertEqual(read(correct), correct)
+            before_sessions = content([], conteudo={"tabelas": {"public.users": filled}})
+            self.assertEqual(read(before_sessions), before_sessions)
+            # Só a lista escrita no código vale: declarar outra tabela esconderia a falta dos dados dela.
+            for without, tables in (
+                (["public.sessions", "public.users"], {"public.users": empty}),
+                (["public.users"], {}),
+                ([], {}),
+                (["public.sessions"], {"public.sessions": filled}),
+            ):
+                with self.subTest(without=without), self.assertRaisesRegex(OpsError, "não declara corretamente"):
+                    read(content(without, tables=tables))
+            with self.assertRaisesRegex(OpsError, "outra versão"):
+                read(content(["public.sessions"], formato=3))
+            read(correct)
             dump.write_bytes(b"conteudo alterado")
             with self.assertRaisesRegex(OpsError, "alterado"):
                 backup._read_manifest(path)
