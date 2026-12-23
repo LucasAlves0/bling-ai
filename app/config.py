@@ -36,10 +36,14 @@ class AccessConfigurationError(Exception):
 
 
 class AccessSettings(BaseSettings):
-    """Prazos dos convites e o endereço que vai no link."""
+    """Prazos dos convites e das sessões, e o endereço que vai no link."""
 
     activation_hours: int = Field(24, ge=1, le=168)
     invitation_hours: int = Field(72, ge=1, le=720)
+    # Todos os processos da API precisam dos mesmos valores. O banco recusa sessões de mais de 12 horas.
+    session_hours: int = Field(12, ge=1, le=12)
+    idle_minutes: int = Field(30, ge=5, le=60)
+    seller_idle_minutes: int = Field(60, ge=5, le=60)
     public_url: str = Field(
         "http://127.0.0.1:8000", pattern=r"^(https://[^/?#\s]+|http://(127\.0\.0\.1|localhost)(:\d+)?)$"
     )

@@ -11,8 +11,9 @@ from argon2 import PasswordHasher, extract_parameters
 
 from app.access import passwords, prompt
 from app.access.accounts import InvalidEmail, normalize_email
-from app.access.invitations import Issued, hash_token, new_token
+from app.access.invitations import Issued
 from app.access.passwords import PasswordRejected, PasswordsBusy, check_policy
+from app.access.tokens import hash_token, new_token
 from app.config import AccessConfigurationError, AccessSettings, load_access_settings
 
 CONTEXT = "ana.exemplo@demo.example", "Ana Exemplo da Silva", "Peças Aurora do Centro"
