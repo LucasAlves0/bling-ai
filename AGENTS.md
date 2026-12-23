@@ -7,6 +7,7 @@ Estado de referência: 23 de dezembro de 2026. Os arquivos locais e as decisões
 | --- | --- |
 | O que fazer a seguir e em que ordem | [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Como o sistema funciona e por quê | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
+| Quem pode o quê e como as empresas são isoladas | [docs/ACCESS.md](docs/ACCESS.md) |
 | Banco, tarefas em segundo plano e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
 | O que está pronto e com qual evidência | [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md) |
 | O que precisa melhorar | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) |
@@ -224,24 +225,51 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Toda tabela que pertence a uma empresa tem `company_id`, e vínculos usam chave estrangeira composta, para o banco recusar cruzamentos.
 - A fila entrega ao menos uma vez. Uma tarefa nova usa `idempotent_task`, com efeito e chave na mesma transação. Argumentos levam identificadores, nunca dados pessoais.
 - `ops.backup discard` só apaga um banco com prova de origem. O nome não é prova; não afrouxe essa verificação.
+- `ops/server.py` prova que o servidor é o deste projeto. Toda operação administrativa nova passa por ele antes de alterar algo.
 - A restauração vai sempre para um banco novo. Testes e restaurações nunca apontam para o banco de desenvolvimento.
 - O Docker Compose, o Pydantic e o Alembic carregam o `.env` da pasta atual. Ao validar algo, use uma cópia sem `.env` ou configuração explícita, como em `tests/integration/support.py`.
+
+### Acesso e isolamento (entrega 4, em andamento)
+
+- **Base implementada e testada só com dados fictícios. Nenhuma rota, o chat ou o worker a usa: não descreva as rotas como protegidas.** Regras, matriz e plano em [docs/ACCESS.md](docs/ACCESS.md).
+- Dados de empresa são lidos e gravados só dentro de `company_transaction`. A `Identity` vem da sessão no servidor, nunca do navegador; até a 4.2, nenhuma rota cria uma.
+- Uma tabela nova com `company_id` recebe *Row-Level Security*, regras e permissões na mesma migração. Nunca dê `BYPASSRLS` nem o papel da dona à API ou ao worker para contornar uma recusa.
+- Perfis e permissões mudam em `app/access/permissions.py`, na migração, em `docs/ACCESS.md` e em `tests/test_access.py`, juntos. Um teste compara o banco com o código.
+- `Access` vale para uma transação; não o guarde. Sem unidade informada, a pergunta é sobre a empresa toda, e gerentes e vendedores recebem não.
+- Ações administrativas usam `audited`, com uma `Action` de `app/access/actions.py`. O catálogo é fechado no código e no banco: uma ação nova entra no PR da operação que a usa, com uma migração como a `0006`. Não aceite textos no lugar da ação nem acrescente campos para nomes, e-mails ou mensagens.
+- Em regras `CHECK` com lista de textos, use `coluna::text IN (…)`. Sem isso, o `pg_dump` devolve a regra escrita de outro modo, e a conferência da restauração acusa uma diferença.
+- A pessoa é global e a senha será uma só: um administrador não pode redefinir a de quem é proprietário ou administrador em qualquer empresa.
 
 ### Ainda não confirmado
 
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
+- No acesso: o cookie `Secure` em `127.0.0.1` no Chrome.
 - Totais em períodos longos e respostas do modelo a perguntas variadas.
 - Banco com volume real, backup fora deste computador e Azure.
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
-## 6. Próximo objetivo: entrega 4
+## 6. Objetivo atual: entrega 4
 
 A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. A entrega 2 (prova de viabilidade no Frente de Caixa) foi aceita em 23 de dezembro de 2026, com validação parcial. A entrega 3 (banco de dados e ambiente reproduzível) foi aceita no mesmo dia, pelo PR 9.
 
-A próxima prioridade é a entrega 4 (login, cadastro e permissões), que usa as tabelas de empresas, unidades, usuários e vínculos. Ela ainda não começou: não instale dependências nem implemente nada dela antes do pedido do usuário. Antes de guardar pessoas, resolva a DT-29. Antes da primeira consulta que separa empresas, resolva a DT-24 e a DT-31 juntas.
+A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por etapa. Cada etapa começa só com a autorização do usuário:
+
+1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
+2. 4.1, ativação do proprietário e convites. 3. 4.2, autenticação e sessões. 4. 4.3, perfis e unidades nas rotas. 5. 4.4, gestão de acesso. 6. Validação integrada.
+
+Decisões do usuário para a entrega, de 23 de dezembro de 2026:
+
+- **Login próprio no FastAPI**, com bibliotecas consolidadas e módulo substituível. Senhas com Argon2id, no mínimo 15 caracteres e recusa das comuns. Sessões no PostgreSQL, com identificador opaco e só o hash guardado. Nenhuma primitiva criptográfica própria.
+- **Convites e recuperação** por link individual, entregue à mão, de uso único e consumido só ao confirmar. O proprietário tem procedimento próprio.
+- **Sessões** de até 12 h; inatividade de 30 min, ou 60 min para vendedores, configuráveis. Consultas automáticas não prolongam. Operações sensíveis pedem nova autenticação.
+- **Segundo fator** obrigatório para proprietário, administrador e gerente; opcional para vendedores.
+- **Até a entrega 6**, uma instalação atende uma empresa do Bling, indicada no servidor. Pedidos ficam bloqueados para gerentes e vendedores até existir o vínculo entre unidade e loja.
+- **Administrador:** consulta unidades e estoque de toda a empresa e define onde gerentes e vendedores atuam. Criar, editar e desativar unidades é só do proprietário.
+- **Convites:** as nove regras da 4.1 estão em [docs/ACCESS.md](docs/ACCESS.md#regras-da-entrega-41). A DT-34 é resolvida nela.
+- **Só pessoas fictícias** até haver segurança, recuperação e backup externo cifrado.
 
 Dados de referência do Bling, para a entrega 6:
 

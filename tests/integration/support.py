@@ -8,6 +8,7 @@ O código testado usa o papel que teria em uso. O administrador só prepara e co
 
 import asyncio
 import atexit
+import copy
 import os
 import subprocess
 import sys
@@ -33,6 +34,7 @@ from isolation import block_external_access  # noqa: E402
 from app.config import AdminDatabase, ApiDatabase, DatabaseSettings, MigrationDatabase  # noqa: E402
 from app.database.engine import Database  # noqa: E402
 from ops.provision import ROLES, provision, provision_database  # noqa: E402
+from ops.server import Server  # noqa: E402
 
 block_external_access()
 if sys.platform == "win32":
@@ -87,7 +89,13 @@ def create_database(name: str, source: str | None = None) -> None:
 
 @cache
 def provision_test_roles() -> None:
-    provision(test_settings(AdminDatabase), [test_settings(kind) for kind in ROLES])
+    provision(checked_server(AdminDatabase), [test_settings(kind) for kind in ROLES])
+
+
+@cache
+def checked_server(kind: type[DatabaseSettings]) -> Server:
+    """A conferência do contêiner é lenta e igual para todos: uma por papel e por processo."""
+    return Server(test_settings(kind), PROJECT)
 
 
 def alembic_config(settings: MigrationDatabase, *extra_versions: Path) -> Config:
@@ -124,6 +132,12 @@ class DatabaseTestCase(unittest.IsolatedAsyncioTestCase):
 
     def settings[T: DatabaseSettings](self, kind: type[T], **changes) -> T:
         return test_settings(kind, self.name, **changes)
+
+    def server(self, kind: type[DatabaseSettings] = AdminDatabase) -> Server:
+        """O servidor já conferido, apontado para o banco deste teste."""
+        server = copy.copy(checked_server(kind))
+        server.settings = self.settings(kind)
+        return server
 
     def open(self, kind: type[DatabaseSettings] = ApiDatabase, **changes) -> Database:
         database = Database(self.settings(kind, **changes))

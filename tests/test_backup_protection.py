@@ -12,6 +12,7 @@ from test_database_config import settings
 
 from app.config import AdminDatabase, DatabaseConfigurationError
 from ops import backup
+from ops.server import OpsError
 
 block_external_access()
 
@@ -24,9 +25,9 @@ def server(**values) -> SimpleNamespace:
 class BackupProtectionTests(unittest.TestCase):
     def test_only_disposable_names_are_accepted(self):
         for name in ("bling_ai", "postgres", "bling_ai_restore_", "x_restore_1; DROP", "X_restore_1", "bling_ai_test"):
-            with self.subTest(name=name), self.assertRaisesRegex(backup.BackupError, "formato"):
+            with self.subTest(name=name), self.assertRaisesRegex(OpsError, "formato"):
                 backup.discard(server(), name)
-        with self.assertRaisesRegex(backup.BackupError, "em uso"):
+        with self.assertRaisesRegex(OpsError, "em uso"):
             # Depois de adotado, um banco restaurado passa a ser o banco em uso.
             backup.discard(server(db="bling_ai_restore_1"), "bling_ai_restore_1")
 
@@ -36,7 +37,7 @@ class BackupProtectionTests(unittest.TestCase):
             with (
                 self.subTest(values=values),
                 patch.object(backup.shutil, "which") as docker,
-                self.assertRaisesRegex(backup.BackupError, "produção"),
+                self.assertRaisesRegex(OpsError, "produção"),
             ):
                 backup.Server(settings(AdminDatabase, **values), "bling-ai-test")
             docker.assert_not_called()
@@ -46,16 +47,16 @@ class BackupProtectionTests(unittest.TestCase):
             path = Path(folder)
             dump, manifest = path / backup.DUMP, path / backup.MANIFEST
             dump.write_bytes(b"conteudo")
-            with self.assertRaisesRegex(backup.BackupError, "Informe a pasta"):
+            with self.assertRaisesRegex(OpsError, "Informe a pasta"):
                 backup._read_manifest(path)
-            content = {"formato": 2, "sha256": backup._sha256(dump)}
+            content = {"formato": 3, "sha256": backup._sha256(dump)}
             manifest.write_text(json.dumps(content), encoding="utf-8")
             self.assertEqual(backup._read_manifest(path), content)
             dump.write_bytes(b"conteudo alterado")
-            with self.assertRaisesRegex(backup.BackupError, "alterado"):
+            with self.assertRaisesRegex(OpsError, "alterado"):
                 backup._read_manifest(path)
             manifest.write_text("[]", encoding="utf-8")
-            with self.assertRaisesRegex(backup.BackupError, "Informe a pasta"):
+            with self.assertRaisesRegex(OpsError, "Informe a pasta"):
                 backup._read_manifest(path)
 
     def test_differences_are_listed_by_name(self):
@@ -70,9 +71,9 @@ class BackupProtectionTests(unittest.TestCase):
             with self.subTest(command=command), missing, self.assertRaisesRegex(SystemExit, variable):
                 backup.main(command.split())
         without_docker = patch.object(backup.shutil, "which", return_value=None)
-        with without_docker, self.assertRaisesRegex(backup.BackupError, "Docker"):
+        with without_docker, self.assertRaisesRegex(OpsError, "Docker"):
             backup.Server(settings(AdminDatabase), "bling-ai-test")
-        with self.assertRaisesRegex(backup.BackupError, "conectar"):
+        with self.assertRaisesRegex(OpsError, "conectar"):
             backup.connect(settings())
 
     def test_file_errors_are_explained_without_a_traceback(self):

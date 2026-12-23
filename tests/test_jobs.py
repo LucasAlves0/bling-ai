@@ -86,9 +86,9 @@ class CommandTests(unittest.TestCase):
         self.assertIn("demo.evento", cli._queue(settings()).tasks)
 
     def test_problems_are_explained_without_a_traceback(self):
-        for main, arguments in ((cli.main, (["status"],)), (seed.main, ())):
+        for main, arguments, role in ((cli.main, (["status"],), "WORKER"), (seed.main, (), "MIGRATION")):
             with self.subTest(main=main.__module__):
-                self.assertRegex(self.failure(main, *arguments, configured=None), "POSTGRES_(API|WORKER)_PASSWORD")
+                self.assertRegex(self.failure(main, *arguments, configured=None), f"POSTGRES_{role}_PASSWORD")
                 self.assertIn("motivo", self.failure(main, *arguments, configured=DatabaseConfigurationError("motivo")))
                 self.assertIn("indisponível", self.failure(main, *arguments, configured=settings()))
 

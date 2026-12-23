@@ -11,11 +11,11 @@ from support import DatabaseTestCase, eventually
 
 from app.config import ApiDatabase, WorkerDatabase
 from app.database.errors import DatabaseFailure
-from app.database.models import Company
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.queue import Backoff, create_queue, enqueue, idempotent_task, record_once
 from app.jobs.worker import Worker, WorkerOptions, recover_interrupted
 
+EFFECT = text("INSERT INTO efeitos (name) VALUES (:name)")
 FAST = Backoff(max_attempts=3, first_delay=0.01)
 COUNT = "SELECT count(*) FROM fila.procrastinate_jobs WHERE status = ANY(%s::fila.procrastinate_job_status[])"
 
@@ -25,8 +25,9 @@ class QueueTestCase(DatabaseTestCase):
         # A API enfileira e o worker executa, cada um com o próprio papel.
         self.api, self.database = self.open(ApiDatabase), self.open(WorkerDatabase)
         self.running = self.peak = 0
-        # As tarefas de teste gravam empresas; em uso, o worker não tem esse acesso.
-        self.query("GRANT SELECT, INSERT ON companies TO bling_ai_worker")
+        # Uma tabela só do teste: em uso, nem a API nem o worker criam empresas.
+        self.query("CREATE TABLE efeitos (name text NOT NULL)")
+        self.query("GRANT INSERT ON efeitos TO bling_ai_api, bling_ai_worker")
 
     def queue(self, *registrars):
         return create_queue(self.settings(WorkerDatabase), lambda q: register_demo_tasks(q, retry=FAST), *registrars)
@@ -59,16 +60,16 @@ class QueueTestCase(DatabaseTestCase):
         async with self.worker(queue, **options):
             await eventually(lambda: self.count("todo", "doing") == 0)
 
-    def company_task(self, name: str, *, seconds: float = 0, timeout: float = 5, effect=None, until=None):
-        """Cada execução com efeito cria uma empresa: contar empresas é contar efeitos."""
+    def effect_task(self, name: str, *, seconds: float = 0, timeout: float = 5, effect=None, until=None):
+        """Cada execução com efeito grava uma linha em `efeitos`."""
 
-        async def create_company(session, result) -> None:
-            session.add(Company(name=result["name"]))
+        async def write(session, result) -> None:
+            await session.execute(EFFECT, {"name": result["name"]})
             if effect is not None:
                 await effect(session, result)
 
         def register(queue) -> None:
-            @idempotent_task(queue, name, timeout=timeout, effect=create_company, retry=FAST)
+            @idempotent_task(queue, name, timeout=timeout, effect=write, retry=FAST)
             async def compute(*, attempt: int, label: str) -> dict:
                 self.running += 1
                 self.peak = max(self.peak, self.running)
@@ -85,7 +86,7 @@ class EnqueueTests(QueueTestCase):
     async def test_task_exists_only_if_the_transaction_is_confirmed(self):
         with self.assertRaises(ValueError):
             async with self.api.transaction() as session:
-                session.add(Company(name="Desfeita"))
+                await session.execute(EFFECT, {"name": "Desfeita"})
                 await enqueue(session, self.queue(), EVENT, "k1")
                 raise ValueError
         self.assertEqual(self.count("todo"), 0)
@@ -95,10 +96,10 @@ class EnqueueTests(QueueTestCase):
     async def test_waiting_duplicate_is_ignored_without_losing_the_transaction(self):
         await self.put(EVENT, "k1")
         async with self.api.transaction() as session:
-            session.add(Company(name="Preservada"))
+            await session.execute(EFFECT, {"name": "Preservada"})
             self.assertIsNone(await enqueue(session, self.queue(), EVENT, "k1"))
             self.assertIsNotNone(await enqueue(session, self.queue(), EVENT, "k2"))
-        self.assertEqual((self.count("todo"), self.value("SELECT count(*) FROM companies")), (2, 1))
+        self.assertEqual((self.count("todo"), self.value("SELECT count(*) FROM efeitos")), (2, 1))
 
     async def test_unknown_task_is_refused(self):
         with self.assertRaises(TaskNotFound):
@@ -114,21 +115,21 @@ class ProcessingTests(QueueTestCase):
         self.assertEqual((results[EVENT]["tentativa"], results[FILE]["paginas"]), (1, 2))
 
     async def test_same_key_has_one_effect(self):
-        queue = self.queue(self.company_task("cadastro"))
+        queue = self.queue(self.effect_task("cadastro"))
         for _ in range(2):
             await self.put("cadastro", "pedido-1", queue, label="Única")
             await self.drain(queue)
-        self.assertEqual((self.count("succeeded"), self.value("SELECT count(*) FROM companies")), (2, 1))
+        self.assertEqual((self.count("succeeded"), self.value("SELECT count(*) FROM efeitos")), (2, 1))
 
     async def test_simultaneous_executions_have_one_effect(self):
         async def effect(session, result) -> None:
-            session.add(Company(name="Única"))
+            await session.execute(EFFECT, {"name": "Única"})
             await session.flush()
             await asyncio.sleep(0.1)
 
         attempts = [record_once(self.database, "t", "k", {}, effect) for _ in range(4)]
         self.assertEqual(sorted(await asyncio.gather(*attempts)), [False, False, False, True])
-        self.assertEqual(self.value("SELECT count(*) FROM companies"), 1)
+        self.assertEqual(self.value("SELECT count(*) FROM efeitos"), 1)
 
     async def test_failed_effect_is_undone_and_retried(self):
         calls = []
@@ -139,11 +140,11 @@ class ProcessingTests(QueueTestCase):
             if len(calls) == 1:
                 raise OSError("falha depois de gravar")
 
-        queue = self.queue(self.company_task("cadastro", effect=fail_once))
+        queue = self.queue(self.effect_task("cadastro", effect=fail_once))
         job_id = await self.put("cadastro", "k", queue, label="Única")
         await self.drain(queue)
         self.assertEqual((len(calls), self.job(job_id)[0]), (2, "succeeded"))
-        self.assertEqual(self.value("SELECT count(*) FROM companies"), 1)
+        self.assertEqual(self.value("SELECT count(*) FROM efeitos"), 1)
 
     async def test_failures_retry_run_out_or_stop_at_once(self):
         recovered = await self.put(EVENT, "a", falhas=2)
@@ -158,7 +159,7 @@ class ProcessingTests(QueueTestCase):
         self.assertIn("erro=PermanentFailure", "".join(logs.output))
 
     async def test_slow_task_is_interrupted(self):
-        queue = self.queue(self.company_task("lenta", seconds=30, timeout=0.05))
+        queue = self.queue(self.effect_task("lenta", seconds=30, timeout=0.05))
         job_id = await self.put("lenta", "k", queue, label="x")
         with self.assertLogs("app.jobs", "WARNING") as logs:
             await self.drain(queue)
@@ -182,18 +183,18 @@ class ProcessingTests(QueueTestCase):
 
     async def test_two_workers_share_the_work_within_the_limit(self):
         # A primeira só termina depois de outra começar: a sobreposição não depende da velocidade da máquina.
-        queues = [self.queue(self.company_task("cadastro", until=lambda: self.peak > 1)) for _ in range(2)]
+        queues = [self.queue(self.effect_task("cadastro", until=lambda: self.peak > 1)) for _ in range(2)]
         for number in range(30):
             await self.put("cadastro", f"k{number}", queues[0], label=f"Empresa {number}")
         async with self.worker(queues[0], concurrency=3), self.worker(queues[1], concurrency=3):
             await eventually(lambda: self.count("succeeded") == 30)
-        self.assertEqual(self.value("SELECT count(DISTINCT name) FROM companies"), 30)
-        self.assertEqual(self.value("SELECT count(*) FROM companies"), 30)
+        self.assertEqual(self.value("SELECT count(DISTINCT name) FROM efeitos"), 30)
+        self.assertEqual(self.value("SELECT count(*) FROM efeitos"), 30)
         self.assertGreater(self.peak, 1)
         self.assertLessEqual(self.peak, 6)
 
     async def test_logs_do_not_show_arguments(self):
-        queue = self.queue(self.company_task("cadastro"))
+        queue = self.queue(self.effect_task("cadastro"))
         await self.put("cadastro", "chave-reservada", queue, label="Nome Reservado")
         with self.assertLogs("app.jobs", "DEBUG") as logs:
             await self.drain(queue)

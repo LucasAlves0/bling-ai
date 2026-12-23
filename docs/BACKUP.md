@@ -14,7 +14,7 @@ Cria uma pasta em `backups/`, com `banco.dump`, que tem os dados, e `manifesto.j
 .\.venv\Scripts\python.exe -m ops.backup restore backups\PASTA
 ```
 
-Cria um banco `bling_ai_restore_…`, restaura e confere os registros de cada tabela, colunas, chaves, restrições, índices, funções, gatilhos, sequências, donos e permissões. Qualquer diferença é listada pelo nome. A API entra nele com as mesmas senhas. Quando não precisar mais dele:
+Cria um banco `bling_ai_restore_…`, restaura e confere os registros de cada tabela, colunas, chaves, restrições, índices, funções, gatilhos, sequências, donos, permissões e as regras de isolamento entre empresas. Qualquer diferença é listada pelo nome. A API entra nele com as mesmas senhas. Quando não precisar mais dele:
 
 ```powershell
 .\.venv\Scripts\python.exe -m ops.backup discard NOME_DO_BANCO
@@ -22,7 +22,7 @@ Cria um banco `bling_ai_restore_…`, restaura e confere os registros de cada ta
 
 **O `banco.dump` contém todos os dados, sem cifra.** A pasta `backups/` e os arquivos `.dump` ficam fora do Git, mas a proteção do computador é sua. Uma cópia só neste computador não protege contra a perda dele.
 
-Backups da primeira versão desta ferramenta, com dois arquivos soltos, não são aceitos: gere um novo.
+Backups feitos antes do isolamento entre empresas não são aceitos, porque não têm como provar que ele voltou: gere um novo.
 
 ## Proteções
 
@@ -37,6 +37,8 @@ Backups da primeira versão desta ferramenta, com dois arquivos soltos, não sã
 | Dois backups ao mesmo tempo | Cada um monta a própria pasta, com nome sorteado, e só limpa a que criou |
 | Backup durante uma migração | Recusa; e uma migração espera o backup por até 10 s |
 | Restauração que falha no meio | Apaga só o banco que ela mesma criou |
+| Cópia só de uma parte das empresas | O papel de backup lê todas. Se deixar de ler, o PostgreSQL recusa a cópia com erro, em vez de entregar menos linhas |
+| Restauração sem o isolamento | A conferência compara o filtro de cada tabela, cada regra e cada gatilho, inclusive se está ligado |
 | Dados mudando durante a cópia | Cópia e conferência leem a mesma fotografia do banco |
 | Ferramenta de outra versão | Usa `pg_dump` e `pg_restore` do próprio contêiner |
 
@@ -83,6 +85,6 @@ Antes de aplicar migrações em um banco com dados, encerre a API e o worker, fa
 
 ## O que foi comprovado
 
-Em 23/12/2026, só com dados fictícios e em bancos descartáveis: restauração igual ao original, banco restaurado aceitando gravações e recusando exclusões inválidas, banco de origem intacto, recuperação depois de uma atualização que estragou dados, dois backups simultâneos, falhas em cada etapa e recusa de apagar bancos de outra origem. Os testes em `tests/integration/test_backup.py` repetem isso a cada mudança.
+Em 23/12/2026, só com dados fictícios e em bancos descartáveis: restauração igual ao original, banco restaurado aceitando gravações e recusando exclusões inválidas, banco de origem intacto, recuperação depois de uma atualização que estragou dados, dois backups simultâneos, falhas em cada etapa e recusa de apagar bancos de outra origem. Com o isolamento ativo e duas empresas: todos os registros de ambas voltam, cada uma continua vendo só os seus, e as regras de proprietário e da trilha continuam valendo. Os testes em `tests/integration/test_backup.py` repetem isso a cada mudança.
 
 **Não comprovado:** tempo com um banco grande, recuperação em outro computador e restauração na Azure. Ainda não há agendamento, cifra nem cópia externa (DT-27).

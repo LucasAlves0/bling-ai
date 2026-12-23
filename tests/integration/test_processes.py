@@ -70,7 +70,7 @@ class WorkerProcessTests(ProcessTestCase):
                 self.assertNotIn("Traceback", shown)
 
     async def test_seed_command(self):
-        self.assertIn("32 registros", self.run_command("app.database.seed"))
+        self.assertIn("34 registros", self.run_command("app.database.seed"))
         self.assertIn("já existiam", self.run_command("app.database.seed"))
 
 

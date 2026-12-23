@@ -2,36 +2,34 @@
 
 import asyncio
 import contextlib
-import copy
 import io
 import json
 import threading
 import unittest
 import uuid
 from datetime import UTC, datetime
-from functools import cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import psycopg
+from access_support import ANA, DAVI, A, B
 from psycopg import sql
+from sqlalchemy import select
 from support import PROJECT, DatabaseTestCase, admin, create_database, test_settings
 
-from app.config import AdminDatabase, ApiDatabase, BackupDatabase
+from app.access.context import Identity, company_transaction
+from app.access.permissions import AccessDenied
+from app.config import AdminDatabase, ApiDatabase, BackupDatabase, MigrationDatabase
 from app.database.engine import Database
-from app.database.models import Company
+from app.database.models import Unit
 from app.database.seed import seed
 from app.jobs.demo import EVENT, register_demo_tasks
 from app.jobs.queue import create_queue, enqueue
 from ops import backup
+from ops.server import OpsError
 
 JOBS_SEQUENCE = "fila.procrastinate_jobs_id_seq"
-
-
-@cache
-def checked_server(kind) -> backup.Server:
-    return backup.Server(test_settings(kind), PROJECT)
 
 
 class BackupTestCase(DatabaseTestCase):
@@ -40,16 +38,10 @@ class BackupTestCase(DatabaseTestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.target = self.new_name()
-        self.reader, self.server = (self.connected(kind) for kind in (BackupDatabase, AdminDatabase))
-        async with self.open().transaction() as session:
+        self.reader, self.admin = (self.server(kind) for kind in (BackupDatabase, AdminDatabase))
+        async with self.open(MigrationDatabase).transaction() as session:
             await seed(session)
         await self.put("pendente")
-
-    def connected(self, kind) -> backup.Server:
-        """A conferência do contêiner é lenta e igual para todos: uma por papel, e só o banco muda."""
-        server = copy.copy(checked_server(kind))
-        server.settings = self.settings(kind)
-        return server
 
     def new_name(self) -> str:
         name = f"bling_ai_test_restore_{uuid.uuid4().hex[:8]}"
@@ -64,14 +56,14 @@ class BackupTestCase(DatabaseTestCase):
         return backup.create(self.reader, self.folder)
 
     def restore(self, path: Path, name: str | None = None) -> list[str]:
-        return backup.restore(self.server, path, name or self.target)[1]
+        return backup.restore(self.admin, path, name or self.target)[1]
 
     def snapshot(self, name: str) -> dict:
-        with backup.connect(self.server.settings, name) as connection:
+        with backup.connect(self.admin.settings, name) as connection:
             return backup.describe(connection)
 
     def query_in(self, name: str, statement: str):
-        with psycopg.connect(**self.server.settings.connection("conferencia", name)) as connection:
+        with psycopg.connect(**self.admin.settings.connection("conferencia", name)) as connection:
             cursor = connection.execute(statement)
             return cursor.fetchone()[0] if cursor.description else None
 
@@ -98,7 +90,6 @@ class RestoreTests(BackupTestCase):
         restored = Database(settings)
         self.addAsyncCleanup(restored.close)
         async with restored.transaction() as session:
-            session.add(Company(name="Gravada no restaurado"))
             self.assertEqual(await enqueue(session, create_queue(settings, register_demo_tasks), EVENT, "nova"), 2)
         with self.assertRaises(psycopg.errors.RestrictViolation):
             self.query_in(self.target, "DELETE FROM companies")
@@ -123,17 +114,17 @@ class RestoreTests(BackupTestCase):
     async def test_failed_restore_removes_only_what_it_created(self):
         path = self.create()
         with (
-            patch.object(backup, "differences", side_effect=backup.BackupError("falha")),
-            self.assertRaisesRegex(backup.BackupError, "falha"),
+            patch.object(backup, "differences", side_effect=OpsError("falha")),
+            self.assertRaisesRegex(OpsError, "falha"),
         ):
             self.restore(path)
         self.assertFalse(self.exists(self.target))
 
         self.restore(path)
         self.query_in(self.target, "INSERT INTO companies (name) VALUES ('Marca')")
-        with self.assertRaisesRegex(backup.BackupError, "já existe"):
+        with self.assertRaisesRegex(OpsError, "já existe"):
             self.restore(path)
-        with self.assertRaisesRegex(backup.BackupError, "formato"):
+        with self.assertRaisesRegex(OpsError, "formato"):
             self.restore(path, self.name)
         self.assertEqual(self.query_in(self.target, "SELECT count(*) FROM companies"), 3)
 
@@ -158,6 +149,90 @@ class RestoreTests(BackupTestCase):
         ):
             run("create", "--folder", str(self.folder))
         self.assertNotIn("ana@x", str(caught.exception))
+
+
+class IsolationTests(BackupTestCase):
+    """O filtro por empresa não pode deixar o backup incompleto nem faltar no banco restaurado."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.query(
+            "INSERT INTO audit_events (company_id, actor_id, action, resource_type, outcome, correlation_id) "
+            "SELECT company_id, user_id, 'unit.created', 'unit', 'succeeded', gen_random_uuid() "
+            "FROM company_memberships WHERE role = 'owner'"
+        )
+
+    def by_company(self, name: str) -> dict:
+        """Registros de cada empresa, tabela por tabela, vistos pelo administrador."""
+        with psycopg.connect(**self.settings(AdminDatabase).connection("conferencia", name)) as connection:
+            return {
+                table: dict(connection.execute(f"SELECT company_id, count(*) FROM {table} GROUP BY 1").fetchall())  # noqa: S608
+                for table in ("units", "company_memberships", "unit_memberships", "audit_events")
+            }
+
+    async def test_all_companies_are_restored_and_stay_apart(self):
+        original = self.by_company(self.name)
+        self.assertEqual({len(companies) for companies in original.values()}, {2})
+        self.assertNotEqual(original["units"][A], original["units"][B])
+        self.assertEqual(self.restore(self.create()), [])
+        self.assertEqual(self.by_company(self.target), original)
+
+        restored = Database(test_settings(ApiDatabase, self.target))
+        self.addAsyncCleanup(restored.close)
+        for actor, company in ((ANA, A), (DAVI, B)):
+            async with company_transaction(restored, Identity(actor, company)) as operation:
+                self.assertEqual(operation.access.role, "owner")
+                self.assertEqual(set(await operation.session.scalars(select(Unit.company_id))), {company})
+                operation.session.add(Unit(company_id=company, name="Criada no restaurado"))
+        with self.assertRaises(AccessDenied):
+            async with company_transaction(restored, Identity(ANA, B)):
+                pass
+        async with restored.transaction() as session:
+            self.assertEqual((await session.scalars(select(Unit.id))).all(), [])
+        with self.assertRaisesRegex(psycopg.Error, "sem proprietário"):
+            self.query_in(self.target, "UPDATE company_memberships SET role = 'seller'")
+        with self.assertRaisesRegex(psycopg.Error, "só aceita acréscimos"):
+            self.query_in(self.target, "DELETE FROM audit_events")
+
+    async def test_filtered_reading_is_an_error_and_not_a_smaller_backup(self):
+        """Um papel de backup sem BYPASSRLS, como o da entrega 3, leria só uma parte das linhas."""
+
+        class FilteredBackup(BackupDatabase):
+            role = f"bling_ai_test_leitor_{uuid.uuid4().hex[:8]}"
+
+        role = FilteredBackup.role  # sorteado aqui: só letras, números e _
+        secret = self.settings(BackupDatabase).password.get_secret_value()
+        self.query(f"CREATE ROLE {role} LOGIN PASSWORD '{secret}'")
+        self.addCleanup(self.query, f"DROP OWNED BY {role}; DROP ROLE {role}")
+        self.query(f"GRANT pg_read_all_data TO {role}; GRANT CONNECT ON DATABASE {self.name} TO {role}")
+
+        settings = self.settings(FilteredBackup)
+        with psycopg.connect(**settings.connection("filtrado")) as connection:
+            # É isto que o backup copiaria sem a proteção: nenhum erro e nenhuma linha.
+            self.assertEqual(connection.execute("SELECT count(*) FROM units").fetchone(), (0,))
+        with (
+            backup.connect(settings) as connection,
+            self.assertRaisesRegex(psycopg.errors.InsufficientPrivilege, "row-level security"),
+        ):
+            backup.describe(connection)
+        reader = self.server(BackupDatabase)
+        reader.settings = settings
+        with self.assertRaisesRegex(OpsError, "pg_dump falhou"):
+            backup.create(reader, self.folder)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    async def test_missing_protection_is_a_difference(self):
+        before = self.snapshot(self.name)
+        for statement, expected in (
+            ("ALTER TABLE units DISABLE ROW LEVEL SECURITY", "isolamento: public.units"),
+            ("DROP POLICY current_company ON units", "politicas: public.units.current_company"),
+            ("ALTER POLICY oneself ON users USING (true)", "politicas: public.users.oneself"),
+            ("ALTER TABLE audit_events DISABLE TRIGGER append_only", "gatilhos: public.audit_events.append_only"),
+            ("GRANT EXECUTE ON FUNCTION actor_role() TO PUBLIC", "funcoes: public.actor_role()"),
+        ):
+            self.query(statement)
+            with self.subTest(statement=statement):
+                self.assertIn(expected, backup.differences(before, self.snapshot(self.name)))
 
 
 class SimultaneousBackupTests(BackupTestCase):
@@ -185,14 +260,14 @@ class SimultaneousBackupTests(BackupTestCase):
 
         def describe(connection):
             if getattr(failing, "now", False):
-                raise backup.BackupError("falha")
+                raise OpsError("falha")
             inside.set()
             release.wait(60)
             return original(connection)
 
         def fail() -> None:
             failing.now = True
-            with self.assertRaisesRegex(backup.BackupError, "falha"):
+            with self.assertRaisesRegex(OpsError, "falha"):
                 self.create()
 
         with patch.object(backup, "describe", describe):
@@ -206,14 +281,14 @@ class SimultaneousBackupTests(BackupTestCase):
 
     async def test_failure_at_any_step_leaves_nothing(self):
         steps = {
-            "pg_dump": patch.object(backup.Server, "tool", side_effect=backup.BackupError("falha")),
-            "retrato": patch.object(backup, "describe", side_effect=backup.BackupError("falha")),
+            "pg_dump": patch.object(backup.Server, "tool", side_effect=OpsError("falha")),
+            "retrato": patch.object(backup, "describe", side_effect=OpsError("falha")),
             "manifesto": patch.object(backup, "_write_durably", side_effect=OSError("disco cheio")),
             "publicação": patch.object(Path, "rename", side_effect=OSError("acesso negado")),
         }
         for step, failing in steps.items():
             with self.subTest(step=step):
-                with failing, self.assertRaises((backup.BackupError, OSError)):
+                with failing, self.assertRaises((OpsError, OSError)):
                     self.create()
                 self.assertEqual(list(self.folder.iterdir()), [])
 
@@ -224,9 +299,9 @@ class SimultaneousBackupTests(BackupTestCase):
         self.assertTrue(other.exists())
 
     async def test_backup_does_not_run_during_a_migration(self):
-        with psycopg.connect(**self.server.settings.connection("migrando")) as connection:
+        with psycopg.connect(**self.admin.settings.connection("migrando")) as connection:
             connection.execute("SELECT pg_advisory_xact_lock(7303001)")
-            with self.assertRaisesRegex(backup.BackupError, "migração em andamento"):
+            with self.assertRaisesRegex(OpsError, "migração em andamento"):
                 self.create()
         self.assertEqual(list(self.folder.iterdir()), [])
 
@@ -261,7 +336,7 @@ class SequenceTests(BackupTestCase):
             self.query(f"SELECT setval('{JOBS_SEQUENCE}', {position}, {called})")
             with (
                 self.subTest(position=position, called=called),
-                backup.connect(self.server.settings) as connection,
+                backup.connect(self.admin.settings) as connection,
             ):
                 found = [p for p in backup._sequence_problems(limits, connection) if JOBS_SEQUENCE in p]
                 self.assertEqual(len(found), len(expected))
@@ -277,15 +352,15 @@ class SequenceTests(BackupTestCase):
         positions = [{JOBS_SEQUENCE: 9}, {JOBS_SEQUENCE: 1}]
         with (
             patch.object(backup, "_sequence_positions", side_effect=positions),
-            self.assertRaisesRegex(backup.BackupError, "reiniciada"),
+            self.assertRaisesRegex(OpsError, "reiniciada"),
         ):
             self.create()
 
 
 class DiscardTests(BackupTestCase):
     def refused(self, name: str, reason: str, server: backup.Server | None = None) -> None:
-        with self.assertRaisesRegex(backup.BackupError, reason):
-            backup.discard(server or self.server, name)
+        with self.assertRaisesRegex(OpsError, reason):
+            backup.discard(server or self.admin, name)
         self.assertTrue(self.exists(name))
 
     def comment(self, name: str) -> str:
@@ -297,11 +372,11 @@ class DiscardTests(BackupTestCase):
 
     async def test_restored_database_is_deleted(self):
         self.restore(self.create())
-        backup.discard(self.server, self.target)
+        backup.discard(self.admin, self.target)
         self.assertFalse(self.exists(self.target))
         self.assertTrue(self.exists(self.name))
-        with self.assertRaisesRegex(backup.BackupError, "não existe"):
-            backup.discard(self.server, self.target)
+        with self.assertRaisesRegex(OpsError, "não existe"):
+            backup.discard(self.admin, self.target)
 
     async def test_name_alone_proves_nothing(self):
         """Um banco de outra origem com nome compatível: a versão anterior o apagava."""
@@ -324,7 +399,7 @@ class DiscardTests(BackupTestCase):
 
     async def test_used_database_is_kept(self):
         self.restore(self.create())
-        with psycopg.connect(**self.server.settings.connection("em-uso", self.target)):
+        with psycopg.connect(**self.admin.settings.connection("em-uso", self.target)):
             self.refused(self.target, "em uso")
         self.query_in(self.target, "INSERT INTO companies (name) VALUES ('Trabalho novo')")
         self.refused(self.target, "mudou depois da restauração")
@@ -332,11 +407,11 @@ class DiscardTests(BackupTestCase):
     async def test_other_servers_are_refused_before_anything(self):
         self.restore(self.create())
         settings = self.settings(AdminDatabase)
-        with self.assertRaisesRegex(backup.BackupError, "não está em execução"):
+        with self.assertRaisesRegex(OpsError, "não está em execução"):
             backup.Server(settings, "projeto-inexistente")
         with patch.object(backup.Server, "tool") as tool:
             tool.return_value.stdout = b"123\n"
-            with self.assertRaisesRegex(backup.BackupError, "outro servidor"):
+            with self.assertRaisesRegex(OpsError, "outro servidor"):
                 backup.Server(settings, PROJECT)
         configured = patch.object(backup, "require_database_settings", side_effect=self.settings)
         with configured, self.assertRaisesRegex(SystemExit, "não está em execução"):

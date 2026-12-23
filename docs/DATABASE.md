@@ -28,7 +28,7 @@ PostgreSQL 18, em um contêiner. A API e o worker rodam na `.venv`, fora do Dock
    .\.venv\Scripts\python.exe -m alembic upgrade head
    ```
 
-4. Se quiser, crie dados fictícios (2 empresas, 5 unidades e 7 pessoas). Repetir não duplica. O comando recusa um banco com outras empresas ou pessoas, um servidor que não seja local e produção:
+4. Se quiser, crie dados fictícios (2 empresas, 5 unidades e 8 pessoas, com todos os perfis). Repetir não duplica. O comando recusa um banco com outras empresas ou pessoas, um servidor que não seja local e produção:
 
    ```powershell
    .\.venv\Scripts\python.exe -m app.database.seed
@@ -52,9 +52,11 @@ PostgreSQL 18, em um contêiner. A API e o worker rodam na `.venv`, fora do Dock
 
 **`docker compose down -v` apaga o volume, ou seja, todos os dados.** Faça um [backup](BACKUP.md) antes.
 
-**Senhas:** a do administrador, `POSTGRES_PASSWORD`, é gravada na criação do volume, e mudar o `.env` depois não a altera no banco. Para trocar as outras quatro, mude o `.env` e repita `ops.provision`. Ele altera o servidor que estiver em `POSTGRES_PORT`, sem conferir se é o deste projeto (DT-29): verifique a porta antes.
+**Senhas:** a do administrador, `POSTGRES_PASSWORD`, é gravada na criação do volume, e mudar o `.env` depois não a altera no banco. Para trocar as outras quatro, mude o `.env` e repita `ops.provision`.
 
-**Banco criado antes dos papéis:** acrescente as quatro senhas novas, execute `ops.provision` e depois `alembic upgrade head`. Os dados continuam; só muda o dono das tabelas.
+**`ops.provision` só altera o banco deste projeto.** Antes de qualquer mudança, ele compara o contêiner do projeto com o servidor de `POSTGRES_PORT` e recusa um banco com tabelas de outra aplicação. Se o seu projeto do Compose tiver outro nome, informe-o com `--project`.
+
+**Banco criado em uma versão anterior:** acrescente as senhas que faltarem, execute `ops.provision` e depois `alembic upgrade head`, nesta ordem. Os dados continuam. Quem já tinha vínculo recebe o menor perfil, vendedor: a migração não promove ninguém.
 
 ## Papéis e permissões
 
@@ -63,26 +65,28 @@ Cada processo entra no banco com um papel que só faz o necessário. Assim, um d
 | Papel | Quem usa | Variável da senha | Pode |
 | --- | --- | --- | --- |
 | `bling_ai` (`POSTGRES_USER`) | `ops.provision`, `ops.backup restore` e `discard` | `POSTGRES_PASSWORD` | Tudo: é o administrador do servidor |
-| `bling_ai_migracao` | Alembic | `POSTGRES_MIGRATION_PASSWORD` | É dono das tabelas e muda a estrutura deste banco |
-| `bling_ai_api` | API, `app.jobs demo` e dados fictícios | `POSTGRES_API_PASSWORD` | Cadastros e criação de tarefas |
+| `bling_ai_migracao` | Alembic e dados fictícios | `POSTGRES_MIGRATION_PASSWORD` | É dono das tabelas e muda a estrutura deste banco. Não é filtrado por empresa |
+| `bling_ai_api` | API e `app.jobs demo` | `POSTGRES_API_PASSWORD` | Cadastros da empresa atual e criação de tarefas |
 | `bling_ai_worker` | `app.jobs worker`, `status` e `retry` | `POSTGRES_WORKER_PASSWORD` | Execução das tarefas |
-| `bling_ai_backup` | `ops.backup create` | `POSTGRES_BACKUP_PASSWORD` | Ler tudo, sem gravar |
+| `bling_ai_backup` | `ops.backup create` | `POSTGRES_BACKUP_PASSWORD` | Ler todas as empresas, sem gravar |
 
 Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais são recusadas.
 
 | Tabela | API | Worker | Backup | Migração |
 | --- | --- | --- | --- | --- |
-| `companies`, `units`, `users`, `company_memberships`, `unit_memberships` | ler, inserir, alterar | — | ler | dona |
+| `companies`, `users` | ler | — | ler | dona |
+| `units`, `company_memberships`, `unit_memberships` | ler, inserir, alterar sem trocar as chaves | — | ler | dona |
+| `audit_events` | ler, inserir sem escolher data nem autor do registro | — | ler | dona |
 | `task_results` | — | ler, inserir | ler | dona |
 | `fila.procrastinate_jobs` | inserir e ler só a coluna `id` | ler, alterar | ler | dona |
 | `fila.procrastinate_events` | inserir | ler, inserir | ler | dona |
 | `fila.procrastinate_workers` | — | ler, inserir, alterar, apagar | ler | dona |
 | `fila.procrastinate_periodic_defers`, `alembic_version` | — | — | ler | dona |
 
-Nenhum dos quatro cria bancos ou papéis, ignora permissões ou lê arquivos do servidor. A API e o worker também não criam tabelas, nem temporárias. `tests/integration/test_permissions.py` confere a matriz inteira e as recusas.
+O acesso da API vale só para [a empresa atual](ACCESS.md#isolamento-entre-empresas). Nenhum dos quatro cria bancos ou papéis, nem lê arquivos do servidor. Só o de backup ignora o filtro por empresa (`BYPASSRLS`), porque uma cópia filtrada seria incompleta; ele não grava nada. A API e o worker também não criam tabelas, nem temporárias. `tests/integration/test_permissions.py` confere a matriz inteira e as recusas.
 
 - **O Procrastinate não precisa de administrador.** As funções dele rodam com o acesso de quem chama. A API só acrescenta tarefas, e não lê os argumentos das que existem.
-- **Tabela nova nasce fechada.** Conceda o acesso na migração que a cria, como em `0003_permissoes.py`, inclusive ao worker, se uma tarefa gravar nela.
+- **Tabela nova nasce fechada.** Conceda o acesso na migração que a cria, como em `0005_isolamento.py`, inclusive ao worker, se uma tarefa gravar nela. Com dados de empresa, ative também o isolamento.
 - **Um administrador continua existindo**, porque alguém precisa criar os papéis e restaurar. Nenhum processo contínuo usa a senha dele. Quem opera o Docker neste computador também tem esse poder.
 
 ## Como a aplicação se conecta
@@ -133,6 +137,9 @@ erDiagram
     users ||--o{ company_memberships : participa
     company_memberships ||--o{ unit_memberships : permite
     units ||--o{ unit_memberships : recebe
+    companies ||--o{ audit_events : registra
+    company_memberships |o--o{ audit_events : "é autora"
+    units |o--o{ audit_events : "onde ocorreu"
 
     companies {
         uuid id PK
@@ -154,6 +161,9 @@ erDiagram
     company_memberships {
         uuid company_id PK, FK
         uuid user_id PK, FK
+        varchar role "owner, admin, manager, seller"
+        boolean can_view_costs "só admin e manager"
+        boolean can_curate
         timestamptz deactivated_at
     }
     unit_memberships {
@@ -161,6 +171,19 @@ erDiagram
         uuid user_id PK, FK
         uuid company_id FK "nas duas chaves"
         timestamptz deactivated_at
+    }
+    audit_events {
+        uuid id PK
+        uuid company_id FK
+        uuid unit_id FK "opcional"
+        uuid actor_id FK "vazio = comando local"
+        varchar action "catálogo fechado"
+        varchar resource_type "início da ação"
+        uuid resource_id
+        varchar outcome "succeeded, denied, failed"
+        uuid correlation_id
+        varchar recorded_by "papel do banco"
+        timestamptz occurred_at
     }
     task_results {
         varchar task PK
@@ -170,21 +193,23 @@ erDiagram
     }
 ```
 
-Todas, menos `task_results`, têm também `created_at` e `updated_at`. As tabelas da fila ficam no esquema `fila` e pertencem ao Procrastinate ([WORKER.md](WORKER.md)).
+Todas, menos `task_results` e `audit_events`, têm também `created_at` e `updated_at`. As tabelas da fila ficam no esquema `fila` e pertencem ao Procrastinate ([WORKER.md](WORKER.md)).
 
 | Decisão | Motivo | Alternativa e custo |
 | --- | --- | --- |
-| Pessoa separada do vínculo | Quem trabalha em duas empresas tem um só e-mail e, na entrega 4, um só login | Um usuário por empresa duplicaria contas e senhas |
-| Dois vínculos, com empresa e com unidade | Um proprietário pode não atuar em loja nenhuma. O perfil da entrega 4 será coluna de `company_memberships` | Só o vínculo com unidade obrigaria a criar uma unidade fictícia |
+| Pessoa separada do vínculo | Quem trabalha em duas empresas tem um só e-mail e, na entrega 4.2, terá um só login | Um usuário por empresa duplicaria contas e senhas |
+| Dois vínculos, com empresa e com unidade | Um proprietário pode não atuar em loja nenhuma. O perfil fica em `company_memberships` | Só o vínculo com unidade obrigaria a criar uma unidade fictícia |
 | `company_id` repetido em `unit_memberships` | Participa de duas chaves estrangeiras compostas, então o **banco** recusa ligar alguém a uma unidade de outra empresa | Conferir só no código falha em scripts e correções manuais |
 | UUIDv7 como identificador | Não revela quantos registros existem e, por ser ordenado no tempo, não fragmenta o índice | Um número sequencial é menor, mas permite adivinhar os vizinhos |
 | `deactivated_at` em vez de apagar | Preserva o histórico e diz quando a pessoa saiu. `ON DELETE RESTRICT` recusa apagar o que está em uso | Consultas precisam filtrar os ativos |
 | E-mail em minúsculas, garantido pelo banco | `Ana@` e `ana@` seriam duas contas da mesma pessoa | A aplicação precisa converter antes de gravar |
 | Datas em UTC (`timestamptz`) | Um instante não muda com o fuso. O fuso da empresa entra quando "hoje" for definido | A tela precisa converter |
 
-**Desativar uma empresa não desativa os vínculos.** A entrega 4 deve conferir empresa, vínculo e pessoa ao autorizar.
+**Desativar uma empresa não desativa os vínculos.** Por isso, o acesso confere a empresa, o vínculo e a pessoa.
 
-**Ainda não existe:** senha, sessão, convite, perfil, dados do Bling e histórico. Também não há *row-level security*, que faria o banco filtrar por empresa em cada consulta: ela depende de saber quem está logado (DT-24). Hoje, a API enxerga todas as empresas.
+**O último proprietário ativo não pode sair.** Um gatilho recusa rebaixar, desativar ou apagar, inclusive para o administrador. Uma empresa recém-criada pode ficar sem proprietário: a ativação dele é da entrega 4.1.
+
+**Ainda não existe:** senha, sessão, convite, dados do Bling e histórico. A modelagem do restante da entrega 4, os perfis e o filtro por empresa estão em [ACCESS.md](ACCESS.md).
 
 ## Migrações
 
@@ -200,7 +225,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0004 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0007 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.
@@ -208,7 +233,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 - Duas pessoas migrando ao mesmo tempo não conflitam: a segunda espera a primeira por até 10 s.
 - Uma alteração que não consegue o bloqueio da tabela em 10 s desiste, em vez de parar a aplicação.
 - Uma coluna obrigatória em tabela com dados tem três passos: criar vazia, preencher e só então exigir.
-- `downgrade` recusa apagar cadastros, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
+- `downgrade` recusa apagar cadastros, perfis já atribuídos, a trilha administrativa, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
 
 ## Problemas comuns
 
@@ -216,6 +241,8 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 | --- | --- |
 | `preencha POSTGRES_…_PASSWORD no .env` | A senha daquele papel está vazia ou ausente |
 | `Faltam os papéis do banco`, ou `ops.provision já foi executado?` | Falta `ops.provision`, ou a senha do `.env` mudou depois dele |
+| `O papel de backup precisa ser atualizado` | O banco é de uma versão anterior: repita `ops.provision` e depois a migração |
+| Uma consulta da API volta vazia, sem erro | Faltou o contexto da empresa: use `company_transaction` ([ACCESS.md](ACCESS.md#como-uma-operação-é-autorizada)) |
 | `permissão negada` | Falta `alembic upgrade head`, ou a migração não concedeu o acesso |
 | `/ready` responde 503 | Banco parado, `ops.provision` não executado, senha diferente ou falta do `--loop`. O log da API diz se é configuração |
 | `port is already allocated` | Outro programa usa a 5433. Defina `POSTGRES_PORT` no `.env` |

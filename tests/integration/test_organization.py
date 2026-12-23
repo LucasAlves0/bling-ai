@@ -6,6 +6,7 @@ from psycopg.errors import RestrictViolation
 from sqlalchemy import select, update
 from support import DatabaseTestCase
 
+from app.config import MigrationDatabase
 from app.database.errors import DatabaseFailure
 from app.database.models import Company, CompanyMembership, Unit, UnitMembership, User
 from app.database.seed import SeedRefused, demo_id, seed
@@ -15,7 +16,7 @@ AURORA, REPARO = "Peças Aurora (fictícia)", "Casa do Reparo Exemplo (fictícia
 
 class SeededTestCase(DatabaseTestCase):
     async def asyncSetUp(self) -> None:
-        self.database = self.open()
+        self.database = self.open(MigrationDatabase)
         async with self.database.transaction() as session:
             self.created = await seed(session)
 
@@ -86,7 +87,7 @@ class IntegrityTests(SeededTestCase):
 
 class SeedTests(SeededTestCase):
     async def test_repeating_creates_nothing_and_keeps_edits(self):
-        self.assertEqual(self.created, 32)
+        self.assertEqual(self.created, 34)
         self.query("UPDATE users SET name = 'Ana Editada' WHERE email = 'ana@demo.example'")
         async with self.database.transaction() as session:
             self.assertEqual(await seed(session), 0)

@@ -13,11 +13,14 @@ from app.config import AdminDatabase, ApiDatabase, BackupDatabase, MigrationData
 from ops.provision import ROLES, provision
 
 PRIVILEGES = "SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"
-ORGANIZATION = "companies", "units", "users", "company_memberships", "unit_memberships"
+ORGANIZATION = "companies", "users", "units", "company_memberships", "unit_memberships"
 # A mesma matriz de docs/DATABASE.md. O que não está aqui precisa ser recusado.
 GRANTED = {
     "bling_ai_api": {
-        **{f"public.{table}": {"SELECT", "INSERT", "UPDATE"} for table in ORGANIZATION},
+        "public.companies": {"SELECT"},
+        "public.users": {"SELECT"},
+        **{f"public.{table}": {"SELECT", "INSERT"} for table in ORGANIZATION[2:]},
+        "public.audit_events": {"SELECT"},
         "fila.procrastinate_jobs": {"INSERT"},
         "fila.procrastinate_events": {"INSERT"},
     },
@@ -27,6 +30,30 @@ GRANTED = {
         "fila.procrastinate_events": {"SELECT", "INSERT"},
         "fila.procrastinate_workers": {"SELECT", "INSERT", "UPDATE", "DELETE"},
     },
+}
+# O que vale só para algumas colunas não aparece na lista acima: (papel, tabela, permissão) → colunas.
+COLUMNS = {
+    ("bling_ai_api", "public.units", "UPDATE"): {"name", "updated_at", "deactivated_at"},
+    ("bling_ai_api", "public.company_memberships", "UPDATE"): {
+        "role",
+        "can_view_costs",
+        "can_curate",
+        "updated_at",
+        "deactivated_at",
+    },
+    ("bling_ai_api", "public.unit_memberships", "UPDATE"): {"updated_at", "deactivated_at"},
+    # Sem id, recorded_by e occurred_at: quem registra não escolhe a data nem se passa por outro processo.
+    ("bling_ai_api", "public.audit_events", "INSERT"): {
+        "company_id",
+        "unit_id",
+        "actor_id",
+        "action",
+        "resource_type",
+        "resource_id",
+        "outcome",
+        "correlation_id",
+    },
+    ("bling_ai_api", "fila.procrastinate_jobs", "SELECT"): {"id"},
 }
 
 
@@ -49,7 +76,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 11)
+        self.assertEqual(len(tables), 12)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -63,11 +90,45 @@ class PermissionTests(DatabaseTestCase):
                 with self.subTest(role=kind.role, table=table):
                     self.assertEqual(found, expected)
 
+    def test_column_permissions_match_the_documented_matrix(self):
+        granted = self.query(
+            "SELECT grantee::regrole::text, format('%%s.%%s', n.nspname, r.relname), privilege_type, a.attname "
+            "FROM pg_attribute a JOIN pg_class r ON r.oid = a.attrelid JOIN pg_namespace n ON n.oid = r.relnamespace, "
+            "aclexplode(a.attacl) WHERE n.nspname = ANY(%s)",
+            ["public", "fila"],
+        )
+        found: dict = {}
+        for role, table, privilege, column in granted:
+            found.setdefault((role, table, privilege), set()).add(column)
+        self.assertEqual(found, COLUMNS)
+
+    def test_functions_are_closed_to_everyone_else(self):
+        """Uma função SECURITY DEFINER lê com o poder da dona: quem pode chamá-la precisa estar na lista."""
+        query = (
+            "SELECT p.proname, p.prosecdef, p.proconfig, ARRAY(SELECT role FROM unnest(%s::text[]) AS role "
+            "WHERE has_function_privilege(role, p.oid, 'EXECUTE')) "
+            "FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace ORDER BY 1"
+        )
+        safe_path, api = ['search_path=""'], ["bling_ai_api"]
+        self.assertEqual(
+            self.query(query, ["bling_ai_api", "bling_ai_worker", "bling_ai_backup", "pg_monitor"]),
+            [
+                ("actor_company", True, safe_path, api),
+                ("actor_role", True, safe_path, api),
+                ("guard_extra_permissions", False, safe_path, []),
+                ("keep_an_owner", True, safe_path, []),
+                ("person_choosing", True, safe_path, api),
+                ("refuse_change", False, safe_path, []),
+            ],
+        )
+
     def test_roles_have_no_administrative_attributes(self):
         attributes = "rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolcanlogin"
         for kind in ROLES:
             row = self.query(f"SELECT {attributes} FROM pg_roles WHERE rolname = %s", kind.role)  # noqa: S608
-            self.assertEqual(row, [(False, False, False, False, False, True)], kind.role)
+            # Só o backup lê todas as empresas de uma vez; a API e o worker nunca ignoram o filtro.
+            reads_all = kind is BackupDatabase
+            self.assertEqual(row, [(False, False, False, False, reads_all, True)], kind.role)
         members = self.query(
             "SELECT member::regrole::text, roleid::regrole::text FROM pg_auth_members "
             "WHERE member::regrole::text = ANY(%s) OR roleid::regrole::text = ANY(%s)",
@@ -109,6 +170,14 @@ class PermissionTests(DatabaseTestCase):
             "UPDATE fila.procrastinate_jobs SET status = 'todo'",
             "SELECT * FROM task_results",
             "DELETE FROM users",
+            "INSERT INTO companies (name) VALUES ('x')",
+            "INSERT INTO users (name, email) VALUES ('x', 'x@demo.example')",
+            "UPDATE users SET email = 'x@demo.example'",
+            "UPDATE company_memberships SET company_id = gen_random_uuid()",
+            "UPDATE audit_events SET outcome = 'succeeded'",
+            "DELETE FROM audit_events",
+            "ALTER TABLE units DISABLE ROW LEVEL SECURITY",
+            "DROP POLICY current_company ON units",
         )
 
     def test_worker_cannot_read_people(self):
@@ -160,12 +229,12 @@ class ExistingDatabaseTests(DatabaseTestCase):
     migrated = False
 
     def test_ownership_moves_and_data_stays(self):
-        administrator = self.settings(AdminDatabase)
+        administrator, server = self.settings(AdminDatabase), self.server()
         command.upgrade(alembic_config(administrator), "0002")
         self.query("INSERT INTO companies (name) VALUES ('Já existia')")
         provision_test_roles()
         for _ in range(2):  # repetir não muda nada
-            provision(administrator, [test_settings(kind) for kind in ROLES])
+            provision(server, [test_settings(kind) for kind in ROLES])
         foreign = """
             SELECT relname FROM pg_class WHERE relnamespace::regnamespace::text = ANY(%(s)s)
                 AND relowner <> 'bling_ai_migracao'::regrole
@@ -182,12 +251,13 @@ class ExistingDatabaseTests(DatabaseTestCase):
 
 class MissingRolesTests(unittest.TestCase):
     def test_migration_asks_for_the_roles_first(self):
-        revision = import_module("app.database.migrations.versions.0003_permissoes")
-        with patch.object(revision, "op") as operations:
-            operations.get_bind.return_value.scalar.return_value = 0
-            with self.assertRaisesRegex(RuntimeError, "ops.provision"):
-                revision.upgrade()
-            operations.execute.assert_not_called()
+        for name in ("0003_permissoes", "0005_isolamento"):
+            revision = import_module(f"app.database.migrations.versions.{name}")
+            with self.subTest(name=name), patch.object(revision, "op") as operations:
+                operations.get_bind.return_value.scalar.return_value = 0
+                with self.assertRaisesRegex(RuntimeError, "ops.provision"):
+                    revision.upgrade()
+                operations.execute.assert_not_called()
 
 
 if __name__ == "__main__":

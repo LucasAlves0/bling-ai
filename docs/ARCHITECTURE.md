@@ -35,12 +35,14 @@ flowchart LR
 | `app/chat_model.py` | Esquema das ferramentas oferecidas ao modelo e chamada à OpenAI |
 | `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP |
 | `app/runtime.py` | Loop de eventos compatível com o banco no Windows |
+| `app/access/` | Perfis, permissões, empresa atual e trilha administrativa. Nenhuma rota usa ainda. [Detalhes](ACCESS.md) |
 | `app/database/engine.py` | Conexões, transações, `/ready` e resposta HTTP para falhas do banco |
 | `app/database/errors.py` | Erros do banco sem os valores que os causaram |
-| `app/database/models.py` | Empresas, unidades, usuários, vínculos e resultados de tarefas |
+| `app/database/models.py` | Empresas, unidades, usuários, vínculos, trilha administrativa e resultados de tarefas |
 | `app/database/migrations/` | Mudanças de estrutura, aplicadas à parte da API |
 | `app/database/seed.py` | Dados fictícios de demonstração |
 | `app/jobs/` | Fila, worker e linha de comando |
+| `ops/server.py` | Prova de que o servidor é o deste projeto, exigida antes de qualquer operação administrativa |
 | `ops/provision.py` | Papéis do PostgreSQL e o acesso de cada um |
 | `ops/backup.py` | Backup, restauração, conferência e exclusão com prova de origem. A aplicação não importa nada de `ops/` |
 | `app/web.py` | Serve a página e define seus cabeçalhos de segurança |
@@ -109,6 +111,7 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 | PostgreSQL também para a fila | Um serviço a menos para operar, e a tarefa entra na mesma transação do dado | Redis ou RabbitMQ aguentam mais volume, que uma loja não tem. [Comparação](WORKER.md#por-que-o-procrastinate) |
 | Regras de integridade no banco | Valem também para scripts e correções manuais | Mudá-las exige migração. [Modelo](DATABASE.md#modelo-de-dados) |
 | Um papel do PostgreSQL por processo | Um defeito na API não alcança a estrutura, a fila nem outros bancos | Cinco senhas e um passo de preparação. [Matriz](DATABASE.md#papéis-e-permissões) |
+| Empresa filtrada no banco e no código | Um filtro esquecido em uma consulta não mostra dados de outra empresa | Toda consulta precisa de contexto e custa a conferência do vínculo. [Limites](ACCESS.md#limites-desta-proteção) |
 | A API inicia sem o banco | O que já funcionava não ganha um novo ponto de falha | `/ready` precisa ser consultado para saber do banco |
 | Interface sem framework | Duas telas; nenhum build e nenhuma dependência em execução | Reavaliar na entrega 5 |
 | Host e origem conferidos | Sem login, outro site aberto no navegador poderia ler ou acionar a API local | Não substitui a autenticação da entrega 4 |
@@ -123,7 +126,7 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 
 Nada desta seção existe hoje. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
 
-- **Entrega 4:** login, perfis e unidades, com permissões aplicadas no servidor.
+- **Entrega 4:** a base de perfis e isolamento já existe; faltam login, convites e as permissões aplicadas nas rotas. [Plano](ACCESS.md#como-as-funções-atuais-receberão-a-proteção).
 - **Entrega 6:** autorização por empresa, protegida e persistente, no lugar das variáveis globais.
 - **Entregas 10 e 11:** histórico, memória e um contrato comum para vários provedores de IA.
 - **Entrega 16:** empacotamento, ambientes separados e hospedagem. A Azure é o destino pretendido.

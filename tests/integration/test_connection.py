@@ -8,7 +8,7 @@ import httpx
 from sqlalchemy import text
 from support import DatabaseTestCase, eventually
 
-from app.config import ApiDatabase
+from app.config import ApiDatabase, MigrationDatabase
 from app.database import engine
 from app.database.errors import DatabaseFailure, DatabaseUnavailable
 from app.database.models import Company
@@ -25,7 +25,7 @@ class ConnectionTests(DatabaseTestCase):
                 self.assertEqual(await session.scalar(text(f"SHOW {setting}")), expected)
 
     async def test_commit_keeps_and_error_undoes_everything(self):
-        database = self.open()
+        database = self.open(MigrationDatabase)
         async with database.transaction() as session:
             session.add(Company(name="Confirmada"))
         with self.assertRaisesRegex(ValueError, "falha depois de gravar"):
@@ -36,13 +36,13 @@ class ConnectionTests(DatabaseTestCase):
         self.assertEqual(self.query("SELECT name FROM companies"), [("Confirmada",)])
 
     async def test_uncommitted_changes_are_invisible_to_others(self):
-        async with self.open().transaction() as session:
+        async with self.open(MigrationDatabase).transaction() as session:
             session.add(Company(name="Ainda não"))
             await session.flush()
             self.assertEqual(self.value("SELECT count(*) FROM companies"), 0)
 
     async def test_query_errors_are_not_reported_as_unavailable(self):
-        database = self.open()
+        database = self.open(MigrationDatabase)
         with self.assertRaises(DatabaseFailure) as caught:
             async with database.transaction() as session:
                 await session.execute(text("SELECT * FROM inexistente"))
@@ -74,7 +74,7 @@ class ConnectionTests(DatabaseTestCase):
 
     async def test_cancelled_request_returns_its_connection(self):
         """Quem fecha a página no meio não pode consumir o pool nem deixar algo gravado pela metade."""
-        database = self.open(pool_size=1)
+        database = self.open(MigrationDatabase, pool_size=1)
 
         async def interrupted() -> None:
             async with database.transaction() as session:

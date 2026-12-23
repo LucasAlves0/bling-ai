@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from support import DatabaseTestCase
 
-from app.config import ApiDatabase
+from app.config import ApiDatabase, MigrationDatabase
 from app.database.engine import Database, install_database
 from app.database.errors import DatabaseError, DatabaseFailure, DatabaseUnavailable, translate
 from app.jobs.demo import EVENT, register_demo_tasks
@@ -42,14 +42,22 @@ FAILURES = {
     ),
     "obrigatório": (USER, {"name": None, "email": f"2{EMAIL}"}, "campo obrigatório vazio", "23502", None, 422),
     "formato": ("SELECT CAST(:value AS uuid)", {"value": SECRET}, "valor em formato inválido", "22P02", None, 422),
-    "permissão": ("DELETE FROM users WHERE name = 'reservado'", {}, "permissão negada", "42501", None, 500),
+    "permissão": (
+        "SELECT * FROM pg_authid WHERE rolname = 'reservado'",
+        {},
+        "permissão negada",
+        "42501",
+        None,
+        500,
+    ),
     "estrutura": ("SELECT reservado FROM users", {}, "estrutura diferente da esperada", "42703", None, 500),
 }
 
 
 class ErrorTests(DatabaseTestCase):
     async def asyncSetUp(self) -> None:
-        self.database = self.open()
+        # A API não cria pessoas; o tratamento dos erros é o mesmo para qualquer papel.
+        self.database = self.open(MigrationDatabase)
         await self.execute(USER, FAILURES["unicidade"][1])
 
     async def execute(self, statement: str, values: dict) -> None:
@@ -57,8 +65,8 @@ class ErrorTests(DatabaseTestCase):
             await session.execute(text(statement), values)
 
     def assert_safe(self, shown: str) -> None:
-        password = self.settings(ApiDatabase).password.get_secret_value()
-        for value in (SECRET, SECRET.upper(), password, "bling_ai_api:"):
+        passwords = [self.settings(kind).password.get_secret_value() for kind in (ApiDatabase, MigrationDatabase)]
+        for value in (SECRET, SECRET.upper(), *passwords, "bling_ai_api:", "bling_ai_migracao:"):
             self.assertNotIn(value, shown)
 
     async def test_failures_keep_the_category_and_lose_the_values(self):
@@ -128,7 +136,7 @@ class ErrorTests(DatabaseTestCase):
         queue = create_queue(self.settings(ApiDatabase), register_demo_tasks)
         self.query("ALTER TABLE fila.procrastinate_jobs ADD CONSTRAINT recusa CHECK (args->>'key' IS NULL)")
         with self.assertRaises(DatabaseError) as caught:
-            async with self.database.transaction() as session:
+            async with self.open().transaction() as session:
                 await enqueue(session, queue, EVENT, SECRET)
         self.assertEqual(caught.exception.constraint, "recusa")
         self.assert_safe("".join(traceback.format_exception(caught.exception)))
