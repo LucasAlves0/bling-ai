@@ -3,6 +3,7 @@
 import asyncio
 import itertools
 import unittest
+from datetime import UTC, datetime, timedelta
 
 from access_support import ANA, BRUNO, DAVI, FABIO, HUGO, A, AccessTestCase, B, identity
 from sqlalchemy import func, insert, update
@@ -11,7 +12,7 @@ from sqlalchemy.exc import DBAPIError
 from app.access.context import company_transaction
 from app.access.permissions import Access, Permission, Role
 from app.database.errors import DatabaseFailure
-from app.database.models import CompanyMembership
+from app.database.models import CompanyMembership, Invitation
 
 ACTORS = {Role.OWNER: ANA, Role.ADMIN: HUGO, Role.MANAGER: BRUNO, Role.SELLER: FABIO}
 
@@ -35,16 +36,17 @@ class HierarchyTests(AccessTestCase):
     async def test_database_and_code_agree_on_who_manages_whom(self):
         """Se alguém mudar só um dos lados, a diferença aparece aqui."""
         targets = {role: self.new_person(f"alvo_{role}") for role in Role}
-        newcomer = self.new_person("novata")
+        tomorrow = datetime.now(UTC) + timedelta(days=1)
         for role, user in targets.items():
             self.join(user, A, role)
         for actor_role, actor in ACTORS.items():
             access = Access(actor, A, actor_role)
             async with self.raw(actor, A) as session:
                 for role in Role:
-                    link = insert(CompanyMembership).values(company_id=A, user_id=newcomer, role=role)
-                    with self.subTest(actor=actor_role, creates=role):
-                        self.assertEqual(await self.accepted(session, link), access.manages(role))
+                    values = {"email": "novata@demo.example", "token_hash": b"0" * 32, "expires_at": tomorrow}
+                    invitation = insert(Invitation).inline().values(company_id=A, invited_by=actor, role=role, **values)
+                    with self.subTest(actor=actor_role, invites=role):
+                        self.assertEqual(await self.accepted(session, invitation), access.manages(role))
                 for before, after in itertools.product(Role, repeat=2):
                     with self.subTest(actor=actor_role, before=before, after=after):
                         self.assertEqual(
@@ -86,9 +88,11 @@ class HierarchyTests(AccessTestCase):
         self.assertEqual(caught.exception.constraint, "ck_company_memberships_costs_allowed")
         async with company_transaction(self.database, identity(HUGO)) as operation:
             await operation.session.execute(leave.values(can_view_costs=False))
-            await operation.session.execute(change(BRUNO).values(deactivated_at=None))
-        async with company_transaction(self.database, identity(BRUNO)) as operation:
-            self.assertEqual(operation.access.extras, frozenset())
+        # Voltar é só por um novo convite: o vínculo desativado saiu do alcance da API (DT-34).
+        for actor in (HUGO, ANA):
+            async with company_transaction(self.database, identity(actor)) as operation:
+                back = await operation.session.execute(change(BRUNO).values(deactivated_at=None))
+                self.assertEqual(back.rowcount, 0)
 
     async def test_seller_never_sees_costs(self):
         with self.assertRaises(DatabaseFailure) as caught:

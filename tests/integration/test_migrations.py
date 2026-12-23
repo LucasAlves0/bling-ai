@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0006"
+HEAD = "0008"
 # Em SQL, porque os modelos já são os da versão atual.
 PREVIOUS_RECORDS = """
 WITH c AS (INSERT INTO companies (name) VALUES ('Empresa da versão anterior') RETURNING id),
@@ -51,7 +51,7 @@ class MigrationTests(DatabaseTestCase):
         command.check(alembic_config(self.settings(MigrationDatabase)))
         tables = "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'fila')"
         functions = "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
-        self.assertEqual(self.value(tables), 12)
+        self.assertEqual(self.value(tables), 16)
         command.downgrade(self.config, "base")
         # Sobra só a tabela de controle, vazia.
         self.assertEqual((self.value(tables), self.value(functions)), (1, 0))
@@ -92,14 +92,14 @@ class MigrationTests(DatabaseTestCase):
         actions = "SELECT action FROM audit_events ORDER BY id"
         self.query(event, "unit.renamed", "unit")
         before = self.snapshot()
-        command.upgrade(self.config, HEAD)
+        command.upgrade(self.config, "0006")
         self.assertEqual(self.query(actions), [("unit.renamed",)])
         command.downgrade(self.config, "0005")
         self.assertEqual(differences(before, self.snapshot()), [])
 
         self.query(event, "ana.silva", "ana")
         with self.assertRaisesRegex(CommandError, "ck_audit_events_action_known"):
-            command.upgrade(self.config, HEAD)
+            command.upgrade(self.config, "0006")
         self.assertEqual((self.version(), len(self.query(actions))), ("0005", 2))
 
     async def test_future_update_and_reversal_keep_existing_records(self):
@@ -154,6 +154,44 @@ class MigrationTests(DatabaseTestCase):
             # A recusa desfez tudo: o isolamento, que sai antes, continua ligado.
             self.assertEqual(self.version(), HEAD)
             self.assertTrue(self.value("SELECT relrowsecurity FROM pg_class WHERE relname = 'users'"))
+            self.query(undo)
+
+    async def test_invitations_arrive_and_leave_without_touching_the_rest(self):
+        """A partir de um banco da base da entrega 4, com cadastros e trilha."""
+        command.upgrade(self.config, "0006")
+        await self.fill()
+        self.query(
+            "INSERT INTO audit_events (company_id, action, resource_type, outcome, correlation_id) "
+            "SELECT id, 'unit.created', 'unit', 'succeeded', gen_random_uuid() FROM companies"
+        )
+        before = self.snapshot()
+        command.upgrade(self.config, HEAD)
+        self.assertEqual(self.value("SELECT count(*) FROM user_credentials"), 0)  # ninguém ganha uma senha
+        command.downgrade(self.config, "0006")
+        self.assertEqual(differences(before, self.snapshot()), [])
+
+        command.upgrade(self.config, HEAD)
+        password = "INSERT INTO user_credentials SELECT id, '$argon2id$ficticio' FROM users LIMIT 1"
+        invitation = (
+            "INSERT INTO invitations (company_id, email, role, token_hash, expires_at) "
+            "SELECT id, 'x@demo.example', 'owner', sha256('x'), now() + interval '1 day' FROM companies LIMIT 1"
+        )
+        event = (
+            "INSERT INTO audit_events (company_id, action, resource_type, outcome, correlation_id) "
+            "SELECT id, 'company.created', 'company', 'succeeded', gen_random_uuid() FROM companies LIMIT 1"
+        )
+        for statement, undo in (
+            (password, "DELETE FROM user_credentials"),
+            (invitation, "DELETE FROM invitations"),
+            (event, "SELECT 1"),
+        ):
+            self.query(statement)
+            with self.subTest(statement=statement), self.assertRaisesRegex(RuntimeError, "senhas, convites"):
+                command.downgrade(self.config, "0006")
+            # A recusa desfez a reversão inteira: a API continua sem poder criar vínculos.
+            self.assertEqual(self.version(), HEAD)
+            allowed = "SELECT has_table_privilege('bling_ai_api', 'company_memberships', 'INSERT')"
+            self.assertFalse(self.value(allowed))
             self.query(undo)
 
     async def test_reversal_waits_for_whoever_is_writing(self):

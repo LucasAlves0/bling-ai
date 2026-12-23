@@ -2,7 +2,7 @@
 
 As regras de integridade ficam no banco, porque valem também para scripts, migrações e
 correções manuais, e não só para o código que passa por aqui. O filtro por empresa, os gatilhos
-e as permissões não aparecem nos modelos: estão nas migrações 0004 e 0005.
+e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005, 0007 e 0008.
 """
 
 import uuid
@@ -16,7 +16,9 @@ from sqlalchemy import (
     ForeignKey,
     ForeignKeyConstraint,
     Index,
+    LargeBinary,
     MetaData,
+    SmallInteger,
     String,
     UniqueConstraint,
     func,
@@ -141,6 +143,124 @@ class UnitMembership(_Record, Base):
     unit_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     user_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     company_id: Mapped[uuid.UUID]
+
+
+class UserCredential(Base):
+    """A senha, separada da pessoa: nenhuma listagem de pessoas a carrega.
+
+    A API não tem permissão nesta tabela. Só as funções da migração 0008 a leem e gravam.
+    """
+
+    __tablename__ = "user_credentials"
+    __table_args__ = (CheckConstraint("password_hash ~ '^[$]argon2id[$]'", name="argon2id_only"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True)
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Invitation(Base):
+    """Convite para participar de uma empresa. Sem `invited_by`, é a ativação do primeiro proprietário.
+
+    A API não pode ler `token_hash`, `failed_attempts` e `accepted_by`: consulte colunas, e não o
+    objeto inteiro.
+    """
+
+    __tablename__ = "invitations"
+    __table_args__ = (
+        CheckConstraint("email = lower(btrim(email)) AND position('@' in email) > 1", name="email_normalized"),
+        CheckConstraint(f"role::text IN ({', '.join(repr(role.value) for role in Role)})", name="role_known"),
+        CheckConstraint(
+            "status::text IN ('pending', 'accepted', 'cancelled', 'replaced', 'expired', 'locked')",
+            name="status_known",
+        ),
+        CheckConstraint("octet_length(token_hash) = 32", name="token_is_hashed"),
+        CheckConstraint(
+            "expires_at > created_at AND expires_at <= created_at + interval '31 days'", name="expires_soon"
+        ),
+        CheckConstraint("(status = 'pending') = (closed_at IS NULL)", name="closed_when_decided"),
+        CheckConstraint("(status = 'accepted') = (accepted_by IS NOT NULL)", name="accepted_by_someone"),
+        CheckConstraint("invited_by IS NOT NULL OR role = 'owner'", name="activation_is_for_owner"),
+        ForeignKeyConstraint(
+            ["company_id", "invited_by"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            name="fk_invitations_invited_by",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "accepted_by"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            name="fk_invitations_accepted_by",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "replaces_id"],
+            ["invitations.company_id", "invitations.id"],
+            name="fk_invitations_replaces",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("token_hash"),
+        # Um convite vencido continua "pending" até alguém emitir outro: um índice não sabe que horas são.
+        Index(
+            "uq_invitations_one_pending",
+            "company_id",
+            "email",
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
+        Index(
+            "uq_invitations_one_activation",
+            "company_id",
+            unique=True,
+            postgresql_where=text("status = 'pending' AND invited_by IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"))
+    email: Mapped[str] = mapped_column(String(254))
+    role: Mapped[str] = mapped_column(String(16))
+    invited_by: Mapped[uuid.UUID | None]
+    replaces_id: Mapped[uuid.UUID | None]  # o convite que este substituiu, na reemissão
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary)
+    status: Mapped[str] = mapped_column(String(16), server_default=text("'pending'"))
+    failed_attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    expires_at: Mapped[datetime]
+    closed_at: Mapped[datetime | None]
+    accepted_by: Mapped[uuid.UUID | None]
+
+
+class InvitationUnit(Base):
+    """Onde a pessoa vai atuar. `company_id` participa das duas chaves, como em `UnitMembership`."""
+
+    __tablename__ = "invitation_units"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "invitation_id"], ["invitations.company_id", "invitations.id"], ondelete="RESTRICT"
+        ),
+        ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
+    )
+
+    invitation_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    unit_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[uuid.UUID]
+
+
+class PasswordAttempt(Base):
+    """Senhas erradas por e-mail, exista ou não a conta. Só as funções da migração 0008 a usam."""
+
+    __tablename__ = "password_attempts"
+    __table_args__ = (CheckConstraint("purpose::text IN ('invitation', 'sign_in')", name="purpose_known"),)
+
+    # Separado por uso: errar em um convite não atrasa o login.
+    purpose: Mapped[str] = mapped_column(String(16), primary_key=True)
+    email_hash: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    failures: Mapped[int]
+    last_attempt_at: Mapped[datetime]
+    blocked_until: Mapped[datetime | None]
 
 
 class AuditEvent(Base):

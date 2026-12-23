@@ -4,7 +4,7 @@ Um formato não bastava: `nome.sobrenome` também o respeita. Só o que está es
 código e pelo PostgreSQL.
 
 Para acrescentar uma ação, no mesmo PR da operação que a usa: um membro em `Action`, o recurso em
-`Resource`, se for novo, e uma migração que troque a regra `action_known`, como a 0006. Um teste
+`Resource`, se for novo, e uma migração que troque a regra `action_known`, como a 0007. Um teste
 falha se o banco e este arquivo não tiverem a mesma lista.
 """
 
@@ -12,7 +12,12 @@ from enum import StrEnum
 
 
 class Resource(StrEnum):
+    COMPANY = "company"
     UNIT = "unit"
+    ACTIVATION = "activation"  # o convite do primeiro proprietário
+    INVITATION = "invitation"
+    MEMBERSHIP = "membership"
+    ACCOUNT = "account"
 
 
 class Action(StrEnum):
@@ -21,6 +26,19 @@ class Action(StrEnum):
     UNIT_CREATED = "unit.created"
     UNIT_RENAMED = "unit.renamed"
     UNIT_DEACTIVATED = "unit.deactivated"
+    COMPANY_CREATED = "company.created"
+    ACTIVATION_ISSUED = "activation.issued"
+    ACTIVATION_REISSUED = "activation.reissued"
+    ACTIVATION_CANCELLED = "activation.cancelled"
+    ACTIVATION_ACCEPTED = "activation.accepted"  # o proprietário foi ativado
+    INVITATION_ISSUED = "invitation.issued"
+    INVITATION_REISSUED = "invitation.reissued"
+    INVITATION_CANCELLED = "invitation.cancelled"
+    INVITATION_ACCEPTED = "invitation.accepted"
+    MEMBERSHIP_CREATED = "membership.created"
+    MEMBERSHIP_REACTIVATED = "membership.reactivated"
+    MEMBERSHIP_CHANGED = "membership.changed"  # cadastro antigo, ainda ativo, que aceitou um convite
+    ACCOUNT_ACTIVATED = "account.activated"  # primeira senha definida pelo procedimento local
 
     @property
     def resource(self) -> Resource:
