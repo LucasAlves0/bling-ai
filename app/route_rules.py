@@ -111,8 +111,11 @@ class RouteMap:
         return True
 
     def find(self, route: object, method: str) -> Rule | None:
-        """None para uma rota criada depois da verificação: quem confere deve recusar."""
-        found = self._rules.get((id(route), "GET" if method == "HEAD" else method))
+        """None para uma rota criada depois da verificação: quem confere deve recusar.
+
+        Sem nenhuma conversão: vale exatamente o que a verificação aprovou para este método.
+        """
+        found = self._rules.get((id(route), method))
         return found[1] if found else None
 
     def __len__(self) -> int:
@@ -155,14 +158,17 @@ def check_routes(app: FastAPI, rules: Mapping[str, Rule] = RULES, mounts: Mappin
             # WebSocket, domínio próprio ou algo que ainda não existe: sem tratamento, não entra.
             problems.append(f"{path or '(sem caminho)'}: rota do tipo {type(route).__name__}, sem tratamento")
             continue
-        methods = set(context.methods)
-        if "GET" in methods:
-            methods.discard("HEAD")  # o Starlette o acrescenta sozinho, com a mesma resposta sem o corpo
-        for method in sorted(methods):
+        for method in sorted(context.methods):
             name = f"{method} {path}"
-            rule = rules.get(name)
+            # HEAD na mesma rota de GET é a mesma função, sem o corpo; o Starlette o acrescenta sozinho.
+            follows_get = method == "HEAD" and "GET" in context.methods
+            rule = rules.get(f"GET {path}" if follows_get else name)
             if name in seen:
                 problems.append(f"{name}: registrada duas vezes, e a primeira esconde a outra")
+            elif follows_get and name in rules:
+                problems.append(f"{name}: é a mesma rota de GET, e não pode ter outra classificação")
+            elif follows_get and rule is None:
+                pass  # o problema já aparece no GET
             elif rule is None:
                 problems.append(f"{name}: sem classificação")
             elif not isinstance(route, APIRoute) and rule.needs_session:

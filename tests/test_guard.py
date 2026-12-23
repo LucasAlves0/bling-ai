@@ -36,6 +36,8 @@ RULES = {
     "GET /conta": Rule(RouteAccess.READY, "Teste"),
     "GET /situacao": Rule(RouteAccess.READY, "Teste", activity=False),
     "POST /senha": Rule(RouteAccess.READY, "Teste", recent_password=True),
+    "HEAD /existe": Rule(RouteAccess.READY, "Teste"),
+    "GET /existe": Rule(RouteAccess.PUBLIC, "Teste"),
     "GET /loja/pedidos/{numero}": Rule(RouteAccess.COMMERCIAL, "Teste"),
 }
 
@@ -81,7 +83,8 @@ class GuardTestCase(unittest.IsolatedAsyncioTestCase):
         self.reading.return_value = current
         method, path = name.split()
         response = await self.http.request(method, path.replace("{numero}", "7"), **options)
-        self.assertEqual("conteudo-reservado" in response.text, response.status_code == 200)
+        answered = response.status_code == 200 and method != "HEAD"  # HEAD não leva o conteúdo
+        self.assertEqual("conteudo-reservado" in response.text, answered)
         return response.status_code
 
 

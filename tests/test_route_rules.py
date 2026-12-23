@@ -63,7 +63,9 @@ def bare() -> FastAPI:
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
         self.assertIsInstance(app.state.routes, RouteMap)
-        self.assertEqual((len(check_routes(app)), len(MOUNTS)), (19, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (19, 1))
+        # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
+        self.assertEqual(len(check_routes(app)), 19 + 4)
 
     def test_each_route_has_the_approved_class(self):
         found = {access: {name for name, rule in RULES.items() if rule.access is access} for access in RouteAccess}
@@ -127,7 +129,7 @@ class CheckTests(unittest.TestCase):
         application.add_route("/avulsa", plain)
         names = ["GET /a/b/aninhada/{x}", "GET /direta", "GET /varios", "POST /varios", "GET /oculta", "GET /avulsa"]
         self.assertEqual(self.problems(application), [f"{name}: sem classificação" for name in names])
-        self.assertEqual(len(check_routes(application, dict.fromkeys(names, OPEN), {})), 6)
+        self.assertEqual(len(check_routes(application, dict.fromkeys(names, OPEN), {})), 7)  # e o HEAD da avulsa
 
     def test_automatic_documentation_is_found(self):
         self.assertEqual({p.partition(":")[0] for p in self.problems(FastAPI())}, DEVELOPMENT)
@@ -194,6 +196,47 @@ class CheckTests(unittest.TestCase):
                 "GET /antiga: classificada, mas não existe",
             ],
         )
+
+    def test_head_registered_apart_has_its_own_rule(self):
+        application = bare()
+        application.add_api_route("/x", answer)
+        self.assertEqual(len(check_routes(application, {"GET /x": OPEN}, {})), 1)  # o FastAPI não cria HEAD
+        application.add_api_route("/x", answer, methods=["HEAD"])
+        self.assertEqual(self.problems(application, {"GET /x": OPEN}), ["HEAD /x: sem classificação"])
+        routes = check_routes(application, {"GET /x": OPEN, "HEAD /x": READY}, {})
+        get, head = application.routes
+        self.assertEqual((routes.find(get, "GET"), routes.find(head, "HEAD")), (OPEN, READY))
+        self.assertEqual((routes.find(get, "HEAD"), routes.find(head, "GET")), (None, None))
+
+    def test_head_of_the_same_route_follows_get(self):
+        explicit, automatic = bare(), bare()
+        explicit.add_api_route("/x", answer, methods=["GET", "HEAD"])
+        automatic.add_route("/x", plain)
+        for application in (explicit, automatic):
+            routes = check_routes(application, {"GET /x": OPEN}, {})
+            self.assertEqual(
+                [routes.find(application.routes[0], m) for m in ("GET", "HEAD", "POST")], [OPEN, OPEN, None]
+            )
+            self.assertEqual(
+                self.problems(application, {"GET /x": OPEN, "HEAD /x": OPEN}),
+                ["HEAD /x: é a mesma rota de GET, e não pode ter outra classificação"],
+            )
+
+    def test_head_hidden_by_another_route_is_refused(self):
+        """O HEAD automático de uma rota pública atenderia no lugar do que pede sessão, e nos dois sentidos."""
+        for automatic_first in (True, False):
+            application = bare()
+            if automatic_first:
+                application.add_route("/x", plain)
+            application.add_api_route("/x", answer, methods=["HEAD"])
+            if not automatic_first:
+                application.add_route("/x", plain)
+            self.assertEqual(
+                self.problems(application, {"GET /x": OPEN, "HEAD /x": READY})[0],
+                "HEAD /x: é a mesma rota de GET, e não pode ter outra classificação"
+                if automatic_first
+                else "HEAD /x: registrada duas vezes, e a primeira esconde a outra",
+            )
 
     def test_same_route_under_two_paths_is_refused(self):
         router, application = APIRouter(), bare()
