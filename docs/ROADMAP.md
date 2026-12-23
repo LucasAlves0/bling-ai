@@ -11,7 +11,7 @@ Atualizado em 23/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 1 | **Concluída**, aceita em 22/12/2026 | Inventário, testes, pipeline e documentação |
 | 2 | **Concluída**, aceita em 23/12/2026 | [Viável com restrições, validação parcial](experiments/POS_MONITORING_RESULTS.md): pedidos observados no Bling real antes do pagamento. O que não foi testado passou para 8.5 e 9.6 |
 | 3 | **Concluída**, aceita em 23/12/2026 | [Banco, migrações e papéis](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios |
-| 4 | **Em andamento**: base de segurança aprovada em 23/12/2026 (PR 10); 4.1 implementada, **aguardando aceite** | [Perfis, isolamento, trilha, primeiro proprietário e convites](ACCESS.md), validados com dados fictícios. As rotas de pedidos ainda não usam essa base; faltam login, permissões nas rotas e telas |
+| 4 | **Em andamento**: base de segurança (PR 10) e **4.1 aceitas** em 23/12/2026; próxima, 4.2 | [Perfis, isolamento, trilha, primeiro proprietário e convites](ACCESS.md), validados com dados fictícios. As rotas de pedidos ainda não usam essa base; faltam login, permissões nas rotas e telas |
 | 5 | Adiantada em parte | Interface local de uma página, com estados de carregamento e erro |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
 | 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
@@ -111,12 +111,14 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
 **Aceite do tópico** — Duas pessoas de unidades diferentes entram, acessam apenas o permitido e perdem acesso assim que o vínculo é revogado.
 
-- [ ] **4.1 · Proprietário e convites** — Ativar a primeira conta de proprietário sem senha padrão. Permitir convite individual, expiração, cancelamento e conclusão do cadastro.
+- [x] **4.1 · Proprietário e convites** — Ativar a primeira conta de proprietário sem senha padrão. Permitir convite individual, expiração, cancelamento e conclusão do cadastro.
 - [ ] **4.2 · Telas de autenticação** — Entregar login, recuperação de acesso, segundo fator para contas privilegiadas e logout. Comprovar o controle do e-mail antes do acesso efetivo, com envio simulado no desenvolvimento. Testar tentativas excessivas, sessão expirada e revogação. [Decisões já tomadas](ACCESS.md#decisões-para-a-42).
 - [ ] **4.3 · Perfis e unidades** — Aplicar no backend a matriz de proprietário, administrador, gerente e vendedor. Prever permissão de curadoria, acesso por unidade e limites para valores, custos e margens.
 - [ ] **4.4 · Gestão de acesso** — Convidar, alterar permissões, bloquear contas, encerrar sessões e consultar a trilha administrativa. Provar que a API recusa acesso indevido mesmo por ID direto.
 
-**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+**Registro de aceite da 4.1** — Data 23/12/2026 · Versão PR 11, código em `9ef596d` · Evidência [GitHub Actions](https://github.com/LucasAlves0/bling-ai/actions/runs/51425132521): 183 testes sem banco, 246 de integração, 48 da interface e 97% de cobertura; regras e testes em [ACCESS.md](ACCESS.md#regras-da-entrega-41) · Pendências: DT-35, DT-36 e DT-37, na 4.2; e-mails longos e leitor de tela, na 5.4. Validada só com dados fictícios
+
+**Registro de aceite da entrega** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
 ## 5. Interface moderna e perfil pessoal
 
@@ -127,7 +129,7 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 - [ ] **5.1 · Sistema visual** — Aplicar tipografia, cores, componentes e temas claro, escuro e automático às telas existentes. Conferir contraste e foco por teclado.
 - [ ] **5.2 · Navegação responsiva** — Entregar barra lateral, seletor de unidade e navegação para chat, vendas, biblioteca, alertas e administração. Ocultar seções indisponíveis, sem botões fictícios.
 - [ ] **5.3 · Meu perfil e dispositivos** — Editar nome e preferências, consultar sessões, identificar o PC atual e desconectar um dispositivo. Confirmar persistência após novo login.
-- [ ] **5.4 · Experiência de uso** — Tratar carregamento, ausência de resultados, falha de rede e sessão expirada. Validar teclado, telas estreitas e Chrome dos vendedores.
+- [ ] **5.4 · Experiência de uso** — Tratar carregamento, ausência de resultados, falha de rede e sessão expirada. Validar teclado, leitor de tela real, telas estreitas e Chrome dos vendedores. Mostrar por inteiro um e-mail longo no celular: na página do convite, ele aparece cortado em 320 px.
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

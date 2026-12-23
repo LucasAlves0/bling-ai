@@ -10,7 +10,7 @@ Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento
 | Autorização central em `app/access/` | Existe, sem uso pelas rotas |
 | Isolamento entre empresas no banco | Existe |
 | Trilha administrativa | Existe, sem tela |
-| Primeiro proprietário, unidades, convites e página de aceite | Existe, aguardando aceite da 4.1. Emissão só por comando local |
+| Primeiro proprietário, unidades, convites e página de aceite | Existe (4.1, aceita em 23/12/2026). Emissão só por comando local |
 | Regras e cálculo da senha, limite de tentativas | Existe, em uso no aceite e nos comandos |
 | Login na página, sessão, segundo fator e recuperação | 4.2 |
 | Permissões aplicadas nas rotas e no chat | 4.2 e 4.3 |
@@ -406,7 +406,7 @@ erDiagram
 
 ### Regras da entrega 4.1
 
-Definidas pelo proprietário do projeto em 23/12/2026. Implementadas e testadas com dados fictícios; aguardam o aceite.
+Definidas pelo proprietário do projeto em 23/12/2026. Aceitas no mesmo dia, com validação só com dados fictícios.
 
 | Regra | Onde é garantida | Teste |
 | --- | --- | --- |
