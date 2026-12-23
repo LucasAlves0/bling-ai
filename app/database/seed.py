@@ -9,11 +9,11 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
-from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import DatabaseConfigurationError, load_database_settings
-from app.database.engine import Database, DatabaseUnavailable
+from app.config import ApiDatabase, DatabaseConfigurationError, require_database_settings
+from app.database.engine import Database
+from app.database.errors import DatabaseError, DatabaseFailure
 from app.database.models import Company, CompanyMembership, Unit, UnitMembership, User
 from app.runtime import run
 
@@ -53,9 +53,10 @@ def _email(person: str) -> str:
 
 async def seed(session: AsyncSession) -> int:
     """Quantidade de registros criados; zero na segunda vez."""
-    known = {demo_id("empresa", name) for name in _COMPANIES}
-    if set(await session.scalars(select(Company.id))) - known:
-        raise SeedRefused("Há empresas que não são da demonstração. Nada foi criado.")
+    known = {demo_id("empresa", name) for name in _COMPANIES} | {demo_id("pessoa", name) for name in _PEOPLE}
+    found = set(await session.scalars(select(Company.id))) | set(await session.scalars(select(User.id)))
+    if found - known:
+        raise SeedRefused("Há empresas ou pessoas que não são da demonstração. Nada foi criado.")
 
     rows: list[tuple[type[Company | Unit | User | CompanyMembership | UnitMembership], dict]] = []
     for company, units in _COMPANIES.items():
@@ -80,17 +81,18 @@ async def seed(session: AsyncSession) -> int:
 
 
 async def _main() -> None:
-    settings = load_database_settings()
-    if settings is None:
-        raise SystemExit("Banco de dados: preencha POSTGRES_PASSWORD no .env.")
-    if settings.environment == "production":
-        raise SystemExit("Dados de demonstração não são criados em produção.")
+    settings = require_database_settings(ApiDatabase)
+    if not settings.is_local:
+        # O endereço também conta: esquecer APP_ENV em um servidor não pode liberar o comando.
+        raise SeedRefused("Dados de demonstração só são criados em um banco local, nunca em produção.")
     database = Database(settings)
     try:
         async with database.transaction() as session:
             created = await seed(session)
-    except ProgrammingError:
-        raise SystemExit("As tabelas não existem. Aplique as migrações antes: python -m alembic upgrade head") from None
+    except DatabaseFailure as exc:
+        if exc.needs_setup:
+            raise SeedRefused("Faltam tabelas ou permissões. Execute: python -m alembic upgrade head") from None
+        raise
     finally:
         await database.close()
     print(f"{created} registros fictícios criados." if created else "Os dados de demonstração já existiam.")
@@ -99,7 +101,7 @@ async def _main() -> None:
 def main() -> None:
     try:
         run(_main())
-    except (DatabaseConfigurationError, DatabaseUnavailable, SeedRefused) as exc:
+    except (DatabaseConfigurationError, DatabaseError, SeedRefused) as exc:
         raise SystemExit(str(exc)) from None
 
 

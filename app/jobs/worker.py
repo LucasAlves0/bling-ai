@@ -2,19 +2,32 @@
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from procrastinate import App
 from procrastinate.exceptions import ConnectorException, ProcrastinateException
 from procrastinate.jobs import Status
-from sqlalchemy import text
+from sqlalchemy import Row, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database.engine import Database, DatabaseUnavailable
+from app.database.engine import Database
+from app.database.errors import DatabaseError, DatabaseFailure, translate
 from app.jobs.queue import Backoff
 
 logger = logging.getLogger("app.jobs")
 
 _RECOVERY_LOCK = 7_303_002
+REPORT_MARGIN_SECONDS = 60
+_UNREPORTED = text("""
+SELECT job.id, job.task_name, job.attempts
+FROM fila.procrastinate_jobs AS job
+JOIN unnest(CAST(:names AS text[]), CAST(:seconds AS float8[])) AS lim (name, seconds) ON lim.name = job.task_name
+WHERE job.status = 'doing' AND (
+    SELECT max(at) FROM fila.procrastinate_events WHERE job_id = job.id AND type = 'started'
+) < now() - make_interval(secs => lim.seconds)
+""")
 
 
 @dataclass(frozen=True)
@@ -27,7 +40,7 @@ class WorkerOptions:
 
 
 async def recover_interrupted(database: Database, queue: App, stalled_seconds: float) -> int:
-    """Devolve à fila as tarefas de workers que morreram sem avisar.
+    """Devolve à fila as tarefas que ninguém mais está executando.
 
     A tarefa interrompida gasta uma tentativa: se for ela que derruba o worker, não volta para sempre.
     """
@@ -36,18 +49,34 @@ async def recover_interrupted(database: Database, queue: App, stalled_seconds: f
         # Só um worker recupera por vez; dois fariam a mesma tarefa voltar duas vezes.
         if not await session.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": _RECOVERY_LOCK}):
             return 0
-        for job in await queue.job_manager.get_stalled_jobs(seconds_since_heartbeat=stalled_seconds):
+        abandoned = {
+            job.id: job for job in await queue.job_manager.get_stalled_jobs(seconds_since_heartbeat=stalled_seconds)
+        }
+        abandoned |= {job.id: job for job in await _unreported(session, queue)}
+        for job in abandoned.values():
             task = queue.tasks.get(job.task_name)
             strategy = task.retry_strategy if task else None
             exhausted = not isinstance(strategy, Backoff) or strategy.exhausted(job)
             if exhausted:
-                await queue.job_manager.finish_job(job, Status.FAILED, delete_job=False)
+                await queue.job_manager.finish_job_by_id_async(job.id, Status.FAILED, delete_job=False)
             else:
-                await queue.job_manager.retry_job(job)
+                await queue.job_manager.retry_job_by_id_async(job.id, retry_at=datetime.now(UTC))
             recovered += 1
             outcome = "falhou, sem novas tentativas" if exhausted else "voltou à fila"
             logger.warning("Tarefa abandonada %s: %s id=%s", outcome, job.task_name, job.id)
     return recovered
+
+
+async def _unreported(session: AsyncSession, queue: App) -> Sequence[Row]:
+    """Tarefas de um worker vivo que passaram do próprio tempo limite.
+
+    A função já parou, mas o banco estava fora do ar quando ela foi registrar o fim. Sem isto,
+    ficariam "em andamento" até o worker reiniciar.
+    """
+    limits = {name: getattr(task.func, "time_limit", None) for name, task in queue.tasks.items()}
+    names = [name for name, limit in limits.items() if limit is not None]
+    seconds = [float(limits[name] + REPORT_MARGIN_SECONDS) for name in names]  # o psycopg recusa tipos misturados
+    return (await session.execute(_UNREPORTED, {"names": names, "seconds": seconds})).all()
 
 
 class Worker:
@@ -70,8 +99,12 @@ class Worker:
                 waiting = False
                 try:
                     await self._session()
-                except (ProcrastinateException, DatabaseUnavailable) as exc:
-                    logger.warning("Conexão com a fila perdida (%s).", type(exc).__name__)
+                except (ProcrastinateException, DatabaseError) as exc:
+                    error = exc if isinstance(exc, DatabaseError) else translate(exc.__cause__)
+                    if isinstance(error, DatabaseFailure) and error.needs_setup:
+                        raise error from None  # insistir não cria uma tabela nem uma permissão
+                    what = "Falha na fila" if isinstance(error, DatabaseFailure) else "Conexão com a fila perdida"
+                    logger.warning("%s: %s", what, error.diagnosis)
             elif not waiting:
                 waiting = True
                 logger.warning(

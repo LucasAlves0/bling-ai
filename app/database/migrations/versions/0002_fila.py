@@ -41,8 +41,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    unfinished = "SELECT EXISTS (SELECT FROM fila.procrastinate_jobs WHERE status IN ('todo', 'doing'))"
-    if op.get_bind().scalar(sa.text(unfinished)):
-        raise RuntimeError("Há tarefas pendentes na fila: a reversão as apagaria. Espere o worker terminar.")
+    # As chaves de task_results impedem repetir um efeito, e uma tarefa com falha ainda pode ser
+    # corrigida: apagar qualquer uma perde informação. O bloqueio vem antes da pergunta.
+    op.execute("LOCK TABLE task_results, fila.procrastinate_jobs IN ACCESS EXCLUSIVE MODE")
+    used = "SELECT EXISTS (SELECT FROM task_results) OR EXISTS (SELECT FROM fila.procrastinate_jobs)"
+    if op.get_bind().scalar(sa.text(used)):
+        raise RuntimeError("Há tarefas ou resultados no banco: a reversão os apagaria. Veja docs/DATABASE.md.")
     op.execute("DROP SCHEMA fila CASCADE")
     op.drop_table("task_results")

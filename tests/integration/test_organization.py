@@ -4,9 +4,9 @@ import unittest
 
 from psycopg.errors import RestrictViolation
 from sqlalchemy import select, update
-from sqlalchemy.exc import IntegrityError
 from support import DatabaseTestCase
 
+from app.database.errors import DatabaseFailure
 from app.database.models import Company, CompanyMembership, Unit, UnitMembership, User
 from app.database.seed import SeedRefused, demo_id, seed
 
@@ -20,13 +20,13 @@ class SeededTestCase(DatabaseTestCase):
             self.created = await seed(session)
 
     async def rejected(self, constraint: str, *records, statement=None) -> None:
-        with self.assertRaises(IntegrityError) as caught:
+        with self.assertRaises(DatabaseFailure) as caught:
             async with self.database.transaction() as session:
                 session.add_all(records)
                 await session.flush()
                 if statement is not None:
                     await session.execute(statement)
-        self.assertEqual(caught.exception.orig.diag.constraint_name, constraint)
+        self.assertEqual(caught.exception.constraint, constraint)
 
 
 class IntegrityTests(SeededTestCase):
@@ -92,11 +92,16 @@ class SeedTests(SeededTestCase):
             self.assertEqual(await seed(session), 0)
         self.assertEqual(self.value("SELECT name FROM users WHERE email = 'ana@demo.example'"), "Ana Editada")
 
-    async def test_database_with_other_companies_is_refused(self):
-        self.query("INSERT INTO companies (name) VALUES ('Empresa de verdade')")
-        with self.assertRaises(SeedRefused):
-            async with self.database.transaction() as session:
-                await seed(session)
+    async def test_database_with_other_records_is_refused(self):
+        for statement in (
+            "INSERT INTO companies (name) VALUES ('Outra empresa')",
+            "INSERT INTO users (name, email) VALUES ('Outra', 'outra@demo.example')",
+        ):
+            self.query(statement)
+            with self.subTest(statement=statement), self.assertRaises(SeedRefused):
+                async with self.database.transaction() as session:
+                    await seed(session)
+            self.query("DELETE FROM companies WHERE name = 'Outra empresa'")
 
 
 if __name__ == "__main__":

@@ -100,6 +100,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # Desfazer aqui é apagar as tabelas. Com cadastros, o caminho é restaurar um backup em outro banco.
+    # O bloqueio vem antes da pergunta: ninguém grava entre a resposta e a exclusão.
+    op.execute("LOCK TABLE companies, users IN ACCESS EXCLUSIVE MODE")
     if op.get_bind().scalar(sa.text("SELECT EXISTS (SELECT FROM companies) OR EXISTS (SELECT FROM users)")):
         raise RuntimeError("Há cadastros no banco: a reversão os apagaria. Veja docs/DATABASE.md.")
     op.drop_index(op.f("ix_unit_memberships_company_id_user_id"), table_name="unit_memberships")

@@ -9,6 +9,8 @@ from procrastinate.jobs import Status
 from sqlalchemy import text
 from support import DatabaseTestCase, eventually
 
+from app.config import ApiDatabase, WorkerDatabase
+from app.database.errors import DatabaseFailure
 from app.database.models import Company
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.queue import Backoff, create_queue, enqueue, idempotent_task, record_once
@@ -20,14 +22,17 @@ COUNT = "SELECT count(*) FROM fila.procrastinate_jobs WHERE status = ANY(%s::fil
 
 class QueueTestCase(DatabaseTestCase):
     async def asyncSetUp(self) -> None:
-        self.database = self.open()
+        # A API enfileira e o worker executa, cada um com o próprio papel.
+        self.api, self.database = self.open(ApiDatabase), self.open(WorkerDatabase)
         self.running = self.peak = 0
+        # As tarefas de teste gravam empresas; em uso, o worker não tem esse acesso.
+        self.query("GRANT SELECT, INSERT ON companies TO bling_ai_worker")
 
     def queue(self, *registrars):
-        return create_queue(self.settings, lambda q: register_demo_tasks(q, retry=FAST), *registrars)
+        return create_queue(self.settings(WorkerDatabase), lambda q: register_demo_tasks(q, retry=FAST), *registrars)
 
     async def put(self, task: str, key: str, queue=None, **arguments) -> int | None:
-        async with self.database.transaction() as session:
+        async with self.api.transaction() as session:
             return await enqueue(session, queue or self.queue(), task, key, **arguments)
 
     def count(self, *states: str) -> int:
@@ -54,7 +59,7 @@ class QueueTestCase(DatabaseTestCase):
         async with self.worker(queue, **options):
             await eventually(lambda: self.count("todo", "doing") == 0)
 
-    def company_task(self, name: str, *, seconds: float = 0, timeout: float = 5, effect=None):
+    def company_task(self, name: str, *, seconds: float = 0, timeout: float = 5, effect=None, until=None):
         """Cada execução com efeito cria uma empresa: contar empresas é contar efeitos."""
 
         async def create_company(session, result) -> None:
@@ -68,7 +73,7 @@ class QueueTestCase(DatabaseTestCase):
                 self.running += 1
                 self.peak = max(self.peak, self.running)
                 try:
-                    await asyncio.sleep(seconds)
+                    await (eventually(until) if until else asyncio.sleep(seconds))
                 finally:
                     self.running -= 1
                 return {"name": label}
@@ -79,7 +84,7 @@ class QueueTestCase(DatabaseTestCase):
 class EnqueueTests(QueueTestCase):
     async def test_task_exists_only_if_the_transaction_is_confirmed(self):
         with self.assertRaises(ValueError):
-            async with self.database.transaction() as session:
+            async with self.api.transaction() as session:
                 session.add(Company(name="Desfeita"))
                 await enqueue(session, self.queue(), EVENT, "k1")
                 raise ValueError
@@ -89,7 +94,7 @@ class EnqueueTests(QueueTestCase):
 
     async def test_waiting_duplicate_is_ignored_without_losing_the_transaction(self):
         await self.put(EVENT, "k1")
-        async with self.database.transaction() as session:
+        async with self.api.transaction() as session:
             session.add(Company(name="Preservada"))
             self.assertIsNone(await enqueue(session, self.queue(), EVENT, "k1"))
             self.assertIsNotNone(await enqueue(session, self.queue(), EVENT, "k2"))
@@ -160,8 +165,24 @@ class ProcessingTests(QueueTestCase):
         self.assertEqual(self.job(job_id), ("failed", 3))
         self.assertIn("erro=TimeoutError", "".join(logs.output))
 
+    async def test_task_that_cancels_itself_runs_out_of_attempts(self):
+        """Só a parada do worker devolve a tarefa sem limite; antes, isto repetia para sempre."""
+        calls = []
+
+        def register(queue) -> None:
+            @idempotent_task(queue, "cancelada", timeout=5, retry=FAST)
+            async def compute(*, attempt: int) -> dict:
+                calls.append(attempt)
+                raise asyncio.CancelledError
+
+        queue = self.queue(register)
+        job_id = await self.put("cancelada", "k", queue)
+        await self.drain(queue)
+        self.assertEqual((self.job(job_id), calls), (("failed", 3), [1, 2, 3]))
+
     async def test_two_workers_share_the_work_within_the_limit(self):
-        queues = [self.queue(self.company_task("cadastro", seconds=0.02)) for _ in range(2)]
+        # A primeira só termina depois de outra começar: a sobreposição não depende da velocidade da máquina.
+        queues = [self.queue(self.company_task("cadastro", until=lambda: self.peak > 1)) for _ in range(2)]
         for number in range(30):
             await self.put("cadastro", f"k{number}", queues[0], label=f"Empresa {number}")
         async with self.worker(queues[0], concurrency=3), self.worker(queues[1], concurrency=3):
@@ -177,6 +198,17 @@ class ProcessingTests(QueueTestCase):
         with self.assertLogs("app.jobs", "DEBUG") as logs:
             await self.drain(queue)
         self.assertNotRegex("".join(logs.output), "(?i)reservad")
+
+
+class MissingStructureTests(QueueTestCase):
+    async def test_worker_stops_with_an_explanation(self):
+        """Uma tabela ou permissão que falta não volta sozinha: insistir esconderia a causa."""
+        for statement in ("REVOKE ALL ON fila.procrastinate_jobs FROM bling_ai_worker", "DROP SCHEMA fila CASCADE"):
+            self.query(statement)
+            worker = Worker(self.database, self.queue(), WorkerOptions(reconnect_seconds=0.1))
+            with self.subTest(statement=statement), self.assertRaises(DatabaseFailure) as caught:
+                await asyncio.wait_for(worker.run(), 20)
+            self.assertTrue(caught.exception.needs_setup)
 
 
 class StopTests(QueueTestCase):
@@ -219,6 +251,23 @@ class RecoveryTests(QueueTestCase):
             self.assertEqual(await recover_interrupted(self.database, queue, 30), 0)
         self.assertEqual(self.job(first), ("todo", 1))
         self.assertEqual((self.job(last)[0], self.job(unknown)[0]), ("failed", "failed"))
+
+    async def test_finished_task_that_could_not_report_is_recovered(self):
+        """O banco caiu na hora de registrar o fim, e o worker continua vivo."""
+        late, running = await self.put(EVENT, "a"), await self.put(EVENT, "b")
+        self.query(
+            "WITH alive AS (INSERT INTO fila.procrastinate_workers DEFAULT VALUES RETURNING id) "
+            "UPDATE fila.procrastinate_jobs SET status = 'doing', worker_id = (SELECT id FROM alive)"
+        )
+        self.query(
+            "UPDATE fila.procrastinate_events SET at = now() - interval '1 hour' "
+            "WHERE type = 'started' AND job_id = %s",
+            late,
+        )
+        queue = self.queue()
+        async with queue.open_async():
+            self.assertEqual(await recover_interrupted(self.database, queue, 30), 1)
+        self.assertEqual((self.job(late), self.job(running)[0]), (("todo", 1), "doing"))
 
     async def test_only_one_worker_recovers_at_a_time(self):
         job_id = await self.put(EVENT, "a")

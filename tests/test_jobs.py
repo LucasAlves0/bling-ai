@@ -58,7 +58,7 @@ class QueueTests(unittest.TestCase):
 
     def test_library_logs_do_not_show_arguments(self):
         install_sdk_log_redaction()
-        for name in ("procrastinate.worker", "sqlalchemy.engine", "psycopg.pool"):
+        for name in ("procrastinate.worker", "sqlalchemy.engine", "psycopg.pool", "asyncio"):
             logger = logging.getLogger(name)
             handler = next(
                 h for source in (logger, logger.parent, logger.parent.parent) if source for h in source.handlers
@@ -69,25 +69,26 @@ class QueueTests(unittest.TestCase):
 
 class CommandTests(unittest.TestCase):
     def failure(self, main, *arguments, configured) -> str:
-        source = "app.database.seed" if main is seed.main else "app.jobs.__main__"
         with (
-            patch(f"{source}.load_database_settings", side_effect=[configured]),
+            patch("app.config.load_database_settings", side_effect=[configured]),
             self.assertRaises(SystemExit) as caught,
         ):
             main(*arguments)
         return str(caught.exception)
 
     def test_demonstration_is_refused_in_production(self):
-        production = settings(environment="production", sslmode="verify-full")
+        production = settings(APP_ENV="production", sslmode="verify-full")
         self.assertIn("produção", self.failure(cli.main, ["demo", "evento"], configured=production))
-        self.assertIn("produção", self.failure(seed.main, configured=production))
+        # O endereço também conta: esquecer APP_ENV em um servidor não pode liberar o comando.
+        for configured in (production, settings(host="banco.exemplo.example")):
+            self.assertIn("produção", self.failure(seed.main, configured=configured))
         self.assertNotIn("demo.evento", cli._queue(production).tasks)
         self.assertIn("demo.evento", cli._queue(settings()).tasks)
 
     def test_problems_are_explained_without_a_traceback(self):
         for main, arguments in ((cli.main, (["status"],)), (seed.main, ())):
             with self.subTest(main=main.__module__):
-                self.assertIn("POSTGRES_PASSWORD", self.failure(main, *arguments, configured=None))
+                self.assertRegex(self.failure(main, *arguments, configured=None), "POSTGRES_(API|WORKER)_PASSWORD")
                 self.assertIn("motivo", self.failure(main, *arguments, configured=DatabaseConfigurationError("motivo")))
                 self.assertIn("indisponível", self.failure(main, *arguments, configured=settings()))
 

@@ -9,8 +9,15 @@ import uuid
 
 from sqlalchemy import text
 
-from app.config import DatabaseConfigurationError, DatabaseSettings, load_database_settings
-from app.database.engine import Database, DatabaseUnavailable
+from app.config import (
+    ApiDatabase,
+    DatabaseConfigurationError,
+    DatabaseSettings,
+    WorkerDatabase,
+    require_database_settings,
+)
+from app.database.engine import Database
+from app.database.errors import DatabaseError, DatabaseFailure
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.queue import create_queue, enqueue
 from app.jobs.worker import Worker, WorkerOptions
@@ -18,6 +25,7 @@ from app.log_safety import install_sdk_log_redaction
 from app.runtime import run
 
 _SIGNALS = [signal.SIGINT, signal.SIGTERM, *([signal.SIGBREAK] if sys.platform == "win32" else [])]
+_WAITING_CONSTRAINT = "procrastinate_jobs_queueing_lock_idx_v1"
 _COUNTS = "SELECT status::text, count(*) FROM fila.procrastinate_jobs GROUP BY status ORDER BY status"
 # Os argumentos ficam de fora: a tela de diagnóstico não precisa deles.
 _JOBS = """
@@ -85,14 +93,20 @@ async def demo(settings: DatabaseSettings, database: Database, options: argparse
     print(f"Tarefa {job_id} enfileirada com a chave {key}." if job_id else "Já existe uma tarefa igual esperando.")
 
 
-async def retry(settings: DatabaseSettings, database: Database, job_id: int) -> None:
-    async with database.transaction() as session:
-        # Só o que falhou de vez. O contador recomeça, e a chave continua impedindo efeito repetido.
-        statement = (
-            "UPDATE fila.procrastinate_jobs SET status = 'todo', attempts = 0, scheduled_at = now() "
-            "WHERE id = :id AND status = 'failed' RETURNING id"
-        )
-        found = await session.scalar(text(statement), {"id": job_id})
+async def retry(database: Database, job_id: int) -> None:
+    # Só o que falhou de vez. O contador recomeça, e a chave continua impedindo efeito repetido.
+    statement = (
+        "UPDATE fila.procrastinate_jobs SET status = 'todo', attempts = 0, abort_requested = false, "
+        "scheduled_at = now() WHERE id = :id AND status = 'failed' RETURNING id"
+    )
+    try:
+        async with database.transaction() as session:
+            found = await session.scalar(text(statement), {"id": job_id})
+    except DatabaseFailure as exc:
+        if exc.constraint != _WAITING_CONSTRAINT:
+            raise
+        print("Já existe uma tarefa igual esperando; ela fará o mesmo trabalho.")
+        return
     print(f"Tarefa {job_id} de volta à fila." if found else "Só uma tarefa com falha pode ser repetida.")
 
 
@@ -126,7 +140,7 @@ async def execute(settings: DatabaseSettings, options: argparse.Namespace) -> No
         elif options.command == "status":
             await status(database, options.id)
         elif options.command == "retry":
-            await retry(settings, database, options.id)
+            await retry(database, options.id)
         else:
             await demo(settings, database, options)
     finally:
@@ -138,15 +152,16 @@ def main(arguments: list[str] | None = None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     install_sdk_log_redaction()
     try:
-        settings = load_database_settings()
+        # Quem enfileira tem o acesso da API; quem executa ou acompanha, o do worker.
+        settings = require_database_settings(ApiDatabase if options.command == "demo" else WorkerDatabase)
+        run(execute(settings, options))
     except DatabaseConfigurationError as exc:
         raise SystemExit(f"Banco de dados: {exc}") from None
-    if settings is None:
-        raise SystemExit("Banco de dados: preencha POSTGRES_PASSWORD no .env.")
-    try:
-        run(execute(settings, options))
-    except DatabaseUnavailable as exc:
-        raise SystemExit(str(exc)) from None
+    except DatabaseError as exc:
+        hint = ""
+        if isinstance(exc, DatabaseFailure) and exc.needs_setup:
+            hint = " Execute: python -m alembic upgrade head"
+        raise SystemExit(f"{exc}{hint} [{exc.diagnosis}]") from None
 
 
 if __name__ == "__main__":

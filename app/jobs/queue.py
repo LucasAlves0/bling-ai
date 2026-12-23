@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from procrastinate import App, JobContext, PsycopgConnector, RetryDecision
-from procrastinate.exceptions import AlreadyEnqueued
+from procrastinate.exceptions import AlreadyEnqueued, ConnectorException
 from procrastinate.jobs import Job
 from procrastinate.retry import BaseRetryStrategy
 from sqlalchemy.dialects.postgresql import insert
@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import DatabaseSettings
 from app.database.engine import POOL_TIMEOUT_SECONDS, Database
+from app.database.errors import DatabaseError, translate
 from app.database.models import TaskResult
 
 logger = logging.getLogger("app.jobs")
@@ -33,6 +34,10 @@ MAX_KEY_LENGTH = 200
 Result = dict[str, Any]
 Compute = Callable[..., Awaitable[Result]]
 Effect = Callable[[AsyncSession, Result], Awaitable[None]]
+
+
+class TaskCancelled(Exception):
+    """A tarefa se cancelou sem o worker estar encerrando: é uma falha dela, com tentativas contadas."""
 
 
 class PermanentFailure(Exception):
@@ -88,7 +93,6 @@ def idempotent_task(
     """
 
     def register(compute: Compute) -> Compute:
-        @queue.task(name=name, retry=retry or Backoff(), pass_context=True)
         async def execute(context: JobContext, *, key: str, **arguments: Any) -> None:
             database: Database = context.additional_context["database"]
             label = f"{name} id={context.job.id} tentativa={context.job.attempts + 1}"
@@ -99,12 +103,21 @@ def idempotent_task(
                     if not done:
                         result = await compute(attempt=context.job.attempts + 1, **arguments)
                         done = not await record_once(database, name, key, result, effect)
-            except BaseException as exc:
+            except asyncio.CancelledError:
+                logger.warning("Tarefa interrompida: %s erro=CancelledError", label)
+                if context.abort_reason() is None and not asyncio.current_task().cancelling():
+                    raise TaskCancelled() from None
+                raise
+            except Exception as exc:
                 # Só o tipo: a mensagem pode trazer dados do evento ou do arquivo.
-                logger.warning("Tarefa interrompida: %s erro=%s", label, type(exc).__name__)
+                reason = exc.diagnosis if isinstance(exc, DatabaseError) else type(exc).__name__
+                logger.warning("Tarefa interrompida: %s erro=%s", label, reason)
                 raise
             logger.info("Tarefa %s: %s", "já concluída antes, sem repetir" if done else "concluída", label)
 
+        # Permite reconhecer uma tarefa que terminou sem conseguir avisar a fila.
+        execute.time_limit = timeout
+        queue.task(name=name, retry=retry or Backoff(), pass_context=True)(execute)
         return compute
 
     return register
@@ -141,3 +154,6 @@ async def enqueue(session: AsyncSession, queue: App, task: str, key: str, **argu
             return await configured.defer_async(key=key, **arguments)
     except AlreadyEnqueued:
         return None
+    except ConnectorException as exc:
+        # O erro original vem encadeado e pode citar os argumentos.
+        raise translate(exc.__cause__) from None

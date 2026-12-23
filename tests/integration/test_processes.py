@@ -52,6 +52,23 @@ class WorkerProcessTests(ProcessTestCase):
         self.assertRegex(shown, r"id=1 demo\.evento succeeded")
         self.assertNotIn("ruim", shown)
 
+    async def test_repeating_a_task_when_an_equal_one_waits(self):
+        self.run_command("app.jobs", "demo", "evento", "--chave", "chave-reservada")
+        self.query("UPDATE fila.procrastinate_jobs SET status = 'failed'")
+        self.run_command("app.jobs", "demo", "evento", "--chave", "chave-reservada")
+        shown = self.run_command("app.jobs", "retry", "1")
+        self.assertIn("Já existe uma tarefa igual esperando", shown)
+        self.assertNotIn("reservada", shown)
+        self.assertEqual(self.query(STATUS), [("failed",), ("todo",)])
+
+    async def test_missing_tables_are_explained(self):
+        self.query("DROP SCHEMA fila CASCADE")
+        for command in (("worker",), ("status",), ("demo", "evento")):
+            with self.subTest(command=command):
+                shown = self.run_command("app.jobs", *command, success=False)
+                self.assertIn("alembic upgrade head", shown)
+                self.assertNotIn("Traceback", shown)
+
     async def test_seed_command(self):
         self.assertIn("32 registros", self.run_command("app.database.seed"))
         self.assertIn("já existiam", self.run_command("app.database.seed"))
