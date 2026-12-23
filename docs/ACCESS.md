@@ -387,7 +387,7 @@ Definidas pelo proprietário do projeto em 23/12/2026. Aceitas no mesmo dia, com
 
 - **Recuperar a senha de quem está em duas empresas.** A senha é uma só. Um administrador de uma empresa não pode redefini-la se a pessoa for proprietária ou administradora em outra: isso daria acesso à outra empresa.
 - **O link de recuperação vai só para o e-mail comprovado da própria pessoa.** Ninguém o entrega à mão nem o vê no lugar dela. Como no convite, o código fica depois do `#`, só é consumido ao confirmar, porque programas de e-mail abrem links sozinhos, e a linha é bloqueada para que duas confirmações não valham.
-- **`SameSite=Lax` no cookie:** com `Strict`, o retorno do login do Bling chegaria sem a sessão. Confirmado em 23/12/2026 no Chrome 159 para Windows, com um servidor de teste: o prefixo `__Host-` com `Secure` funciona em `http://127.0.0.1`, e o cookie é enviado também a outras portas do mesmo endereço.
+- **`SameSite=Lax` no cookie:** o retorno do Bling chega em `127.0.0.1`, que nunca recebe o cookie de `bling-ai.localhost`. O `Lax` serve ao passo seguinte, quando a API leva a pessoa de volta à página: com `Strict`, ela pareceria ter saído. [Detalhes e testes no Chrome](SESSIONS.md#cookie-e-endereço-local).
 - **Consultas automáticas da página não podem prolongar a sessão.** Só uma ação da pessoa conta como atividade.
 
 ### Decisões para a 4.2
@@ -445,6 +445,7 @@ Um PR por etapa, com revisão e aceite antes do merge:
 | Migração `0008` | Funções do aceite e do login, e o fim da criação direta de vínculos |
 | Migração `0009` | A recusa contada na conclusão e a situação real dos pendentes |
 | Migração `0010` | Sessões, trilha da conta e o encerramento quando o acesso muda |
+| Migração `0011` | Sair durante uma troca de código, sessões vencidas e prazos depois de uma espera |
 | `tests/test_access.py` | A matriz, sem banco |
 | `tests/integration/test_isolation.py`, `test_roles.py`, `test_audit.py` | As regras no PostgreSQL real |
 | `tests/integration/test_activation.py`, `test_invitations.py`, `test_acceptance.py`, `test_interruption.py`, `test_invitation_routes.py` | O cadastro inteiro, com concorrência, recusas e quedas no meio |

@@ -261,6 +261,10 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Mudanças de perfil, vínculo, empresa ou bloqueio encerram as sessões por gatilho**, na mesma transação. Não troque isso por uma conferência só na leitura: uma recontratação reviveria a sessão antiga.
 - **Ordem das travas em qualquer função nova:** pessoa, vínculos, empresas e, por último, sessões. `read_session` e `choose_company` rodam em transações separadas.
 - O código da sessão só vai para o cookie. Nunca em logs, `repr`, endereços, trilha ou respostas. O banco guarda o SHA-256.
+- **Um código já trocado só serve para sair**, por dois minutos, e só `session_to_leave` o aceita. Não o use em nenhuma outra função.
+- Sair distingue `closed`, `expired`, `ended` e `none`. Uma sessão vencida nunca é contada nem registrada como encerrada pela pessoa.
+- `HEAD` nunca é convertido em `GET` ao procurar a regra de uma rota: vale o método verificado ao iniciar.
+- **Aguarda autorização:** exigir nova autenticação quando o vínculo for mais novo que a sessão. Proposta em [docs/SESSIONS.md](docs/SESSIONS.md#proposta-em-avaliação-vínculo-mais-novo-que-a-sessão); não a implemente sem o pedido.
 - Prazos usam só o relógio do banco. A atividade nunca muda `expires_at`.
 - `account_events` guarda o que é da pessoa; `audit_events`, o que é da empresa. Os dois catálogos são fechados no código e no banco.
 - Uma tabela temporária nova entra em `TRANSIENT`, em `ops/backup.py`, só se puder voltar vazia. A quarentena depois de restaurar (DT-38) é obrigatória antes de dados reais.

@@ -1,6 +1,6 @@
 # Sessões e classificação das rotas
 
-Desenho técnico da entrega 4.2.1, como foi implementado em 23/12/2026. Validado só com dados fictícios.
+Desenho técnico da entrega 4.2.1, como foi implementado em 23/12/2026 e corrigido na revisão do mesmo dia. Validado só com dados fictícios.
 
 > **As rotas continuam sem proteção.** Esta etapa entrega a infraestrutura. Não há login na página, nenhuma rota cria uma sessão, e quem alcança a porta ainda lê os pedidos (DT-01). Isso muda na 4.2.2.
 
@@ -81,7 +81,8 @@ stateDiagram-v2
 - **Prazo total:** conta do login. Usar, trocar de empresa ou trocar de código não o recomeça. O banco recusa mais de 12 h, mesmo com a configuração errada.
 - **Inatividade:** vale o perfil atual na empresa escolhida. Sem empresa, 30 min. O banco nunca aceita mais de 60.
 - **O que conta como atividade:** só uma ação da pessoa. O que a página consulta sozinha está marcado na [tabela de rotas](#classificação-das-rotas).
-- **A atividade é gravada no máximo uma vez por minuto**, para não escrever a cada clique. A sessão pode, então, ficar inativa até um minuto antes.
+- **A atividade é gravada no máximo uma vez por minuto**, inclusive com requisições simultâneas: só grava quem ainda encontra o horário que leu. As outras podem esperar a primeira terminar, mas não gravam. A sessão pode, então, vencer até um minuto antes. Trocar de empresa sempre grava.
+- **O prazo é conferido depois de qualquer espera.** Se ele vencer enquanto a requisição aguarda uma trava, a resposta é `expired`.
 - **Relógio:** só o do PostgreSQL (`clock_timestamp()`), em UTC (`timestamptz`). Os processos da API não comparam horários entre si, e o fuso da empresa não interfere. Se o relógio do servidor do banco for alterado, os prazos mudam junto.
 - **Todos os processos precisam da mesma configuração.**
 
@@ -99,8 +100,86 @@ stateDiagram-v2
 - **Um gatilho encerra na mesma transação da mudança.** Ou as duas coisas ficam gravadas, ou nenhuma. Vale também para mudanças feitas à mão no banco.
 - **Conferir o vínculo a cada leitura também é feito, mas não basta.** Sem encerrar, desligar e recontratar alguém no mesmo dia ressuscitaria a sessão antiga.
 - **As sessões sem empresa também caem**, porque são de antes da mudança e poderiam escolher aquela empresa depois.
-- **Outra empresa não é afetada.** Uma sessão aberta em B continua. Se a pessoa for recontratada em A, ela pode trocar para A nessa sessão: o que vale é o vínculo de agora.
+- **Outra empresa não é afetada.** Uma sessão aberta em B continua em B.
+- **Pendente:** hoje, essa sessão de B também pode trocar para A depois de uma recontratação ou promoção em A. A regra definida pelo proprietário do projeto é mais restritiva. A [proposta](#proposta-em-avaliação-vínculo-mais-novo-que-a-sessão) aguarda autorização.
 - **Trocar ou recuperar a senha** (4.2.4 e 4.2.5) usará a mesma função interna, `end_sessions`, que já encerra todas as sessões de alguém.
+
+## Sair
+
+| Situação | Ainda dá acesso? | Sair responde | O que fica gravado |
+| --- | --- | --- | --- |
+| Ativa | Sim | `closed` | `signed_out` e o registro `session.closed` |
+| Vencida por inatividade | Não | `expired` | `idle`, sem registro de saída |
+| Vencida pelo prazo total | Não | `expired` | Nada: o prazo sozinho basta |
+| Encerrada antes, pela pessoa ou por uma mudança no acesso | Não | `ended` | Nada muda, nem o motivo original |
+| Inexistente | Não | `none` | Nada |
+
+- **Sair nunca renova nem reabre uma sessão.** Repetir o pedido não cria outro registro.
+- **Sair de todas** conta só as que ainda valiam. As vencidas ficam com o próprio motivo. Exige uma sessão válida: sem ela, há uma recusa explícita, porque "0 encerradas" pareceria um sucesso.
+- **Uma mudança no acesso** também não registra como revogada uma sessão que já tinha vencido. O gatilho não conhece a configuração da aplicação e usa o teto de 60 minutos. Se o limite for 30, uma sessão parada há 45 ainda aparece como revogada.
+
+### Sair em uma aba enquanto outra troca de empresa
+
+As abas dividem o mesmo cookie. Se uma troca de empresa, o código muda, e o pedido de saída da outra pode chegar com o código anterior. Apagar o cookie não bastaria: a sessão continuaria aberta no servidor.
+
+```mermaid
+sequenceDiagram
+    participant A as Aba 1
+    participant B as Aba 2
+    participant P as PostgreSQL
+    A->>P: trocar de empresa, com o código 1
+    B->>P: sair, com o código 1
+    Note over P: a saída encontra a sessão e espera a troca
+    P-->>A: código 2
+    P-->>B: closed: a mesma sessão, já com o código 2
+    A->>P: qualquer uso do código 2
+    P-->>A: ended
+```
+
+**A sessão guarda o hash dos últimos códigos trocados.** Por dois minutos, eles servem **só para sair**, de uma ou de todas. Não são aceitos para ler dados, escolher empresa ou prolongar a sessão.
+
+| Escolha | Motivo |
+| --- | --- |
+| Dois minutos | Cobre com folga uma requisição em andamento. Depois disso, um código antigo que alguém tenha copiado não faz nada |
+| Até cinco códigos | Trocas seguidas podem acontecer antes de a saída chegar. Se a última troca tiver mais de dois minutos, a lista recomeça |
+| Vale também para sair de todas | Segundos antes, o mesmo código podia fazer isso. Ignorar o pedido deixaria abertas as sessões que a pessoa quis encerrar |
+| No banco, na própria sessão | Funciona com vários processos, e some junto com a sessão. Não exigiu uma tabela nova |
+
+| Alternativa | Por que não |
+| --- | --- |
+| Aceitar o identificador da sessão no pedido de saída | Ele aparece em logs. Quem o visse encerraria a sessão de outra pessoa |
+| Uma parte do código que nunca muda, só para sair | Resolve sem janela de tempo, mas um código copiado poderia encerrar a sessão durante as 12 horas |
+| Não trocar o código ao mudar de empresa | Perderia a proteção contra um código copiado antes |
+
+**O risco que sobra:** quem copiou o código pode encerrar a sessão da pessoa nesses dois minutos. É um incômodo, não um acesso.
+
+## Proposta em avaliação: vínculo mais novo que a sessão
+
+**Não implementada.** Regra definida pelo proprietário do projeto: uma sessão autenticada antes de uma recontratação, ou de um perfil com mais poder, não pode entrar naquela empresa sem nova autenticação.
+
+**Hoje**, as sessões de A são encerradas, mas uma sessão aberta em B consegue trocar para A. O teste `test_hired_again_on_the_same_day_by_a_new_invitation` registra esse comportamento e mudará junto com a regra.
+
+**Solução proposta:** uma coluna `access_since` em `company_memberships`, preenchida por um gatilho quando o vínculo é criado, desligado, reativado ou muda de perfil. `choose_company` compara com `password_confirmed_at` e, se a senha for mais antiga, responde `reauthenticate`, sem mudar a sessão.
+
+| O que acontece em A | Sessão em A | Sessão em B, usada em B | A sessão de B tenta ir para A |
+| --- | --- | --- | --- |
+| Promoção, inclusive para administrador | Encerrada | Continua | Pede nova autenticação |
+| Rebaixamento | Encerrada | Continua | Pede nova autenticação |
+| Desligamento e recontratação | Encerrada | Continua | Pede nova autenticação |
+| Primeiro vínculo em A | — | Continua | Pede nova autenticação |
+| Empresa desativada e reativada | Encerrada | Continua | Permite: nada mudou sobre a pessoa |
+| Bloqueio e desbloqueio da pessoa | Encerrada | Encerrada | Não se aplica: todas caíram |
+| Unidades ou permissões adicionais | Continua | Continua | Permite |
+
+- **Sessões sem empresa** continuam sendo encerradas em uma mudança de perfil ou vínculo.
+- **Por que incluir o rebaixamento?** Não é necessário por segurança. Uma regra só, "o vínculo mudou", dispensa comparar perfis e custa um login a mais em um caso raro.
+- **Mudança durante a escolha:** as travas atuais já ordenam as duas. O gatilho usa o relógio depois de obter a trava, então um login anterior nunca parece mais novo que a mudança.
+- **Senha digitada no aceite do convite:** prova a identidade naquele instante e naquela página, que não recebe a sessão de B. Por isso não pode atualizá-la. Poderá ser aproveitada só para abrir uma sessão **nova**, na mesma transação do aceite, depois do e-mail comprovado e do segundo fator, quando exigidos. Até lá, a pessoa entra normalmente.
+- **Segundo fator (4.2.4):** a mesma comparação valerá para o horário em que ele foi conferido. Quem for promovido a um perfil que o exige não entrará em A só com a senha.
+- **Alternativa avaliada:** marcar, em cada sessão aberta, as empresas bloqueadas. Não mexe em `company_memberships`, mas depende de o gatilho alcançar todas as sessões, e não cobre o primeiro vínculo.
+- **Impacto:** uma migração em uma tabela que já está na `main`, com a coluna, um gatilho e `choose_company`; uma resposta nova em `app/access/sessions.py`; os testes desta seção. O backup copia a coluna como qualquer outra.
+
+Um protótipo, em uma cópia descartável, deu os resultados da tabela.
 
 ## Modelo
 
@@ -121,6 +200,8 @@ erDiagram
         timestamptz password_confirmed_at
         timestamptz ended_at "vazio enquanto aberta"
         varchar end_reason "signed_out, all_signed_out, access_changed, idle"
+        bytea[] retired_token_hashes "até 5, só para sair"
+        timestamptz rotated_at "última troca de código"
     }
     account_events {
         uuid id PK
@@ -141,8 +222,9 @@ erDiagram
 | O código no lugar do hash | O campo só aceita 32 bytes |
 | Encerrada sem motivo, ou com motivo e aberta | Regra `CHECK` |
 | Prazo acima de 12 h, ou atividade fora dele | Regra `CHECK` |
+| Mais de cinco códigos anteriores, ou códigos sem a data da troca | Regra `CHECK` |
 
-Há um índice nas sessões abertas por pessoa, usado pelos gatilhos, e outro no prazo, usado pela limpeza. `last_activity_at` não tem índice, porque muda com frequência.
+Há um índice nas sessões abertas por pessoa, usado pelos gatilhos, outro no prazo, usado pela limpeza, e outro nos códigos anteriores, usado ao sair. `last_activity_at` não tem índice, porque muda com frequência.
 
 **Limpeza:** cada login apaga até 100 sessões vencidas há mais de 24 h. Não depende de agendador. Sem logins, as linhas ficam, mas já não valem nada.
 
@@ -154,12 +236,13 @@ Há um índice nas sessões abertas por pessoa, usado pelos gatilhos, e outro no
 | --- | --- |
 | `session.opened` | Login |
 | `session.company_chosen` | Escolha ou troca de empresa. `denied` se a empresa for recusada |
-| `session.closed`, `session.all_closed` | A pessoa saiu de uma ou de todas |
+| `session.closed`, `session.all_closed` | A pessoa saiu de uma sessão que ainda valia, ou de todas |
 | `session.revoked` | Encerrada por uma mudança no acesso. A correlação é a mesma do registro na trilha administrativa |
 
 - **Não há campo** para nome, e-mail, endereço de rede, navegador ou texto livre. Código, hash e senha nunca entram.
 - **Só aceita acréscimos**, com o mesmo gatilho de `audit_events`. A API não lê, não altera e não apaga; só acrescenta, por meio das funções. O administrador do banco consegue desligar o gatilho (DT-33).
 - **Apagar uma sessão não apaga a trilha:** `session_id` não é uma chave estrangeira.
+- **Uma operação desfeita não deixa registro:** a trilha é gravada na mesma transação.
 - **Vencimentos não são registrados**, porque dariam volume sem informação nova. A senha errada fica no log e em `password_attempts`.
 - **Retenção:** ainda sem prazo (DT-33). Nenhuma tela mostra esta trilha.
 
@@ -172,12 +255,13 @@ A API não tem **nenhuma** permissão nas duas tabelas. Ela só chama as funçõ
 | `open_session` | E-mail, hash da senha **já conferida**, hash renovado, hash do código, horas | Etapa; nada, se a senha ou a conta mudou |
 | `read_session` | Hash do código, se conta como atividade, limites de inatividade | Etapa, sessão, pessoa, empresa e prazo |
 | `choose_company` | Hash do código atual e do novo, empresa | `ready`, `refused` ou o motivo de a sessão não valer |
-| `close_session` | Hash do código | Se havia uma sessão aberta |
-| `close_all_sessions` | Hash do código | Quantas foram encerradas |
+| `close_session` | Hash do código, atual ou recém-trocado, e limites de inatividade | `closed`, `expired`, `ended` ou `none` |
+| `close_all_sessions` | O mesmo | A etapa de quem pediu e quantas foram encerradas |
 
 - **`open_session` exige o hash da senha conferida.** Uma rota com defeito não abre uma sessão só com o e-mail de alguém.
 - **`choose_company` é a única que recebe uma empresa do navegador.** Empresa alheia, desativada e inexistente têm a mesma resposta.
-- **Internas, sem acesso para ninguém:** `session_step`, `end_sessions`, `record_account_event` e `revoke_sessions`.
+- **`session_to_leave` é o único lugar que aceita um código já trocado**, e só as duas funções de saída a usam.
+- **Internas, sem acesso para ninguém:** `session_step`, `session_is_idle`, `session_to_leave`, `end_sessions`, `record_account_event` e `revoke_sessions`.
 - **Row-Level Security sem nenhuma regra:** se uma migração futura conceder leitura à API por engano, ela verá zero linhas.
 - **Worker:** nada. **Backup:** lê, porque o `pg_dump` exige isso mesmo sem copiar os dados.
 
@@ -192,9 +276,14 @@ Toda função trava as linhas na **mesma ordem**: pessoa, vínculos, empresas e,
 | Duas trocas com o mesmo código | Uma vence. A outra não encontra mais o código |
 | Escolher a empresa e ser desligado dela | Se o desligamento vier antes, a escolha encontra a sessão encerrada. Se vier depois, ele encerra a sessão que acabou de entrar |
 | Login e bloqueio da conta, troca de senha ou desligamento | O login espera e confere tudo de novo |
-| Sair e escolher a empresa | Se a saída vier antes, a escolha encontra a sessão encerrada |
-| Sair de todas e um login ou uma troca de código | A sessão nova também é encerrada |
+| Sair e escolher a empresa | Se a saída vier antes, a escolha encontra a sessão encerrada. Se vier depois, encerra a sessão com o código novo |
+| Sair em duas abas | Uma encerra. A outra responde `ended`, sem um segundo registro |
+| Sair e ser desligado | Vale o primeiro. O motivo gravado não muda |
+| Sair de todas e uma troca de código | A sessão com o código novo também é encerrada |
+| Sair de todas e um login | Se o login terminar antes, é encerrado. Se tiver de esperar a saída, abre depois dela e continua |
 | Inatividade vencida e um clique | Vale o que foi gravado primeiro |
+| Duas requisições gravando a atividade | Só uma grava |
+| Prazo vencido durante a espera | `expired` |
 | Revogação durante uma consulta | A consulta em andamento termina. A próxima é recusada |
 | Perfil alterado depois da conferência e antes da consulta | `company_transaction` lê o vínculo de novo e usa o atual |
 
@@ -208,11 +297,16 @@ Ler uma sessão não espera nenhuma trava, a não ser no instante de gravar a at
 
 | Atributo | O que faz |
 | --- | --- |
-| `__Host-` | O navegador recusa o cookie sem `Secure`, com `Domain` ou com outro `Path` |
-| `Secure` | Só viaja por HTTPS. O Chrome abre exceção para `localhost` e `127.0.0.1` |
-| `HttpOnly` | O JavaScript da página não o lê |
-| `SameSite=Lax` | Não acompanha ações, imagens nem formulários `POST` de outros sites. Acompanha a navegação até a página, como na volta do Bling |
+| `__Host-` | Prefixo do nome. O navegador recusa o cookie se faltar `Secure` ou `Path=/`, ou se houver `Domain`. **Não exige** `HttpOnly` nem `SameSite` |
+| `Secure` | Só viaja por HTTPS. O Chrome abre exceção para `localhost`, nomes `.localhost` e `127.0.0.1` |
+| `HttpOnly` | Configuração à parte: o JavaScript da página não o lê |
+| `SameSite=Lax` | Configuração à parte: não acompanha ações, imagens nem formulários `POST` de outros sites. Acompanha a navegação até **o mesmo host** que criou o cookie |
 | Sem data | É descartado ao fechar o Chrome, a não ser que ele esteja configurado para continuar de onde parou |
+
+**A volta do Bling tem dois passos, e só o segundo leva o cookie:**
+
+1. O Bling redireciona para `http://127.0.0.1:8000/auth/bling/callback`. É outro host, então o cookie de `bling-ai.localhost` **não vai**, seja qual for o `SameSite`. A tentativa é reconhecida pelo `state`, no servidor.
+2. A API redireciona para `http://bling-ai.localhost:8000`. É o host do cookie, e a navegação começou em outro site: com `Lax` ele vai; com `Strict` não iria, e a pessoa pareceria ter saído.
 
 **Origem, host e porta.** A origem reúne esquema, host e porta: `http://bling-ai.localhost:8000`. Cookies ignoram a porta e olham só o host. Por isso, outro programa em `127.0.0.1:3000` receberia um cookie criado em `127.0.0.1:8000`.
 
@@ -226,7 +320,9 @@ A partir da 4.2.2, a página abrirá em **`http://bling-ai.localhost:8000`**, se
 | Enviado a `127.0.0.1`, `localhost`, outro nome `.localhost` ou `sub.bling-ai.localhost` | Não |
 | Enviado a **outra porta** de `bling-ai.localhost` | **Sim** (DT-39) |
 | Ação, imagem ou formulário de outro site | Sem cookie |
-| Volta por navegação, como a do Bling | Com cookie |
+| Navegação de outro site até `bling-ai.localhost` | Com cookie |
+| Volta em cadeia, passo 1: outro site redireciona para `127.0.0.1` | Sem cookie |
+| Volta em cadeia, passo 2: `127.0.0.1` redireciona para `bling-ai.localhost` | Com cookie em `Lax`; sem cookie em `Strict` |
 | Remoção sem os mesmos atributos | **Não apaga.** Com eles, apaga |
 | Fechar e reabrir o Chrome | Descartado |
 
@@ -252,11 +348,21 @@ Foram usados servidores e dados fictícios, em um perfil temporário. Outros nav
 | Também impede o início | Por quê |
 | --- | --- |
 | Classificação de uma rota que não existe mais | A tabela deixaria de ser confiável |
-| Duas rotas com o mesmo método e caminho | Uma esconderia a outra |
+| Duas rotas com o mesmo método e caminho, inclusive `HEAD` | Uma esconderia a outra |
+| Uma regra de `HEAD` para uma rota que também atende `GET` | É a mesma função: não pode ter duas classificações |
 | A mesma rota incluída em dois caminhos | A conferência não saberia qual regra usar |
 | `add_route` que exija sessão | Não passa pelas dependências do FastAPI |
 | Aplicação montada, exceto a pasta `app/static` | Responde sozinha por tudo abaixo dela |
 | WebSocket, rota por domínio, `app.frontend()` ou tipo desconhecido | Sem tratamento definido |
+
+**`HEAD`** pede só os cabeçalhos de uma página. A conferência usa exatamente o método verificado ao iniciar, sem converter um no outro:
+
+| Como a rota foi criada | Regra de `HEAD` |
+| --- | --- |
+| `GET` pelos routers do FastAPI | Não existe: a resposta é 405 |
+| `GET` por `add_route`, como a documentação da API | A de `GET`. O Starlette acrescenta `HEAD` sozinho |
+| `GET` e `HEAD` na mesma rota | A de `GET` |
+| `HEAD` em uma rota separada | A própria, com uma linha `HEAD /caminho` na tabela |
 
 - **Por que uma tabela, e não uma dependência global?** Nos testes com o FastAPI 0.165, a dependência global não alcançou a documentação, rotas avulsas nem aplicações montadas.
 - **Por que reconhecer a rota pelo objeto?** Em routers aninhados, o FastAPI mostra o caminho sem o prefixo.
@@ -304,23 +410,41 @@ sequenceDiagram
 
 1. `SessionGuard` instalado como dependência global, com a regra do proprietário ativo da empresa configurada. O teste `NotYetProtectedTests` passa a exigir o contrário.
 2. Todas as rotas comerciais respondem 401 sem sessão e 403 para os demais perfis. Banco fora do ar responde 503, nunca acesso.
-3. O login encerra a sessão anterior daquele navegador e sempre entrega um código novo. Sair apaga o cookie, mesmo que o código já tenha mudado em outra aba.
+3. O login encerra a sessão anterior daquele navegador e sempre entrega um código novo. Sair apaga o cookie em qualquer resposta.
 4. `bling-ai.localhost` aceito em `ALLOWED_HOSTS` e em `ACCESS_PUBLIC_URL`, e páginas abertas em `127.0.0.1` levadas para ele.
 5. As exigências da conexão com o Bling, cada uma com um teste contra o Bling simulado.
 6. Documentação da API desligada em produção.
 7. Desenho das tentativas de login aprovado antes, com o teto de 100 falhas seguidas e sem trancar um proprietário único.
 8. Cookie conferido no Chrome a partir das rotas reais.
+9. **Várias abas, com a página real no Chrome:** sair em uma aba durante a troca de empresa em outra, com as respostas chegando nas duas ordens. Em todos os casos a sessão termina no servidor, e a página mostra que a pessoa saiu, mesmo que o código novo chegue por último ao navegador.
+10. **Uma resposta de saída atrasada não pode apagar o cookie de um login posterior** no mesmo navegador.
 
 ## Limitações
 
 | Limitação | Consequência |
 | --- | --- |
-| Sair com um código já trocado em outra aba | Não encerra a sessão, e a função responde que não havia nenhuma. A 4.2.2 apaga o cookie, que é o mesmo nas duas abas |
+| Sessão de outra empresa, depois de uma recontratação ou promoção | Consegue trocar para a empresa sem nova senha. [Proposta em avaliação](#proposta-em-avaliação-vínculo-mais-novo-que-a-sessão) |
+| Resposta da troca de empresa perdida na rede | O navegador fica com o código anterior, e ninguém recebe o novo. Por dois minutos ainda dá para sair. Depois, a sessão fica sem uso e vence por inatividade |
 | Dois logins da mesma pessoa enquanto o custo do Argon2 é atualizado | O segundo pode ser recusado uma vez. Repetir resolve |
 | Mudar o perfil derruba a sessão no meio do trabalho | Raro e intencional |
 | A origem compara o esquema que a API recebe | Na hospedagem, o proxy precisa informar que a conexão é HTTPS, ou as ações da própria página serão recusadas |
-| Uma consulta a mais por requisição | Veja a medição em [TESTING.md](TESTING.md#sessões) |
+| Uma consulta a mais por requisição | Cerca de 1 ms neste computador. Veja [Desempenho](#desempenho) |
+| Outro programa que use `bling-ai.localhost` neste computador | Receberia o cookie, em qualquer porta (DT-39) |
 | Um banco restaurado pode ter vínculos e senhas antigos | [Quarentena](BACKUP.md#depois-de-restaurar), obrigatória antes de dados reais (DT-38) |
+
+## Desempenho
+
+Medido em 23/12/2026, no computador de desenvolvimento, com 50 mil sessões guardadas. Cada valor é a mediana de 1.000 transações, com as duas consultas alternadas. Duas rodadas:
+
+| | Rodada 1 | Rodada 2 |
+| --- | --- | --- |
+| Transação simples (`SELECT 1`) | 11,3 ms | 12,9 ms |
+| Transação que lê a sessão (`read_session`) | 12,0 ms | 13,9 ms |
+| Diferença, par a par | 0,7 ms | 0,9 ms |
+
+A diferença é o custo da conferência; o resto é o de qualquer transação neste ambiente. A versão anterior às correções da revisão deu 0,8 e 0,9 ms, ou seja, nada mudou de forma perceptível.
+
+**O que a medição não diz:** foi uma pessoa por vez, sem concorrência, com o banco no Docker para Windows e sem gravar a atividade. A variação entre rodadas é maior que a própria diferença. Meça de novo na hospedagem.
 
 ## Validar localmente
 

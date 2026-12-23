@@ -174,4 +174,6 @@ Sem cobertura automática: login real no Bling, contrato real das ferramentas MC
 
 Na entrega 4.2.1, em 23/12/2026: 99% sem banco e 97% no total, como antes. 47 proteções foram retiradas uma por vez, em cópias descartáveis: 30 no banco e 17 na restauração, no código da sessão, nas rotas, no cookie e na origem. Uma passou na primeira rodada, a trava que impede duas trocas do mesmo código: o teste dependia de sorte. Agora ele controla a ordem, e todas são acusadas.
 
-**Tempo de conferir uma sessão**, no computador de desenvolvimento, com 50 mil sessões guardadas e 500 leituras: mediana de 11,5 ms, contra 10,4 ms de um `SELECT 1` pelo mesmo caminho. Ou seja, cerca de 1 ms é da conferência, e o resto é o custo de qualquer transação neste ambiente. Meça de novo na hospedagem.
+Na revisão, no mesmo dia, os testes novos foram executados primeiro no código anterior, onde acusaram cada defeito: sair durante a troca de código, sessões vencidas contadas como abertas, prazo vencido durante uma espera, atividade gravada duas vezes e regras de `HEAD`. Depois, 69 proteções foram retiradas uma por vez, incluindo as anteriores e 22 novas, e todas foram acusadas. A cobertura continuou em 99% sem banco e 97% no total.
+
+O tempo de conferir uma sessão está em [SESSIONS.md](SESSIONS.md#desempenho).
