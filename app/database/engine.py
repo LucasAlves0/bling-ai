@@ -93,7 +93,7 @@ async def database_lifespan(app: FastAPI) -> AsyncIterator[None]:
 def _http_status(error: DatabaseError) -> int:
     if isinstance(error, DatabaseUnavailable):
         return 503
-    code = error.sqlstate or "" if isinstance(error, DatabaseFailure) else ""
+    code = error.sqlstate or "" if isinstance(error, DatabaseFailure) and not error.internal else ""
     if code in ("23505", "23503", "23001"):
         return 409
     return 422 if code.startswith(("22", "23")) else 500

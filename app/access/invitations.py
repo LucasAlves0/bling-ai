@@ -2,7 +2,7 @@
 
 Emitir e cancelar acontece dentro da empresa, com o perfil de quem convida. Aceitar acontece fora
 dela, porque a pessoa ainda não participa: só o link a identifica, e o banco confere o resto nas
-funções da migração 0008.
+funções das migrações 0008 e 0009.
 """
 
 import hashlib
@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from enum import StrEnum
 
-from sqlalchemy import Row, func, insert, literal, select, text, update
+from sqlalchemy import Row, column, func, insert, literal, select, text, update
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from app.access import passwords
@@ -89,12 +89,27 @@ async def _resolve_units(operation: Operation, role: Role, names: Sequence[str])
     query = select(func.lower(Unit.name), Unit.id).where(
         Unit.company_id == operation.access.company_id, Unit.deactivated_at.is_(None)
     )
-    active = dict((await operation.session.execute(query)).tuples().all())
+    active = dict((await operation.session.execute(query)).all())
     if missing := [shown for key, shown in wanted.items() if key not in active]:
         raise InvitationRefused(f"Unidade ativa não encontrada nesta empresa: {', '.join(missing)}.")
     if role in NEEDS_UNIT and not wanted:
         raise InvitationRefused("Gerentes e vendedores precisam de pelo menos uma unidade.")
     return [active[key] for key in wanted]
+
+
+async def _require_invitable(operation: Operation, email: str) -> None:
+    """Um convite não muda quem já participa, nem alcança quem está acima de quem convida."""
+    access, session = operation.access, operation.session
+    link = CompanyMembership
+    current = await session.scalar(
+        select(link.role)
+        .join(User, User.id == link.user_id)
+        .where(link.company_id == access.company_id, User.email == email)
+    )
+    if current is not None and not access.manages(Role(current)):
+        raise AccessDenied()
+    if await session.scalar(select(func.already_participates(email))):
+        raise InvitationRefused("Essa pessoa já participa desta empresa.")
 
 
 async def _create(
@@ -140,16 +155,7 @@ async def issue(
             if not access.manages(role):
                 raise AccessDenied()
             chosen = await _resolve_units(operation, role, units)
-            link = CompanyMembership
-            current = await session.scalar(
-                select(link.role)
-                .join(User, User.id == link.user_id)
-                .where(link.company_id == access.company_id, User.email == email)
-            )
-            if current is not None and not access.manages(Role(current)):
-                raise AccessDenied()
-            if await session.scalar(select(func.already_participates(email))):
-                raise InvitationRefused("Essa pessoa já participa desta empresa.")
+            await _require_invitable(operation, email)
             # Um convite vencido ocupa o lugar até alguém emitir outro.
             await session.execute(
                 update(Invitation)
@@ -195,6 +201,7 @@ async def reissue(database: Database, identity: Identity, email: str, lifetime: 
         role = Role(pending.role)
         if not access.manages(role):
             raise AccessDenied()
+        await _require_invitable(operation, email)
         names = await session.scalars(
             select(Unit.name)
             .join(InvitationUnit, InvitationUnit.unit_id == Unit.id)
@@ -206,6 +213,7 @@ async def reissue(database: Database, identity: Identity, email: str, lifetime: 
 
 
 async def list_pending(database: Database, identity: Identity) -> Sequence[Row]:
+    """Com a situação que o link mostraria agora, e não só o que está gravado."""
     async with company_transaction(database, identity) as operation:
         operation.access.require(Permission.MANAGE_PEOPLE)
         units = (
@@ -214,14 +222,16 @@ async def list_pending(database: Database, identity: Identity) -> Sequence[Row]:
             .where(InvitationUnit.invitation_id == Invitation.id)
             .scalar_subquery()
         )
+        states = func.pending_states().table_valued(column("invitation_id"), column("state")).alias("states")
         query = (
             select(
                 Invitation.email,
                 Invitation.role,
                 units.label("units"),
                 Invitation.expires_at,
-                (Invitation.expires_at <= func.now()).label("expired"),
+                states.c.state,
             )
+            .join(states, states.c.invitation_id == Invitation.id)
             .where(Invitation.company_id == identity.company_id, Invitation.status == PENDING)
             .order_by(Invitation.expires_at, Invitation.id)
         )
@@ -232,7 +242,7 @@ async def list_pending(database: Database, identity: Identity) -> Sequence[Row]:
 
 
 class State(StrEnum):
-    """O que aconteceu com o convite. Os valores são os das funções da migração 0008."""
+    """O que aconteceu com o convite. Os valores são os das funções do banco."""
 
     PENDING = "pending"
     INVALID = "invalid"
@@ -303,6 +313,8 @@ async def accept(database: Database, token: str, password: str, name: str | None
         # A mesma pessoa aceitou dois convites no mesmo instante: nada foi gravado neste.
         if exc.sqlstate in ("23505", "40P01"):
             return State.CONFLICT
+        # Tudo já foi validado: o que sobra é um defeito, e não algo que a pessoa possa corrigir.
+        exc.internal = True
         raise
     if result != State.ACCEPTED:
         logger.warning("Convite não aceito: %s correlacao=%s", State(result), correlation)

@@ -2,7 +2,7 @@
 
 As regras de integridade ficam no banco, porque valem também para scripts, migrações e
 correções manuais, e não só para o código que passa por aqui. O filtro por empresa, os gatilhos
-e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005, 0007 e 0008.
+e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 0007 a 0009.
 """
 
 import uuid
@@ -148,7 +148,7 @@ class UnitMembership(_Record, Base):
 class UserCredential(Base):
     """A senha, separada da pessoa: nenhuma listagem de pessoas a carrega.
 
-    A API não tem permissão nesta tabela. Só as funções da migração 0008 a leem e gravam.
+    A API não tem permissão nesta tabela. Só as funções das migrações 0008 e 0009 a leem e gravam.
     """
 
     __tablename__ = "user_credentials"
@@ -182,6 +182,8 @@ class Invitation(Base):
         CheckConstraint("(status = 'pending') = (closed_at IS NULL)", name="closed_when_decided"),
         CheckConstraint("(status = 'accepted') = (accepted_by IS NOT NULL)", name="accepted_by_someone"),
         CheckConstraint("invited_by IS NOT NULL OR role = 'owner'", name="activation_is_for_owner"),
+        # A quinta recusa encerra o convite: um pendente sempre tem ao menos uma tentativa.
+        CheckConstraint("status <> 'pending' OR failed_attempts < 5", name="pending_has_attempts"),
         ForeignKeyConstraint(
             ["company_id", "invited_by"],
             ["company_memberships.company_id", "company_memberships.user_id"],
@@ -250,7 +252,7 @@ class InvitationUnit(Base):
 
 
 class PasswordAttempt(Base):
-    """Senhas erradas por e-mail, exista ou não a conta. Só as funções da migração 0008 a usam."""
+    """Senhas erradas por e-mail, exista ou não a conta. Só as funções das migrações 0008 e 0009 a usam."""
 
     __tablename__ = "password_attempts"
     __table_args__ = (CheckConstraint("purpose::text IN ('invitation', 'sign_in')", name="purpose_known"),)

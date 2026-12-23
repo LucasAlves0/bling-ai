@@ -390,6 +390,22 @@ class ConcurrencyTests(InvitationTestCase):
                 self.assertEqual(self.person(email) is not None, status == "accepted")
                 self.assertEqual(cancelled is None, status == "cancelled")
 
+    async def test_acceptance_against_reissue(self):
+        for number in range(6):
+            email = f"troca{number}@demo.example"
+            old = await self.issue(email)
+            accepted, new = await asyncio.gather(
+                self.accept(old), invitations.reissue(self.database, identity(ANA), email, DAY), return_exceptions=True
+            )
+            status = self.status(old)
+            with self.subTest(number=number, status=status):
+                self.assertIn((status, accepted), {("accepted", State.ACCEPTED), ("replaced", State.CANCELLED)})
+                # Ou a pessoa entrou, ou há um link novo que funciona. Nunca os dois, nunca nenhum.
+                self.assertEqual(self.person(email) is not None, status == "accepted")
+                self.assertEqual(isinstance(new, invitations.Issued), status == "replaced")
+                if status == "replaced":
+                    self.assertEqual((await invitations.preview(self.database, new.token)).state, State.PENDING)
+
     async def test_acceptance_waits_for_whoever_is_changing_the_issuer(self):
         """Sem o bloqueio, o aceite leria o perfil antigo e o vínculo nasceria depois do rebaixamento."""
         issued = await self.issue(IARA, actor=HUGO)

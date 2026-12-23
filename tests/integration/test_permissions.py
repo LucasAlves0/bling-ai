@@ -150,6 +150,7 @@ class PermissionTests(DatabaseTestCase):
                 ("guard_extra_permissions", False, safe_path, []),
                 ("invitation_state", False, safe_path, []),
                 ("keep_an_owner", True, safe_path, []),
+                ("pending_states", True, safe_path, api),
                 ("person_choosing", True, safe_path, api),
                 ("record_event", False, safe_path, []),
                 ("record_withdrawn", False, safe_path, []),

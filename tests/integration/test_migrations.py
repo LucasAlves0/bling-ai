@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0008"
+HEAD = "0009"
 # Em SQL, porque os modelos já são os da versão atual.
 PREVIOUS_RECORDS = """
 WITH c AS (INSERT INTO companies (name) VALUES ('Empresa da versão anterior') RETURNING id),
@@ -101,6 +101,36 @@ class MigrationTests(DatabaseTestCase):
         with self.assertRaisesRegex(CommandError, "ck_audit_events_action_known"):
             command.upgrade(self.config, "0006")
         self.assertEqual((self.version(), len(self.query(actions))), ("0005", 2))
+
+    async def test_invitation_stuck_by_an_interruption_works_again(self):
+        """Na 0008, uma queda na quinta tentativa deixava o convite pendente e sem nenhuma."""
+        command.upgrade(self.config, "0008")
+        self.query(PREVIOUS_RECORDS.replace("user_id, d", "user_id, role, d").replace("u.id, u", "u.id, 'seller', u"))
+        self.query(
+            "INSERT INTO invitations (company_id, email, role, token_hash, expires_at, failed_attempts) "
+            "SELECT id, 'dona@demo.example', 'owner', sha256('x'), now() + interval '1 day', 5 FROM companies"
+        )
+        denied = (
+            "INSERT INTO audit_events (company_id, action, resource_type, resource_id, outcome, correlation_id) "
+            "SELECT company_id, 'activation.accepted', 'activation', id, 'denied', gen_random_uuid() FROM invitations"
+        )
+        for _ in range(3):
+            self.query(denied)
+        attempts = "SELECT status, failed_attempts FROM invitations"
+        command.upgrade(self.config, "0009")
+        self.assertEqual(self.query(attempts), [("pending", 3)])
+        before = self.snapshot()
+        command.downgrade(self.config, "0008")
+        command.upgrade(self.config, "0009")
+        self.assertEqual(differences(before, self.snapshot()), [])
+
+    async def test_going_back_restores_the_previous_functions(self):
+        command.upgrade(self.config, "0008")
+        before = self.snapshot()
+        command.upgrade(self.config, "0009")
+        self.assertNotEqual(differences(before, self.snapshot()), [])
+        command.downgrade(self.config, "0008")
+        self.assertEqual(differences(before, self.snapshot()), [])
 
     async def test_future_update_and_reversal_keep_existing_records(self):
         command.upgrade(self.config, HEAD)

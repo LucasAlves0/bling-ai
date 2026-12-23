@@ -55,7 +55,7 @@ class AcceptanceRouteTests(RouteTestCase):
         self.assertEqual(accepted, {"resultado": "aceito"})
         self.assertNotIn("set-cookie", self.headers)
         self.assertEqual(self.value("SELECT name FROM users WHERE email = %s", IARA), "Iara Exemplo")
-        self.assertIn("já foi usado", (await self.confirm(issued, 410))["detail"])
+        self.assertIn("já foi utilizado", (await self.confirm(issued, 410))["detail"])
 
     async def test_existing_account(self):
         issued = await self.issue("davi@demo.example")
@@ -135,7 +135,7 @@ class SecretTests(RouteTestCase):
         answers.append(await self.confirm(issued, 403, WRONG, None))
         answers.append(await self.confirm(issued, 422, "curta-demais"))
         self.query("ALTER TABLE unit_memberships ADD CONSTRAINT quebra CHECK (unit_id IS NULL) NOT VALID")
-        answers.append(await self.confirm(issued, 422, PASSWORD, None))  # o banco recusa no meio
+        answers.append(await self.confirm(issued, 500, PASSWORD, None))  # o banco recusa no meio
         self.forget_the_wait()
         broken = patch.object(passwords, "verify_password", side_effect=RuntimeError("falha inesperada"))
         with broken, self.assertRaises(RuntimeError) as caught:

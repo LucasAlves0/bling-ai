@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from app.access import invitations
 from app.access.accounts import InvalidEmail, SignInRefused, TooManyAttempts, sign_in
 from app.access.context import Identity, available_companies
-from app.access.invitations import InvitationRefused, Issued
+from app.access.invitations import InvitationRefused, Issued, State
 from app.access.passwords import PasswordsBusy
 from app.access.permissions import AccessDenied, Role
 from app.access.prompt import PromptRefused, ask_password
@@ -84,9 +84,11 @@ async def execute(database: Database, settings: AccessSettings, options: argpars
     else:
         rows = await invitations.list_pending(database, identity)
         for row in rows:
-            state = "vencido em" if row.expired else "vale até"
+            state = f"{'vencido em' if row.state == State.EXPIRED else 'vale até'} {describe_date(row.expires_at)}"
+            if row.state == State.WITHDRAWN:
+                state = "não vale mais: algo mudou desde a emissão. Reemita ou cancele"
             where = f" · {row.units}" if row.units else ""
-            print(f"{row.email} · {_NAME_OF[row.role]}{where} · {state} {describe_date(row.expires_at)}")
+            print(f"{row.email} · {_NAME_OF[row.role]}{where} · {state}")
         if not rows:
             print("Nenhum convite pendente.")
 

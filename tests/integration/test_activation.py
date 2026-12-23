@@ -256,6 +256,9 @@ class PeopleCommandTests(CommandTestCase):
         ana = "ana@demo.example"
         first = await self.as_person(ana, "invite", IARA, "--role", "gerente", "--unit", "Norte", "--unit", "Centro")
         self.assertIn("gerente · Centro, Norte · vale até", await self.as_person(ana, "pending"))
+        self.query("UPDATE units SET deactivated_at = now() WHERE name = 'Norte'")
+        self.assertIn("não vale mais", await self.as_person(ana, "pending"))
+        self.query("UPDATE units SET deactivated_at = NULL WHERE name = 'Norte'")
         second = await self.as_person(ana, "reissue", IARA)
         self.assertNotEqual(self.token(first), self.token(second))
         self.assertIn("cancelado", await self.as_person(ana, "cancel", IARA))

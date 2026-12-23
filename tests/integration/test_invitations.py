@@ -4,7 +4,7 @@ import asyncio
 import unittest
 from datetime import UTC, datetime, timedelta
 
-from access_support import ANA, AURORA, BRUNO, CARLA, DAVI, FABIO, HUGO, REPARO, A, B, identity, unit
+from access_support import ANA, AURORA, BRUNO, CARLA, DAVI, FABIO, GABI, HUGO, REPARO, A, B, identity, unit
 from invitation_support import DAY, NORTE, InvitationTestCase
 from sqlalchemy import func, insert, select, update
 
@@ -134,6 +134,19 @@ class CloseTests(InvitationTestCase):
             await invitations.reissue(self.database, identity(ANA), IARA, DAY)
         self.assertEqual(self.status(second), "pending")  # a recusa não encerra o que valia
 
+    async def test_reissue_checks_the_person_again(self):
+        """Quem entrou por outro caminho, ou subiu de perfil, não recebe um link que não serviria."""
+        first = await self.issue("gabi@demo.example", Role.MANAGER, ["Sul"], actor=DAVI, company=B)
+        self.give_password(GABI)
+        with self.assertLogs("app.access", "WARNING"), self.assertRaisesRegex(InvitationRefused, "já participa"):
+            await invitations.reissue(self.database, identity(DAVI, B), "gabi@demo.example", DAY)
+        self.assertEqual(self.status(first), "pending")
+        self.query("UPDATE company_memberships SET deactivated_at = now() WHERE user_id = %s", BRUNO)
+        await self.issue("bruno@demo.example", actor=HUGO)
+        self.query("UPDATE company_memberships SET role = 'admin' WHERE user_id = %s", BRUNO)
+        with self.assertLogs("app.access", "WARNING"), self.assertRaises(AccessDenied):
+            await invitations.reissue(self.database, identity(HUGO), "bruno@demo.example", DAY)
+
     async def test_who_does_not_manage_cannot_close(self):
         issued = await self.issue(IARA, Role.ADMIN, [])
         for actor, error in ((BRUNO, AccessDenied), (FABIO, AccessDenied), (HUGO, InvitationRefused)):
@@ -152,8 +165,8 @@ class CloseTests(InvitationTestCase):
         self.expire(seller)
         rows = await invitations.list_pending(self.database, identity(HUGO))
         self.assertEqual(
-            [(row.email, row.role, row.units, row.expired) for row in rows],
-            [("joao@demo.example", "seller", "Centro, Norte", True)],
+            [(row.email, row.role, row.units, row.state) for row in rows],
+            [("joao@demo.example", "seller", "Centro, Norte", "expired")],
         )
         self.assertEqual(len(await invitations.list_pending(self.database, identity(ANA))), 2)
         with self.assertRaises(AccessDenied):

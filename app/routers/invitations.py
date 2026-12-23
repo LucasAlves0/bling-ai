@@ -21,15 +21,27 @@ router = APIRouter(prefix="/convites", tags=["convites"])
 # A mesma resposta para senha errada, conta inexistente, conta bloqueada e "primeiro acesso" de quem já
 # tem conta: quem convidou também tem o link, e não pode usá-lo para descobrir se a pessoa tem cadastro.
 _NOT_IDENTIFIED = (
-    "Não foi possível confirmar sua identidade. Se você já tem uma conta, escolha essa opção e use a senha atual. "
-    "Se for seu primeiro acesso, escolha a outra. Se não resolver, fale com quem administra o sistema."
+    "Não foi possível confirmar sua identidade. Confira a opção selecionada e os dados informados. "
+    "Se o problema continuar, procure o administrador."
 )
 _CLOSED = {
     State.INVALID: (404, "Este link não é válido. Confira se ele foi copiado inteiro."),
-    State.EXPIRED: (410, "Este convite venceu. Peça um novo a quem convidou você."),
-    State.CANCELLED: (410, "Este convite foi cancelado ou substituído. Peça um novo a quem convidou você."),
-    State.USED: (410, "Este convite já foi usado."),
-    State.WITHDRAWN: (410, "Este convite não vale mais, porque algo mudou na empresa. Peça um novo."),
+    State.EXPIRED: (410, "Este convite venceu. Peça um novo ao administrador da empresa."),
+    # Inclui o encerramento por cinco recusas.
+    State.CANCELLED: (
+        410,
+        "Este convite foi cancelado, trocado por outro ou encerrado depois de várias tentativas. "
+        "Se você não recebeu um link mais novo, peça um ao administrador da empresa.",
+    ),
+    State.USED: (
+        410,
+        "Este convite já foi utilizado. Se você ainda não conseguiu concluir seu cadastro, "
+        "entre em contato com o administrador da empresa.",
+    ),
+    State.WITHDRAWN: (
+        410,
+        "Este convite não vale mais, porque algo mudou na empresa. Peça um novo ao administrador da empresa.",
+    ),
     State.REFUSED: (403, _NOT_IDENTIFIED),
     State.CONFLICT: (409, "Outra confirmação aconteceu ao mesmo tempo. Tente de novo."),
 }
