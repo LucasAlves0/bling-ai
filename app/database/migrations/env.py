@@ -22,6 +22,11 @@ def _settings():
     return settings
 
 
+def _announce(step, **_) -> None:
+    # O Alembic não diz nada quando dá certo. A confirmação só vem ao fim, com a transação.
+    print(f"Migração {step.up_revision_id}: {'aplicando' if step.is_upgrade else 'desfazendo'}.")
+
+
 def run_migrations() -> None:
     settings = _settings()
     # Síncrono de propósito: uma migração é sequencial, e assim não depende do loop de eventos.
@@ -36,11 +41,13 @@ def run_migrations() -> None:
             # Sem o esquema da fila, que é da biblioteca: a comparação com os modelos o mandaria apagar.
             connection.execute(text("SET search_path = public"))
             connection.commit()
-            context.configure(connection=connection, target_metadata=Base.metadata)
+            context.configure(connection=connection, target_metadata=Base.metadata, on_version_apply=_announce)
             # No PostgreSQL a estrutura também é transacional: se um passo falha, nada fica pela metade.
             with context.begin_transaction():
                 connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _MIGRATION_LOCK})
                 context.run_migrations()
+            version = connection.scalar(text("SELECT max(version_num) FROM alembic_version"))
+            print(f"Versão do banco: {version or 'nenhuma'}.")
     finally:
         engine.dispose()
 

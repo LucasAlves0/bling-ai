@@ -101,6 +101,7 @@ class MigrationCommandTests(ProcessTestCase):
         first, first_log = self.start(*self.command())
         second, second_log = self.start(*self.command())
         self.assertEqual((first.wait(60), second.wait(60)), (0, 0), first_log() + second_log())
+        self.assertEqual((first_log() + second_log()).count("Migração 0002: aplicando."), 1)
         self.assertEqual(self.query("SELECT version_num FROM alembic_version"), [("0002",)])
 
     async def test_missing_configuration_is_explained(self):
