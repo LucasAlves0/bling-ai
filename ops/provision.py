@@ -1,0 +1,140 @@
+"""Cria os papéis do PostgreSQL e o acesso de cada um: python -m ops.provision
+
+É o único programa, com a restauração, que usa o administrador. Pode ser repetido: serve também
+para trocar senhas e para adaptar um banco criado antes dos papéis. As permissões por tabela
+ficam nas migrações.
+"""
+
+import argparse
+import secrets
+
+import psycopg
+from psycopg import sql
+
+from app.config import (
+    AdminDatabase,
+    ApiDatabase,
+    BackupDatabase,
+    DatabaseConfigurationError,
+    DatabaseSettings,
+    MigrationDatabase,
+    WorkerDatabase,
+    require_database_settings,
+)
+from app.database.errors import translate
+
+ROLES: tuple[type[DatabaseSettings], ...] = (MigrationDatabase, ApiDatabase, WorkerDatabase, BackupDatabase)
+
+# Objetos das nossas tabelas que não são do papel de migração. Sequências e tipos ligados a uma
+# tabela mudam junto com ela, então ficam de fora.
+_FOREIGN_OBJECTS = """
+WITH ours AS (SELECT oid, nspname, nspowner FROM pg_namespace WHERE nspname IN ('public', 'fila')),
+     owner AS (SELECT oid FROM pg_roles WHERE rolname = %(owner)s)
+SELECT format('ALTER SCHEMA %%I OWNER TO %%I', nspname, %(owner)s)
+FROM ours WHERE nspname = 'fila' AND nspowner <> (SELECT oid FROM owner)
+UNION ALL
+SELECT format('ALTER %%s %%I.%%I OWNER TO %%I',
+              CASE c.relkind WHEN 'S' THEN 'SEQUENCE' WHEN 'v' THEN 'VIEW' ELSE 'TABLE' END,
+              n.nspname, c.relname, %(owner)s)
+FROM pg_class c JOIN ours n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p', 'v', 'S') AND c.relowner <> (SELECT oid FROM owner)
+  AND NOT EXISTS (SELECT FROM pg_depend d WHERE d.classid = 'pg_class'::regclass
+                  AND d.objid = c.oid AND c.relkind = 'S' AND d.deptype IN ('a', 'i'))
+UNION ALL
+SELECT format('ALTER TYPE %%I.%%I OWNER TO %%I', n.nspname, t.typname, %(owner)s)
+FROM pg_type t JOIN ours n ON n.oid = t.typnamespace
+WHERE (t.typtype IN ('e', 'd') OR (t.typtype = 'c' AND EXISTS (
+          SELECT FROM pg_class c WHERE c.oid = t.typrelid AND c.relkind = 'c')))
+  AND t.typowner <> (SELECT oid FROM owner)
+UNION ALL
+SELECT format('ALTER ROUTINE %%I.%%I(%%s) OWNER TO %%I', n.nspname, p.proname,
+              pg_get_function_identity_arguments(p.oid), %(owner)s)
+FROM pg_proc p JOIN ours n ON n.oid = p.pronamespace WHERE p.proowner <> (SELECT oid FROM owner)
+"""
+
+
+class ProvisionError(Exception):
+    """Falha com uma explicação que pode ser mostrada."""
+
+
+def provision_roles(connection: psycopg.Connection, settings: list[DatabaseSettings]) -> None:
+    """Papéis valem para o servidor inteiro. Nenhum administra, cria bancos ou cria papéis."""
+    admin = connection.info.user
+    passwords = [item.password.get_secret_value() for item in settings] + [connection.info.password]
+    if len(set(passwords)) != len(passwords):
+        raise ProvisionError("Cada papel precisa de uma senha diferente. Gere com: python -m ops.provision --senhas")
+    for item in settings:
+        if item.role == admin:
+            raise ProvisionError(f"POSTGRES_USER não pode ser {admin}: esse é um dos papéis da aplicação.")
+        role = sql.Identifier(item.role)
+        if not connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", [item.role]).fetchone():
+            connection.execute(sql.SQL("CREATE ROLE {}").format(role))
+        # A senha já sai daqui embaralhada: o servidor nunca a recebe, nem a escreveria em um log.
+        scrambled = connection.pgconn.encrypt_password(
+            item.password.get_secret_value().encode(), item.role.encode(), b"scram-sha-256"
+        ).decode()
+        connection.execute(
+            sql.SQL(
+                "ALTER ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT PASSWORD {}"
+            ).format(role, sql.Literal(scrambled))
+        )
+        # Um papel recebido por engano daria permissões que a lista acima não mostra.
+        granted = connection.execute(
+            "SELECT m.roleid::regrole::text FROM pg_auth_members m WHERE m.member = %s::regrole", [item.role]
+        ).fetchall()
+        for (name,) in granted:
+            connection.execute(sql.SQL("REVOKE {} FROM {}").format(sql.SQL(name), role))
+    backup = sql.Identifier(BackupDatabase.role)
+    connection.execute(sql.SQL("GRANT pg_read_all_data TO {}").format(backup))
+    connection.execute(sql.SQL("ALTER ROLE {} SET default_transaction_read_only = on").format(backup))
+
+
+def provision_database(connection: psycopg.Connection) -> None:
+    """O acesso ao banco desta conexão. Ele não faz parte de um backup, então a restauração o repete."""
+    names = {kind: sql.Identifier(kind.role) for kind in ROLES}
+    database = sql.Identifier(connection.info.dbname)
+    everyone = sql.SQL(", ").join(names.values())
+    for statement in (
+        # Por padrão, qualquer papel do servidor entra em qualquer banco e cria tabelas temporárias.
+        sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(database),
+        sql.SQL("REVOKE ALL ON DATABASE {} FROM {}").format(database, everyone),
+        sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(database, everyone),
+        sql.SQL("GRANT CREATE ON DATABASE {} TO {}").format(database, names[MigrationDatabase]),
+        sql.SQL("REVOKE ALL ON SCHEMA public FROM PUBLIC"),
+        sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(names[MigrationDatabase]),
+        sql.SQL("GRANT USAGE ON SCHEMA public TO {}, {}").format(names[ApiDatabase], names[WorkerDatabase]),
+    ):
+        connection.execute(statement)
+    for (statement,) in connection.execute(_FOREIGN_OBJECTS, {"owner": MigrationDatabase.role}).fetchall():
+        connection.execute(statement)
+
+
+def provision(admin: AdminDatabase, settings: list[DatabaseSettings]) -> None:
+    # Tudo em uma transação: uma falha não deixa um papel sem senha ou um banco sem dono.
+    with psycopg.connect(**admin.connection("bling-ai-provisionamento")) as connection:
+        # Papéis são do servidor inteiro: dois provisionamentos, até de bancos diferentes, se revezam.
+        connection.execute("LOCK TABLE pg_authid IN SHARE ROW EXCLUSIVE MODE")
+        provision_roles(connection, settings)
+        provision_database(connection)
+
+
+def main(arguments: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="python -m ops.provision", description="Papéis e acessos do PostgreSQL.")
+    parser.add_argument("--senhas", action="store_true", help="só mostra linhas novas para o .env")
+    if parser.parse_args(arguments).senhas:
+        print("Copie para o .env só as linhas que ainda não existem nele:\n")
+        for kind in (AdminDatabase, *ROLES):
+            print(f"{kind.credential_variable}={secrets.token_urlsafe(24)}")
+        return
+    try:
+        provision(require_database_settings(AdminDatabase), [require_database_settings(kind) for kind in ROLES])
+    except (DatabaseConfigurationError, ProvisionError) as exc:
+        raise SystemExit(f"Banco de dados: {exc}") from None
+    except psycopg.Error as exc:
+        error = translate(exc)
+        raise SystemExit(f"{error} [{error.diagnosis}]") from None
+    print("Papéis prontos: " + ", ".join(kind.role for kind in ROLES) + ".")
+
+
+if __name__ == "__main__":
+    main()

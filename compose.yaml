@@ -5,7 +5,11 @@ services:
   postgres:
     # Versão e conteúdo fixos: a etiqueta diz qual é, e o digest garante que não muda.
     image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    # Os erros do PostgreSQL citam os valores recusados, como um e-mail. Eles não vão para o log do
+    # servidor: a aplicação registra o código e a restrição. Falhas do próprio servidor continuam.
+    command: ["postgres", "-c", "log_min_messages=log", "-c", "log_min_error_statement=panic"]
     environment:
+      # O administrador, usado só por ops/provision.py e pela restauração.
       POSTGRES_DB: ${POSTGRES_DB:-bling_ai}
       POSTGRES_USER: ${POSTGRES_USER:-bling_ai}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?preencha POSTGRES_PASSWORD no .env}

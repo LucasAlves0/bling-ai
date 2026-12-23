@@ -5,40 +5,21 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError, SQLAlchemyError
-from sqlalchemy.exc import TimeoutError as PoolTimeout
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.config import DatabaseConfigurationError, DatabaseSettings, load_database_settings
+from app.config import ApiDatabase, DatabaseConfigurationError, DatabaseSettings, load_database_settings
+from app.database.errors import DatabaseError, DatabaseFailure, DatabaseUnavailable, hide_values, translate
 from app.runtime import loop_supports_database
 
 logger = logging.getLogger("uvicorn.error")
 
 POOL_TIMEOUT_SECONDS = 5  # espera por uma conexão livre antes de desistir
 READY_TIMEOUT_SECONDS = 3
-# Classes de erro do PostgreSQL que significam "sem servidor agora", e não um erro da consulta:
-# 08 conexão, 57P desligamento ou inicialização, 53300 conexões esgotadas.
-_UNAVAILABLE_CODES = ("08", "57P", "53300")
-
-
-class DatabaseUnavailable(Exception):
-    """O banco não respondeu. Não carrega o erro original, que traz endereço e usuário."""
-
-    def __init__(self) -> None:
-        super().__init__("Banco de dados indisponível.")
-
-
-def _is_unavailable(error: SQLAlchemyError) -> bool:
-    if isinstance(error, PoolTimeout):
-        return True
-    if not isinstance(error, DBAPIError):
-        return False
-    code = getattr(error.orig, "sqlstate", None)
-    # Sem código, o erro veio do cliente: conexão recusada, caída ou com tempo esgotado.
-    return error.connection_invalidated or code is None or code.startswith(_UNAVAILABLE_CODES)
 
 
 class Database:
@@ -55,19 +36,18 @@ class Database:
             pool_pre_ping=True,  # troca em silêncio as conexões perdidas em um reinício do banco
             hide_parameters=True,  # os valores das consultas não entram em erros nem em logs
         )
+        hide_values(self.engine.sync_engine)
         # Sem expirar ao confirmar, um objeto continua legível depois da transação.
         self._sessions = async_sessionmaker(self.engine, expire_on_commit=False)
 
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[AsyncSession]:
-        """Confirma ao sair do bloco; qualquer exceção desfaz tudo."""
+        """Confirma ao sair do bloco; qualquer exceção desfaz tudo. Erros do banco saem sem valores."""
         try:
             async with self._sessions() as session, session.begin():
                 yield session
         except SQLAlchemyError as exc:
-            if _is_unavailable(exc):
-                raise DatabaseUnavailable() from None
-            raise
+            raise translate(exc) from None
 
     async def is_available(self) -> bool:
         try:
@@ -84,12 +64,14 @@ class Database:
 def open_database() -> Database | None:
     """None se o banco não puder ser usado; o motivo vai para o log e o resto da API funciona."""
     try:
-        settings = load_database_settings()
+        settings = load_database_settings(ApiDatabase)
     except DatabaseConfigurationError as exc:
         logger.error("Banco de dados: %s", exc)
         return None
     if settings is None:
-        logger.warning("Banco de dados: não configurado. As funções que não dependem dele seguem ativas.")
+        logger.warning(
+            "Banco de dados: não configurado (%s). O que não depende dele segue ativo.", ApiDatabase.credential_variable
+        )
         return None
     if not loop_supports_database():
         logger.error("Banco de dados: inicie o Uvicorn com --loop app.runtime:new_event_loop.")
@@ -108,12 +90,27 @@ async def database_lifespan(app: FastAPI) -> AsyncIterator[None]:
             await database.close()
 
 
+def _http_status(error: DatabaseError) -> int:
+    if isinstance(error, DatabaseUnavailable):
+        return 503
+    code = error.sqlstate or "" if isinstance(error, DatabaseFailure) else ""
+    if code in ("23505", "23503", "23001"):
+        return 409
+    return 422 if code.startswith(("22", "23")) else 500
+
+
 def install_database(app: FastAPI) -> None:
     app.state.database = None
 
-    @app.exception_handler(DatabaseUnavailable)
-    async def unavailable(_: Request, exc: DatabaseUnavailable) -> JSONResponse:
-        return JSONResponse({"detail": str(exc)}, status_code=503)
+    async def explain(_: Request, exc: Exception) -> JSONResponse:
+        error = exc if isinstance(exc, DatabaseError) else translate(exc)
+        logger.error("Banco de dados: %s", error.diagnosis)
+        body = {"detail": str(error), "ocorrencia": error.reference}
+        return JSONResponse(body, status_code=_http_status(error))
+
+    # As duas últimas são uma rede de proteção para código que não use `Database.transaction`.
+    for kind in (DatabaseError, SQLAlchemyError, psycopg.Error):
+        app.add_exception_handler(kind, explain)
 
     @app.get("/ready", responses={503: {"description": "Banco de dados indisponível"}})
     async def ready() -> JSONResponse:

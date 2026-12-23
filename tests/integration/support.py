@@ -2,6 +2,8 @@
 
 Proteções: a configuração vem só de banco.env, nunca do ambiente nem do .env; o nome do banco é
 conferido; e cada classe cria e apaga o próprio banco, com um prefixo que nenhum outro usa.
+
+O código testado usa o papel que teria em uso. O administrador só prepara e confere.
 """
 
 import asyncio
@@ -28,8 +30,9 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
 from isolation import block_external_access  # noqa: E402
 
-from app.config import DatabaseSettings  # noqa: E402
+from app.config import AdminDatabase, ApiDatabase, DatabaseSettings, MigrationDatabase  # noqa: E402
 from app.database.engine import Database  # noqa: E402
+from ops.provision import ROLES, provision, provision_database  # noqa: E402
 
 block_external_access()
 if sys.platform == "win32":
@@ -42,20 +45,20 @@ PROJECT = "bling-ai-test"
 _PREFIX = "bling_ai_test_"
 
 
-def test_settings(database: str | None = None, **changes) -> DatabaseSettings:
+def test_settings[T: DatabaseSettings](kind: type[T], database: str | None = None, **changes) -> T:
     # Todos os campos explícitos: valores passados aqui vencem as variáveis de ambiente.
     values = {
-        "environment": "test",
+        "APP_ENV": "test",
         "host": VARIABLES["POSTGRES_HOST"],
         "port": VARIABLES["POSTGRES_PORT"],
         "db": database or VARIABLES["POSTGRES_DB"],
         "user": VARIABLES["POSTGRES_USER"],
-        "password": VARIABLES["POSTGRES_PASSWORD"],
+        kind.credential_variable: VARIABLES[kind.credential_variable],
         "sslmode": "prefer",
         "pool_size": 5,
         **changes,
     }
-    settings = DatabaseSettings(_env_file=None, **values)
+    settings = kind(_env_file=None, **values)
     if settings.host != "127.0.0.1" or not settings.db.startswith("bling_ai_test"):
         raise RuntimeError("Os testes de integração só usam o banco descartável de banco.env.")
     return settings
@@ -65,14 +68,29 @@ def admin(statement: str, *names: str) -> None:
     if not all(name.startswith(_PREFIX) for name in names):
         raise RuntimeError("Os testes só criam e apagam bancos com o próprio prefixo.")
     try:
-        connection = psycopg.connect(**test_settings().connection("testes"), autocommit=True)
+        connection = psycopg.connect(**test_settings(AdminDatabase).connection("testes"), autocommit=True)
     except psycopg.OperationalError:
         raise RuntimeError("O PostgreSQL de testes não respondeu. Veja docs/TESTING.md.") from None
     with connection:
         connection.execute(sql.SQL(statement).format(*map(sql.Identifier, names)))
 
 
-def alembic_config(settings: DatabaseSettings, *extra_versions: Path) -> Config:
+def create_database(name: str, source: str | None = None) -> None:
+    """Como fica depois de `ops.provision`. O acesso ao banco não vem com o modelo, então é refeito."""
+    if source:
+        admin("CREATE DATABASE {} TEMPLATE {}", name, source)
+    else:
+        admin("CREATE DATABASE {}", name)
+    with psycopg.connect(**test_settings(AdminDatabase, name).connection("testes")) as connection:
+        provision_database(connection)
+
+
+@cache
+def provision_test_roles() -> None:
+    provision(test_settings(AdminDatabase), [test_settings(kind) for kind in ROLES])
+
+
+def alembic_config(settings: MigrationDatabase, *extra_versions: Path) -> Config:
     config = Config(toml_file=ROOT / "pyproject.toml")
     config.attributes["settings"] = settings
     if extra_versions:
@@ -86,9 +104,10 @@ def alembic_config(settings: DatabaseSettings, *extra_versions: Path) -> Config:
 def template() -> str:
     """Um banco migrado por execução; os demais são cópias dele, o que leva milissegundos."""
     name = f"{_PREFIX}modelo_{uuid.uuid4().hex[:8]}"
-    admin("CREATE DATABASE {}", name)
+    provision_test_roles()
+    create_database(name)
     atexit.register(admin, "DROP DATABASE IF EXISTS {} WITH (FORCE)", name)
-    command.upgrade(alembic_config(test_settings(name)), "head")
+    command.upgrade(alembic_config(test_settings(MigrationDatabase, name)), "head")
     return name
 
 
@@ -99,21 +118,21 @@ class DatabaseTestCase(unittest.IsolatedAsyncioTestCase):
 
     def setUp(self) -> None:
         self.name = f"{_PREFIX}{uuid.uuid4().hex[:12]}"
-        if self.migrated:
-            admin("CREATE DATABASE {} TEMPLATE {}", self.name, template())
-        else:
-            admin("CREATE DATABASE {}", self.name)
         self.addCleanup(admin, "DROP DATABASE IF EXISTS {} WITH (FORCE)", self.name)
-        self.settings = test_settings(self.name)
+        provision_test_roles()
+        create_database(self.name, template() if self.migrated else None)
 
-    def open(self, **changes) -> Database:
-        database = Database(test_settings(self.name, **changes))
+    def settings[T: DatabaseSettings](self, kind: type[T], **changes) -> T:
+        return test_settings(kind, self.name, **changes)
+
+    def open(self, kind: type[DatabaseSettings] = ApiDatabase, **changes) -> Database:
+        database = Database(self.settings(kind, **changes))
         self.addAsyncCleanup(database.close)
         return database
 
     def query(self, statement: str, *parameters) -> list[tuple]:
         """Confere pelo lado de fora, sem passar pelo código testado."""
-        with psycopg.connect(**self.settings.connection("conferencia"), autocommit=True) as connection:
+        with psycopg.connect(**self.settings(AdminDatabase).connection("conferencia"), autocommit=True) as connection:
             cursor = connection.execute(statement, parameters)
             return cursor.fetchall() if cursor.description else []
 

@@ -6,11 +6,11 @@ from unittest.mock import patch
 
 import httpx
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError, ProgrammingError
 from support import DatabaseTestCase, eventually
 
+from app.config import ApiDatabase
 from app.database import engine
-from app.database.engine import DatabaseUnavailable
+from app.database.errors import DatabaseFailure, DatabaseUnavailable
 from app.database.models import Company
 from app.main import app
 
@@ -43,13 +43,14 @@ class ConnectionTests(DatabaseTestCase):
 
     async def test_query_errors_are_not_reported_as_unavailable(self):
         database = self.open()
-        with self.assertRaises(ProgrammingError):
+        with self.assertRaises(DatabaseFailure) as caught:
             async with database.transaction() as session:
                 await session.execute(text("SELECT * FROM inexistente"))
-        with self.assertRaises(IntegrityError) as caught:
+        self.assertTrue(caught.exception.needs_setup)
+        with self.assertRaises(DatabaseFailure) as caught:
             async with database.transaction() as session:
                 await session.execute(text("INSERT INTO companies (name) VALUES (:name)"), {"name": " "})
-        self.assertNotIn("[parameters: {", str(caught.exception))
+        self.assertEqual(caught.exception.constraint, "ck_companies_name_filled")
         self.assertTrue(await database.is_available())
 
     async def test_pool_has_a_firm_limit(self):
@@ -71,6 +72,27 @@ class ConnectionTests(DatabaseTestCase):
         await asyncio.gather(*holders)
         self.assertTrue(await database.is_available())
 
+    async def test_cancelled_request_returns_its_connection(self):
+        """Quem fecha a página no meio não pode consumir o pool nem deixar algo gravado pela metade."""
+        database = self.open(pool_size=1)
+
+        async def interrupted() -> None:
+            async with database.transaction() as session:
+                session.add(Company(name="Interrompida"))
+                await session.flush()
+                await session.execute(text("SELECT pg_sleep(30)"))
+
+        request = asyncio.create_task(interrupted())
+        sleeping = "SELECT count(*) FROM pg_stat_activity WHERE datname = %s AND wait_event = 'PgSleep'"
+        await eventually(lambda: self.value(sleeping, self.name) == 1)
+        request.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await request
+        await eventually(lambda: self.value(sleeping, self.name) == 0)
+        self.assertEqual(database.engine.pool.checkedout(), 0)
+        self.assertTrue(await database.is_available())
+        self.assertEqual(self.value("SELECT count(*) FROM companies"), 0)
+
     async def test_lost_connections_are_replaced(self):
         database = self.open(pool_size=1)
         with self.assertRaises(DatabaseUnavailable):
@@ -85,7 +107,7 @@ class ConnectionTests(DatabaseTestCase):
 class ApplicationTests(DatabaseTestCase):
     async def test_ready_and_clean_shutdown(self):
         connections = "SELECT count(*) FROM pg_stat_activity WHERE datname = %s AND application_name = 'bling-ai'"
-        with patch.object(engine, "load_database_settings", return_value=self.settings):
+        with patch.object(engine, "load_database_settings", return_value=self.settings(ApiDatabase)):
             async with app.router.lifespan_context(app):
                 transport = httpx.ASGITransport(app=app)
                 async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as http:

@@ -1,25 +1,24 @@
 """Executado pelo Alembic. Roda à parte da API: iniciar a aplicação nunca altera a estrutura."""
 
 from alembic import context
+from alembic.util import CommandError
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import SQLAlchemyError
 
-from app.config import DatabaseConfigurationError, load_database_settings
+from app.config import DatabaseConfigurationError, MigrationDatabase, require_database_settings
+from app.database.errors import DatabaseUnavailable, hide_values, translate
 from app.database.models import Base
 
 # Duas pessoas migrando ao mesmo tempo: a segunda espera a primeira. Número arbitrário e fixo.
 _MIGRATION_LOCK = 7_303_001
 
 
-def _settings():
+def _settings() -> MigrationDatabase:
     # Os testes informam a configuração; pela linha de comando, ela vem do ambiente ou do .env.
-    settings = context.config.attributes.get("settings")
     try:
-        settings = settings or load_database_settings()
+        return context.config.attributes.get("settings") or require_database_settings(MigrationDatabase)
     except DatabaseConfigurationError as exc:
         raise SystemExit(f"Banco de dados: {exc}") from None
-    if settings is None:
-        raise SystemExit("Banco de dados: preencha POSTGRES_PASSWORD no .env.")
-    return settings
 
 
 def _announce(step, **_) -> None:
@@ -33,6 +32,7 @@ def run_migrations() -> None:
     engine = create_engine(
         settings.url(), connect_args=settings.connect_args("bling-ai-migracao"), hide_parameters=True
     )
+    hide_values(engine)
     try:
         with engine.connect() as connection:
             # Uma alteração que não consegue o bloqueio da tabela desiste, em vez de parar a aplicação.
@@ -48,6 +48,12 @@ def run_migrations() -> None:
                 context.run_migrations()
             version = connection.scalar(text("SELECT max(version_num) FROM alembic_version"))
             print(f"Versão do banco: {version or 'nenhuma'}.")
+    except SQLAlchemyError as exc:
+        error = translate(exc)
+        # O servidor não diz ao cliente se a senha está errada ou se o papel não existe.
+        hint = " Ele está ligado, e ops.provision já foi executado?" if isinstance(error, DatabaseUnavailable) else ""
+        # O Alembic mostra este tipo de erro em uma linha, sem traceback.
+        raise CommandError(f"A migração não foi concluída. {error}{hint} [{error.diagnosis}]") from None
     finally:
         engine.dispose()
 

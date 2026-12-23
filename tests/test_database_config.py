@@ -13,9 +13,19 @@ import httpx
 from isolation import block_external_access
 
 from app import runtime
-from app.config import DatabaseConfigurationError, DatabaseSettings, load_database_settings
+from app.config import (
+    AdminDatabase,
+    ApiDatabase,
+    BackupDatabase,
+    DatabaseConfigurationError,
+    DatabaseSettings,
+    MigrationDatabase,
+    WorkerDatabase,
+    load_database_settings,
+)
 from app.database import engine
-from app.database.engine import Database, DatabaseUnavailable
+from app.database.engine import Database
+from app.database.errors import DatabaseError, DatabaseUnavailable
 from app.main import app
 
 block_external_access()
@@ -23,10 +33,10 @@ block_external_access()
 PASSWORD = "s3nh@/ficticia"
 
 
-def settings(**values) -> DatabaseSettings:
+def settings[T: DatabaseSettings](kind: type[T] = ApiDatabase, **values) -> T:
     # Os valores passados aqui vencem variáveis de ambiente e arquivos.
-    complete = {"host": "127.0.0.1", "port": 1, "db": "bling_ai_test", "user": "teste", "password": PASSWORD}
-    return DatabaseSettings(_env_file=None, **{**complete, "environment": "test", **values})
+    complete = {"host": "127.0.0.1", "port": 1, "db": "bling_ai_test", kind.credential_variable: PASSWORD}
+    return kind(_env_file=None, **{**complete, "APP_ENV": "test", **values})
 
 
 class LoadSettingsTests(unittest.TestCase):
@@ -38,22 +48,33 @@ class LoadSettingsTests(unittest.TestCase):
 
     def load(self, **variables: str) -> DatabaseSettings | None:
         with patch.dict(os.environ, variables):
-            return load_database_settings(env_file=None)
+            return load_database_settings(ApiDatabase, env_file=None)
 
     def test_defaults_are_local(self):
-        loaded = self.load(POSTGRES_PASSWORD=PASSWORD)
+        loaded = self.load(POSTGRES_API_PASSWORD=PASSWORD)
         self.assertEqual((loaded.host, loaded.port, loaded.db), ("127.0.0.1", 5433, "bling_ai"))
         self.assertEqual(loaded.environment, "development")
 
     def test_missing_password_means_not_configured(self):
         self.assertIsNone(self.load())
-        self.assertIsNone(self.load(POSTGRES_PASSWORD=""))  # como vem no .env.example
+        self.assertIsNone(self.load(POSTGRES_API_PASSWORD=""))  # como vem no .env.example
+
+    def test_each_role_only_accepts_its_own_password(self):
+        """O administrador não pode servir de reserva: a API voltaria a administrar o banco sem aviso."""
+        kinds = AdminDatabase, MigrationDatabase, ApiDatabase, WorkerDatabase, BackupDatabase
+        self.assertEqual(len({settings(kind).username for kind in kinds}), 5)
+        for kind in kinds:
+            others = {other.credential_variable: PASSWORD for other in kinds if other is not kind}
+            with self.subTest(kind=kind.__name__), patch.dict(os.environ, {**others, "POSTGRES_USER": "outro"}):
+                self.assertIsNone(load_database_settings(kind, env_file=None))
+                self.assertEqual(settings(kind).username, "outro" if kind is AdminDatabase else kind.role)
 
     def test_file_is_read_and_unrelated_variables_are_ignored(self):
         with tempfile.TemporaryDirectory() as folder:
             file = Path(folder, "exemplo.env")
-            file.write_text(f"POSTGRES_PASSWORD={PASSWORD}\nPOSTGRES_DB=outro\nOPENAI_API_KEY=x\n", encoding="utf-8")
-            self.assertEqual(load_database_settings(file).db, "outro")
+            lines = f"POSTGRES_API_PASSWORD={PASSWORD}", "POSTGRES_DB=outro", "OPENAI_API_KEY=x"
+            file.write_text("\n".join(lines), encoding="utf-8")
+            self.assertEqual(load_database_settings(ApiDatabase, file).db, "outro")
 
     def test_errors_name_the_variable_and_hide_the_value(self):
         for variables, name in (
@@ -62,13 +83,13 @@ class LoadSettingsTests(unittest.TestCase):
             ({"POSTGRES_POOL_SIZE": "0"}, "POSTGRES_POOL_SIZE"),
         ):
             with self.subTest(name=name), self.assertRaises(DatabaseConfigurationError) as caught:
-                self.load(**{"POSTGRES_PASSWORD": PASSWORD, **variables})
+                self.load(**{"POSTGRES_API_PASSWORD": PASSWORD, **variables})
             self.assertIn(name, str(caught.exception))
             self.assertNotIn("segredo", str(caught.exception))
             self.assertNotIn(PASSWORD, str(caught.exception))
 
     def test_production_requires_a_verified_connection(self):
-        production = {"POSTGRES_PASSWORD": PASSWORD, "APP_ENV": "production"}
+        production = {"POSTGRES_API_PASSWORD": PASSWORD, "APP_ENV": "production"}
         with self.assertRaisesRegex(DatabaseConfigurationError, "verify-full"):
             self.load(**production)
         self.assertEqual(self.load(**production, POSTGRES_SSLMODE="verify-full").sslmode, "verify-full")
@@ -77,7 +98,6 @@ class LoadSettingsTests(unittest.TestCase):
         example = settings()
         self.assertNotIn(PASSWORD, repr(example) + str(example.url()))
         self.assertEqual(example.url().password, PASSWORD)
-        self.assertEqual(example.url("outro").database, "outro")
         self.assertEqual(example.connection("teste", "outro")["dbname"], "outro")
 
 
@@ -150,12 +170,14 @@ class WithoutDatabaseTests(unittest.TestCase):
 
     def test_unavailable_database_becomes_503(self):
         async def check():
-            handler = app.exception_handlers[DatabaseUnavailable]
+            handler = app.exception_handlers[DatabaseError]
             return await handler(None, DatabaseUnavailable())
 
         response = runtime.run(check())
         self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.body.decode(), '{"detail":"Banco de dados indisponível."}')
+        self.assertRegex(
+            response.body.decode(), r'^{"detail":"Banco de dados indisponível.","ocorrencia":"[0-9a-f]{12}"}$'
+        )
 
 
 if __name__ == "__main__":

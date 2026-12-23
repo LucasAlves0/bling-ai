@@ -11,16 +11,21 @@ import uuid
 from unittest.mock import patch
 
 import httpx
+import psycopg
 from alembic import command
 from support import ROOT, VARIABLES, alembic_config, eventually, test_settings
 
+from app.config import AdminDatabase, ApiDatabase, MigrationDatabase, WorkerDatabase
 from app.database import engine
-from app.database.engine import Database, DatabaseUnavailable
+from app.database.engine import Database
+from app.database.errors import DatabaseFailure, DatabaseUnavailable
+from app.database.models import User
 from app.database.seed import seed
 from app.jobs.demo import EVENT, register_demo_tasks
 from app.jobs.queue import create_queue, enqueue
 from app.jobs.worker import Worker, WorkerOptions
 from app.main import app
+from ops.provision import ROLES, provision
 
 
 class ContainerTests(unittest.IsolatedAsyncioTestCase):
@@ -32,7 +37,9 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
             self.port = server.getsockname()[1]
         self.addCleanup(self.compose, "down", "--volumes")
         self.compose("up", "--wait", "--wait-timeout", "90")
-        self.settings = test_settings(port=self.port)
+
+    def settings(self, kind, **changes):
+        return test_settings(kind, port=self.port, **changes)
 
     def compose(self, *arguments: str, check: bool = True, **variables: str) -> subprocess.CompletedProcess:
         inherited = {k: v for k, v in os.environ.items() if not k.upper().startswith(("POSTGRES_", "COMPOSE_"))}
@@ -59,17 +66,19 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_life_of_the_database(self):
         await asyncio.to_thread(self.check_exposure)
-        await asyncio.to_thread(command.upgrade, alembic_config(self.settings), "head")
-        database = Database(self.settings)
+        await asyncio.to_thread(self.prepare)
+        database = Database(self.settings(ApiDatabase))
         self.addAsyncCleanup(database.close)
         async with database.transaction() as session:
             await seed(session)
 
-        queue = create_queue(self.settings, register_demo_tasks)
-        worker = Worker(database, queue, WorkerOptions(reconnect_seconds=0.3, stalled_seconds=2))
+        queue = create_queue(self.settings(WorkerDatabase), register_demo_tasks)
+        worker_database = Database(self.settings(WorkerDatabase))
+        self.addAsyncCleanup(worker_database.close)
+        worker = Worker(worker_database, queue, WorkerOptions(reconnect_seconds=0.3, stalled_seconds=2))
         logs = self.enterContext(self.assertLogs("app.jobs", "INFO"))
         working = asyncio.create_task(worker.run())
-        with patch.object(engine, "load_database_settings", return_value=self.settings):
+        with patch.object(engine, "load_database_settings", return_value=self.settings(ApiDatabase)):
             async with app.router.lifespan_context(app):
                 transport = httpx.ASGITransport(app=app)
                 async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as http:
@@ -99,11 +108,31 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Banco de dados de volta.", "".join(logs.output))
         worker.stop()
         await asyncio.wait_for(working, 30)
+        await self.check_server_log(database)
+
+    def prepare(self) -> None:
+        roles = [self.settings(kind) for kind in ROLES]
+        provision(self.settings(AdminDatabase), roles)
+        command.upgrade(alembic_config(self.settings(MigrationDatabase)), "head")
+        # Repetir troca as senhas. Só dá para testar aqui: os papéis valem para o servidor inteiro.
+        old = self.settings(ApiDatabase, POSTGRES_API_PASSWORD="senha-ficticia-antiga")
+        provision(self.settings(AdminDatabase), [old if kind is ApiDatabase else self.settings(kind) for kind in ROLES])
+        provision(self.settings(AdminDatabase), roles)
+        with self.assertRaises(psycopg.OperationalError):
+            psycopg.connect(**old.connection("senha-antiga"))
+
+    async def check_server_log(self, database: Database) -> None:
+        with self.assertRaises(DatabaseFailure):
+            async with database.transaction() as session:
+                session.add(User(name="Reservada", email="reservada@demo.example"))
+                await session.flush()
+                session.add(User(name="Reservada", email="reservada@demo.example"))
+        log = (await asyncio.to_thread(self.compose, "logs", "postgres")).stdout
+        self.assertIn("ready to accept connections", log)  # o log do próprio servidor continua
+        self.assertNotRegex(log, "reservada|senha-ficticia|duplicate key")
 
     def finished_tasks(self) -> int:
-        import psycopg
-
-        with psycopg.connect(**self.settings.connection("conferencia")) as connection:
+        with psycopg.connect(**self.settings(AdminDatabase).connection("conferencia")) as connection:
             return connection.execute("SELECT count(*) FROM task_results").fetchone()[0]
 
     def check_exposure(self) -> None:
