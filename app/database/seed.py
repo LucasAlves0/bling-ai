@@ -2,6 +2,8 @@
 
 Sempre os mesmos registros, com os mesmos identificadores, então repetir não duplica nada e o
 que alguém editou na demonstração é preservado. Recusa bancos com cadastros de verdade.
+
+Usa o papel de migração: a API não cria empresas nem pessoas, e não enxergaria as de outra origem.
 """
 
 import uuid
@@ -11,7 +13,8 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import ApiDatabase, DatabaseConfigurationError, require_database_settings
+from app.access.permissions import Role
+from app.config import DatabaseConfigurationError, MigrationDatabase, require_database_settings
 from app.database.engine import Database
 from app.database.errors import DatabaseError, DatabaseFailure
 from app.database.models import Company, CompanyMembership, Unit, UnitMembership, User
@@ -24,16 +27,20 @@ _COMPANIES = {
     "Peças Aurora (fictícia)": ["Centro", "Norte", "Depósito"],
     "Casa do Reparo Exemplo (fictícia)": ["Centro", "Sul"],  # o mesmo nome de unidade em outra empresa
 }
-# Pessoa → (empresa, unidades) de cada vínculo. Cobre os casos que a entrega 4 precisa separar.
+# Pessoa → (empresa, perfil, unidades) de cada vínculo. Cobre os casos que o acesso precisa separar.
 _AURORA, _REPARO = _COMPANIES
-_PEOPLE: dict[str, list[tuple[str, list[str]]]] = {
-    "Ana Exemplo": [(_AURORA, ["Centro", "Norte", "Depósito"])],
-    "Bruno Exemplo": [(_AURORA, ["Centro", "Norte"])],  # duas unidades
-    "Carla Exemplo": [(_AURORA, ["Norte"])],
-    "Davi Exemplo": [(_REPARO, ["Centro"])],
-    "Elisa Exemplo": [(_REPARO, ["Sul"])],
-    "Fábio Exemplo": [(_AURORA, ["Depósito"]), (_REPARO, ["Sul"])],  # duas empresas
-    "Gabi Exemplo": [(_REPARO, [])],  # vinculada à empresa, ainda sem unidade
+_PEOPLE: dict[str, list[tuple[str, Role, list[str]]]] = {
+    "Ana Exemplo": [(_AURORA, Role.OWNER, ["Centro", "Norte", "Depósito"])],
+    "Bruno Exemplo": [(_AURORA, Role.MANAGER, ["Centro", "Norte"])],  # duas unidades
+    "Carla Exemplo": [(_AURORA, Role.SELLER, ["Norte"])],
+    "Davi Exemplo": [(_REPARO, Role.OWNER, ["Centro"])],
+    "Elisa Exemplo": [(_REPARO, Role.SELLER, ["Sul"])],
+    "Fábio Exemplo": [  # duas empresas, com perfis diferentes
+        (_AURORA, Role.SELLER, ["Depósito"]),
+        (_REPARO, Role.MANAGER, ["Sul"]),
+    ],
+    "Gabi Exemplo": [(_REPARO, Role.SELLER, [])],  # vinculada à empresa, ainda sem unidade
+    "Hugo Exemplo": [(_AURORA, Role.ADMIN, [])],  # administra a empresa sem atuar em loja
 }
 _FORMER = "Carla Exemplo"  # saiu: continua no histórico, desativada
 _LEFT_AT = datetime(2026, 12, 1, 12, tzinfo=UTC)
@@ -68,9 +75,9 @@ async def seed(session: AsyncSession) -> int:
     for person, links in _PEOPLE.items():
         user, left = demo_id("pessoa", person), _LEFT_AT if person == _FORMER else None
         rows.append((User, {"id": user, "email": _email(person), "name": person, "deactivated_at": left}))
-        for company, units in links:
+        for company, role, units in links:
             link = {"company_id": demo_id("empresa", company), "user_id": user, "deactivated_at": left}
-            rows.append((CompanyMembership, link))
+            rows.append((CompanyMembership, {**link, "role": role.value}))
             rows += [(UnitMembership, {**link, "unit_id": demo_id("unidade", company, unit)}) for unit in units]
 
     created = 0
@@ -81,7 +88,7 @@ async def seed(session: AsyncSession) -> int:
 
 
 async def _main() -> None:
-    settings = require_database_settings(ApiDatabase)
+    settings = require_database_settings(MigrationDatabase)
     if not settings.is_local:
         # O endereço também conta: esquecer APP_ENV em um servidor não pode liberar o comando.
         raise SeedRefused("Dados de demonstração só são criados em um banco local, nunca em produção.")

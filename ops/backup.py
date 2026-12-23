@@ -35,7 +35,7 @@ from ops.server import OpsError, Server, add_project_option, connect
 
 DEFAULT_FOLDER = Path("backups")
 DUMP, MANIFEST = "banco.dump", "manifesto.json"
-_FORMAT = 2  # muda quando a conferência passa a cobrir mais coisas
+_FORMAT = 3  # muda quando a conferência passa a cobrir mais coisas
 # O nome avisa quem lê que o banco é uma cópia. Ele não prova nada: a prova é a marca de procedência.
 _RESTORED = re.compile(r"[a-z][a-z0-9_]{0,30}_restore_[a-z0-9_]{1,20}")
 _SCHEMAS = ["public", "fila"]
@@ -66,7 +66,7 @@ _STRUCTURE = {
         FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
         WHERE p.prokind = 'f' AND n.nspname = ANY(%s)""",
     "gatilhos": """
-        SELECT format('%%s.%%s.%%s', n.nspname, r.relname, t.tgname), pg_get_triggerdef(t.oid)
+        SELECT format('%%s.%%s.%%s', n.nspname, r.relname, t.tgname), pg_get_triggerdef(t.oid) || t.tgenabled::text
         FROM pg_trigger t JOIN pg_class r ON r.oid = t.tgrelid JOIN pg_namespace n ON n.oid = r.relnamespace
         WHERE NOT t.tgisinternal AND n.nspname = ANY(%s)""",
     "tipos": """
@@ -90,6 +90,15 @@ _STRUCTURE = {
                           FROM pg_attribute a, unnest(a.attacl) AS item WHERE a.attrelid = r.oid))
         FROM pg_class r JOIN pg_namespace n ON n.oid = r.relnamespace
         WHERE r.relkind IN ('r', 'p', 'S') AND n.nspname = ANY(%s)""",
+    # Um banco igual em tudo, mas sem o filtro por empresa, mostraria os dados de todas a qualquer uma.
+    "isolamento": """
+        SELECT format('%%s.%%s', n.nspname, r.relname), concat_ws('|', r.relrowsecurity, r.relforcerowsecurity)
+        FROM pg_class r JOIN pg_namespace n ON n.oid = r.relnamespace
+        WHERE r.relkind IN ('r', 'p') AND n.nspname = ANY(%s)""",
+    "politicas": """
+        SELECT format('%%s.%%s.%%s', schemaname, tablename, policyname),
+               concat_ws('|', permissive, roles::text, cmd, qual, '|', with_check)
+        FROM pg_policies WHERE schemaname = ANY(%s)""",
     "esquemas": """
         SELECT nspname, concat_ws('|', nspowner::regrole, (SELECT string_agg(item::text, ',' ORDER BY item::text)
                                                            FROM unnest(nspacl) AS item))

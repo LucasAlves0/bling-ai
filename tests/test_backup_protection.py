@@ -49,7 +49,7 @@ class BackupProtectionTests(unittest.TestCase):
             dump.write_bytes(b"conteudo")
             with self.assertRaisesRegex(OpsError, "Informe a pasta"):
                 backup._read_manifest(path)
-            content = {"formato": 2, "sha256": backup._sha256(dump)}
+            content = {"formato": 3, "sha256": backup._sha256(dump)}
             manifest.write_text(json.dumps(content), encoding="utf-8")
             self.assertEqual(backup._read_manifest(path), content)
             dump.write_bytes(b"conteudo alterado")

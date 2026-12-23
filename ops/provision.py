@@ -93,14 +93,16 @@ def provision_roles(connection: psycopg.Connection, settings: list[DatabaseSetti
         role = sql.Identifier(item.role)
         if not connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", [item.role]).fetchone():
             connection.execute(sql.SQL("CREATE ROLE {}").format(role))
+        # O filtro por empresa deixaria o backup incompleto. Só ele o ignora, e continua sem poder gravar.
+        bypass = sql.SQL("BYPASSRLS" if item.role == BackupDatabase.role else "NOBYPASSRLS")
         # A senha já sai daqui embaralhada: o servidor nunca a recebe, nem a escreveria em um log.
         scrambled = connection.pgconn.encrypt_password(
             item.password.get_secret_value().encode(), item.role.encode(), b"scram-sha-256"
         ).decode()
         connection.execute(
             sql.SQL(
-                "ALTER ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS INHERIT PASSWORD {}"
-            ).format(role, sql.Literal(scrambled))
+                "ALTER ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION {} INHERIT PASSWORD {}"
+            ).format(role, bypass, sql.Literal(scrambled))
         )
         # Um papel recebido por engano daria permissões que a lista acima não mostra.
         granted = connection.execute(

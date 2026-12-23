@@ -17,6 +17,14 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
+HEAD = "0005"
+# Em SQL, porque os modelos já são os da versão atual.
+PREVIOUS_RECORDS = """
+WITH c AS (INSERT INTO companies (name) VALUES ('Empresa da versão anterior') RETURNING id),
+     u AS (INSERT INTO users (name, email, deactivated_at) VALUES
+           ('Ana', 'ana@demo.example', NULL), ('Carla', 'carla@demo.example', now()) RETURNING id, deactivated_at)
+INSERT INTO company_memberships (company_id, user_id, deactivated_at) SELECT c.id, u.id, u.deactivated_at FROM c, u
+"""
 
 
 class MigrationTests(DatabaseTestCase):
@@ -38,29 +46,49 @@ class MigrationTests(DatabaseTestCase):
         return self.value("SELECT version_num FROM alembic_version")
 
     async def test_from_empty_to_current_and_back(self):
-        command.upgrade(self.config, "0003")
+        command.upgrade(self.config, HEAD)
         # Falha se os modelos tiverem algo que as migrações não têm.
         command.check(alembic_config(self.settings(MigrationDatabase)))
         tables = "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'fila')"
-        self.assertEqual(self.value(tables), 11)
+        functions = "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
+        self.assertEqual(self.value(tables), 12)
         command.downgrade(self.config, "base")
-        self.assertEqual(self.value(tables), 1)  # sobra só a tabela de controle, vazia
-        command.upgrade(self.config, "0003")
-        self.assertEqual(self.version(), "0003")
+        # Sobra só a tabela de controle, vazia.
+        self.assertEqual((self.value(tables), self.value(functions)), (1, 0))
+        command.upgrade(self.config, HEAD)
+        self.assertEqual(self.version(), HEAD)
 
-    async def test_update_and_reversal_keep_existing_records(self):
+    async def test_first_records_survive_the_queue_and_the_permissions(self):
         command.upgrade(self.config, "0001")
-        await self.fill()
+        self.query(PREVIOUS_RECORDS)
         before = self.snapshot()
         command.upgrade(self.config, "0003")
         added = ("task_results", "fila", "alembic_version", "donos_e_permissoes")
         changed = [d for d in differences(before, self.snapshot()) if not any(name in d for name in added)]
         self.assertEqual(changed, [])
 
+    async def test_previous_version_receives_the_lowest_role_and_can_go_back(self):
+        """Um banco da entrega 3, com cadastros e uma pessoa já desligada."""
+        command.upgrade(self.config, "0003")
+        self.query(PREVIOUS_RECORDS)
+        before = self.snapshot()
+        people = "SELECT name, email, deactivated_at IS NULL FROM users ORDER BY name"
+        previous = self.query(people)
+        command.upgrade(self.config, HEAD)
+        roles = "SELECT DISTINCT role, can_view_costs, can_curate FROM company_memberships"
+        self.assertEqual(self.query(roles), [("seller", False, False)])
+        self.assertEqual(self.query(people), previous)
+        # Sem ninguém promovido e sem auditoria, a volta não perde nada: tudo fica igual, até as permissões.
+        command.downgrade(self.config, "0003")
+        self.assertEqual(differences(before, self.snapshot()), [])
+
+    async def test_future_update_and_reversal_keep_existing_records(self):
+        command.upgrade(self.config, HEAD)
+        await self.fill()
         current = self.snapshot()
         command.upgrade(self.config, "t001")
         self.assertEqual(self.value("SELECT count(*) FROM companies WHERE short_name = left(name, 20)"), 2)
-        command.downgrade(self.config, "0003")
+        command.downgrade(self.config, HEAD)
         self.assertEqual(differences(current, self.snapshot()), [])
 
     async def test_failed_update_leaves_nothing_behind(self):
@@ -84,11 +112,29 @@ class MigrationTests(DatabaseTestCase):
                 command.downgrade(self.config, "0001")
             self.assertEqual(self.value(f"SELECT count(*) FROM {table}"), 1)  # noqa: S608
             self.query(f"TRUNCATE {table} CASCADE")
-        await self.fill()
+        self.query(PREVIOUS_RECORDS)
         with self.assertRaisesRegex(RuntimeError, "cadastros"):
             command.downgrade(self.config, "base")
         # A reversão inteira é uma transação: nem a parte que era permitida foi aplicada.
-        self.assertEqual((self.version(), self.value("SELECT count(*) FROM users")), ("0003", 7))
+        self.assertEqual((self.version(), self.value("SELECT count(*) FROM users")), ("0003", 2))
+
+    async def test_reversal_that_would_erase_roles_or_the_audit_is_refused(self):
+        command.upgrade(self.config, HEAD)
+        self.query(PREVIOUS_RECORDS.replace("user_id, d", "user_id, role, d").replace("u.id, u", "u.id, 'seller', u"))
+        promote = "UPDATE company_memberships SET role = 'admin'"
+        demote = "UPDATE company_memberships SET role = 'seller'"
+        event = (
+            "INSERT INTO audit_events (company_id, action, resource_type, outcome, correlation_id) "
+            "SELECT id, 'company.created', 'company', 'succeeded', gen_random_uuid() FROM companies"
+        )
+        for statement, undo in ((promote, demote), (event, "SELECT 1")):
+            self.query(statement)
+            with self.subTest(statement=statement), self.assertRaisesRegex(RuntimeError, "perfis ou registros"):
+                command.downgrade(self.config, "0003")
+            # A recusa desfez tudo: o isolamento, que sai antes, continua ligado.
+            self.assertEqual(self.version(), HEAD)
+            self.assertTrue(self.value("SELECT relrowsecurity FROM pg_class WHERE relname = 'users'"))
+            self.query(undo)
 
     async def test_reversal_waits_for_whoever_is_writing(self):
         """Sem o bloqueio antes da pergunta, a reversão não veria o registro e o apagaria."""
@@ -123,8 +169,8 @@ class MigrationCommandTests(ProcessTestCase):
         first, first_log = self.start(*self.command())
         second, second_log = self.start(*self.command())
         self.assertEqual((first.wait(60), second.wait(60)), (0, 0), first_log() + second_log())
-        self.assertEqual((first_log() + second_log()).count("Migração 0003: aplicando."), 1)
-        self.assertEqual(self.query("SELECT version_num FROM alembic_version"), [("0003",)])
+        self.assertEqual((first_log() + second_log()).count(f"Migração {HEAD}: aplicando."), 1)
+        self.assertEqual(self.query("SELECT version_num FROM alembic_version"), [(HEAD,)])
 
     async def test_missing_roles_are_explained(self):
         """Senha errada e papel inexistente dão a mesma resposta do servidor."""
