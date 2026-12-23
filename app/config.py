@@ -31,6 +31,30 @@ def load_model_settings(env_file: str | Path | None = ".env") -> ModelSettings |
         return None
 
 
+class AccessConfigurationError(Exception):
+    """Diz qual variável está errada."""
+
+
+class AccessSettings(BaseSettings):
+    """Prazos dos convites e o endereço que vai no link."""
+
+    activation_hours: int = Field(24, ge=1, le=168)
+    invitation_hours: int = Field(72, ge=1, le=720)
+    public_url: str = Field(
+        "http://127.0.0.1:8000", pattern=r"^(https://[^/?#\s]+|http://(127\.0\.0\.1|localhost)(:\d+)?)$"
+    )
+
+    model_config = SettingsConfigDict(env_prefix="ACCESS_", env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+
+def load_access_settings(env_file: str | Path | None = ".env") -> AccessSettings:
+    try:
+        return AccessSettings(_env_file=env_file)
+    except ValidationError as exc:
+        names = sorted({f"ACCESS_{str(error['loc'][0]).upper()}" for error in exc.errors(include_input=False)})
+    raise AccessConfigurationError(f"configuração inválida ({', '.join(names)}).")
+
+
 class DatabaseConfigurationError(Exception):
     """Diz qual variável está errada, nunca o valor lido."""
 
