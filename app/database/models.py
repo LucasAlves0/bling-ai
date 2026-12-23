@@ -2,7 +2,7 @@
 
 As regras de integridade ficam no banco, porque valem também para scripts, migrações e
 correções manuais, e não só para o código que passa por aqui. O filtro por empresa, os gatilhos
-e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 0007 a 0011.
+e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 0007 a 0012.
 """
 
 import uuid
@@ -120,6 +120,9 @@ class CompanyMembership(_Record, Base):
     role: Mapped[str] = mapped_column(String(16))  # sem valor padrão: quem cria o vínculo escolhe
     can_view_costs: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     can_curate: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Última mudança de perfil ou de situação. Só o gatilho da 0012 escreve aqui, e qualquer outro valor
+    # é desfeito. Não é updated_at, que muda em qualquer edição e é preenchido por quem edita.
+    access_since: Mapped[datetime] = mapped_column(server_default=text("clock_timestamp()"))
 
 
 class UnitMembership(_Record, Base):
@@ -300,9 +303,9 @@ class AuditEvent(Base):
 
 
 class Session(Base):
-    """Uma sessão, desde a senha certa. Só fatos: a etapa é calculada por `session_step`, na 0011.
+    """Uma sessão, desde a senha certa. Só fatos: a etapa é calculada por `session_step`, na 0012.
 
-    A API não tem permissão nesta tabela, só nas funções da 0010 e da 0011. Os dados ficam fora do backup.
+    A API não tem permissão nesta tabela, só nas funções das migrações 0010 a 0012. Os dados ficam fora do backup.
     """
 
     __tablename__ = "sessions"
@@ -320,7 +323,8 @@ class Session(Base):
             "end_reason::text IN ('signed_out', 'all_signed_out', 'access_changed', 'idle')", name="end_reason_known"
         ),
         CheckConstraint("cardinality(retired_token_hashes) <= 5", name="few_retired_tokens"),
-        CheckConstraint("(rotated_at IS NULL) = (cardinality(retired_token_hashes) = 0)", name="rotated_with_retired"),
+        CheckConstraint("cardinality(retired_at) = cardinality(retired_token_hashes)", name="retired_with_time"),
+        CheckConstraint("idle_minutes >= 1 AND idle_minutes <= 60", name="idle_limit_allowed"),
         # Com a pessoa na chave, uma sessão não existe em uma empresa sem vínculo.
         ForeignKeyConstraint(
             ["company_id", "user_id"],
@@ -340,12 +344,18 @@ class Session(Base):
     expires_at: Mapped[datetime] = mapped_column(index=True)
     # Sem índice: muda com frequência, e cada índice encareceria a gravação.
     last_activity_at: Mapped[datetime]
+    # Quando a conferência da senha começou, e não quando a sessão foi gravada.
     password_confirmed_at: Mapped[datetime]
     ended_at: Mapped[datetime | None]
     end_reason: Mapped[str | None] = mapped_column(String(20))
-    # Os códigos anteriores: por dois minutos depois da troca, servem só para sair.
+    # Os códigos anteriores e a hora em que cada um foi trocado, na mesma ordem. Por dois minutos, servem
+    # só para encerrar esta sessão.
     retired_token_hashes: Mapped[list[bytes]] = mapped_column(ARRAY(LargeBinary), server_default=text("'{}'::bytea[]"))
-    rotated_at: Mapped[datetime | None]
+    retired_at: Mapped[list[datetime]] = mapped_column(
+        ARRAY(DateTime(timezone=True)), server_default=text("'{}'::timestamptz[]")
+    )
+    # O limite do perfil ao entrar na empresa, para os gatilhos distinguirem uma sessão que já tinha vencido.
+    idle_minutes: Mapped[int] = mapped_column(SmallInteger)
 
 
 class AccountEvent(Base):

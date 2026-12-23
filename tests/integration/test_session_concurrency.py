@@ -8,20 +8,26 @@ import asyncio
 import subprocess
 import sys
 import unittest
+from dataclasses import replace
+from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
 import psycopg
+from access_support import BRUNO
 from invitation_support import PASSWORD
 from session_support import ANA, FABIO, SETTINGS, A, B, SessionTestCase
 from support import ProcessTestCase, eventually
 
 from app.access import passwords, sessions
 from app.access.accounts import SignInRefused
-from app.access.sessions import SessionIncomplete, SignOut, Step
+from app.access.context import company_transaction
+from app.access.sessions import CodeReplaced, ReauthenticationRequired, SessionIncomplete, SignOut, Step
 from app.access.tokens import hash_token, new_token
 from app.config import AdminDatabase, ApiDatabase
+from app.database.errors import DatabaseFailure
 
 CHOOSE = "SELECT choose_company(%s, %s, %s, 30, 60, gen_random_uuid())"
+OPEN = "SELECT open_session(%s, %s, NULL, clock_timestamp(), %s, 12, 30, 60, gen_random_uuid())"
 READ = "SELECT step FROM read_session(%s, true, 30, 60)"
 LINK = "UPDATE company_memberships SET {} WHERE user_id = %s AND company_id = %s"
 DISMISS, PROMOTE = LINK.format("deactivated_at = now()"), LINK.format("role = 'admin'")
@@ -118,6 +124,33 @@ class ChoosingTests(ConcurrencyTestCase):
             await self.after(self.choose(token, A), closing)
         self.assertIs(caught.exception.step, Step.ENDED)
 
+    async def test_promoted_while_an_older_session_chooses(self):
+        """A escolha espera a promoção terminar e só então compara as datas."""
+        token = await self.enter(FABIO, B)
+        with self.assertRaises(ReauthenticationRequired):
+            await self.after(self.choose(token, A), (PROMOTE, (FABIO, A)))
+        self.assertEqual((await self.read(token)).company_id, B)
+
+    async def test_promotion_that_was_undone_does_not_stop_the_choice(self):
+        token = await self.enter(FABIO, B)
+        self.other.execute(PROMOTE, (FABIO, A))
+        choosing = asyncio.create_task(self.choose(token, A))
+        await self.waiting(choosing)
+        self.other.rollback()
+        self.assertEqual((await choosing).step, Step.READY)
+
+    async def test_change_is_dated_after_it_waited(self):
+        """Com now(), valeria o começo da transação, e a sessão aberta durante a espera entraria em A."""
+        link = "SELECT FROM company_memberships WHERE user_id = %s AND company_id = %s FOR SHARE"
+        self.other.execute(link, (FABIO, A))
+        promotion = self.in_background(PROMOTE, FABIO, A)
+        await self.waiting(promotion)
+        during = await self.enter(FABIO, B)
+        self.other.commit()
+        await promotion
+        with self.assertRaises(ReauthenticationRequired):
+            await self.choose(during, A)
+
     async def test_deadline_that_passes_while_choosing(self):
         token = await self.enter(FABIO)
         self.age(token, idle=5, total=100)
@@ -163,15 +196,28 @@ class LeavingTests(ConcurrencyTestCase):
     async def test_old_code_stops_working_after_two_minutes(self):
         token = await self.enter(FABIO)
         chosen = await self.choose(token, A)
-        self.query("UPDATE sessions SET rotated_at = clock_timestamp() - interval '2 minutes'")
+        self.retire(chosen.token, 120)
         self.assertEqual(await self.leave(token), SignOut.NONE)
-        with self.assertRaises(SessionIncomplete):
+        with self.assertRaises(SessionIncomplete) as caught:
             await self.leave_all(token)
+        self.assertIs(caught.exception.step, Step.NONE)
         self.assertEqual(await self.step(chosen.token), Step.READY)
-        # Uma troca nova não traz de volta os códigos que já tinham vencido.
-        again = await self.choose(chosen.token, B)
-        self.assertEqual(await self.leave(token), SignOut.NONE)
-        self.assertEqual((await self.step(again.token), await self.leave(chosen.token)), (Step.READY, SignOut.CLOSED))
+
+    async def test_each_old_code_has_its_own_two_minutes(self):
+        """Uma troca nova não prolonga as anteriores: aqui, 50 segundos separam cada uma da seguinte."""
+        codes = [await self.enter(FABIO)]
+        for company in (A, B, A, B):
+            if len(codes) > 1:
+                self.retire(codes[-1], 50)
+            codes.append((await self.choose(codes[-1], company)).token)
+        # Trocados há 150, 100, 50 e 0 segundos: o primeiro já venceu e nem fica guardado.
+        kept = [hash_token(code) for code in codes[1:-1]]
+        self.assertEqual(self.row(codes[-1], "retired_token_hashes, cardinality(retired_at)"), (kept, 3))
+        self.assertEqual(await self.leave(codes[0]), SignOut.NONE)
+        self.retire(codes[-1], 20)
+        self.assertEqual(await self.leave(codes[1]), SignOut.NONE)  # 120 segundos, sem nenhuma troca nova
+        self.assertEqual(await self.step(codes[-1]), Step.READY)
+        self.assertEqual(await self.leave(codes[2]), SignOut.CLOSED)
 
     async def test_only_the_last_codes_are_kept(self):
         codes = [await self.enter(FABIO)]
@@ -195,6 +241,19 @@ class LeavingTests(ConcurrencyTestCase):
         change = (CHOOSE, (hash_token(token), replacement[1], A))
         self.assertEqual(await self.after(self.leave_all(token), change), 2)
         self.assertEqual(await self.steps(replacement[0], other), [Step.ENDED, Step.ENDED])
+
+    async def test_leaving_everywhere_needs_the_current_code(self):
+        """Um código já trocado não começa uma saída geral, e a resposta não parece um sucesso."""
+        other, old = await self.enter(FABIO, B), await self.enter(FABIO)
+        current = (await self.choose(old, A)).token
+        before = self.trail(FABIO)
+        with self.assertRaises(CodeReplaced):
+            await self.leave_all(old)
+        self.assertEqual((await self.steps(other, current), self.trail(FABIO)), ([Step.READY] * 2, before))
+        self.assertEqual(await self.leave_all(current), 2)  # o mesmo pedido, com o código novo
+        with self.assertRaises(SessionIncomplete) as caught:
+            await self.leave_all(old)
+        self.assertIs(caught.exception.step, Step.ENDED)  # não há mais o que repetir
 
     async def test_two_tabs_leave_at_the_same_time(self):
         token = await self.enter(FABIO, A)
@@ -241,14 +300,40 @@ class OpeningTests(ConcurrencyTestCase):
         opened = await self.after(self.opening(FABIO), (DISMISS, (FABIO, A)))
         self.assertEqual((opened.step, (await self.read(opened.token)).company_id), (Step.READY, B))
 
+    async def test_access_that_changes_while_the_password_is_checked(self):
+        """A sessão é gravada depois da mudança, mas a senha é de antes dela."""
+        for person, step in ((FABIO, Step.COMPANY), (BRUNO, Step.COMPANY)):
+            confirmed = await sessions.confirm_password(self.database, self.email(person), PASSWORD)
+            self.query(LINK.format("role = 'admin'"), person, A)
+            with patch_confirmation([confirmed]):
+                opened = await self.opening(person)
+            with self.subTest(person=person):
+                self.assertEqual(opened.step, step)  # nem a única empresa de Bruno é escolhida sozinha
+                with self.assertRaises(ReauthenticationRequired):
+                    await self.choose(opened.token, A)
+        self.assertEqual((await self.opening(BRUNO)).step, Step.READY)
+
+    async def test_password_typed_after_the_change_and_before_its_confirmation(self):
+        """A mudança vale desde que a linha foi alterada, e não desde o fim da transação dela."""
+        opened = await self.after(self.opening(FABIO), (PROMOTE, (FABIO, A)))
+        identity = (await self.read((await self.choose(opened.token, A)).token)).identity()
+        async with company_transaction(self.database, identity) as operation:
+            self.assertEqual(operation.access.role, "admin")
+
+    async def test_time_of_the_password_cannot_be_in_the_future(self):
+        """Uma hora adiantada faria uma senha velha parecer mais nova que a mudança."""
+        confirmed = await sessions.confirm_password(self.database, self.email(ANA), PASSWORD)
+        late = replace(confirmed, started_at=confirmed.started_at + timedelta(minutes=1))
+        with patch_confirmation([late]), self.assertRaises(DatabaseFailure):
+            await self.opening(ANA)
+        self.assertEqual(self.value("SELECT count(*) FROM sessions"), 0)
+
     async def test_changed_right_after_the_opening(self):
         stored = self.value("SELECT password_hash FROM user_credentials WHERE user_id = %s", ANA)
         self.query("UPDATE company_memberships SET role = 'owner' WHERE user_id = %s AND company_id = %s", FABIO, A)
         for statement, parameters in ((LINK.format("role = 'admin'"), (ANA, A)), (BLOCK, (ANA,))):
             token, token_hash = new_token()
-            self.other.execute(
-                "SELECT open_session(%s, %s, NULL, %s, 12, gen_random_uuid())", (self.email(ANA), stored, token_hash)
-            )
+            self.other.execute(OPEN, (self.email(ANA), stored, token_hash))
             change = self.in_background(statement, *parameters)
             await self.waiting(change)
             self.other.commit()
@@ -258,9 +343,7 @@ class OpeningTests(ConcurrencyTestCase):
     async def test_login_in_progress_is_also_closed_with_all(self):
         stored = self.value("SELECT password_hash FROM user_credentials WHERE user_id = %s", ANA)
         current, (token, token_hash) = await self.enter(ANA), new_token()
-        self.other.execute(
-            "SELECT open_session(%s, %s, NULL, %s, 12, gen_random_uuid())", (self.email(ANA), stored, token_hash)
-        )
+        self.other.execute(OPEN, (self.email(ANA), stored, token_hash))
         ending = asyncio.create_task(self.leave_all(current))
         await self.waiting(ending)
         self.other.commit()

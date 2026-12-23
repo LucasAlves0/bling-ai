@@ -275,6 +275,17 @@ class IsolationTests(BackupTestCase):
             backup.discard(self.admin, self.target)
         self.assertTrue(self.exists(self.target))
 
+    async def test_dates_of_the_links_are_kept_and_still_protected(self):
+        """Sem elas, uma senha antiga valeria para um vínculo novo. O gatilho não pode redatá-las ao restaurar."""
+        dates = "SELECT array_agg(access_since ORDER BY company_id, user_id) FROM company_memberships"
+        before = self.value(dates)
+        self.assertEqual(self.restore(self.create()), [])
+        self.assertEqual(self.query_in(self.target, dates), before)
+        self.query_in(self.target, "UPDATE company_memberships SET access_since = '-infinity'")
+        self.assertEqual(self.query_in(self.target, dates), before)
+        self.query_in(self.target, "UPDATE company_memberships SET role = 'admin' WHERE role = 'seller'")
+        self.assertGreater(max(self.query_in(self.target, dates)), max(before))
+
     async def test_session_found_after_the_restore_is_a_problem(self):
         """Se um dia o pg_dump copiar as sessões, a restauração acusa, sem depender da comparação."""
         with patch.object(passwords, "_HASHER", CHEAP):

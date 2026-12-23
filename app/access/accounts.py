@@ -2,6 +2,7 @@
 
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime
 
 from email_validator import EmailNotValidError, validate_email
 from sqlalchemy import text
@@ -42,6 +43,8 @@ class ConfirmedPassword:
     email: str
     verified: str = field(repr=False)
     renewed: str | None = field(repr=False)  # a mesma senha com o custo de cálculo atual, se mudou
+    # Do relógio do banco, antes do cálculo: nada do que demora depois faz a senha parecer mais recente.
+    started_at: datetime
 
 
 async def confirm_password(database: Database, email: str, password: str) -> ConfirmedPassword:
@@ -56,7 +59,7 @@ async def confirm_password(database: Database, email: str, password: str) -> Con
         if not await passwords.verify_password(stored, password):
             raise SignInRefused()
         renewed = await passwords.hash_password(password) if passwords.needs_renewal(stored) else None
-    return ConfirmedPassword(email, stored, renewed)
+    return ConfirmedPassword(email, stored, renewed, attempt.started_at)
 
 
 async def sign_in(database: Database, email: str, password: str) -> uuid.UUID:

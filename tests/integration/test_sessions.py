@@ -22,13 +22,14 @@ from app.access.actions import AccountAction, Action
 from app.access.audit import audited
 from app.access.context import available_companies, company_transaction
 from app.access.permissions import AccessDenied, Role
-from app.access.sessions import SessionIncomplete, SignOut, Step
+from app.access.sessions import ReauthenticationRequired, SessionIncomplete, SignOut, Step
 from app.access.tokens import hash_token
 from app.config import AccessSettings, ApiDatabase
 from app.database.errors import DatabaseFailure, DatabaseUnavailable
 from app.database.models import CompanyMembership
 
 NOBODY = uuid.uuid4()
+OPEN = "SELECT open_session(:e, :h, NULL, clock_timestamp(), sha256('x'), {}, 30, 60, gen_random_uuid())"
 
 
 class OpeningTests(SessionTestCase):
@@ -80,10 +81,10 @@ class OpeningTests(SessionTestCase):
 
     async def test_database_demands_the_verified_password(self):
         """Uma rota com defeito não abre uma sessão só com o e-mail de alguém."""
-        opening = text("SELECT open_session(:email, :hash, NULL, sha256('x'), 12, gen_random_uuid())")
+        opening = text(OPEN.format(12))
         for wrong in ("$argon2id$outro", None):
             async with self.database.transaction() as session:
-                values = {"email": self.email(ANA), "hash": wrong}
+                values = {"e": self.email(ANA), "h": wrong}
                 self.assertIsNone(await session.scalar(opening, values))
         self.assertEqual(self.value("SELECT count(*) FROM sessions"), 0)
 
@@ -117,7 +118,7 @@ class OpeningTests(SessionTestCase):
         with self.assertRaisesRegex(RuntimeError, "queda"):
             async with self.database.transaction() as session:
                 await session.execute(
-                    text("SELECT open_session(:e, :h, NULL, sha256('x'), 12, gen_random_uuid())"),
+                    text(OPEN.format(12)),
                     {"e": self.email(ANA), "h": self.value("SELECT password_hash FROM user_credentials LIMIT 1")},
                 )
                 raise RuntimeError("queda simulada")
@@ -201,7 +202,7 @@ class DeadlineTests(SessionTestCase):
         with self.assertRaises(DatabaseFailure) as caught:
             async with self.database.transaction() as session:
                 await session.execute(
-                    text("SELECT open_session(:e, :h, NULL, sha256('x'), 13, gen_random_uuid())"),
+                    text(OPEN.format(13)),
                     {
                         "e": self.email(ANA),
                         "h": self.value("SELECT password_hash FROM user_credentials WHERE user_id = %s", ANA),
@@ -216,6 +217,8 @@ class DeadlineTests(SessionTestCase):
             ("token_hash = 'codigo'", "token_is_hashed"),
             ("last_activity_at = expires_at + interval '1 second'", "activity_within_lifetime"),
             ("password_confirmed_at = created_at - interval '1 second'", "confirmed_after_opening"),
+            ("retired_token_hashes = ARRAY[sha256('x')]", "retired_with_time"),
+            ("idle_minutes = 61", "idle_limit_allowed"),
         ):
             with self.subTest(change=change), self.assertRaisesRegex(psycopg.errors.CheckViolation, rule):
                 self.query(f"UPDATE sessions SET {change}")  # noqa: S608
@@ -301,6 +304,115 @@ class ChoiceTests(SessionTestCase):
         self.assertEqual(seen, {A: {A}, B: {B}})
 
 
+class ReauthenticationTests(SessionTestCase):
+    """Fábio está em B quando algo muda em A. Só uma senha conferida depois da mudança abre A."""
+
+    LINK = "UPDATE company_memberships SET {} WHERE user_id = %s AND company_id = %s"
+
+    def change(self, statement: str, person: uuid.UUID = FABIO, company: uuid.UUID = A) -> None:
+        self.query(self.LINK.format(statement), person, company)  # noqa: S608
+
+    async def refused(self, token: str, company: uuid.UUID) -> None:
+        before = self.row(token, "*")
+        with self.assertLogs("app.access", "WARNING"), self.assertRaises(ReauthenticationRequired):
+            await self.choose(token, company)
+        self.assertEqual(self.row(token, "*"), before)  # nem o código, nem a empresa, nem a atividade
+
+    async def test_old_session_needs_a_new_password_after_each_change(self):
+        for name, statements in (
+            ("promoção", ("role = 'admin'",)),
+            ("rebaixamento", ("role = 'seller'",)),
+            ("recontratação", ("deactivated_at = now()", "deactivated_at = NULL")),
+        ):
+            token = await self.enter(FABIO, B)
+            self.age(token, idle=5)
+            for statement in statements:
+                self.change(statement)
+            with self.subTest(name=name):
+                await self.refused(token, A)
+                self.assertEqual((await self.read(token)).identity().company_id, B)
+                self.assertEqual((await self.choose(await self.enter(FABIO), A)).step, Step.READY)
+                self.assertEqual((await self.choose(token, B)).step, Step.READY)
+
+    async def test_first_link_is_newer_than_the_session(self):
+        token = await self.enter(ANA)
+        self.join(ANA, B, "seller")
+        await self.refused(token, B)
+        self.assertEqual(await self.step(token), Step.READY)  # a empresa em que ela já estava
+        self.assertEqual((await self.choose(await self.enter(ANA), B)).step, Step.READY)
+        self.assertEqual(self.trail(ANA).count(("session.company_chosen", "denied")), 1)
+
+    async def test_dismissed_person_gets_the_same_answer_as_anyone_else(self):
+        """Pedir a senha de novo contaria que o vínculo existe, ou existiu."""
+        token = await self.enter(FABIO, B)
+        self.change("deactivated_at = now()")
+        self.assertIsNone(await self.choose(token, A))
+
+    async def test_reactivated_company_does_not_ask_again(self):
+        """Nada mudou sobre a pessoa. As sessões que estavam em A continuam encerradas."""
+        in_a, in_b = await self.enter(FABIO, A), await self.enter(FABIO, B)
+        for value in ("now()", "NULL"):
+            self.query(f"UPDATE companies SET deactivated_at = {value} WHERE id = %s", A)  # noqa: S608
+        self.assertEqual((await self.choose(in_b, A)).step, Step.READY)
+        self.assertEqual(await self.step(in_a), Step.ENDED)
+
+    async def test_only_changes_of_access_move_the_date(self):
+        since = "SELECT access_since FROM company_memberships WHERE user_id = %s AND company_id = %s"
+        before = self.value(since, FABIO, A)
+        for statement in (
+            "can_curate = true, updated_at = now()",
+            "role = role",
+            "access_since = '-infinity'",  # nem o administrador escolhe a data
+            "access_since = clock_timestamp()",
+        ):
+            self.change(statement)
+            with self.subTest(statement=statement):
+                self.assertEqual(self.value(since, FABIO, A), before)
+        for statement in ("role = 'admin', access_since = '-infinity'", "deactivated_at = now(), can_curate = false"):
+            self.change(statement)
+            self.assertGreater(self.value(since, FABIO, A), before)
+        moved = self.value(since, FABIO, A)
+        self.change("deactivated_at = now() - interval '1 day'")  # já estava desligado
+        self.assertEqual(self.value(since, FABIO, A), moved)
+
+    async def test_same_instant_asks_for_the_password_again(self):
+        """Não dá para saber o que veio antes. Um microssegundo depois já basta."""
+        same, after = await self.enter(FABIO, B), await self.enter(FABIO, B)
+        self.change("role = 'admin'")
+        for token, extra in ((same, 0), (after, 1)):
+            self.query(
+                "UPDATE sessions SET last_activity_at = clock_timestamp(), password_confirmed_at = "
+                "(SELECT access_since FROM company_memberships WHERE user_id = %s AND company_id = %s) "
+                "+ %s * interval '1 microsecond' WHERE token_hash = %s",
+                FABIO,
+                A,
+                extra,
+                hash_token(token),
+            )
+        await self.refused(same, A)
+        self.assertEqual((await self.choose(after, A)).step, Step.READY)
+
+    async def test_undone_change_asks_nothing(self):
+        token = await self.enter(ANA)
+        self.join(ANA, B, "seller")
+        fabio = await self.enter(FABIO, B)
+        with self.assertRaisesRegex(psycopg.errors.CheckViolation, "sem proprietário"):
+            self.change("role = 'seller'", ANA)
+        with self.assertRaisesRegex(psycopg.errors.CheckViolation, "costs_allowed"):
+            self.change("role = 'seller', can_view_costs = true")
+        self.assertEqual((await self.choose(token, A)).step, Step.READY)
+        self.assertEqual((await self.choose(fabio, A)).step, Step.READY)
+
+    async def test_session_is_refused_even_if_the_trigger_fails(self):
+        """Desligar e recontratar com o gatilho parado não devolve a sessão antiga."""
+        token = await self.enter(BRUNO)
+        self.query("ALTER TABLE company_memberships DISABLE TRIGGER revoke_sessions")
+        for value in ("now()", "NULL"):
+            self.change(f"deactivated_at = {value}", BRUNO)
+        self.assertEqual((self.reason(token), await self.step(token)), (None, Step.ENDED))
+        self.assertEqual(await self.leave(token), SignOut.ENDED)
+
+
 class RevocationTests(SessionTestCase):
     def change(self, statement: str, *parameters) -> None:
         self.query(f"UPDATE company_memberships SET {statement} WHERE user_id = %s AND company_id = %s", *parameters)  # noqa: S608
@@ -364,8 +476,10 @@ class RevocationTests(SessionTestCase):
         self.assertEqual(self.link(FABIO)[:2], ("seller", True))
         self.assertEqual(await self.steps(in_a, choosing, in_b), [Step.ENDED, Step.ENDED, Step.READY])
         self.assertEqual(await self.step(await self.enter(FABIO, A)), Step.READY)
-        # A sessão de B nunca foi de A: ela pode trocar, porque o vínculo de agora permite.
-        self.assertEqual((await self.choose(in_b, A)).step, Step.READY)
+        # A sessão de B é de antes da recontratação: continua em B, e para A precisa de uma senha nova.
+        with self.assertRaises(ReauthenticationRequired):
+            await self.choose(in_b, A)
+        self.assertEqual((await self.read(in_b)).identity().company_id, B)
 
     async def test_change_during_a_request_uses_the_new_role(self):
         """A sessão foi conferida, e o perfil muda antes da consulta."""
@@ -476,12 +590,24 @@ class LeavingTests(SessionTestCase):
         self.assertEqual(await self.step(other), Step.READY)
 
     async def test_revocation_does_not_claim_a_session_that_had_expired(self):
-        """O gatilho não conhece a configuração: usa o teto de 60 minutos."""
-        expired, current = await self.enter(FABIO, A), await self.enter(FABIO, A)
-        self.age(expired, idle=61)
-        self.query("UPDATE company_memberships SET role = 'admin' WHERE user_id = %s AND company_id = %s", FABIO, A)
-        self.assertEqual((self.reason(expired), self.reason(current)), ("idle", "access_changed"))
-        self.assertEqual(self.trail(FABIO).count(("session.revoked", "succeeded")), 1)
+        """O gatilho usa o limite guardado ao entrar: 60 para o vendedor em A, 30 para o gerente em B."""
+        change = "UPDATE company_memberships SET role = 'admin' WHERE user_id = %s AND company_id = %s"
+        for company, limit in ((A, 60), (B, 30)):
+            expired, current = await self.enter(FABIO, company), await self.enter(FABIO, company)
+            self.age(expired, idle=limit)
+            self.age(current, idle=limit - 1)
+            self.query(change, FABIO, company)
+            with self.subTest(limit=limit):
+                self.assertEqual((self.reason(expired), self.reason(current)), ("idle", "access_changed"))
+        self.assertEqual(self.trail(FABIO).count(("session.revoked", "succeeded")), 2)
+
+    async def test_revocation_uses_the_configured_limit(self):
+        short = AccessSettings(_env_file=None, idle_minutes=10)
+        tokens = [(await sessions.open_session(self.database, short, self.email(HUGO), PASSWORD)).token for _ in "ab"]
+        for token, idle in zip(tokens, (10, 9), strict=True):
+            self.age(token, idle=idle)
+        self.query("UPDATE users SET deactivated_at = now() WHERE id = %s", HUGO)
+        self.assertEqual([self.reason(token) for token in tokens], ["idle", "access_changed"])
 
     async def test_interrupted_operations_leave_no_records(self):
         token = await self.enter(FABIO, A)

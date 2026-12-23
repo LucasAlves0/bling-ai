@@ -16,6 +16,18 @@ SETTINGS = AccessSettings(_env_file=None)
 class SessionTestCase(InvitationTestCase):
     """Ana só está em A. Fábio é vendedor em A e gerente em B."""
 
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.backdate_links()
+
+    def backdate_links(self) -> None:
+        """Vínculos antigos, para `age` poder recuar as sessões. Só sem os gatilhos: eles desfazem isto."""
+        self.query(
+            "SET session_replication_role = replica; "
+            "UPDATE company_memberships SET access_since = access_since - interval '30 days'; "
+            "SET session_replication_role = DEFAULT"
+        )
+
     def email(self, person: uuid.UUID) -> str:
         return self.value("SELECT email FROM users WHERE id = %s", person)
 
@@ -55,6 +67,15 @@ class SessionTestCase(InvitationTestCase):
             "expires_at = m.opened + interval '12 hours' FROM m WHERE token_hash = %s",
             max(idle, total),
             idle,
+            hash_token(token),
+        )
+
+    def retire(self, token: str, seconds: float) -> None:
+        """Como se todas as trocas de código desta sessão tivessem sido feitas `seconds` antes."""
+        self.query(
+            "UPDATE sessions SET retired_at = ARRAY(SELECT at - %s * interval '1 second' "
+            "FROM unnest(retired_at) WITH ORDINALITY AS r (at, n) ORDER BY n) WHERE token_hash = %s",
+            seconds,
             hash_token(token),
         )
 

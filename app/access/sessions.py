@@ -66,6 +66,20 @@ class SessionIncomplete(Exception):
         super().__init__("A entrada ainda não foi concluída." if step.alive else "Entre novamente para continuar.")
 
 
+class ReauthenticationRequired(Exception):
+    """O vínculo com a empresa pedida é mais novo que a senha desta sessão, que continua como estava."""
+
+    def __init__(self) -> None:
+        super().__init__("Seu acesso a esta empresa mudou. Entre novamente para usá-la.")
+
+
+class CodeReplaced(Exception):
+    """A saída geral chegou com um código que outra aba já trocou. Nada foi encerrado."""
+
+    def __init__(self) -> None:
+        super().__init__("A sessão mudou em outra aba, e nada foi encerrado. Tente de novo.")
+
+
 @dataclass(frozen=True)
 class CurrentSession:
     """O retrato de uma sessão no instante da leitura. Vale para uma requisição; não o guarde."""
@@ -102,14 +116,19 @@ async def open_session(database: Database, settings: AccessSettings, email: str,
     correlation = uuid.uuid4()
     async with database.transaction() as session:
         step = await session.scalar(
-            text("SELECT open_session(:email, :verified, :renewed, :token, :hours, :correlation)"),
+            text(
+                "SELECT open_session(:email, :verified, :renewed, :started, :token, :hours, :idle, :seller_idle, "
+                ":correlation)"
+            ),
             {
                 "email": confirmed.email,
                 "verified": confirmed.verified,
                 "renewed": confirmed.renewed,
+                "started": confirmed.started_at,
                 "token": token_hash,
                 "hours": settings.session_hours,
                 "correlation": correlation,
+                **_limits(settings),
             },
         )
     if step is None:  # a senha ou a conta mudou durante o cálculo
@@ -144,7 +163,8 @@ async def choose_company(
 ) -> OpenedSession | None:
     """Um código novo para a mesma sessão, ou None se a pessoa não puder usar essa empresa.
 
-    O código anterior deixa de valer na mesma transação. O prazo total continua o mesmo.
+    O código anterior deixa de valer na mesma transação. O prazo total continua o mesmo. Se o vínculo for
+    mais novo que a senha, nada muda e `ReauthenticationRequired` pede um novo login.
     """
     if not is_token(token):
         raise SessionIncomplete(Step.NONE)
@@ -164,6 +184,9 @@ async def choose_company(
     if result == "refused":
         logger.warning("Empresa recusada para a sessão: correlacao=%s", correlation)
         return None
+    if result == "reauthenticate":
+        logger.warning("Empresa pede nova autenticação: correlacao=%s", correlation)
+        raise ReauthenticationRequired()
     step = Step(result)
     if not step.alive:
         raise SessionIncomplete(step)
@@ -186,7 +209,7 @@ async def close_session(database: Database, settings: AccessSettings, token: str
 async def close_all_sessions(database: Database, settings: AccessSettings, token: str) -> int:
     """Encerra todas as sessões da pessoa, em qualquer empresa, inclusive esta. Devolve quantas valiam.
 
-    Sem uma sessão válida, nada é encerrado e a recusa é explícita: zero pareceria um sucesso.
+    Só o código atual serve. Sem ele, nada é encerrado e a recusa é explícita: zero pareceria um sucesso.
     """
     if not is_token(token):
         raise SessionIncomplete(Step.NONE)
@@ -194,6 +217,8 @@ async def close_all_sessions(database: Database, settings: AccessSettings, token
         statement = text("SELECT * FROM close_all_sessions(:token, :idle, :seller_idle, :correlation)")
         values = {"token": hash_token(token), "correlation": uuid.uuid4(), **_limits(settings)}
         found = (await session.execute(statement, values)).one()
+    if found.step == "replaced":
+        raise CodeReplaced()
     step = Step(found.step)
     if not step.alive:
         raise SessionIncomplete(step)
