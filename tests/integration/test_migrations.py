@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0009"
+HEAD = "0010"
 # Em SQL, porque os modelos já são os da versão atual.
 PREVIOUS_RECORDS = """
 WITH c AS (INSERT INTO companies (name) VALUES ('Empresa da versão anterior') RETURNING id),
@@ -51,7 +51,7 @@ class MigrationTests(DatabaseTestCase):
         command.check(alembic_config(self.settings(MigrationDatabase)))
         tables = "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'fila')"
         functions = "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
-        self.assertEqual(self.value(tables), 16)
+        self.assertEqual(self.value(tables), 18)
         command.downgrade(self.config, "base")
         # Sobra só a tabela de controle, vazia.
         self.assertEqual((self.value(tables), self.value(functions)), (1, 0))
@@ -223,6 +223,33 @@ class MigrationTests(DatabaseTestCase):
             allowed = "SELECT has_table_privilege('bling_ai_api', 'company_memberships', 'INSERT')"
             self.assertFalse(self.value(allowed))
             self.query(undo)
+
+    async def test_sessions_arrive_and_leave_without_touching_the_rest(self):
+        """A partir de um banco da 4.1, com cadastros, senhas e trilha."""
+        command.upgrade(self.config, "0009")
+        await self.fill()
+        self.query("INSERT INTO user_credentials SELECT id, '$argon2id$ficticio' FROM users")
+        self.query(
+            "INSERT INTO audit_events (company_id, action, resource_type, outcome, correlation_id) "
+            "SELECT id, 'unit.created', 'unit', 'succeeded', gen_random_uuid() FROM companies"
+        )
+        before = self.snapshot()
+        command.upgrade(self.config, HEAD)
+        after = self.snapshot()["tabelas"]
+        self.assertEqual(
+            {name: after[name] for name in before["tabelas"] if name != "public.alembic_version"},
+            {name: found for name, found in before["tabelas"].items() if name != "public.alembic_version"},
+        )
+        self.assertEqual((after["public.sessions"]["linhas"], after["public.account_events"]["linhas"]), (0, 0))
+        command.downgrade(self.config, "0009")
+        self.assertEqual(differences(before, self.snapshot()), [])  # inclui funções, gatilhos e permissões
+
+        command.upgrade(self.config, HEAD)
+        opened = "SELECT open_session(email, '$argon2id$ficticio', NULL, sha256('x'), 12, gen_random_uuid()) FROM users"
+        self.query(opened + " WHERE name LIKE 'Ana%%' AND %s", True)
+        with self.assertRaisesRegex(RuntimeError, "trilha da conta"):
+            command.downgrade(self.config, "0009")
+        self.assertEqual((self.version(), self.value("SELECT count(*) FROM sessions")), (HEAD, 1))
 
     async def test_reversal_waits_for_whoever_is_writing(self):
         """Sem o bloqueio antes da pergunta, a reversão não veria o registro e o apagaria."""

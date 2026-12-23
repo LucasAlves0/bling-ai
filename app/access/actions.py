@@ -46,6 +46,20 @@ class Action(StrEnum):
         return Resource(self.value.partition(".")[0])
 
 
+class AccountAction(StrEnum):
+    """O que entra na trilha da conta, que é da pessoa e não de uma empresa.
+
+    Só as funções do banco a gravam. Uma ação nova entra aqui, na regra `action_known` de
+    `account_events`, por uma migração, e na função que a registra.
+    """
+
+    SESSION_OPENED = "session.opened"
+    COMPANY_CHOSEN = "session.company_chosen"
+    SESSION_CLOSED = "session.closed"
+    ALL_SESSIONS_CLOSED = "session.all_closed"
+    SESSION_REVOKED = "session.revoked"  # o banco encerrou: perfil, vínculo, conta ou empresa mudou
+
+
 def require_known(action: Action) -> None:
     """Chame antes de usar a ação em um log. A mensagem não repete o valor, que pode ser um dado pessoal."""
     if not isinstance(action, Action):

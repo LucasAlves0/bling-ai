@@ -2,7 +2,7 @@
 
 As regras de integridade ficam no banco, porque valem também para scripts, migrações e
 correções manuais, e não só para o código que passa por aqui. O filtro por empresa, os gatilhos
-e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 0007 a 0009.
+e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 0007 a 0010.
 """
 
 import uuid
@@ -27,7 +27,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from app.access.actions import Action
+from app.access.actions import AccountAction, Action
 from app.access.permissions import Role
 
 
@@ -295,6 +295,74 @@ class AuditEvent(Base):
     outcome: Mapped[str] = mapped_column(String(16))
     correlation_id: Mapped[uuid.UUID]
     # Preenchidos pelo banco; a API não tem permissão para escolher estes valores.
+    recorded_by: Mapped[str] = mapped_column(String(63), server_default=text("session_user"))
+    occurred_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Session(Base):
+    """Uma sessão, desde a senha certa. Só fatos: a etapa é calculada por `session_step`, na 0010.
+
+    A API não tem permissão nesta tabela, só nas funções da 0010. Os dados ficam fora do backup.
+    """
+
+    __tablename__ = "sessions"
+    __table_args__ = (
+        CheckConstraint("octet_length(token_hash) = 32", name="token_is_hashed"),
+        CheckConstraint(
+            "expires_at > created_at AND expires_at <= created_at + interval '12 hours'", name="expires_soon"
+        ),
+        CheckConstraint(
+            "last_activity_at >= created_at AND last_activity_at <= expires_at", name="activity_within_lifetime"
+        ),
+        CheckConstraint("password_confirmed_at >= created_at", name="confirmed_after_opening"),
+        CheckConstraint("(ended_at IS NULL) = (end_reason IS NULL)", name="ended_with_reason"),
+        CheckConstraint(
+            "end_reason::text IN ('signed_out', 'all_signed_out', 'access_changed', 'idle')", name="end_reason_known"
+        ),
+        # Com a pessoa na chave, uma sessão não existe em uma empresa sem vínculo.
+        ForeignKeyConstraint(
+            ["company_id", "user_id"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("token_hash"),
+        Index("ix_sessions_open_by_user", "user_id", postgresql_where=text("ended_at IS NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    company_id: Mapped[uuid.UUID | None]  # vazio até a pessoa escolher
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    # Sem índice: muda com frequência, e cada índice encareceria a gravação.
+    last_activity_at: Mapped[datetime]
+    password_confirmed_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    end_reason: Mapped[str | None] = mapped_column(String(20))
+
+
+class AccountEvent(Base):
+    """O que aconteceu com a conta de uma pessoa, em qualquer empresa ou em nenhuma. Só acréscimos.
+
+    Separada de `audit_events`, que exige uma empresa: uma delas veria a atividade da pessoa em outra.
+    """
+
+    __tablename__ = "account_events"
+    __table_args__ = (
+        CheckConstraint(
+            f"action::text IN ({', '.join(repr(action.value) for action in AccountAction)})", name="action_known"
+        ),
+        CheckConstraint("outcome::text IN ('succeeded', 'denied', 'failed')", name="outcome_known"),
+        Index(None, "user_id", "occurred_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    action: Mapped[str] = mapped_column(String(40))
+    outcome: Mapped[str] = mapped_column(String(16))
+    session_id: Mapped[uuid.UUID | None]  # sem chave estrangeira: a sessão é apagada, e a trilha fica
+    correlation_id: Mapped[uuid.UUID]
     recorded_by: Mapped[str] = mapped_column(String(63), server_default=text("session_user"))
     occurred_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
