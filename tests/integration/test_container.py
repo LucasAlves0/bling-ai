@@ -1,6 +1,7 @@
 """O compose.yaml real, em um projeto descartável: exposição, persistência, queda e volta do banco."""
 
 import asyncio
+import copy
 import json
 import os
 import shutil
@@ -13,7 +14,7 @@ from unittest.mock import patch
 import httpx
 import psycopg
 from alembic import command
-from support import ROOT, VARIABLES, alembic_config, eventually, test_settings
+from support import PROJECT, ROOT, VARIABLES, alembic_config, checked_server, eventually, test_settings
 
 from app.config import AdminDatabase, ApiDatabase, MigrationDatabase, WorkerDatabase
 from app.database import engine
@@ -26,6 +27,7 @@ from app.jobs.queue import create_queue, enqueue
 from app.jobs.worker import Worker, WorkerOptions
 from app.main import app
 from ops.provision import ROLES, provision
+from ops.server import OpsError, Server
 
 
 class ContainerTests(unittest.IsolatedAsyncioTestCase):
@@ -67,7 +69,8 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
     async def test_life_of_the_database(self):
         await asyncio.to_thread(self.check_exposure)
         await asyncio.to_thread(self.prepare)
-        database = Database(self.settings(ApiDatabase))
+        # Dados de demonstração são criados pela dona das tabelas; a API não cria empresas nem pessoas.
+        database = Database(self.settings(MigrationDatabase))
         self.addAsyncCleanup(database.close)
         async with database.transaction() as session:
             await seed(session)
@@ -102,7 +105,10 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual(await statuses(), (200, 200, 200))
 
         async with database.transaction() as session:
-            self.assertEqual(await seed(session), 0)  # os 32 registros continuam lá
+            self.assertEqual(await seed(session), 0)  # os registros continuam lá
+        api = Database(self.settings(ApiDatabase))
+        self.addAsyncCleanup(api.close)
+        async with api.transaction() as session:
             await enqueue(session, queue, EVENT, "depois-da-queda")
         await eventually(lambda: self.finished_tasks() == 1, 30)
         self.assertIn("Banco de dados de volta.", "".join(logs.output))
@@ -112,14 +118,30 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
 
     def prepare(self) -> None:
         roles = [self.settings(kind) for kind in ROLES]
-        provision(self.settings(AdminDatabase), roles)
+        self.check_other_project_is_untouched(roles)
+        server = Server(self.settings(AdminDatabase), self.project)
+        provision(server, roles)
         command.upgrade(alembic_config(self.settings(MigrationDatabase)), "head")
         # Repetir troca as senhas. Só dá para testar aqui: os papéis valem para o servidor inteiro.
         old = self.settings(ApiDatabase, POSTGRES_API_PASSWORD="senha-ficticia-antiga")
-        provision(self.settings(AdminDatabase), [old if kind is ApiDatabase else self.settings(kind) for kind in ROLES])
-        provision(self.settings(AdminDatabase), roles)
+        provision(server, [old if kind is ApiDatabase else self.settings(kind) for kind in ROLES])
+        provision(server, roles)
         with self.assertRaises(psycopg.OperationalError):
             psycopg.connect(**old.connection("senha-antiga"))
+
+    def check_other_project_is_untouched(self, roles: list) -> None:
+        """Dois servidores de verdade, com as mesmas senhas: só a identidade os separa."""
+        elsewhere = self.settings(AdminDatabase)
+        with self.assertRaisesRegex(OpsError, "outro servidor"):
+            Server(elsewhere, PROJECT)
+        # A porta muda de dono depois da conferência: a conexão que altera confere de novo.
+        server = copy.copy(checked_server(AdminDatabase))
+        server.settings = elsewhere
+        with self.assertRaisesRegex(OpsError, "outro servidor"):
+            provision(server, roles)
+        with psycopg.connect(**elsewhere.connection("conferencia")) as connection:
+            found = connection.execute("SELECT rolname FROM pg_roles WHERE rolname LIKE 'bling\\_ai\\_%'").fetchall()
+        self.assertEqual(found, [(elsewhere.user,)])
 
     async def check_server_log(self, database: Database) -> None:
         with self.assertRaises(DatabaseFailure):

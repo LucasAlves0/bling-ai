@@ -12,7 +12,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -32,79 +31,15 @@ from app.config import (
 )
 from app.database.errors import translate
 from ops.provision import provision_database
+from ops.server import OpsError, Server, add_project_option, connect
 
 DEFAULT_FOLDER = Path("backups")
 DUMP, MANIFEST = "banco.dump", "manifesto.json"
-_FORMAT = 2
+_FORMAT = 2  # muda quando a conferência passa a cobrir mais coisas
 # O nome avisa quem lê que o banco é uma cópia. Ele não prova nada: a prova é a marca de procedência.
 _RESTORED = re.compile(r"[a-z][a-z0-9_]{0,30}_restore_[a-z0-9_]{1,20}")
 _SCHEMAS = ["public", "fila"]
 _MIGRATION_LOCK = 7_303_001  # o mesmo de app/database/migrations/env.py
-
-
-class BackupError(Exception):
-    """Falha com uma explicação que pode ser mostrada."""
-
-
-# --- acesso ao servidor ----------------------------------------------------------------
-
-
-def connect(settings: DatabaseSettings, database: str | None = None, **options: Any) -> psycopg.Connection:
-    try:
-        connection = psycopg.connect(**settings.connection("bling-ai-backup", database), **options)
-    except psycopg.OperationalError:
-        raise BackupError(f"Não foi possível conectar ao banco {database or settings.db}.") from None
-    # Ler tudo pode passar dos limites que protegem a API.
-    connection.execute("SELECT set_config('statement_timeout', '0', false)")
-    connection.execute("SELECT set_config('idle_in_transaction_session_timeout', '0', false)")
-    if not connection.autocommit:
-        connection.commit()
-    return connection
-
-
-class Server:
-    """O contêiner deste projeto, já conferido. Toda operação exige um, então nenhuma pula a conferência.
-
-    As ferramentas são as do próprio contêiner, sempre da mesma versão do servidor.
-    """
-
-    def __init__(self, settings: DatabaseSettings, project: str) -> None:
-        if not settings.is_local:
-            raise BackupError("Esta ferramenta só opera o banco local de desenvolvimento, nunca o de produção.")
-        docker = shutil.which("docker")
-        if docker is None:
-            raise BackupError("O Docker não foi encontrado.")
-        self._docker, self.settings = docker, settings
-        labels = {"com.docker.compose.project": project, "com.docker.compose.service": "postgres"}
-        filters = [part for name, value in labels.items() for part in ("--filter", f"label={name}={value}")]
-        found = self._run([docker, "ps", "-q", *filters], "Não foi possível consultar o Docker.").stdout.split()
-        if len(found) != 1:
-            raise BackupError(f"O contêiner do projeto {project} não está em execução.")
-        self._container = found[0].decode()
-        self.identifier = self._check_same_server()
-
-    @staticmethod
-    def _run(command: list[str], failure: str, **options: Any) -> subprocess.CompletedProcess[bytes]:
-        try:
-            # Sem shell: os argumentos chegam como estão, e nenhum valor vira comando.
-            return subprocess.run(command, check=True, stderr=subprocess.PIPE, **{"stdout": subprocess.PIPE, **options})  # noqa: S603
-        except subprocess.CalledProcessError as exc:
-            # A saída de erro das ferramentas pode citar dados; fica só o código.
-            raise BackupError(f"{failure} (código {exc.returncode})") from None
-
-    def tool(self, name: str, *arguments: str, **options: Any) -> subprocess.CompletedProcess[bytes]:
-        command = [self._docker, "exec", "-i", self._container, name, "-U", self.settings.username, *arguments]
-        return self._run(command, f"O {name} falhou.", **options)
-
-    def _check_same_server(self) -> str:
-        """O contêiner e o endereço configurado são o mesmo servidor? Evita operar o banco de outro projeto."""
-        query = "SELECT system_identifier FROM pg_control_system()"
-        inside = self.tool("psql", "-d", self.settings.db, "-Atc", query).stdout.decode().strip()
-        with connect(self.settings) as connection:
-            outside = str(connection.execute(query).fetchone()[0])
-        if inside != outside:
-            raise BackupError("POSTGRES_PORT aponta para outro servidor, não para o contêiner deste projeto.")
-        return outside
 
 
 # --- conteúdo -------------------------------------------------------------------------
@@ -276,7 +211,7 @@ def create(server: Server, folder: Path) -> Path:
     with _staging(folder) as staging, connect(settings, autocommit=True) as live, connect(settings) as frozen:
         # Compartilhada: vários backups convivem, mas nenhum com uma migração, que pede a trava só para si.
         if not live.execute("SELECT pg_try_advisory_lock_shared(%s)", [_MIGRATION_LOCK]).fetchone()[0]:
-            raise BackupError("Há uma migração em andamento. Espere terminar e repita.")
+            raise OpsError("Há uma migração em andamento. Espere terminar e repita.")
         frozen.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         frozen.read_only = True
         # O pg_dump e o retrato leem a mesma fotografia, mesmo que alguém grave enquanto isso.
@@ -288,7 +223,7 @@ def create(server: Server, folder: Path) -> Path:
             os.fsync(file.fileno())
         after = _sequence_positions(live)
         if any(after.get(name, position) < position for name, position in before.items()):
-            raise BackupError("Uma sequência foi reiniciada durante o backup. Repita a operação.")
+            raise OpsError("Uma sequência foi reiniciada durante o backup. Repita a operação.")
         manifest = {
             "formato": _FORMAT,
             "criado_em": now.isoformat(timespec="seconds"),
@@ -310,9 +245,9 @@ def _read_manifest(path: Path) -> dict[str, Any]:
         manifest = json.loads((path / MANIFEST).read_text(encoding="utf-8"))
         intact = manifest["formato"] == _FORMAT and manifest["sha256"] == _sha256(path / DUMP)
     except (OSError, ValueError, KeyError, TypeError):
-        raise BackupError(f"Informe a pasta de um backup, com {DUMP} e {MANIFEST}.") from None
+        raise OpsError(f"Informe a pasta de um backup, com {DUMP} e {MANIFEST}.") from None
     if not intact:
-        raise BackupError("O backup foi alterado, está incompleto ou é de outra versão desta ferramenta.")
+        raise OpsError("O backup foi alterado, está incompleto ou é de outra versão desta ferramenta.")
     return manifest
 
 
@@ -321,7 +256,7 @@ def _read_manifest(path: Path) -> dict[str, Any]:
 
 def _check_name(settings: DatabaseSettings, name: str) -> None:
     if not _RESTORED.fullmatch(name) or name == settings.db:
-        raise BackupError("Só bancos com nome no formato nome_restore_sufixo, e que não estejam em uso, são aceitos.")
+        raise OpsError("Só bancos com nome no formato nome_restore_sufixo, e que não estejam em uso, são aceitos.")
 
 
 def _oid(connection: psycopg.Connection, name: str) -> int | None:
@@ -361,7 +296,7 @@ def _read_mark(connection: psycopg.Connection, server: Server, name: str) -> dic
     except (ValueError, KeyError, TypeError):
         proven = False
     if not proven:
-        raise BackupError(f"Não há prova de que {name} foi criado e concluído por esta ferramenta. Nada foi apagado.")
+        raise OpsError(f"Não há prova de que {name} foi criado e concluído por esta ferramenta. Nada foi apagado.")
     return mark
 
 
@@ -375,7 +310,7 @@ def restore(server: Server, path: Path, target: str | None = None) -> tuple[str,
         try:
             connection.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(target)))
         except psycopg.errors.DuplicateDatabase:
-            raise BackupError(f"O banco {target} já existe. Nada foi alterado.") from None
+            raise OpsError(f"O banco {target} já existe. Nada foi alterado.") from None
         created = _oid(connection, target)
         try:
             changed = _fill(server, path, target, manifest)
@@ -408,15 +343,15 @@ def discard(server: Server, name: str) -> None:
     _check_name(settings, name)
     with connect(settings, autocommit=True) as connection:
         if _oid(connection, name) is None:
-            raise BackupError(f"O banco {name} não existe.")
+            raise OpsError(f"O banco {name} não existe.")
         mark = _read_mark(connection, server, name)
         with connect(settings, name) as restored:
             if _fingerprint(restored) != mark["conteudo"]:
-                raise BackupError(f"O banco {name} mudou depois da restauração. Nada foi apagado.")
+                raise OpsError(f"O banco {name} mudou depois da restauração. Nada foi apagado.")
         try:
             connection.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
         except psycopg.errors.ObjectInUse:
-            raise BackupError(f"O banco {name} está em uso.") from None
+            raise OpsError(f"O banco {name} está em uso.") from None
 
 
 # --- linha de comando -----------------------------------------------------------------
@@ -424,8 +359,7 @@ def discard(server: Server, name: str) -> None:
 
 def main(arguments: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m ops.backup", description="Backup do PostgreSQL local.")
-    project = os.environ.get("COMPOSE_PROJECT_NAME", "bling-ai")
-    parser.add_argument("--project", default=project, help="projeto do Compose")
+    add_project_option(parser)
     commands = parser.add_subparsers(dest="command", required=True)
     creating = commands.add_parser("create", help="gera um backup")
     creating.add_argument("--folder", type=Path, default=DEFAULT_FOLDER)
@@ -448,7 +382,7 @@ def main(arguments: list[str] | None = None) -> None:
             print(f"Backup gravado em {path}. Ele contém os dados do banco: proteja-o.")
             return
         target, changed = restore(server, options.backup, options.into)
-    except (BackupError, DatabaseConfigurationError) as exc:
+    except (OpsError, DatabaseConfigurationError) as exc:
         raise SystemExit(str(exc)) from None
     except psycopg.Error as exc:
         error = translate(exc)

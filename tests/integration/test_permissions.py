@@ -160,12 +160,12 @@ class ExistingDatabaseTests(DatabaseTestCase):
     migrated = False
 
     def test_ownership_moves_and_data_stays(self):
-        administrator = self.settings(AdminDatabase)
+        administrator, server = self.settings(AdminDatabase), self.server()
         command.upgrade(alembic_config(administrator), "0002")
         self.query("INSERT INTO companies (name) VALUES ('Já existia')")
         provision_test_roles()
         for _ in range(2):  # repetir não muda nada
-            provision(administrator, [test_settings(kind) for kind in ROLES])
+            provision(server, [test_settings(kind) for kind in ROLES])
         foreign = """
             SELECT relname FROM pg_class WHERE relnamespace::regnamespace::text = ANY(%(s)s)
                 AND relowner <> 'bling_ai_migracao'::regrole

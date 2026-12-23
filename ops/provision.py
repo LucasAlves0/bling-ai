@@ -3,10 +3,14 @@
 É o único programa, com a restauração, que usa o administrador. Pode ser repetido: serve também
 para trocar senhas e para adaptar um banco criado antes dos papéis. As permissões por tabela
 ficam nas migrações.
+
+Papéis e senhas valem para o servidor inteiro, então nada é alterado antes de provar que o servidor
+e o banco são os deste projeto.
 """
 
 import argparse
 import secrets
+from pathlib import Path
 
 import psycopg
 from psycopg import sql
@@ -22,6 +26,7 @@ from app.config import (
     require_database_settings,
 )
 from app.database.errors import translate
+from ops.server import OpsError, Server, add_project_option
 
 ROLES: tuple[type[DatabaseSettings], ...] = (MigrationDatabase, ApiDatabase, WorkerDatabase, BackupDatabase)
 
@@ -53,8 +58,27 @@ FROM pg_proc p JOIN ours n ON n.oid = p.pronamespace WHERE p.proowner <> (SELECT
 """
 
 
-class ProvisionError(Exception):
-    """Falha com uma explicação que pode ser mostrada."""
+_REVISIONS = Path(__file__).parents[1] / "app/database/migrations/versions"
+_TABLES = """
+SELECT format('%s.%s', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'
+"""
+
+
+def check_database(connection: psycopg.Connection) -> None:
+    """O servidor pode ser o certo, e o banco, não: só aceita um banco vazio ou criado por nossas migrações."""
+    name = connection.info.dbname
+    if name in ("postgres", "template0", "template1"):
+        raise OpsError(f"POSTGRES_DB não pode ser {name}, que pertence ao próprio PostgreSQL. Nada foi alterado.")
+    tables = {table for (table,) in connection.execute(_TABLES)}
+    control = "public.alembic_version"
+    if tables <= {control}:
+        return
+    versions = connection.execute("SELECT version_num FROM public.alembic_version") if control in tables else ()
+    known = {path.stem.split("_")[0] for path in _REVISIONS.glob("[0-9]*.py")}
+    # Outro projeto também pode usar o Alembic e numerar a partir de 0001: a tabela precisa ser nossa.
+    if "public.company_memberships" not in tables or not {version for (version,) in versions} & known:
+        raise OpsError(f"O banco {name} tem tabelas que não são deste projeto ou desta versão. Nada foi alterado.")
 
 
 def provision_roles(connection: psycopg.Connection, settings: list[DatabaseSettings]) -> None:
@@ -62,10 +86,10 @@ def provision_roles(connection: psycopg.Connection, settings: list[DatabaseSetti
     admin = connection.info.user
     passwords = [item.password.get_secret_value() for item in settings] + [connection.info.password]
     if len(set(passwords)) != len(passwords):
-        raise ProvisionError("Cada papel precisa de uma senha diferente. Gere com: python -m ops.provision --senhas")
+        raise OpsError("Cada papel precisa de uma senha diferente. Gere com: python -m ops.provision --senhas")
     for item in settings:
         if item.role == admin:
-            raise ProvisionError(f"POSTGRES_USER não pode ser {admin}: esse é um dos papéis da aplicação.")
+            raise OpsError(f"POSTGRES_USER não pode ser {admin}: esse é um dos papéis da aplicação.")
         role = sql.Identifier(item.role)
         if not connection.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", [item.role]).fetchone():
             connection.execute(sql.SQL("CREATE ROLE {}").format(role))
@@ -109,9 +133,11 @@ def provision_database(connection: psycopg.Connection) -> None:
         connection.execute(statement)
 
 
-def provision(admin: AdminDatabase, settings: list[DatabaseSettings]) -> None:
+def provision(server: Server, settings: list[DatabaseSettings]) -> None:
     # Tudo em uma transação: uma falha não deixa um papel sem senha ou um banco sem dono.
-    with psycopg.connect(**admin.connection("bling-ai-provisionamento")) as connection:
+    with psycopg.connect(**server.settings.connection("bling-ai-provisionamento")) as connection:
+        server.confirm(connection)
+        check_database(connection)
         # Papéis são do servidor inteiro: dois provisionamentos, até de bancos diferentes, se revezam.
         connection.execute("LOCK TABLE pg_authid IN SHARE ROW EXCLUSIVE MODE")
         provision_roles(connection, settings)
@@ -121,14 +147,18 @@ def provision(admin: AdminDatabase, settings: list[DatabaseSettings]) -> None:
 def main(arguments: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="python -m ops.provision", description="Papéis e acessos do PostgreSQL.")
     parser.add_argument("--senhas", action="store_true", help="só mostra linhas novas para o .env")
-    if parser.parse_args(arguments).senhas:
+    add_project_option(parser)
+    options = parser.parse_args(arguments)
+    if options.senhas:
         print("Copie para o .env só as linhas que ainda não existem nele:\n")
         for kind in (AdminDatabase, *ROLES):
             print(f"{kind.credential_variable}={secrets.token_urlsafe(24)}")
         return
     try:
-        provision(require_database_settings(AdminDatabase), [require_database_settings(kind) for kind in ROLES])
-    except (DatabaseConfigurationError, ProvisionError) as exc:
+        admin = require_database_settings(AdminDatabase)
+        settings = [require_database_settings(kind) for kind in ROLES]
+        provision(Server(admin, options.project), settings)
+    except (DatabaseConfigurationError, OpsError) as exc:
         raise SystemExit(f"Banco de dados: {exc}") from None
     except psycopg.Error as exc:
         error = translate(exc)
