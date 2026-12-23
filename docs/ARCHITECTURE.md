@@ -4,7 +4,7 @@ Como o Bling AI funciona hoje e por que foi feito assim. O que ainda é plano es
 
 ## Visão geral
 
-Um processo Python (FastAPI) serve a página, a API e as integrações. Outro, o worker, executa tarefas em segundo plano. Os dois usam o mesmo código e o mesmo PostgreSQL. O banco ainda não guarda nada do Bling: a autorização continua em memória, e pedidos, totais e chat funcionam sem ele.
+Um processo Python (FastAPI) serve a página, a API e as integrações. Outro, o worker, executa tarefas em segundo plano. Os dois usam o mesmo código e o mesmo PostgreSQL. O banco guarda empresas, pessoas, senhas e convites. Nada do Bling fica nele: a autorização continua em memória, e pedidos, totais e chat funcionam sem ele.
 
 ```mermaid
 flowchart LR
@@ -16,6 +16,9 @@ flowchart LR
     C -->|mensagem e esquema das ferramentas| O[(OpenAI)]
     M -->|OAuth, só leitura| B[(MCP oficial do Bling)]
     R -->|/ready| D[(PostgreSQL)]
+    R --> K[Convites e senhas<br>app/access]
+    T[Terminal<br>app.access · ops.access] --> K
+    K --> D
     W[Worker<br>app/jobs] <-->|fila e resultados| D
 ```
 
@@ -25,7 +28,7 @@ flowchart LR
 | --- | --- |
 | `app/main.py` | Cria o FastAPI, instala as proteções e registra os routers |
 | `app/config.py` | Configurações lidas do `.env` |
-| `app/http_security.py` | Recusa Host externo e ações vindas de outro site |
+| `app/http_security.py` | Recusa Host externo, ações vindas de outro site e corpos acima de 16 KB; tira das respostas 422 o valor recusado |
 | `app/log_safety.py` | Logs das bibliotecas sem mensagens brutas; log de acesso sem query string |
 | `app/mcp_auth.py` | Tokens em memória e ligação entre o callback HTTP e o OAuth do SDK |
 | `app/bling_mcp.py` | Sessão MCP, lista de ferramentas permitidas e mensagens de falha fixas |
@@ -35,18 +38,20 @@ flowchart LR
 | `app/chat_model.py` | Esquema das ferramentas oferecidas ao modelo e chamada à OpenAI |
 | `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP |
 | `app/runtime.py` | Loop de eventos compatível com o banco no Windows |
-| `app/access/` | Perfis, permissões, empresa atual e trilha administrativa. Nenhuma rota usa ainda. [Detalhes](ACCESS.md) |
+| `app/access/` | Perfis, permissões, empresa atual, trilha administrativa, senhas e convites. Só as rotas do convite e os comandos usam. [Detalhes](ACCESS.md) |
 | `app/database/engine.py` | Conexões, transações, `/ready` e resposta HTTP para falhas do banco |
 | `app/database/errors.py` | Erros do banco sem os valores que os causaram |
-| `app/database/models.py` | Empresas, unidades, usuários, vínculos, trilha administrativa e resultados de tarefas |
+| `app/database/models.py` | Empresas, unidades, pessoas, senhas, vínculos, convites, trilha administrativa e resultados de tarefas |
 | `app/database/migrations/` | Mudanças de estrutura, aplicadas à parte da API |
 | `app/database/seed.py` | Dados fictícios de demonstração |
 | `app/jobs/` | Fila, worker e linha de comando |
 | `ops/server.py` | Prova de que o servidor é o deste projeto, exigida antes de qualquer operação administrativa |
 | `ops/provision.py` | Papéis do PostgreSQL e o acesso de cada um |
+| `ops/access.py` | Primeiro proprietário de uma empresa e primeira senha de cadastros antigos |
 | `ops/backup.py` | Backup, restauração, conferência e exclusão com prova de origem. A aplicação não importa nada de `ops/` |
 | `app/web.py` | Serve a página e define seus cabeçalhos de segurança |
 | `app/static/session.js` | Estado e chamadas da interface, sem acesso à página |
+| `app/static/invitation.html`, `invitation.js` | Página do convite, separada da principal |
 | `app/static/app.js` | Desenha o estado; textos do Bling entram como texto, nunca como HTML |
 
 ## Fluxo de uma pergunta
@@ -88,7 +93,11 @@ Um token expirado é renovado pelo SDK. Se o Bling recusar o acesso durante uma 
 | --- | --- |
 | Sem autorização, ou autorização em andamento | 409 |
 | Host ou origem de outro site | 400 ou 403 |
-| Parâmetro inválido | 422 |
+| Parâmetro inválido | 422, sem repetir o valor enviado |
+| Corpo acima de 16 KB | 413 |
+| Convite inexistente; vencido, cancelado, usado ou sem efeito | 404; 410 |
+| Identidade não confirmada no convite | 403, com a mesma mensagem para todos os motivos |
+| Tentativas demais, ou cálculos de senha demais | 429 ou 503, com `Retry-After` |
 | Pedido inexistente | 404 |
 | Bling com erro, fora do ar ou com resposta inesperada | 502 |
 | Tempo esgotado no Bling ou no modelo | 504 |
@@ -112,8 +121,11 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 | Regras de integridade no banco | Valem também para scripts e correções manuais | Mudá-las exige migração. [Modelo](DATABASE.md#modelo-de-dados) |
 | Um papel do PostgreSQL por processo | Um defeito na API não alcança a estrutura, a fila nem outros bancos | Cinco senhas e um passo de preparação. [Matriz](DATABASE.md#papéis-e-permissões) |
 | Empresa filtrada no banco e no código | Um filtro esquecido em uma consulta não mostra dados de outra empresa | Toda consulta precisa de contexto e custa a conferência do vínculo. [Limites](ACCESS.md#limites-desta-proteção) |
+| Um vínculo só nasce em uma função do banco, com o código do convite | Uma rota com defeito não consegue pôr alguém em uma empresa | Parte da regra fica em PL/pgSQL, mais difícil de depurar; os testes rodam no PostgreSQL real. [Funções](ACCESS.md#como-um-vínculo-nasce) |
+| Argon2id com `argon2-cffi` | Biblioteca consolidada, com a implementação de referência do algoritmo; formato que guarda os próprios parâmetros | Quatro pacotes a mais. A `hashlib.scrypt` do Python evitaria a dependência, mas a OWASP prefere Argon2id |
+| Convites emitidos no terminal, com senha a cada comando | Entrega o cadastro sem antecipar uma sessão improvisada | Menos prático; as telas são da 4.4 |
 | A API inicia sem o banco | O que já funcionava não ganha um novo ponto de falha | `/ready` precisa ser consultado para saber do banco |
-| Interface sem framework | Duas telas; nenhum build e nenhuma dependência em execução | Reavaliar na entrega 5 |
+| Interface sem framework | Poucas telas; nenhum build e nenhuma dependência em execução | Reavaliar na entrega 5 |
 | Host e origem conferidos | Sem login, outro site aberto no navegador poderia ler ou acionar a API local | Não substitui a autenticação da entrega 4 |
 
 ## Experimentos
@@ -126,7 +138,7 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 
 Nada desta seção existe hoje. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
 
-- **Entrega 4:** a base de perfis e isolamento já existe; faltam login, convites e as permissões aplicadas nas rotas. [Plano](ACCESS.md#como-as-funções-atuais-receberão-a-proteção).
+- **Entrega 4:** perfis, isolamento e convites já existem; faltam o login na página, as permissões aplicadas nas rotas e as telas de gestão. [Plano](ACCESS.md#como-as-funções-atuais-receberão-a-proteção).
 - **Entrega 6:** autorização por empresa, protegida e persistente, no lugar das variáveis globais.
 - **Entregas 10 e 11:** histórico, memória e um contrato comum para vários provedores de IA.
 - **Entrega 16:** empacotamento, ambientes separados e hospedagem. A Azure é o destino pretendido.

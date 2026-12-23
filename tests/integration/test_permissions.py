@@ -13,13 +13,15 @@ from app.config import AdminDatabase, ApiDatabase, BackupDatabase, MigrationData
 from ops.provision import ROLES, provision
 
 PRIVILEGES = "SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"
-ORGANIZATION = "companies", "users", "units", "company_memberships", "unit_memberships"
 # A mesma matriz de docs/DATABASE.md. O que não está aqui precisa ser recusado.
 GRANTED = {
     "bling_ai_api": {
         "public.companies": {"SELECT"},
         "public.users": {"SELECT"},
-        **{f"public.{table}": {"SELECT", "INSERT"} for table in ORGANIZATION[2:]},
+        "public.units": {"SELECT", "INSERT"},
+        "public.unit_memberships": {"SELECT", "INSERT"},
+        "public.company_memberships": {"SELECT"},  # um vínculo só nasce pelo aceite de um convite
+        "public.invitation_units": {"SELECT", "INSERT"},
         "public.audit_events": {"SELECT"},
         "fila.procrastinate_jobs": {"INSERT"},
         "fila.procrastinate_events": {"INSERT"},
@@ -53,6 +55,30 @@ COLUMNS = {
         "outcome",
         "correlation_id",
     },
+    # Sem token_hash, failed_attempts e accepted_by na leitura, nem status na criação.
+    ("bling_ai_api", "public.invitations", "SELECT"): {
+        "id",
+        "company_id",
+        "email",
+        "role",
+        "invited_by",
+        "replaces_id",
+        "status",
+        "created_at",
+        "expires_at",
+        "closed_at",
+    },
+    ("bling_ai_api", "public.invitations", "INSERT"): {
+        "id",
+        "company_id",
+        "email",
+        "role",
+        "invited_by",
+        "replaces_id",
+        "token_hash",
+        "expires_at",
+    },
+    ("bling_ai_api", "public.invitations", "UPDATE"): {"status", "closed_at"},
     ("bling_ai_api", "fila.procrastinate_jobs", "SELECT"): {"id"},
 }
 
@@ -76,7 +102,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 12)
+        self.assertEqual(len(tables), 16)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -115,10 +141,22 @@ class PermissionTests(DatabaseTestCase):
             [
                 ("actor_company", True, safe_path, api),
                 ("actor_role", True, safe_path, api),
+                ("already_participates", True, safe_path, api),
+                ("begin_acceptance", True, safe_path, api),
+                ("begin_sign_in", True, safe_path, api),
+                ("clear_attempts", False, safe_path, []),
+                ("finish_acceptance", True, safe_path, api),
+                ("finish_sign_in", True, safe_path, api),
                 ("guard_extra_permissions", False, safe_path, []),
+                ("invitation_state", False, safe_path, []),
                 ("keep_an_owner", True, safe_path, []),
+                ("pending_states", True, safe_path, api),
                 ("person_choosing", True, safe_path, api),
+                ("record_event", False, safe_path, []),
+                ("record_withdrawn", False, safe_path, []),
                 ("refuse_change", False, safe_path, []),
+                ("reserve_attempt", False, safe_path, []),
+                ("view_invitation", True, safe_path, api),
             ],
         )
 
@@ -173,6 +211,17 @@ class PermissionTests(DatabaseTestCase):
             "INSERT INTO companies (name) VALUES ('x')",
             "INSERT INTO users (name, email) VALUES ('x', 'x@demo.example')",
             "UPDATE users SET email = 'x@demo.example'",
+            "INSERT INTO company_memberships (company_id, user_id, role) "
+            "VALUES (gen_random_uuid(), gen_random_uuid(), 'seller')",
+            "SELECT * FROM user_credentials",
+            "SELECT password_hash FROM user_credentials",
+            "UPDATE user_credentials SET password_hash = 'x'",
+            "SELECT * FROM password_attempts",
+            "DELETE FROM password_attempts",
+            "SELECT token_hash FROM invitations",
+            "UPDATE invitations SET expires_at = now()",
+            "UPDATE invitations SET accepted_by = gen_random_uuid()",
+            "SELECT clear_attempts('invitation', 'x@demo.example')",
             "UPDATE company_memberships SET company_id = gen_random_uuid()",
             "UPDATE audit_events SET outcome = 'succeeded'",
             "DELETE FROM audit_events",

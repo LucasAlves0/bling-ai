@@ -1,0 +1,99 @@
+"""Convites sobre as duas empresas fictícias de access_support, com senhas de teste."""
+
+import asyncio
+import uuid
+from datetime import timedelta
+from unittest.mock import patch
+
+from access_support import ANA, AURORA, BRUNO, DAVI, FABIO, HUGO, A, AccessTestCase, identity, unit
+from argon2 import PasswordHasher
+
+from app.access import invitations, passwords
+from app.access.invitations import Issued, State
+from app.access.permissions import Role
+
+# O custo real tornaria a suíte lenta; ele é conferido em tests/test_passwords.py.
+CHEAP = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
+PASSWORD = "frase fictícia de teste"
+NEW_PASSWORD = "outra frase fictícia nova"
+WRONG = "frase errada de propósito"
+DAY = timedelta(days=1)
+NORTE, CENTRO, DEPOSITO = (unit(AURORA, name) for name in ("Norte", "Centro", "Depósito"))
+
+
+class InvitationTestCase(AccessTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        cheap = patch.object(passwords, "_HASHER", CHEAP)
+        cheap.start()
+        self.addCleanup(cheap.stop)
+        passwords._decoy.cache_clear()
+        self.addCleanup(passwords._decoy.cache_clear)
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        for person in (ANA, HUGO, BRUNO, FABIO, DAVI):
+            self.give_password(person)
+
+    def give_password(self, person: uuid.UUID, password: str = PASSWORD) -> None:
+        self.query(
+            "INSERT INTO user_credentials (user_id, password_hash) VALUES (%s, %s)",
+            person,
+            passwords.compute_hash(password),
+        )
+
+    async def issue(
+        self, email: str, role: Role = Role.SELLER, units=("Norte",), actor=ANA, company=A, lifetime=DAY
+    ) -> Issued:
+        return await invitations.issue(self.database, identity(actor, company), email, role, units, lifetime)
+
+    async def accept(self, issued: Issued, password: str = NEW_PASSWORD, name: str | None = "Iara Exemplo") -> State:
+        return await invitations.accept(self.database, issued.token, password, name)
+
+    def meet_before_finishing(self, people: int = 2):
+        """Todos chegam juntos à última etapa. Sem isso, o segundo poderia só encontrar tudo pronto."""
+        barrier, real = asyncio.Barrier(people), passwords.hash_password
+
+        async def wait_for_the_others(password: str) -> str:
+            hashed = await real(password)
+            await barrier.wait()
+            return hashed
+
+        return patch.object(passwords, "hash_password", wait_for_the_others)
+
+    def person(self, email: str) -> uuid.UUID | None:
+        found = self.query("SELECT id FROM users WHERE email = %s", email)
+        return found[0][0] if found else None
+
+    def link(self, person: uuid.UUID | None, company: uuid.UUID = A) -> tuple | None:
+        """(perfil, ativo, custos, curadoria, unidades ativas)"""
+        found = self.query(
+            "SELECT m.role, m.deactivated_at IS NULL, m.can_view_costs, m.can_curate, ARRAY("
+            "  SELECT u.name::text FROM unit_memberships um JOIN units u ON u.id = um.unit_id"
+            "  WHERE um.user_id = m.user_id AND um.company_id = m.company_id AND um.deactivated_at IS NULL"
+            "  ORDER BY u.name) FROM company_memberships m WHERE m.user_id = %s AND m.company_id = %s",
+            person,
+            company,
+        )
+        return found[0] if found else None
+
+    def status(self, issued: Issued) -> str:
+        return self.value("SELECT status FROM invitations WHERE id = %s", issued.id)
+
+    def events(self, resource: uuid.UUID | None = None) -> list[tuple]:
+        return self.query(
+            "SELECT action, outcome, actor_id FROM audit_events WHERE %s::uuid IS NULL OR resource_id = %s ORDER BY id",
+            resource,
+            resource,
+        )
+
+    def expire(self, issued: Issued) -> None:
+        self.query(
+            "UPDATE invitations SET created_at = now() - interval '2 days', expires_at = now() - interval '1 second' "
+            "WHERE id = %s",
+            issued.id,
+        )
+
+    def forget_the_wait(self) -> None:
+        """Como se o tempo de espera tivesse passado, sem esquecer quantas foram as tentativas."""
+        self.query("UPDATE password_attempts SET blocked_until = NULL")

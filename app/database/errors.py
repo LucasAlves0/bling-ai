@@ -50,6 +50,8 @@ class DatabaseUnavailable(DatabaseError):
 class DatabaseFailure(DatabaseError):
     """O banco respondeu e recusou."""
 
+    internal = False  # True quando quem fez o pedido não tem o que corrigir
+
     def __init__(self, sqlstate: str | None = None, constraint: str | None = None, kind: str = "-") -> None:
         code = sqlstate or ""
         self.sqlstate, self.constraint = sqlstate, constraint

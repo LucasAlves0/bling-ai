@@ -21,7 +21,16 @@ A, B = demo_id("empresa", AURORA), demo_id("empresa", REPARO)
 ANA, BRUNO, CARLA, DAVI, ELISA, FABIO, GABI, HUGO = (
     demo_id("pessoa", f"{name} Exemplo") for name in ("Ana", "Bruno", "Carla", "Davi", "Elisa", "Fábio", "Gabi", "Hugo")
 )
-PROTECTED = "companies", "users", "units", "company_memberships", "unit_memberships", "audit_events"
+PROTECTED = (
+    "companies",
+    "users",
+    "units",
+    "company_memberships",
+    "unit_memberships",
+    "audit_events",
+    "invitations",
+    "invitation_units",
+)
 
 
 def unit(company: str, name: str) -> uuid.UUID:

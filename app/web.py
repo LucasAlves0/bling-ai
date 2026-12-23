@@ -25,6 +25,18 @@ class _FreshStaticFiles(StaticFiles):
         return response
 
 
+def _page(name: str, cache: str) -> FileResponse:
+    return FileResponse(
+        STATIC_DIR / name,
+        headers={
+            "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+            "Cache-Control": cache,
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+        },
+    )
+
+
 def install_web_interface(app: FastAPI) -> None:
     # O registro do Windows pode associar .js a text/plain, e o navegador recusaria os módulos.
     mimetypes.add_type("text/javascript", ".js")
@@ -32,12 +44,9 @@ def install_web_interface(app: FastAPI) -> None:
 
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
-        return FileResponse(
-            STATIC_DIR / "index.html",
-            headers={
-                "Content-Security-Policy": CONTENT_SECURITY_POLICY,
-                "Cache-Control": "no-cache",
-                "X-Content-Type-Options": "nosniff",
-                "Referrer-Policy": "no-referrer",
-            },
-        )
+        return _page("index.html", "no-cache")
+
+    @app.get("/convite", include_in_schema=False)
+    async def invitation() -> FileResponse:
+        # Sem cópia guardada: a página recebe senha e um código de uso único.
+        return _page("invitation.html", "no-store")

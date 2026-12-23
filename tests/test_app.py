@@ -1,6 +1,7 @@
 """Contrato público da API, proteções HTTP e isolamento da própria suíte."""
 
 import asyncio
+import json
 import logging
 import unittest
 import webbrowser
@@ -10,6 +11,7 @@ import httpx2
 from isolation import ExternalAccessBlocked, block_external_access
 
 from app import bling_mcp
+from app.http_security import MAX_BODY_BYTES
 from app.log_safety import install_access_log_redaction
 from app.main import app
 
@@ -28,6 +30,8 @@ PUBLIC_API = {
     ("GET", "/pedidos/vendas/total"),
     ("GET", "/pedidos/vendas/{id_pedido}"),
     ("POST", "/chat"),
+    ("POST", "/convites/consulta"),
+    ("POST", "/convites/aceite"),
 }
 
 
@@ -69,7 +73,7 @@ class HttpSecurityTests(AppTestCase):
 
     async def test_actions_from_other_sites_are_rejected_before_running(self):
         for origin in ("https://externo.example", "http://127.0.0.1:9999", "null", ""):
-            for path in ("/auth/bling/connect", "/chat"):
+            for path in ("/auth/bling/connect", "/chat", "/convites/consulta", "/convites/aceite"):
                 with self.subTest(origin=origin, path=path):
                     response = await self.http.post(path, headers={"origin": origin}, json={"mensagem": "oi"})
                     self.assertEqual(response.status_code, 403)
@@ -82,6 +86,54 @@ class HttpSecurityTests(AppTestCase):
                 self.assertEqual(
                     (await self.http.post("/chat", headers=headers, json={"mensagem": " "})).status_code, 422
                 )
+
+    async def test_refused_fields_are_not_repeated_in_the_answer(self):
+        """A resposta padrão do FastAPI devolve o valor recusado, que pode ser uma senha."""
+        secret = "senha-ficticia-secreta"
+        wrong = {"tipo": "conta_existente", "codigo": [secret], "senha": {"x": secret}}
+        for path, body in (("/convites/aceite", wrong), ("/chat", {"mensagem": [secret]}), ("/chat", secret)):
+            with self.subTest(path=path, body=type(body).__name__):
+                response = await self.http.post(path, json=body)
+                self.assertEqual(response.status_code, 422)
+                self.assertNotIn(secret, response.text)
+                self.assertEqual(set(response.json()["detail"][0]), {"type", "loc", "msg"})
+
+    async def test_large_requests_are_refused(self):
+        limit = MAX_BODY_BYTES
+        big = b'{"mensagem": "' + b"x" * limit + b'"}'
+
+        async def in_pieces():
+            for start in range(0, len(big), 1000):
+                yield big[start : start + 1000]  # sem dizer o tamanho antes
+
+        for content in (big, in_pieces()):
+            response = await self.http.post("/chat", content=content, headers={"content-type": "application/json"})
+            self.assertEqual((response.status_code, response.json()), (413, {"detail": "Pedido grande demais."}))
+        # A maior pergunta aceita pelo chat continua cabendo, mesmo escrita com escapes.
+        longest = json.dumps({"mensagem": "🔧" * 1000}).encode()
+        self.assertLess(len(longest), limit)
+
+    async def test_body_is_delivered_whole_and_only_as_json(self):
+        async def in_pieces():
+            for piece in (b'{"mensa', b'gem": ', b'" "}'):
+                yield piece
+
+        json_type = {"content-type": "application/json"}
+        response = await self.http.post("/chat", content=in_pieces(), headers=json_type)
+        self.assertEqual(response.json()["detail"][0]["type"], "string_too_short")  # leu o corpo inteiro
+        # Um formulário de outro site só consegue enviar estes tipos, sem pedir permissão ao navegador.
+        for kind in ("text/plain", "application/x-www-form-urlencoded"):
+            response = await self.http.post(
+                "/convites/consulta", content=b'{"codigo":"x"}', headers={"content-type": kind}
+            )
+            self.assertEqual(response.status_code, 422, kind)
+
+    async def test_invitations_need_the_database(self):
+        for path, body in (
+            ("/convites/consulta", {"codigo": "x"}),
+            ("/convites/aceite", {"codigo": "x", "tipo": "conta_existente", "senha": "x"}),
+        ):
+            self.assertEqual((await self.http.post(path, json=body)).status_code, 503)
 
     async def test_callback_still_accepts_the_redirect_from_bling(self):
         response = await self.http.get("/auth/bling/callback", headers={"origin": "https://externo.example"})
