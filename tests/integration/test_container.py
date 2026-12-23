@@ -96,7 +96,9 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
                     with self.assertRaises(DatabaseUnavailable):
                         async with database.transaction() as session:
                             await seed(session)
-                    await eventually(lambda: "indisponível" in "".join(logs.output), 40)
+                    # A frase inteira: "Conexão com a fila perdida: indisponível" vem antes, e religar o banco
+                    # nesse intervalo faria o worker nem perceber a falta dele.
+                    await eventually(lambda: "Banco de dados indisponível." in "".join(logs.output), 40)
                     self.assertFalse(working.done())
 
                     # Remove o contêiner e o cria de novo; só o volume continua.
