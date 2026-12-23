@@ -21,7 +21,7 @@ from access_support import (
     identity,
     unit,
 )
-from sqlalchemy import select, text, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import InvalidRequestError
 from support import eventually
 
@@ -173,6 +173,37 @@ class WriteTests(AccessTestCase):
                 changed = await session.execute(update(CompanyMembership).values(role="owner"))
                 self.assertEqual(changed.rowcount, 0)
             await self.refused(actor, A, UnitMembership(unit_id=unit(AURORA, "Norte"), user_id=FABIO, company_id=A))
+
+    async def test_administrator_reads_units_and_assigns_people_to_them(self):
+        """Quem atua onde é gestão de pessoas; a unidade em si é só do proprietário."""
+        async with company_transaction(self.database, identity(HUGO)) as operation:
+            self.assertEqual(len((await operation.session.scalars(select(Unit.id))).all()), 3)
+            self.assertTrue(operation.access.allows(Permission.VIEW_STOCK, unit(AURORA, "Norte")))
+            missing = select(UnitMembership.unit_id).where(UnitMembership.user_id == FABIO)
+            north = unit(AURORA, "Norte")
+            self.assertNotIn(north, (await operation.session.scalars(missing)).all())
+            operation.session.add(UnitMembership(unit_id=north, user_id=FABIO, company_id=A))  # vendedor
+            await operation.session.flush()
+            for person in (FABIO, BRUNO):  # vendedor e gerente
+                leave = update(UnitMembership).where(UnitMembership.user_id == person, UnitMembership.unit_id == north)
+                self.assertEqual((await operation.session.execute(leave.values(deactivated_at=func.now()))).rowcount, 1)
+
+    async def test_administrator_does_not_change_units_or_peers(self):
+        self.join(peer := self.new_person("Iara"), A, "admin")
+        north = unit(AURORA, "Norte")
+        await self.refused(
+            HUGO,
+            A,
+            Unit(company_id=A, name="Loja do administrador"),
+            *(UnitMembership(unit_id=north, user_id=person, company_id=A) for person in (ANA, HUGO, peer)),
+            UnitMembership(unit_id=unit(REPARO, "Sul"), user_id=FABIO, company_id=B),
+        )
+        async with self.raw(HUGO, A) as session:
+            for change in ({"name": "Outro nome"}, {"deactivated_at": func.now()}):
+                self.assertEqual((await session.execute(update(Unit).values(**change))).rowcount, 0)
+            for change in ({"role": "owner"}, {"can_view_costs": True}, {"can_curate": True}):
+                own = update(CompanyMembership).where(CompanyMembership.user_id == HUGO)
+                self.assertEqual((await session.execute(own.values(**change))).rowcount, 0)
 
 
 class RevocationTests(AccessTestCase):

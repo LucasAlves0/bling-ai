@@ -16,7 +16,10 @@ EVERYONE = {P.USE_CHAT, P.RECEIVE_RECOMMENDATIONS}
 # perfil → (na empresa toda, só nas próprias unidades)
 MATRIX = {
     Role.OWNER: (set(Permission), set()),
-    Role.ADMIN: (EVERYONE | {P.MANAGE_PEOPLE, P.MANAGE_BLING, P.VIEW_AUDIT, P.VIEW_ORDERS, P.VIEW_REVENUE}, set()),
+    Role.ADMIN: (
+        EVERYONE | {P.MANAGE_PEOPLE, P.MANAGE_BLING, P.VIEW_AUDIT, P.VIEW_ORDERS, P.VIEW_STOCK, P.VIEW_REVENUE},
+        set(),
+    ),
     Role.MANAGER: (EVERYONE, {P.VIEW_ORDERS, P.VIEW_STOCK, P.VIEW_REVENUE}),
     Role.SELLER: (EVERYONE, {P.VIEW_ORDERS, P.VIEW_STOCK}),
 }
@@ -69,6 +72,11 @@ class MatrixTests(unittest.TestCase):
         self.assertFalse(access(Role.ADMIN).may_grant(P.CURATE))
         self.assertTrue(access(Role.ADMIN, P.CURATE).may_grant(P.CURATE))
         self.assertFalse(access(Role.SELLER, P.CURATE).may_grant(P.CURATE))
+
+    def test_administrator_sees_every_stock_but_does_not_manage_units(self):
+        admin = access(Role.ADMIN)
+        self.assertEqual([admin.allows(P.VIEW_STOCK, unit) for unit in (MINE, OTHER, None)], [True] * 3)
+        self.assertFalse(admin.allows(P.MANAGE_UNITS, MINE))
 
     def test_every_role_is_described(self):
         self.assertEqual((set(GRANTED), set(OPTIONAL)), (set(Role), set(Role)))

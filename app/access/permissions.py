@@ -46,6 +46,7 @@ GRANTED: Mapping[Role, Mapping[Permission, Reach]] = {
             Permission.MANAGE_BLING,
             Permission.VIEW_AUDIT,
             Permission.VIEW_ORDERS,
+            Permission.VIEW_STOCK,
             Permission.VIEW_REVENUE,
         ),
         Reach.COMPANY,
