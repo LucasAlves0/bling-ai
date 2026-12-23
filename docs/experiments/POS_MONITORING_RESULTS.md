@@ -19,7 +19,8 @@ Na simulação, o nosso lado entrega ao destino certo e sem repetição, mas fic
 
 - **Testes automáticos:** receptor, consulta, regra, pareamento, páginas e o programa inteiro em outro processo.
 - **Cenários:** os 20 do simulador tiveram o resultado esperado, inclusive repetição, eventos fora de ordem, assinatura falsa, venda cancelada e troca de vendedor.
-- **Navegador real, embutido no aplicativo Claude:** ensaio completo do [roteiro manual](POS_MANUAL_TEST.md), com A nesse navegador e B em um cliente HTTP. Cada teste teve o número de avisos esperado, com a página aberta e fechada, inclusive ao desligar, religar e pausar. Esse navegador bloqueia notificações, então os avisos apareceram só na página. **A notificação do Windows ainda não foi vista.**
+- **Navegador real, embutido no aplicativo Claude:** ensaio completo do [roteiro manual](POS_MANUAL_TEST.md), com A nesse navegador e B em um cliente HTTP. Cada teste teve o número de avisos esperado, com a página aberta e fechada, inclusive ao desligar, religar e pausar. Esse navegador bloqueia notificações, então os avisos apareceram só na página.
+- **Chrome e Windows do usuário, em 23/12/2026:** a notificação **apareceu na tela, com som**, inclusive por cima do Bloco de Notas maximizado. Detalhes em [Teste manual](#teste-manual-de-23122026).
 
 Defeitos encontrados pelos testes e corrigidos:
 
@@ -52,6 +53,25 @@ Medido antes das correções de validade, em uma venda com 7 eventos no navegado
 | Do envio ao recibo do navegador | 4 ms (1 amostra) |
 
 O tempo que o Bling leva para enviar o evento (T0 a T2) **não foi medido** e deve ser a maior parte do total.
+
+## Teste manual de 23/12/2026
+
+Windows 11 (10.0.26300) e Chrome 159, em modo simulado. O assistente executou os cenários e **o usuário contou as notificações na tela**, sem saber antes o número esperado. O Vendedor A era a página no Chrome; o B, um cliente HTTP.
+
+| # | Teste | Esperado para A | Resultado |
+| --- | --- | ---: | --- |
+| — | Aviso daqui a 10 segundos | 1 | 1 vista, com som |
+| 5, 7b, 9, 10b, 10c, 10e | Duas vendas, remoção com a página aberta, troca de vendedor, religar (2) e evento novo, em sequência | 3 | 3 vistas; o registro as atribui aos testes 5, 7b e 10e |
+| 6 | Página fechada e reaberta | 1 | 1 vista |
+| 7a, 8, 10d, 10a | Remoção, inclusão do sugerido, pausa e controle, em sequência | 1 | 1 vista; o registro a atribui ao controle 10a |
+| 11 | Bloco de Notas maximizado na frente | 1 | 1 vista, por cima da janela |
+| 4 | Venda completa | 1 | O Chrome informou "exibido", mas **ninguém confirmou na tela** |
+| 12 | Tela cheia | — | **Não executado** |
+
+- B recebeu os 2 avisos esperados, um no teste 5 e um no 9.
+- **A captura de tela do assistente interfere no teste:** com ela ligada, o Windows informava "ocupado" em vez de "aceita notificações". No teste 4 foi assim, e a captura não mostrou o aviso. Por isso a contagem passou a ser do usuário.
+- "Exibido pelo Chrome" não basta como prova, como o teste 4 mostra.
+- Um segundo perfil do Chrome e os botões do painel não foram exercitados: os cenários foram disparados pela API do painel.
 
 ## Carga simulada
 

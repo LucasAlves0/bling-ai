@@ -4,7 +4,7 @@ Tempo: cerca de 40 minutos. Tudo é **simulado**: não usa credenciais, túnel n
 
 O teste responde ao que os testes automáticos não conseguem ver: **a notificação aparece mesmo na tela do Windows?** Ele também confirma, com os seus olhos, que um aviso obsoleto não aparece.
 
-Os resultados do painel e o número de avisos foram ensaiados em 22/12/2026 em um navegador que bloqueia notificações. **As notificações na tela ainda não foram vistas por ninguém.**
+Os resultados do painel e o número de avisos foram ensaiados em 22/12/2026 em um navegador que bloqueia notificações. Em 23/12/2026 as notificações foram vistas no Chrome e no Windows do usuário: [resultados](POS_MONITORING_RESULTS.md#teste-manual-de-23122026). **Falta o teste 12, de tela cheia.**
 
 Voltar para [o experimento](POS_MONITORING.md).
 
