@@ -5,6 +5,7 @@ import uuid
 
 from isolation import block_external_access
 
+from app.access.actions import Action, Resource, require_known
 from app.access.permissions import GRANTED, OPTIONAL, Access, AccessDenied, Permission, Role
 
 block_external_access()
@@ -71,6 +72,19 @@ class MatrixTests(unittest.TestCase):
 
     def test_every_role_is_described(self):
         self.assertEqual((set(GRANTED), set(OPTIONAL)), (set(Role), set(Role)))
+
+
+class CatalogTests(unittest.TestCase):
+    def test_every_action_belongs_to_a_known_resource(self):
+        self.assertEqual({action.resource for action in Action}, set(Resource))
+        for action in Action:
+            self.assertRegex(action, r"^[a-z_]+\.[a-z_]+$")
+            require_known(action)
+
+    def test_text_is_not_an_action(self):
+        for value in ("ana.silva", "unit.exploded", "unit.renamed", "", None):
+            with self.subTest(value=value), self.assertRaisesRegex(TypeError, "^A ação precisa ser um membro"):
+                require_known(value)
 
 
 if __name__ == "__main__":

@@ -158,7 +158,7 @@ class IsolationTests(BackupTestCase):
         await super().asyncSetUp()
         self.query(
             "INSERT INTO audit_events (company_id, actor_id, action, resource_type, outcome, correlation_id) "
-            "SELECT company_id, user_id, 'company.created', 'company', 'succeeded', gen_random_uuid() "
+            "SELECT company_id, user_id, 'unit.created', 'unit', 'succeeded', gen_random_uuid() "
             "FROM company_memberships WHERE role = 'owner'"
         )
 

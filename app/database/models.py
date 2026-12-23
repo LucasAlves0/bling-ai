@@ -25,6 +25,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from app.access.actions import Action
 from app.access.permissions import Role
 
 
@@ -157,8 +158,8 @@ class AuditEvent(Base):
             ondelete="RESTRICT",
         ),
         CheckConstraint("outcome::text IN ('succeeded', 'denied', 'failed')", name="outcome_known"),
-        CheckConstraint("action ~ '^[a-z_]+([.][a-z_]+)+$'", name="action_format"),
-        CheckConstraint("resource_type ~ '^[a-z_]+$'", name="resource_type_format"),
+        CheckConstraint(f"action::text IN ({', '.join(repr(action.value) for action in Action)})", name="action_known"),
+        CheckConstraint("resource_type::text = split_part(action::text, '.', 1)", name="resource_type_matches"),
         Index(None, "company_id", "occurred_at"),
     )
 

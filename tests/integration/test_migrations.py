@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0005"
+HEAD = "0006"
 # Em SQL, porque os modelos já são os da versão atual.
 PREVIOUS_RECORDS = """
 WITH c AS (INSERT INTO companies (name) VALUES ('Empresa da versão anterior') RETURNING id),
@@ -82,6 +82,26 @@ class MigrationTests(DatabaseTestCase):
         command.downgrade(self.config, "0003")
         self.assertEqual(differences(before, self.snapshot()), [])
 
+    async def test_catalog_keeps_known_actions_and_refuses_the_others(self):
+        command.upgrade(self.config, "0005")
+        self.query(PREVIOUS_RECORDS.replace("user_id, d", "user_id, role, d").replace("u.id, u", "u.id, 'seller', u"))
+        event = (
+            "INSERT INTO audit_events (company_id, action, resource_type, outcome, correlation_id) "
+            "SELECT id, %s, %s, 'succeeded', gen_random_uuid() FROM companies"
+        )
+        actions = "SELECT action FROM audit_events ORDER BY id"
+        self.query(event, "unit.renamed", "unit")
+        before = self.snapshot()
+        command.upgrade(self.config, HEAD)
+        self.assertEqual(self.query(actions), [("unit.renamed",)])
+        command.downgrade(self.config, "0005")
+        self.assertEqual(differences(before, self.snapshot()), [])
+
+        self.query(event, "ana.silva", "ana")
+        with self.assertRaisesRegex(CommandError, "ck_audit_events_action_known"):
+            command.upgrade(self.config, HEAD)
+        self.assertEqual((self.version(), len(self.query(actions))), ("0005", 2))
+
     async def test_future_update_and_reversal_keep_existing_records(self):
         command.upgrade(self.config, HEAD)
         await self.fill()
@@ -125,7 +145,7 @@ class MigrationTests(DatabaseTestCase):
         demote = "UPDATE company_memberships SET role = 'seller'"
         event = (
             "INSERT INTO audit_events (company_id, action, resource_type, outcome, correlation_id) "
-            "SELECT id, 'company.created', 'company', 'succeeded', gen_random_uuid() FROM companies"
+            "SELECT id, 'unit.created', 'unit', 'succeeded', gen_random_uuid() FROM companies"
         )
         for statement, undo in ((promote, demote), (event, "SELECT 1")):
             self.query(statement)
