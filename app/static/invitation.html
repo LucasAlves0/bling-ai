@@ -12,13 +12,19 @@
   <header><h1>Bling AI</h1></header>
   <main>
     <p id="status" role="status">Abrindo o convite…</p>
+    <section id="unavailable" class="card" hidden>
+      <h2 id="unavailable-title" tabindex="-1">Não foi possível abrir o convite agora</h2>
+      <p id="unavailable-text"></p>
+      <p>Seu convite não foi perdido. Se recarregar ou fechar esta página, abra de novo o link original.</p>
+      <button id="retry" type="button" data-label="Tentar novamente">Tentar novamente</button>
+    </section>
     <section id="closed" class="card" hidden>
-      <h2 id="closed-title" tabindex="-1">Não foi possível abrir o convite</h2>
+      <h2 id="closed-title" tabindex="-1">Convite indisponível</h2>
       <p id="closed-text"></p>
     </section>
 
-    <form id="invitation" hidden>
-      <h2>Convite para <span id="company"></span></h2>
+    <form id="invitation" aria-labelledby="invitation-title" hidden>
+      <h2 id="invitation-title" tabindex="-1">Convite para <span id="company"></span></h2>
       <dl>
         <div><dt>Perfil</dt><dd id="role"></dd></div>
         <div id="units-row"><dt>Unidades</dt><dd id="units"></dd></div>
@@ -40,8 +46,8 @@
       </div>
 
       <label id="password-label" for="password">Crie uma senha</label>
-      <input id="password" type="password" autocomplete="new-password" required aria-describedby="password-help">
-      <p id="password-help">Use 15 caracteres ou mais. Uma frase com espaços funciona bem.</p>
+      <input id="password" type="password" autocomplete="new-password" required aria-describedby="password-help" data-min="15" data-max="128">
+      <p id="password-help">Use de 15 a 128 caracteres. Você pode utilizar uma frase com espaços.</p>
 
       <div id="repeat-row" class="field">
         <label for="repeat">Repita a senha</label>
@@ -49,8 +55,8 @@
       </div>
       <label class="choice"><input id="show" type="checkbox"> Mostrar a senha</label>
 
-      <p id="error" class="warning" role="alert"></p>
-      <button id="accept" type="submit">Aceitar convite</button>
+      <p id="error" class="warning" role="alert" tabindex="-1"></p>
+      <button id="accept" type="submit" data-label="Aceitar convite">Aceitar convite</button>
     </form>
 
     <section id="done" class="card" hidden>
