@@ -78,7 +78,7 @@ stateDiagram-v2
 | `ACCESS_IDLE_MINUTES` | 30 min | 5 a 60 |
 | `ACCESS_SELLER_IDLE_MINUTES` | 60 min | 5 a 60 |
 
-- **Prazo total:** conta do login. Usar, trocar de empresa ou trocar de código não o recomeça. O banco recusa mais de 12 h, mesmo com a configuração errada.
+- **Prazo total:** conta de quando a conferência da senha começou. Usar, trocar de empresa ou trocar de código não o recomeça. O banco recusa mais de 12 h, mesmo com a configuração errada.
 - **Inatividade:** vale o perfil atual na empresa escolhida. Sem empresa, 30 min. O banco nunca aceita mais de 60.
 - **O que conta como atividade:** só uma ação da pessoa. O que a página consulta sozinha está marcado na [tabela de rotas](#classificação-das-rotas).
 - **A atividade é gravada no máximo uma vez por minuto**, inclusive com requisições simultâneas: só grava quem ainda encontra o horário que leu. As outras podem esperar a primeira terminar, mas não gravam. A sessão pode, então, vencer até um minuto antes. Trocar de empresa sempre grava.
@@ -100,8 +100,7 @@ stateDiagram-v2
 - **Um gatilho encerra na mesma transação da mudança.** Ou as duas coisas ficam gravadas, ou nenhuma. Vale também para mudanças feitas à mão no banco.
 - **Conferir o vínculo a cada leitura também é feito, mas não basta.** Sem encerrar, desligar e recontratar alguém no mesmo dia ressuscitaria a sessão antiga.
 - **As sessões sem empresa também caem**, porque são de antes da mudança e poderiam escolher aquela empresa depois.
-- **Outra empresa não é afetada.** Uma sessão aberta em B continua em B.
-- **Pendente:** hoje, essa sessão de B também pode trocar para A depois de uma recontratação ou promoção em A. A regra definida pelo proprietário do projeto é mais restritiva. A [proposta](#proposta-em-avaliação-vínculo-mais-novo-que-a-sessão) aguarda autorização.
+- **Outra empresa não é afetada.** Uma sessão aberta em B continua em B, mas precisa de um [novo login](#entrar-em-uma-empresa-depois-de-uma-mudança) para ir a A.
 - **Trocar ou recuperar a senha** (4.2.4 e 4.2.5) usará a mesma função interna, `end_sessions`, que já encerra todas as sessões de alguém.
 
 ## Sair
@@ -116,7 +115,7 @@ stateDiagram-v2
 
 - **Sair nunca renova nem reabre uma sessão.** Repetir o pedido não cria outro registro.
 - **Sair de todas** conta só as que ainda valiam. As vencidas ficam com o próprio motivo. Exige uma sessão válida: sem ela, há uma recusa explícita, porque "0 encerradas" pareceria um sucesso.
-- **Uma mudança no acesso** também não registra como revogada uma sessão que já tinha vencido. O gatilho não conhece a configuração da aplicação e usa o teto de 60 minutos. Se o limite for 30, uma sessão parada há 45 ainda aparece como revogada.
+- **Uma mudança no acesso** também não registra como revogada uma sessão que já tinha vencido. O gatilho não conhece a configuração da aplicação, então cada sessão guarda, em `idle_minutes`, o limite que valia quando ela entrou na empresa. Esse valor só decide o motivo gravado; quem decide se a sessão vale é a configuração atual.
 
 ### Sair em uma aba enquanto outra troca de empresa
 
@@ -136,14 +135,14 @@ sequenceDiagram
     P-->>A: ended
 ```
 
-**A sessão guarda o hash dos últimos códigos trocados.** Por dois minutos, eles servem **só para sair**, de uma ou de todas. Não são aceitos para ler dados, escolher empresa ou prolongar a sessão.
+**A sessão guarda o hash dos últimos códigos trocados, cada um com a hora da própria troca.** Durante dois minutos, um deles serve **só para encerrar aquela sessão**. Não lê dados, não escolhe empresa, não prolonga nada e não começa uma saída geral.
 
 | Escolha | Motivo |
 | --- | --- |
 | Dois minutos | Cobre com folga uma requisição em andamento. Depois disso, um código antigo que alguém tenha copiado não faz nada |
-| Até cinco códigos | Trocas seguidas podem acontecer antes de a saída chegar. Se a última troca tiver mais de dois minutos, a lista recomeça |
-| Vale também para sair de todas | Segundos antes, o mesmo código podia fazer isso. Ignorar o pedido deixaria abertas as sessões que a pessoa quis encerrar |
-| No banco, na própria sessão | Funciona com vários processos, e some junto com a sessão. Não exigiu uma tabela nova |
+| Prazo por código | Com uma só data, cada troca nova prolongava os anteriores: um código trocado havia 4 minutos e meio ainda encerrava a sessão |
+| Até cinco códigos | Trocas seguidas podem acontecer antes de a saída chegar. Os vencidos saem da lista na troca seguinte |
+| Duas listas na própria sessão, `retired_token_hashes` e `retired_at` | Some junto com a sessão, inclusive na restauração de um backup. Uma tabela teria limpeza, permissões e travas próprias para no máximo cinco linhas |
 
 | Alternativa | Por que não |
 | --- | --- |
@@ -153,33 +152,90 @@ sequenceDiagram
 
 **O risco que sobra:** quem copiou o código pode encerrar a sessão da pessoa nesses dois minutos. É um incômodo, não um acesso.
 
-## Proposta em avaliação: vínculo mais novo que a sessão
+### Sair de todas exige o código atual
 
-**Não implementada.** Regra definida pelo proprietário do projeto: uma sessão autenticada antes de uma recontratação, ou de um perfil com mais poder, não pode entrar naquela empresa sem nova autenticação.
+Encerrar as sessões dos outros aparelhos é um pedido mais forte, então um código já trocado não basta.
 
-**Hoje**, as sessões de A são encerradas, mas uma sessão aberta em B consegue trocar para A. O teste `test_hired_again_on_the_same_day_by_a_new_invitation` registra esse comportamento e mudará junto com a regra.
+| Quando o pedido chega | Resposta |
+| --- | --- |
+| Com o código atual | Encerra todas e diz quantas |
+| Com o código atual, enquanto outra aba troca de empresa | Encerra todas. O código é conferido **antes** de esperar a trava, e daí em diante vale o identificador da sessão |
+| Com um código trocado há pouco | Recusa explícita (`CodeReplaced`). **Nada** é encerrado, nem a própria sessão |
+| Sem sessão válida | Recusa explícita (`SessionIncomplete`) |
 
-**Solução proposta:** uma coluna `access_since` em `company_memberships`, preenchida por um gatilho quando o vínculo é criado, desligado, reativado ou muda de perfil. `choose_company` compara com `password_confirmed_at` e, se a senha for mais antiga, responde `reauthenticate`, sem mudar a sessão.
+**O custo para a pessoa:** se outra aba terminou de trocar de empresa um instante antes, ela precisa pedir de novo. O navegador já tem o código novo, então a segunda tentativa funciona. A resposta nunca parece um sucesso.
+
+## Entrar em uma empresa depois de uma mudança
+
+**A regra:** para usar uma empresa, a senha precisa ter sido conferida **depois** da última mudança do vínculo com ela. Sem isso, uma sessão aberta em B entraria em A logo depois de uma recontratação ou promoção em A.
 
 | O que acontece em A | Sessão em A | Sessão em B, usada em B | A sessão de B tenta ir para A |
 | --- | --- | --- | --- |
 | Promoção, inclusive para administrador | Encerrada | Continua | Pede nova autenticação |
 | Rebaixamento | Encerrada | Continua | Pede nova autenticação |
-| Desligamento e recontratação | Encerrada | Continua | Pede nova autenticação |
+| Desligamento | Encerrada | Continua | Recusa, igual à de uma empresa que não existe |
+| Recontratação | Encerrada | Continua | Pede nova autenticação |
 | Primeiro vínculo em A | — | Continua | Pede nova autenticação |
 | Empresa desativada e reativada | Encerrada | Continua | Permite: nada mudou sobre a pessoa |
 | Bloqueio e desbloqueio da pessoa | Encerrada | Encerrada | Não se aplica: todas caíram |
 | Unidades ou permissões adicionais | Continua | Continua | Permite |
 
-- **Sessões sem empresa** continuam sendo encerradas em uma mudança de perfil ou vínculo.
-- **Por que incluir o rebaixamento?** Não é necessário por segurança. Uma regra só, "o vínculo mudou", dispensa comparar perfis e custa um login a mais em um caso raro.
-- **Mudança durante a escolha:** as travas atuais já ordenam as duas. O gatilho usa o relógio depois de obter a trava, então um login anterior nunca parece mais novo que a mudança.
-- **Senha digitada no aceite do convite:** prova a identidade naquele instante e naquela página, que não recebe a sessão de B. Por isso não pode atualizá-la. Poderá ser aproveitada só para abrir uma sessão **nova**, na mesma transação do aceite, depois do e-mail comprovado e do segundo fator, quando exigidos. Até lá, a pessoa entra normalmente.
-- **Segundo fator (4.2.4):** a mesma comparação valerá para o horário em que ele foi conferido. Quem for promovido a um perfil que o exige não entrará em A só com a senha.
-- **Alternativa avaliada:** marcar, em cada sessão aberta, as empresas bloqueadas. Não mexe em `company_memberships`, mas depende de o gatilho alcançar todas as sessões, e não cobre o primeiro vínculo.
-- **Impacto:** uma migração em uma tabela que já está na `main`, com a coluna, um gatilho e `choose_company`; uma resposta nova em `app/access/sessions.py`; os testes desta seção. O backup copia a coluna como qualquer outra.
+```mermaid
+sequenceDiagram
+    participant S as Sessão de Fábio, em B
+    participant P as PostgreSQL
+    participant H as Administração de A
+    Note over S: senha conferida às 9h00
+    H->>P: 10h00: Fábio vira administrador em A
+    P->>P: access_since de A = 10h00
+    S->>P: 10h05: quero ir para A
+    P-->>S: reauthenticate: 9h00 não é depois de 10h00
+    Note over S: continua em B, com o mesmo código
+    S->>P: 10h06: novo login
+    P-->>S: A liberada
+```
 
-Um protótipo, em uma cópia descartável, deu os resultados da tabela.
+### `access_since`
+
+| | `access_since` | `updated_at` |
+| --- | --- | --- |
+| O que diz | Quando o vínculo ou o perfil mudou | Quando alguém editou a linha |
+| Quem preenche | Só o gatilho `mark_access_change` | O código que faz a edição |
+| Uma permissão adicional muda? | Continua igual | Muda |
+| Uma alteração à mão no banco | Preenchido do mesmo jeito | Pode ficar esquecido |
+
+- **Muda em:** criação, perfil diferente, desligamento e reativação. `role = role` não conta.
+- **Ninguém escolhe o valor.** A API não tem permissão na coluna, e o gatilho desfaz qualquer outro, até de um administrador do banco em um `UPDATE` comum.
+- **O horário é o de depois da espera.** `now()` é o começo da transação. Se ela esperasse uma trava, um login feito nesse intervalo pareceria mais novo que a mudança. O gatilho usa `clock_timestamp()`, e o PostgreSQL só o executa depois de obter a linha.
+
+### Quando a senha foi conferida
+
+`password_confirmed_at` guarda o instante em que a conferência **começou**, devolvido por `begin_sign_in`. Antes, guardava o da gravação da sessão, e um login demorado parecia posterior a uma promoção feita no meio dele.
+
+- **Mudança durante o login:** a sessão abre, mas sem aquela empresa, mesmo que seja a única. Escolhê-la pede nova autenticação.
+- **Horários iguais:** nova autenticação. Não há como saber o que veio antes, e errar para esse lado custa só um login.
+- **Um horário no futuro** é recusado pelo banco.
+- **O limite dessa comparação:** a mudança é datada quando a linha é alterada, e não quando a transação termina. Uma senha digitada nesse intervalo, de milissegundos nas operações da aplicação, vale para o perfil novo.
+
+### A resposta `reauthenticate`
+
+- **Não muda a sessão:** empresa, código, prazos e atividade continuam iguais. A tentativa fica na trilha, como recusada.
+- **Só aparece para quem tem um vínculo ativo** na empresa pedida. Desligado, empresa alheia, desativada ou inexistente continuam com a mesma recusa de antes.
+- **`session_step` repete a comparação** a cada leitura, para o dia em que o gatilho de revogação falhar.
+- **Senha digitada no aceite do convite:** não atualiza nenhuma sessão, porque a página do convite não recebe nenhuma. No futuro, poderá abrir uma **nova**, depois do e-mail comprovado e do segundo fator, quando exigidos.
+- **Segundo fator (4.2.4):** a mesma comparação valerá para o horário em que ele foi conferido.
+- **Para a 4.3:** avaliar a mesma exigência ao conceder custos, margens e administração. Hoje, essas permissões são lidas a cada operação e valem na hora.
+
+### Vínculos que já existiam
+
+A migração `0012` preenche todos com o instante dela. O banco não sabe quando cada um mudou: `updated_at` também muda em outras edições, e usar `created_at` afirmaria que nada mudou desde então.
+
+**O efeito: atualizar encerra todas as sessões abertas**, com o motivo `access_changed`, e cada pessoa entra de novo. As que já tinham vencido continuam registradas como vencidas. Aplique a migração com a API parada.
+
+| Alternativa | Por que não |
+| --- | --- |
+| Uma data muito antiga | Deixaria uma sessão antiga entrar em um vínculo que mudou ontem |
+| Marcar, em cada sessão aberta, as empresas bloqueadas | Dependeria de alcançar todas as sessões, e não cobriria o primeiro vínculo |
 
 ## Modelo
 
@@ -197,11 +253,12 @@ erDiagram
         timestamptz created_at
         timestamptz expires_at "até 12 h depois"
         timestamptz last_activity_at
-        timestamptz password_confirmed_at
+        timestamptz password_confirmed_at "início da conferência"
         timestamptz ended_at "vazio enquanto aberta"
         varchar end_reason "signed_out, all_signed_out, access_changed, idle"
         bytea[] retired_token_hashes "até 5, só para sair"
-        timestamptz rotated_at "última troca de código"
+        timestamptz[] retired_at "a hora de cada um"
+        smallint idle_minutes "limite ao entrar na empresa"
     }
     account_events {
         uuid id PK
@@ -222,7 +279,7 @@ erDiagram
 | O código no lugar do hash | O campo só aceita 32 bytes |
 | Encerrada sem motivo, ou com motivo e aberta | Regra `CHECK` |
 | Prazo acima de 12 h, ou atividade fora dele | Regra `CHECK` |
-| Mais de cinco códigos anteriores, ou códigos sem a data da troca | Regra `CHECK` |
+| Mais de cinco códigos anteriores, ou um código sem a hora da troca | Regra `CHECK` |
 
 Há um índice nas sessões abertas por pessoa, usado pelos gatilhos, outro no prazo, usado pela limpeza, e outro nos códigos anteriores, usado ao sair. `last_activity_at` não tem índice, porque muda com frequência.
 
@@ -252,16 +309,16 @@ A API não tem **nenhuma** permissão nas duas tabelas. Ela só chama as funçõ
 
 | Função | Recebe | Devolve |
 | --- | --- | --- |
-| `open_session` | E-mail, hash da senha **já conferida**, hash renovado, hash do código, horas | Etapa; nada, se a senha ou a conta mudou |
+| `open_session` | E-mail, hash da senha **já conferida**, hash renovado, hora da conferência, hash do código, horas e limites de inatividade | Etapa; nada, se a senha ou a conta mudou |
 | `read_session` | Hash do código, se conta como atividade, limites de inatividade | Etapa, sessão, pessoa, empresa e prazo |
-| `choose_company` | Hash do código atual e do novo, empresa | `ready`, `refused` ou o motivo de a sessão não valer |
+| `choose_company` | Hash do código atual e do novo, empresa | `ready`, `refused`, `reauthenticate` ou o motivo de a sessão não valer |
 | `close_session` | Hash do código, atual ou recém-trocado, e limites de inatividade | `closed`, `expired`, `ended` ou `none` |
-| `close_all_sessions` | O mesmo | A etapa de quem pediu e quantas foram encerradas |
+| `close_all_sessions` | Hash do código **atual** e os mesmos limites | A etapa de quem pediu, ou `replaced`, e quantas foram encerradas |
 
 - **`open_session` exige o hash da senha conferida.** Uma rota com defeito não abre uma sessão só com o e-mail de alguém.
 - **`choose_company` é a única que recebe uma empresa do navegador.** Empresa alheia, desativada e inexistente têm a mesma resposta.
-- **`session_to_leave` é o único lugar que aceita um código já trocado**, e só as duas funções de saída a usam.
-- **Internas, sem acesso para ninguém:** `session_step`, `session_is_idle`, `session_to_leave`, `end_sessions`, `record_account_event` e `revoke_sessions`.
+- **`session_to_leave` é o único lugar que aceita um código já trocado**. `close_all_sessions` só a usa para explicar a recusa.
+- **Internas, sem acesso para ninguém:** `session_step`, `session_is_idle`, `session_to_leave`, `end_sessions`, `record_account_event`, `revoke_sessions` e `mark_access_change`.
 - **Row-Level Security sem nenhuma regra:** se uma migração futura conceder leitura à API por engano, ela verá zero linhas.
 - **Worker:** nada. **Backup:** lê, porque o `pg_dump` exige isso mesmo sem copiar os dados.
 
@@ -276,10 +333,12 @@ Toda função trava as linhas na **mesma ordem**: pessoa, vínculos, empresas e,
 | Duas trocas com o mesmo código | Uma vence. A outra não encontra mais o código |
 | Escolher a empresa e ser desligado dela | Se o desligamento vier antes, a escolha encontra a sessão encerrada. Se vier depois, ele encerra a sessão que acabou de entrar |
 | Login e bloqueio da conta, troca de senha ou desligamento | O login espera e confere tudo de novo |
+| Senha em conferência e promoção | A sessão abre sem aquela empresa |
+| Sessão antiga de B indo para A e promoção em A | A escolha espera, compara as datas e pede nova autenticação |
 | Sair e escolher a empresa | Se a saída vier antes, a escolha encontra a sessão encerrada. Se vier depois, encerra a sessão com o código novo |
 | Sair em duas abas | Uma encerra. A outra responde `ended`, sem um segundo registro |
 | Sair e ser desligado | Vale o primeiro. O motivo gravado não muda |
-| Sair de todas e uma troca de código | A sessão com o código novo também é encerrada |
+| Sair de todas e uma troca de código | A sessão com o código novo também é encerrada. Se a troca terminou antes do pedido, recusa explícita |
 | Sair de todas e um login | Se o login terminar antes, é encerrado. Se tiver de esperar a saída, abre depois dela e continua |
 | Inatividade vencida e um clique | Vale o que foi gravado primeiro |
 | Duas requisições gravando a atividade | Só uma grava |
@@ -339,7 +398,7 @@ Foram usados servidores e dados fictícios, em um perfil temporário. Outros nav
 | Pública | `/`, `/convite`, `/static`, `/health`, `/ready`, `/convites/consulta`, `/convites/aceite`, `/auth/bling/callback` |
 | Comercial | `/auth/bling/connect`, `/auth/bling/status`\*, `/auth/bling/tools`, `/pedidos/vendas`, `/pedidos/vendas/situacoes`\*, `/pedidos/vendas/total`, `/pedidos/vendas/{id_pedido}`, `/chat` |
 | Desenvolvimento | `/docs`, `/docs/oauth2-redirect`, `/redoc`, `/openapi.json` |
-| Qualquer sessão; sessão pronta | Nenhuma ainda. Servirão para sair e para a própria conta |
+| Saída; qualquer sessão; sessão pronta | Nenhuma ainda |
 
 \* A página chama sozinha, então não prolonga a sessão.
 
@@ -352,8 +411,24 @@ Foram usados servidores e dados fictícios, em um perfil temporário. Outros nav
 | Uma regra de `HEAD` para uma rota que também atende `GET` | É a mesma função: não pode ter duas classificações |
 | A mesma rota incluída em dois caminhos | A conferência não saberia qual regra usar |
 | `add_route` que exija sessão | Não passa pelas dependências do FastAPI |
+| Uma rota de saída que não seja `POST` | A origem só é conferida em ações |
 | Aplicação montada, exceto a pasta `app/static` | Responde sozinha por tudo abaixo dela |
 | WebSocket, rota por domínio, `app.frontend()` ou tipo desconhecido | Sem tratamento definido |
+
+### A classe da saída
+
+`SessionGuard` lê a sessão antes de liberar uma rota, e `read_session` não reconhece um código já trocado. Com a classe "qualquer sessão", a saída que chegasse durante uma troca de empresa receberia 401 **sem alcançar** a função que saberia encerrá-la. Isso foi reproduzido: 401, e a sessão continuava aberta.
+
+A classe `leaving` resolve sem tornar a rota pública:
+
+| Controle | Quem garante |
+| --- | --- |
+| Classificação explícita | `app/route_rules.py`; a API não inicia sem ela |
+| Só `POST` | Conferido ao iniciar |
+| Origem comprovada, contra CSRF | `SameOriginMiddleware`, em toda ação que traga o cookie |
+| Banco disponível | `SessionGuard`: 503, e nunca um sucesso falso |
+| Nenhuma identidade | `SessionGuard` não preenche `request.state.session`, então a rota não alcança dados de uma empresa |
+| O código vale para sair | `close_session` ou `close_all_sessions`, no banco |
 
 **`HEAD`** pede só os cabeçalhos de uma página. A conferência usa exatamente o método verificado ao iniciar, sem converter um no outro:
 
@@ -418,12 +493,12 @@ sequenceDiagram
 8. Cookie conferido no Chrome a partir das rotas reais.
 9. **Várias abas, com a página real no Chrome:** sair em uma aba durante a troca de empresa em outra, com as respostas chegando nas duas ordens. Em todos os casos a sessão termina no servidor, e a página mostra que a pessoa saiu, mesmo que o código novo chegue por último ao navegador.
 10. **Uma resposta de saída atrasada não pode apagar o cookie de um login posterior** no mesmo navegador.
+11. **Teste integrado entre rota, `SessionGuard`, cookie, troca de código e banco:** sair com o código recém-trocado encerra a sessão, e o mesmo código não abre nenhuma outra rota.
 
 ## Limitações
 
 | Limitação | Consequência |
 | --- | --- |
-| Sessão de outra empresa, depois de uma recontratação ou promoção | Consegue trocar para a empresa sem nova senha. [Proposta em avaliação](#proposta-em-avaliação-vínculo-mais-novo-que-a-sessão) |
 | Resposta da troca de empresa perdida na rede | O navegador fica com o código anterior, e ninguém recebe o novo. Por dois minutos ainda dá para sair. Depois, a sessão fica sem uso e vence por inatividade |
 | Dois logins da mesma pessoa enquanto o custo do Argon2 é atualizado | O segundo pode ser recusado uma vez. Repetir resolve |
 | Mudar o perfil derruba a sessão no meio do trabalho | Raro e intencional |

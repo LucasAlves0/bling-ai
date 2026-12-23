@@ -446,6 +446,7 @@ Um PR por etapa, com revisão e aceite antes do merge:
 | Migração `0009` | A recusa contada na conclusão e a situação real dos pendentes |
 | Migração `0010` | Sessões, trilha da conta e o encerramento quando o acesso muda |
 | Migração `0011` | Sair durante uma troca de código, sessões vencidas e prazos depois de uma espera |
+| Migração `0012` | Nova autenticação depois de uma mudança no vínculo, prazo próprio de cada código trocado e saída geral só com o código atual |
 | `tests/test_access.py` | A matriz, sem banco |
 | `tests/integration/test_isolation.py`, `test_roles.py`, `test_audit.py` | As regras no PostgreSQL real |
 | `tests/integration/test_activation.py`, `test_invitations.py`, `test_acceptance.py`, `test_interruption.py`, `test_invitation_routes.py` | O cadastro inteiro, com concorrência, recusas e quedas no meio |

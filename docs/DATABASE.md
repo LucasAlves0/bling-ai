@@ -179,6 +179,7 @@ erDiagram
         varchar role "owner, admin, manager, seller"
         boolean can_view_costs "só admin e manager"
         boolean can_curate
+        timestamptz access_since "última mudança de acesso"
         timestamptz deactivated_at
     }
     unit_memberships {
@@ -253,6 +254,7 @@ erDiagram
 | Um convite pendente por e-mail e empresa, e uma ativação por empresa | Dois índices únicos parciais: valem mesmo com dois comandos ao mesmo tempo | Um convite vencido ocupa o lugar até o próximo ser emitido |
 | Recusa somada na conclusão do aceite, e não na reserva da tentativa | Uma queda no meio não gasta uma tentativa nem deixa o convite preso. Uma regra do banco impede pendente com cinco recusas | Uma coluna de tentativas em andamento exigiria um prazo e uma limpeza. A espera por e-mail já limita os pedidos simultâneos |
 | Situação e datas em vez de apagar o convite | Mostra quem convidou, o que ofereceu e como terminou | A tabela só cresce |
+| `access_since` no vínculo, preenchido por um gatilho | Diz desde quando a pessoa tem aquele perfil, para uma senha antiga não alcançar um acesso novo ([regra](SESSIONS.md#access_since)) | `updated_at` muda em qualquer edição e depende de quem edita |
 | E-mail em minúsculas, garantido pelo banco | `Ana@` e `ana@` seriam duas contas da mesma pessoa | A aplicação precisa converter antes de gravar |
 | Datas em UTC (`timestamptz`) | Um instante não muda com o fuso. O fuso da empresa entra quando "hoje" for definido | A tela precisa converter |
 
@@ -276,7 +278,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0011 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0013 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.
