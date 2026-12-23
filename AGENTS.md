@@ -1,7 +1,7 @@
 # AGENTS.md — Bling AI
 
 Contexto e instruções para assistentes que trabalham neste repositório.
-Estado de referência: 22 de dezembro de 2026. Os arquivos locais e as decisões mais recentes do usuário devem ser consultados para confirmar o progresso.
+Estado de referência: 23 de dezembro de 2026. Os arquivos locais e as decisões mais recentes do usuário devem ser consultados para confirmar o progresso.
 
 | Para saber | Consulte |
 | --- | --- |
@@ -98,6 +98,7 @@ O papel de cada arquivo de `app/` está em [docs/ARCHITECTURE.md](docs/ARCHITECT
 | `requirements.txt` | Dependências de execução, com versões fixas |
 | `requirements-dev.txt`, `pyproject.toml` | Ferramentas de desenvolvimento da API e suas regras |
 | `package.json`, `biome.json` | Ferramentas de teste da interface |
+| `experiments/` | Provas de viabilidade, com testes e `.env` próprios; `app/` não importa nada daqui |
 | `.github/workflows/tests.yml` | Verificações automáticas |
 | `.env` | Configuração local privada; não deve ser aberta nem versionada |
 | `.env.example` | Modelo das variáveis do chat, sem valores secretos |
@@ -191,8 +192,19 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Um ano que não aparece na mensagem foi suposto pelo modelo: a aplicação descarta a proposta e pede o período. Períodos relativos dependem da definição de fuso da seção 7.
 - Cada mensagem é independente; não há histórico de conversa.
 
+### Experimento do PDV (entrega 2)
+
+- **Viável com restrições, validação parcial.** Código em `experiments/pos_monitoring/`, validado em simulação e, em 23 de dezembro de 2026, em parte com o Bling real. Roteiro em [docs/experiments/POS_MONITORING.md](docs/experiments/POS_MONITORING.md); evidências e hipóteses em [POS_MONITORING_RESULTS.md](docs/experiments/POS_MONITORING_RESULTS.md).
+- O Bling real enviou eventos antes do pagamento, mas só depois de salvar a venda. Nos testes, isso exigiu o vendedor já escolhido. **Não afirme que a opção "Vendedor obrigatório" é a causa:** não foi testado.
+- A identificação antecipada do vendedor está em espera por decisão do usuário. Não a retome sem pedido.
+- Usa webhooks e REST de um aplicativo próprio do Bling, com autorização separada da do MCP. Só leitura.
+- Só a porta 8100 pode ser exposta por um túnel, com autorização explícita do usuário. Nunca 8000, 8101 ou 8102.
+- Na dúvida sobre o vendedor, ninguém é avisado. Nunca envie a todos os dispositivos.
+- As regras de validade de um aviso ficam só em `Monitor._ineligible` e valem ao criar, ao reler e ao enviar. Ligar, retomar ou parear vale só para eventos recebidos depois. Receber não é exibir: não trate o recibo do gerador de carga como prova de notificação no Chrome.
+
 ### Ainda não confirmado
 
+- No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
 - Totais em períodos longos e respostas do modelo a perguntas variadas.
@@ -200,9 +212,9 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
-## 6. Próximo objetivo: entregas 2 e 3
+## 6. Próximo objetivo: entrega 3
 
-A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. Seguem as entregas 2 (prova de viabilidade no Frente de Caixa) e 3 (banco de dados e ambiente reproduzível), que podem andar em paralelo. O que cada uma exige para começar está em [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md#prontidão-para-as-próximas-entregas).
+A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. A entrega 2 (prova de viabilidade no Frente de Caixa) está parcial e em espera; não a marque como concluída antes do aceite. A próxima prioridade é a entrega 3 (banco de dados e ambiente reproduzível), que não depende dessas pendências. O que cada uma exige para começar está em [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md#prontidão-para-as-próximas-entregas).
 
 Dados de referência:
 

@@ -66,6 +66,24 @@ npm audit
 | `ui/session.test.mjs` | Estado da interface e chamadas à API |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
 
+## Experimento do PDV
+
+Testes, cobertura e pisos próprios (90%), para não alterar a medida da aplicação:
+
+```powershell
+.\.venv\Scripts\python.exe -m coverage run --rcfile=experiments/pos_monitoring/coverage.toml -m unittest discover -s experiments/pos_monitoring/tests -t .
+.\.venv\Scripts\python.exe -m coverage report --rcfile=experiments/pos_monitoring/coverage.toml
+npm run test:pos
+```
+
+`test_process.py` inicia o programa real em outro processo, em portas livres de `127.0.0.1`; na cobertura, o que roda nesse processo não é contado.
+
+A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de 40 segundos por repetição (`--repeticoes 10` junta as amostras) e nunca usa o Bling real. Com `--trocar`, dois avisos são trocados de propósito, e a conferência deve acusar. O CI roda só uma versão curta, sem medir desempenho:
+
+```powershell
+.\.venv\Scripts\python.exe -m experiments.pos_monitoring.load_test
+```
+
 ## Isolamento
 
 - `tests/isolation.py` bloqueia conexões fora de `127.0.0.1` e a abertura do navegador. Todo arquivo que faz requisições deve chamar `block_external_access()` ou importar um módulo que chame.

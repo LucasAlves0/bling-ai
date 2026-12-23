@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Painel do PDV · experimento</title>
+  <link rel="stylesheet" href="/shared/style.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>Painel do experimento no PDV</h1>
+    <span id="status" class="badge" role="status">Verificando…</span>
+  </header>
+  <main>
+    <p id="message" class="warning" role="alert"></p>
+    <dl id="facts" class="facts"></dl>
+    <div class="row">
+      <button id="authorize" type="button" hidden>Autorizar no Bling</button>
+      <button id="notices" type="button" class="secondary">Desligar avisos</button>
+      <a id="report" href="/api/relatorio" download>Baixar relatório sem identificadores</a>
+      <button id="clear" type="button" class="secondary">Apagar dados e pareamentos</button>
+    </div>
+
+    <section id="simulator" hidden>
+      <h2>Simulador</h2>
+      <div class="row">
+        <label for="scenario">Cenário</label>
+        <select id="scenario"></select>
+        <button id="play" type="button">Executar</button>
+      </div>
+      <p id="expected" class="muted"></p>
+    </section>
+
+    <section>
+      <h2>Parear um dispositivo</h2>
+      <form id="pairing" class="row">
+        <label for="seller">Vendedor</label>
+        <select id="seller" required></select>
+        <label for="store">Loja</label>
+        <select id="store"></select>
+        <label for="label">Nome do dispositivo</label>
+        <input id="label" type="text" maxlength="40" required placeholder="Caixa 1">
+        <button type="submit">Gerar código</button>
+      </form>
+      <p id="code" role="status"></p>
+      <p class="muted">Um vendedor só aparece aqui depois do primeiro evento dele. Peça que cada um inicie uma venda de teste, uma por vez.</p>
+      <div id="devices" class="table"></div>
+    </section>
+
+    <section id="marks">
+      <h2>Marcar uma ação no caixa</h2>
+      <form id="marking" class="row">
+        <label for="action">Ação</label>
+        <input id="action" type="text" maxlength="60" required placeholder="Incluir o primeiro produto">
+        <button type="submit">Marcar agora</button>
+      </form>
+      <p id="marked" class="muted">Clique no mesmo instante da ação. A marca vale para o próximo evento; use com um caixa por vez.</p>
+    </section>
+
+    <section>
+      <h2>Eventos</h2>
+      <div id="events" class="table"></div>
+    </section>
+    <section>
+      <h2>Tempos, em milissegundos</h2>
+      <div id="times" class="table"></div>
+    </section>
+    <section>
+      <h2>Contadores</h2>
+      <div id="counters" class="table"></div>
+    </section>
+  </main>
+</body>
+</html>

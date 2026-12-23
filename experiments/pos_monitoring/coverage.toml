@@ -1,0 +1,15 @@
+# Cobertura do experimento, separada para não alterar a medida nem o piso da aplicação.
+# Uso: coverage run --rcfile=experiments/pos_monitoring/coverage.toml -m unittest discover ...
+[tool.coverage.run]
+branch = true
+source = ["experiments"]
+omit = ["*/tests/*", "*/load_test.py"]
+relative_files = true
+# Com hífen: o coverage junta sozinho qualquer ".coverage.*" à medida da aplicação.
+data_file = ".coverage-pos"
+parallel = false
+
+[tool.coverage.report]
+show_missing = true
+skip_empty = true
+fail_under = 90

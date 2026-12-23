@@ -4,12 +4,14 @@
 
 ## Estado de progresso
 
-Atualizado em 22/12/2026. "Adiantado" indica código que já existe, mas ainda não passou pelo aceite do tópico. Evidências em [PROJECT_AUDIT.md](PROJECT_AUDIT.md); pendências em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+Atualizado em 23/12/2026. "Adiantado" indica código que já existe, mas ainda não passou pelo aceite do tópico. Evidências em [PROJECT_AUDIT.md](PROJECT_AUDIT.md); pendências em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 | Entrega | Estado | O que já existe |
 | --- | --- | --- |
 | 1 | **Concluída**, aceita em 22/12/2026 | Inventário, testes, pipeline e documentação |
-| 2 a 4 | Não iniciadas | — |
+| 2 | **Parcial, em espera** | [Viável com restrições, validação parcial](experiments/POS_MONITORING_RESULTS.md): pedidos observados no Bling real antes do pagamento; falta garantir o vendedor cedo e o aviso de ponta a ponta |
+| 3 | **Próxima prioridade** | Não iniciada. Não depende do que falta na 2 |
+| 4 | Não iniciada | — |
 | 5 | Adiantada em parte | Interface local de uma página, com estados de carregamento e erro |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
 | 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
@@ -69,6 +71,15 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 - [ ] **2.2 · Linha do tempo da venda** — Medir inserção, alteração, remoção de item e finalização ou cancelamento. Comparar hora da ação, evento e disponibilidade dos itens no detalhe do pedido.
 - [ ] **2.3 · Identificação do vendedor** — Testar dois usuários em dois PCs ao mesmo tempo. Registrar quando loja, pedido e vendedor ou operador ficam identificáveis. Não presumir que o usuário logado é o vendedor registrado.
 - [ ] **2.4 · Aviso experimental e decisão** — Com permissão, testar um aviso fictício no Chrome com o caixa em primeiro plano. Se faltar vínculo ou tempo hábil, avaliar associação explícita do pedido ou integração autorizada. Registrar decisão e evidências, mesmo se o resultado for negativo.
+
+**Situação em 23/12/2026** — Viável com restrições, validação parcial. Evidências em [POS_MONITORING_RESULTS.md](experiments/POS_MONITORING_RESULTS.md); roteiro em [POS_MONITORING.md](experiments/POS_MONITORING.md).
+
+| Item | Estado |
+| --- | --- |
+| 2.1 | Receptor validado experimentalmente com o Bling real |
+| 2.2 | Parcial: inclusão, quantidade e remoção observadas; faltam os demais cenários e o tempo útil para oferecer o produto |
+| 2.3 | **Pausada.** Ao retomar, a prioridade é testar um login ligado ao cadastro de vendedor |
+| 2.4 | Parcial em simulação; integração real de ponta a ponta pendente |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

@@ -1,6 +1,6 @@
 # Dívida técnica
 
-Limitações conhecidas em 22/12/2026. **Prioridade:** alta, se bloqueia o uso por outras pessoas ou uma próxima entrega; média, se causa erro ou custo em uso normal; baixa, se só encarece a manutenção. As entregas são as do [ROADMAP.md](ROADMAP.md).
+Limitações conhecidas em 23/12/2026. **Prioridade:** alta, se bloqueia o uso por outras pessoas ou uma próxima entrega; média, se causa erro ou custo em uso normal; baixa, se só encarece a manutenção. As entregas são as do [ROADMAP.md](ROADMAP.md).
 
 Ao resolver um item, retire-o daqui; o histórico fica no Git. Os números não são reaproveitados.
 
@@ -23,3 +23,9 @@ Ao resolver um item, retire-o daqui; o histórico fica no Git. Os números não 
 | DT-15 | `Settings` (`bling_base_url`, `bling_access_token`), da antiga integração REST, não é usada pela aplicação | Confunde a leitura | Baixa | Remover, ou reaproveitar se o app REST for adotado | 6.1 |
 | DT-16 | Os servidores simulados ficam dentro de arquivos de teste, e quatro desses arquivos estão fora do formatador | Dependência entre arquivos de teste | Baixa | Extrair para um módulo de apoio e formatar em um commit só de estilo | 3 |
 | DT-17 | Logs são texto simples, sem identificador de requisição nem métricas | Difícil relacionar um erro a um uso | Baixa | Definir junto com a saúde técnica | 14.2 |
+| DT-18 | O experimento do PDV guarda eventos, pareamentos e tokens só em memória | Reiniciar perde tudo e um evento repetido conta como novo | Média | Persistir se a ideia for adotada; não evoluir a versão atual | 8 |
+| DT-19 | O limite de 3 consultas por segundo do Bling é da conta inteira, e cada integração controla só o próprio ritmo | Com 50 caixas simulados, o aviso levou até 28 s; o uso do experimento pode atrasar outras integrações | Média | Um só controle de ritmo por empresa, com prioridade | 6.4 e 8 |
+| DT-20 | O experimento lê o Bling por REST e a aplicação, por MCP: duas autorizações e dois leitores de pedido | Regras podem divergir | Média | Escolher um caminho, ou um leitor comum. A validação real parcial favorece REST para eventos e detalhe | 6.1 |
+| DT-21 | O painel do experimento não tem login, e o segundo computador depende de um túnel SSH | Não serve para uso contínuo | Média | Usar o login e o HTTPS da aplicação; retirar o experimento quando a decisão for tomada | 4 e 9 |
+| DT-22 | Uma venda que o Bling ainda não salvou não gera evento nem aparece na API. Nos testes, ela só foi salva com o vendedor já escolhido; a causa não está provada | Se o vendedor for escolhido no fim, a sugestão chega tarde | Alta | Testar um login ligado ao cadastro de vendedor. [Detalhes](experiments/POS_MONITORING_RESULTS.md#pendências) | 2.3 e 9 |
+| DT-23 | O tempo útil entre identificar a oportunidade e ainda poder oferecer o produto não foi medido | Um aviso rápido ainda pode ser inútil | Média | Medir em vendas reais antes de construir as sugestões | 2.2 e 9.3 |

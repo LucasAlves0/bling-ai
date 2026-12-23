@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Avisos do PDV · experimento</title>
+  <link rel="stylesheet" href="/shared/style.css">
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body class="narrow">
+  <header>
+    <h1>Avisos do PDV</h1>
+    <span id="status" class="badge" role="status">Verificando…</span>
+  </header>
+  <main>
+    <p id="ended" class="notice" role="status"></p>
+    <p id="error" class="warning" role="alert"></p>
+    <button id="retry" type="button" hidden>Tentar de novo</button>
+
+    <form id="pairing" hidden>
+      <label for="code">Código de pareamento</label>
+      <div class="row">
+        <input id="code" type="text" maxlength="12" autocomplete="off" spellcheck="false" required aria-describedby="code-help">
+        <button type="submit">Parear</button>
+      </div>
+      <p id="code-help" class="muted">Quem opera o experimento gera o código no painel. Ele vale por 5 minutos e só uma vez.</p>
+    </form>
+
+    <section id="session" hidden>
+      <h2 id="name"></h2>
+      <p id="permission"></p>
+      <div class="row">
+        <button id="ask-permission" type="button">Permitir notificações</button>
+        <button id="take-over" type="button" hidden>Usar esta aba</button>
+        <button id="pause" type="button" class="secondary">Desativar avisos</button>
+        <button id="leave" type="button" class="secondary">Desparear</button>
+      </div>
+      <h2>Avisos recebidos</h2>
+      <p id="empty" class="muted">Nenhum aviso ainda. Deixe esta aba aberta; ela pode ficar em segundo plano.</p>
+      <ul id="notices"></ul>
+    </section>
+  </main>
+</body>
+</html>
