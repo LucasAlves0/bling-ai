@@ -176,4 +176,8 @@ Na entrega 4.2.1, em 23/12/2026: 99% sem banco e 97% no total, como antes. 47 pr
 
 Na revisão, no mesmo dia, os testes novos foram executados primeiro no código anterior, onde acusaram cada defeito: sair durante a troca de código, sessões vencidas contadas como abertas, prazo vencido durante uma espera, atividade gravada duas vezes e regras de `HEAD`. Depois, 69 proteções foram retiradas uma por vez, incluindo as anteriores e 22 novas, e todas foram acusadas. A cobertura continuou em 99% sem banco e 97% no total.
 
+Na segunda revisão, no mesmo dia, um roteiro confirmou no código anterior que a sessão de uma empresa entrava em outra logo depois de uma promoção, que um código trocado havia mais de dois minutos ainda encerrava a sessão e que uma sessão parada era registrada como revogada. Os testes novos cobrem também horários iguais, uma senha digitada durante a mudança, uma alteração desfeita e bancos com sessões vindos das migrações `0010` e `0011`. Foram retiradas 82 proteções. Uma não era acusada: com um gatilho parado, a data do vínculo já recusava a sessão, e ninguém conferia sozinha a situação do vínculo e da empresa. O teste foi refeito, e agora todas são. A cobertura continuou em 99% sem banco e 97% no total, com 216 testes sem banco e 354 de integração.
+
+Um teste antigo, o do reinício do contêiner, falhou uma vez: ele religava o banco antes de o worker perceber a queda. Agora espera a mensagem certa.
+
 O tempo de conferir uma sessão está em [SESSIONS.md](SESSIONS.md#desempenho).
