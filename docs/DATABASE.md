@@ -146,7 +146,7 @@ erDiagram
     companies ||--o{ invitations : convida
     company_memberships |o--o{ invitations : "emite, se não for ativação"
     invitations |o--o| invitations : substitui
-    users |o--o{ invitations : aceita
+    company_memberships |o--o{ invitations : "nasce ou volta com"
     invitations ||--o{ invitation_units : oferece
     units ||--o{ invitation_units : "é oferecida"
     companies ||--o{ audit_events : registra
@@ -210,7 +210,7 @@ erDiagram
     password_attempts {
         varchar purpose PK "invitation, sign_in"
         bytea email_hash PK
-        smallint failures
+        int failures
         timestamptz last_attempt_at
         timestamptz blocked_until
     }
@@ -235,7 +235,7 @@ erDiagram
     }
 ```
 
-Todas, menos `task_results`, `audit_events`, `invitation_units` e `password_attempts`, têm também `created_at` e `updated_at`. As tabelas da fila ficam no esquema `fila` e pertencem ao Procrastinate ([WORKER.md](WORKER.md)).
+`companies`, `units`, `users`, `user_credentials` e os dois vínculos têm também `created_at` e `updated_at`; `invitations`, só `created_at`. As tabelas da fila ficam no esquema `fila` e pertencem ao Procrastinate ([WORKER.md](WORKER.md)).
 
 | Decisão | Motivo | Alternativa e custo |
 | --- | --- | --- |
