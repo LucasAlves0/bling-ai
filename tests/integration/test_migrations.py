@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0010"
+HEAD = "0011"
 # Em SQL, porque os modelos já são os da versão atual.
 PREVIOUS_RECORDS = """
 WITH c AS (INSERT INTO companies (name) VALUES ('Empresa da versão anterior') RETURNING id),
@@ -250,6 +250,33 @@ class MigrationTests(DatabaseTestCase):
         with self.assertRaisesRegex(RuntimeError, "trilha da conta"):
             command.downgrade(self.config, "0009")
         self.assertEqual((self.version(), self.value("SELECT count(*) FROM sessions")), (HEAD, 1))
+
+    async def test_sessions_opened_before_the_correction_keep_working(self):
+        """Um banco que já tinha recebido a 0010, com sessões abertas e trilha."""
+        command.upgrade(self.config, "0010")
+        await self.fill()
+        self.query("INSERT INTO user_credentials SELECT id, '$argon2id$ficticio' FROM users")
+        opening = "SELECT open_session(email, '$argon2id$ficticio', NULL, sha256(email::bytea), 12, gen_random_uuid()) "
+        self.query(opening + "FROM users WHERE deactivated_at IS NULL")
+        columns = "id, token_hash, user_id, company_id, created_at, expires_at, last_activity_at, ended_at"
+        opened = f"SELECT {columns} FROM sessions ORDER BY id"  # noqa: S608
+        sessions, before = self.query(opened), self.snapshot()
+        self.assertGreater(len(sessions), 1)
+
+        command.upgrade(self.config, HEAD)
+        self.assertEqual(self.query(opened), sessions)
+        self.assertEqual(self.value("SELECT count(*) FROM sessions WHERE rotated_at IS NULL"), len(sessions))
+        # A volta é permitida com a trilha preenchida, porque não apaga nenhum registro dela.
+        command.downgrade(self.config, "0010")
+        self.assertEqual(differences(before, self.snapshot()), [])  # inclui funções, regras e permissões
+        self.assertEqual(self.query(opened), sessions)
+
+        command.upgrade(self.config, HEAD)
+        leaving = "SELECT close_session(token_hash, 30, 60, gen_random_uuid()) FROM sessions"
+        self.assertEqual({row[0] for row in self.query(leaving)}, {"closed"})
+        self.assertEqual(
+            self.value("SELECT count(*) FROM account_events WHERE action = 'session.closed'"), len(sessions)
+        )
 
     async def test_reversal_waits_for_whoever_is_writing(self):
         """Sem o bloqueio antes da pergunta, a reversão não veria o registro e o apagaria."""

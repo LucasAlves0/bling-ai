@@ -6,7 +6,7 @@ from access_support import ANA, FABIO, A, B
 from invitation_support import PASSWORD, InvitationTestCase
 
 from app.access import sessions
-from app.access.sessions import CurrentSession, OpenedSession, Step
+from app.access.sessions import CurrentSession, OpenedSession, SignOut, Step
 from app.access.tokens import hash_token
 from app.config import AccessSettings
 
@@ -32,6 +32,12 @@ class SessionTestCase(InvitationTestCase):
 
     async def read(self, token: str, activity: bool = True, database=None) -> CurrentSession:
         return await sessions.read_session(database or self.database, SETTINGS, token, activity=activity)
+
+    async def leave(self, token: str, database=None) -> SignOut:
+        return await sessions.close_session(database or self.database, SETTINGS, token)
+
+    async def leave_all(self, token: str, database=None) -> int:
+        return await sessions.close_all_sessions(database or self.database, SETTINGS, token)
 
     async def step(self, token: str, database=None) -> Step:
         return (await self.read(token, False, database)).step

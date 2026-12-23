@@ -17,7 +17,7 @@ from support import ProcessTestCase, eventually
 
 from app.access import passwords, sessions
 from app.access.accounts import SignInRefused
-from app.access.sessions import SessionIncomplete, Step
+from app.access.sessions import SessionIncomplete, SignOut, Step
 from app.access.tokens import hash_token, new_token
 from app.config import AdminDatabase, ApiDatabase
 
@@ -26,6 +26,9 @@ READ = "SELECT step FROM read_session(%s, true, 30, 60)"
 LINK = "UPDATE company_memberships SET {} WHERE user_id = %s AND company_id = %s"
 DISMISS, PROMOTE = LINK.format("deactivated_at = now()"), LINK.format("role = 'admin'")
 BLOCK = "UPDATE users SET deactivated_at = now() WHERE id = %s"
+PERSON_LOCKED = "SELECT FROM users WHERE id = %s FOR NO KEY UPDATE", (FABIO,)
+# O prazo vence durante a espera: o relógio não é adiantado, o prazo é que recua.
+DEADLINE = "UPDATE sessions SET expires_at = last_activity_at + interval '1 second' WHERE token_hash = %s"
 
 
 class ConcurrencyTestCase(SessionTestCase):
@@ -93,7 +96,7 @@ class ChoosingTests(ConcurrencyTestCase):
 
     async def test_person_leaves_while_choosing(self):
         token = await self.enter(FABIO)
-        leaving = ("SELECT close_session(%s, gen_random_uuid())", (hash_token(token),))
+        leaving = ("SELECT close_session(%s, 30, 60, gen_random_uuid())", (hash_token(token),))
         with self.assertRaises(SessionIncomplete) as caught:
             await self.after(self.choose(token, A), leaving)
         self.assertIs(caught.exception.step, Step.ENDED)
@@ -102,7 +105,7 @@ class ChoosingTests(ConcurrencyTestCase):
         """O código novo não escapa: o encerramento geral procura pela pessoa, e não pelo código."""
         token, other, replacement = await self.enter(FABIO), await self.enter(FABIO, B), new_token()
         self.other.execute(CHOOSE, (hash_token(token), replacement[1], A))
-        ending = asyncio.create_task(sessions.close_all_sessions(self.database, SETTINGS, other))
+        ending = asyncio.create_task(self.leave_all(other))
         await self.waiting(ending)
         self.other.commit()
         self.assertEqual(await ending, 2)
@@ -115,12 +118,95 @@ class ChoosingTests(ConcurrencyTestCase):
             await self.after(self.choose(token, A), closing)
         self.assertIs(caught.exception.step, Step.ENDED)
 
-    async def test_leaving_with_the_old_code_ends_nothing(self):
-        """Limite conhecido: quem sai com um código já trocado recebe False, e a página deve avisar."""
+    async def test_deadline_that_passes_while_choosing(self):
+        token = await self.enter(FABIO)
+        self.age(token, idle=5, total=100)
+        with self.assertRaises(SessionIncomplete) as caught:
+            await self.after(self.choose(token, A), PERSON_LOCKED, (DEADLINE, (hash_token(token),)))
+        self.assertIs(caught.exception.step, Step.EXPIRED)
+
+
+class LeavingTests(ConcurrencyTestCase):
+    """Duas abas usam a mesma sessão: uma troca de empresa, e a outra sai com o código anterior."""
+
+    CLOSED = ("session.closed", "succeeded")
+
+    async def test_leaving_while_the_code_changes(self):
+        token, replacement = await self.enter(FABIO), new_token()
+        change = (CHOOSE, (hash_token(token), replacement[1], A))
+        self.assertEqual(await self.after(self.leave(token), change), SignOut.CLOSED)
+        self.assertEqual((await self.step(replacement[0]), self.reason(replacement[0])), (Step.ENDED, "signed_out"))
+        self.assertEqual(self.trail(FABIO)[-2:], [("session.company_chosen", "succeeded"), self.CLOSED])
+
+    async def test_leaving_right_after_one_or_more_changes(self):
+        """A saída partiu antes de a aba receber o código novo, e chegou depois das trocas."""
+        for companies in ((A,), (A, B), (A, B, A, B)):
+            first = token = await self.enter(FABIO)
+            for company in companies:
+                token = (await self.choose(token, company)).token
+            with self.subTest(changes=len(companies)):
+                self.assertEqual(await self.leave(first), SignOut.CLOSED)
+                self.assertEqual(await self.step(token), Step.ENDED)
+                self.assertEqual((await self.leave(first), await self.leave(token)), (SignOut.ENDED, SignOut.ENDED))
+        self.assertEqual(self.trail(FABIO).count(self.CLOSED), 3)  # repetir não gera outro registro
+
+    async def test_old_code_only_leaves(self):
         token = await self.enter(FABIO)
         chosen = await self.choose(token, A)
-        self.assertFalse(await sessions.close_session(self.database, token))
+        before = self.row(chosen.token, "*")
+        self.assertEqual((await self.read(token)).step, Step.NONE)
+        with self.assertRaises(SessionIncomplete) as caught:
+            await self.choose(token, B)
+        self.assertIs(caught.exception.step, Step.NONE)
+        self.assertEqual(self.row(chosen.token, "*"), before)
+
+    async def test_old_code_stops_working_after_two_minutes(self):
+        token = await self.enter(FABIO)
+        chosen = await self.choose(token, A)
+        self.query("UPDATE sessions SET rotated_at = clock_timestamp() - interval '2 minutes'")
+        self.assertEqual(await self.leave(token), SignOut.NONE)
+        with self.assertRaises(SessionIncomplete):
+            await self.leave_all(token)
         self.assertEqual(await self.step(chosen.token), Step.READY)
+        # Uma troca nova não traz de volta os códigos que já tinham vencido.
+        again = await self.choose(chosen.token, B)
+        self.assertEqual(await self.leave(token), SignOut.NONE)
+        self.assertEqual((await self.step(again.token), await self.leave(chosen.token)), (Step.READY, SignOut.CLOSED))
+
+    async def test_only_the_last_codes_are_kept(self):
+        codes = [await self.enter(FABIO)]
+        for company in (A, B, A, B, A, B):
+            codes.append((await self.choose(codes[-1], company)).token)
+        kept = [hash_token(code) for code in codes[1:-1]]
+        self.assertEqual(self.row(codes[-1], "retired_token_hashes")[0], kept)
+        self.assertEqual((await self.leave(codes[0]), await self.leave(codes[1])), (SignOut.NONE, SignOut.CLOSED))
+
+    async def test_leaving_touches_no_independent_session(self):
+        """Nem as abertas antes, nem um login feito depois da saída."""
+        other, token = await self.enter(FABIO, B), await self.enter(FABIO)
+        await self.choose(token, A)
+        self.assertEqual(await self.leave(token), SignOut.CLOSED)
+        later = await self.enter(FABIO, B)
+        self.assertEqual(await self.leave(token), SignOut.ENDED)
+        self.assertEqual(await self.steps(other, later), [Step.READY, Step.READY])
+
+    async def test_leaving_everywhere_while_the_same_code_changes(self):
+        other, token, replacement = await self.enter(FABIO, B), await self.enter(FABIO), new_token()
+        change = (CHOOSE, (hash_token(token), replacement[1], A))
+        self.assertEqual(await self.after(self.leave_all(token), change), 2)
+        self.assertEqual(await self.steps(replacement[0], other), [Step.ENDED, Step.ENDED])
+
+    async def test_two_tabs_leave_at_the_same_time(self):
+        token = await self.enter(FABIO, A)
+        first = ("SELECT close_session(%s, 30, 60, gen_random_uuid())", (hash_token(token),))
+        self.assertEqual(await self.after(self.leave(token), first), SignOut.ENDED)
+        self.assertEqual(self.trail(FABIO).count(self.CLOSED), 1)
+
+    async def test_revoked_while_leaving(self):
+        token = await self.enter(FABIO, A)
+        self.assertEqual(await self.after(self.leave(token), (PROMOTE, (FABIO, A))), SignOut.ENDED)
+        self.assertEqual(self.reason(token), "access_changed")
+        self.assertNotIn(self.CLOSED, self.trail(FABIO))
 
 
 class OpeningTests(ConcurrencyTestCase):
@@ -134,7 +220,7 @@ class OpeningTests(ConcurrencyTestCase):
         with patch_confirmation(confirmed):
             opened = await asyncio.gather(*(self.opening() for _ in range(2)))
         self.assertEqual(len({session.token for session in opened}), 2)
-        await sessions.close_session(database, opened[0].token)
+        await self.leave(opened[0].token)
         self.assertEqual(await self.steps(*(session.token for session in opened)), [Step.ENDED, Step.READY])
 
     async def test_changes_during_the_opening(self):
@@ -175,14 +261,37 @@ class OpeningTests(ConcurrencyTestCase):
         self.other.execute(
             "SELECT open_session(%s, %s, NULL, %s, 12, gen_random_uuid())", (self.email(ANA), stored, token_hash)
         )
-        ending = asyncio.create_task(sessions.close_all_sessions(self.database, SETTINGS, current))
+        ending = asyncio.create_task(self.leave_all(current))
         await self.waiting(ending)
         self.other.commit()
         self.assertEqual(await ending, 2)
         self.assertEqual(await self.step(token), Step.ENDED)
 
+    async def test_login_that_waited_for_leaving_everywhere_stays_open(self):
+        """Começou antes de a saída terminar, mas só entrou depois dela."""
+        closing = ("SELECT close_all_sessions(%s, 30, 60, gen_random_uuid())", (hash_token(await self.enter(FABIO)),))
+        opened = await self.after(self.opening(FABIO), closing)
+        self.assertEqual(await self.step(opened.token), Step.COMPANY)
+
 
 class ReadingTests(ConcurrencyTestCase):
+    async def test_deadline_that_passes_while_waiting(self):
+        """O prazo é conferido de novo depois da espera, e não só antes."""
+        token = await self.enter(ANA)
+        self.age(token, idle=5, total=100)
+        current = await self.after(self.read(token), (DEADLINE, (hash_token(token),)))
+        self.assertEqual((current.step, current.user_id), (Step.EXPIRED, None))
+
+    async def test_activity_already_written_is_not_written_again(self):
+        """Duas requisições leram o uso antigo. Só a primeira grava, mesmo que a outra já esteja esperando."""
+        token = await self.enter(ANA)
+        self.age(token, idle=5)
+        first = "UPDATE sessions SET last_activity_at = clock_timestamp() - interval '10 seconds' WHERE token_hash = %s"
+        self.other.execute(first, (hash_token(token),))
+        written = self.other.execute("SELECT last_activity_at FROM sessions").fetchone()
+        self.assertEqual((await self.after(self.read(token))).step, Step.READY)
+        self.assertEqual(self.row(token, "last_activity_at"), written)
+
     async def test_activity_that_arrived_first_wins_over_the_inactivity(self):
         """A outra requisição gravou o uso; esta, que leu antes, não pode encerrar por inatividade."""
         token = await self.enter(ANA)
@@ -235,7 +344,7 @@ class LockOrderTests(ConcurrencyTestCase):
                 self.in_background("UPDATE companies SET deactivated_at = now() WHERE id = %s", A),
                 self.choose(tokens[0], B, database),
                 self.choose(tokens[1], A, database),
-                sessions.close_all_sessions(database, SETTINGS, tokens[2]),
+                self.leave_all(tokens[2], database),
                 return_exceptions=True,
             )
             unexpected = [r for r in results if isinstance(r, Exception) and not isinstance(r, SessionIncomplete)]
@@ -312,7 +421,7 @@ class OtherProcessTests(SessionTestCase, ProcessTestCase):
         self.assertEqual([await ask(token) for token in (seller, manager)], ["ended", "ready"])
         changed = await self.choose(owner, A)
         self.assertEqual([await ask(token) for token in (owner, changed.token)], ["none", "ready"])
-        await sessions.close_session(self.database, changed.token)
+        await self.leave(changed.token)
         self.assertEqual(await ask(changed.token), "ended")
 
 

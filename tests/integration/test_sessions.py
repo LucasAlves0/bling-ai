@@ -22,7 +22,7 @@ from app.access.actions import AccountAction, Action
 from app.access.audit import audited
 from app.access.context import available_companies, company_transaction
 from app.access.permissions import AccessDenied, Role
-from app.access.sessions import SessionIncomplete, Step
+from app.access.sessions import SessionIncomplete, SignOut, Step
 from app.access.tokens import hash_token
 from app.config import AccessSettings, ApiDatabase
 from app.database.errors import DatabaseFailure, DatabaseUnavailable
@@ -57,7 +57,7 @@ class OpeningTests(SessionTestCase):
         for company in (A, B):
             self.assertIsNone(await self.choose(token, company))
         self.assertEqual(await self.step(token), Step.COMPANY)
-        self.assertTrue(await sessions.close_session(self.database, token))
+        self.assertEqual(await self.leave(token), SignOut.CLOSED)
 
     async def test_only_the_hash_is_stored(self):
         opened = await sessions.open_session(self.database, SETTINGS, self.email(ANA), PASSWORD)
@@ -267,7 +267,7 @@ class ChoiceTests(SessionTestCase):
         idle, closed, late = [await self.enter(FABIO) for _ in range(3)]
         self.age(idle, idle=30)
         self.age(late, total=720)
-        await sessions.close_session(self.database, closed)
+        await self.leave(closed)
         for token, step in (
             (idle, Step.EXPIRED),
             (late, Step.EXPIRED),
@@ -383,6 +383,7 @@ class RevocationTests(SessionTestCase):
         with self.assertRaisesRegex(psycopg.errors.CheckViolation, "sem proprietário"):
             self.change("role = 'seller'", ANA, A)
         self.assertEqual((await self.step(token), self.reason(token)), (Step.READY, None))
+        self.assertEqual(self.trail(ANA), [("session.opened", "succeeded")])
 
     async def test_link_is_checked_even_if_the_trigger_fails(self):
         for table, change in (
@@ -395,35 +396,113 @@ class RevocationTests(SessionTestCase):
             with self.subTest(table=table):
                 self.assertIsNone(self.reason(token))
                 self.assertEqual(await self.step(token), Step.ENDED)
+                # Quem pede para sair não pode voltar se o acesso voltar.
+                self.assertEqual(await self.leave(token), SignOut.ENDED)
+                self.assertEqual(self.reason(token), "access_changed")
             self.query("UPDATE company_memberships SET deactivated_at = NULL WHERE user_id = %s", BRUNO)
 
     async def test_person_ends_one_or_all(self):
         in_a, in_b, choosing, ana = await self.open_everything()
-        self.assertTrue(await sessions.close_session(self.database, in_a))
+        self.assertEqual(await self.leave(in_a), SignOut.CLOSED)
         self.assertEqual((await self.step(in_a), self.reason(in_a)), (Step.ENDED, "signed_out"))
-        self.assertEqual(await sessions.close_all_sessions(self.database, SETTINGS, in_b), 2)
+        self.assertEqual(await self.leave_all(in_b), 2)
         self.assertEqual(await self.steps(in_b, choosing, ana), [Step.ENDED, Step.ENDED, Step.READY])
         # Repetir não faz nada, e um código encerrado não encerra os outros.
         other = await self.enter(FABIO, A)
-        for token in (in_a, in_b, "c" * 43, "curto"):
-            self.assertFalse(await sessions.close_session(self.database, token))
-            self.assertEqual(await sessions.close_all_sessions(self.database, SETTINGS, token), 0)
+        for token, found in ((in_a, SignOut.ENDED), (in_b, SignOut.ENDED), ("c" * 43, SignOut.NONE), ("curto", "none")):
+            self.assertEqual(await self.leave(token), found)
+            with self.assertRaises(SessionIncomplete):
+                await self.leave_all(token)
         self.assertEqual(await self.step(other), Step.READY)
 
     async def test_future_password_change_can_end_every_session(self):
         """A função interna que as entregas 4.2.4 e 4.2.5 vão chamar. Sem pessoa nem empresa, não faz nada."""
         tokens = await self.open_everything()
-        ending = "SELECT end_sessions(%s, %s, 'all_signed_out', gen_random_uuid())"
+        ending = "SELECT end_sessions(%s, %s, 'all_signed_out', 30, 60, gen_random_uuid())"
         self.assertEqual(self.value(ending, None, None), 0)
         self.assertEqual(self.value(ending, FABIO, None), 3)
         self.assertEqual(await self.steps(*tokens), [Step.ENDED] * 3 + [Step.READY])
 
 
+class LeavingTests(SessionTestCase):
+    """Sair só encerra o que ainda estava aberto, e diz o que encontrou."""
+
+    CLOSED = ("session.closed", "succeeded")
+
+    async def test_expired_session_is_not_recorded_as_signed_out(self):
+        for name, idle, total, reason in (("inatividade", 31, 31, "idle"), ("prazo total", 5, 720, None)):
+            token = await self.enter(ANA)
+            self.age(token, idle=idle, total=total)
+            before = self.row(token, "last_activity_at, expires_at")
+            with self.subTest(name=name):
+                self.assertEqual(await self.leave(token), SignOut.EXPIRED)
+                self.assertEqual(await self.leave(token), SignOut.EXPIRED)
+                self.assertEqual(self.reason(token), reason)
+                self.assertEqual(self.row(token, "last_activity_at, expires_at"), before)
+                self.assertEqual(await self.step(token), Step.EXPIRED)
+        self.assertNotIn(self.CLOSED, self.trail(ANA))
+
+    async def test_revoked_session_keeps_its_reason(self):
+        token = await self.enter(BRUNO)
+        self.query("UPDATE users SET deactivated_at = now() WHERE id = %s", BRUNO)
+        recorded, ended = self.trail(BRUNO), self.row(token, "ended_at, end_reason")
+        self.assertEqual(await self.leave(token), SignOut.ENDED)
+        self.assertEqual((self.trail(BRUNO), self.row(token, "ended_at, end_reason")), (recorded, ended))
+
+    async def test_leaving_everywhere_counts_only_open_sessions(self):
+        current, idle, late, other = [await self.enter(FABIO, B) for _ in range(4)]
+        self.age(idle, idle=31)
+        self.age(late, idle=5, total=720)
+        self.assertEqual(await self.leave_all(current), 2)
+        reasons = [self.reason(token) for token in (current, idle, late, other)]
+        self.assertEqual(reasons, ["all_signed_out", "idle", None, "all_signed_out"])
+
+    async def test_limit_of_the_current_role_decides_who_was_still_open(self):
+        """40 minutos parada: aberta para o vendedor em A, vencida para o gerente em B."""
+        current, seller, manager = await self.enter(FABIO, B), await self.enter(FABIO, A), await self.enter(FABIO, B)
+        for token in (seller, manager):
+            self.age(token, idle=40)
+        self.assertEqual(await self.leave_all(current), 2)
+        self.assertEqual((self.reason(seller), self.reason(manager)), ("all_signed_out", "idle"))
+
+    async def test_expired_code_does_not_close_the_others(self):
+        other = await self.enter(FABIO, B)
+        for idle, total in ((31, 31), (5, 720)):
+            token = await self.enter(FABIO, B)
+            self.age(token, idle=idle, total=total)
+            with self.assertRaises(SessionIncomplete) as caught:
+                await self.leave_all(token)
+            self.assertIs(caught.exception.step, Step.EXPIRED)
+        self.assertEqual(await self.step(other), Step.READY)
+
+    async def test_revocation_does_not_claim_a_session_that_had_expired(self):
+        """O gatilho não conhece a configuração: usa o teto de 60 minutos."""
+        expired, current = await self.enter(FABIO, A), await self.enter(FABIO, A)
+        self.age(expired, idle=61)
+        self.query("UPDATE company_memberships SET role = 'admin' WHERE user_id = %s AND company_id = %s", FABIO, A)
+        self.assertEqual((self.reason(expired), self.reason(current)), ("idle", "access_changed"))
+        self.assertEqual(self.trail(FABIO).count(("session.revoked", "succeeded")), 1)
+
+    async def test_interrupted_operations_leave_no_records(self):
+        token = await self.enter(FABIO, A)
+        before = self.trail(FABIO), self.row(token, "*")
+        for statement in (
+            "SELECT close_session(:token, 30, 60, gen_random_uuid())",
+            "SELECT close_all_sessions(:token, 30, 60, gen_random_uuid())",
+            f"SELECT choose_company(:token, sha256('novo'), '{B}', 30, 60, gen_random_uuid())",
+        ):
+            with self.subTest(statement=statement), self.assertRaisesRegex(RuntimeError, "queda"):
+                async with self.database.transaction() as session:
+                    await session.execute(text(statement), {"token": hash_token(token)})
+                    raise RuntimeError("queda simulada")
+            self.assertEqual((self.trail(FABIO), self.row(token, "*")), before)
+
+
 class TrailTests(SessionTestCase):
     async def test_life_of_a_session_is_recorded(self):
         token = await self.enter(FABIO, A)
-        await sessions.close_session(self.database, token)
-        await sessions.close_all_sessions(self.database, SETTINGS, await self.enter(FABIO, B))
+        await self.leave(token)
+        await self.leave_all(await self.enter(FABIO, B))
         await self.enter(FABIO, A)
         self.query("UPDATE company_memberships SET role = 'manager' WHERE user_id = %s AND company_id = %s", FABIO, A)
         opened, chosen = ("session.opened", "succeeded"), ("session.company_chosen", "succeeded")
@@ -481,7 +560,7 @@ class TrailTests(SessionTestCase):
             first = await sessions.open_session(self.database, SETTINGS, email, PASSWORD)
             second = await self.choose(first.token, A)
             await self.choose(second.token, NOBODY)
-            await sessions.close_session(self.database, second.token)
+            await self.leave(second.token)
         shown = [*logs.output, repr(first), repr(second), repr(await self.read(second.token))]
         with self.assertRaises(DatabaseFailure) as caught:
             async with self.database.transaction() as session:
@@ -502,8 +581,8 @@ class UnavailableTests(SessionTestCase):
         for operation in (
             lambda: self.read(token, database=unreachable),
             lambda: self.choose(token, A, unreachable),
-            lambda: sessions.close_session(unreachable, token),
-            lambda: sessions.close_all_sessions(unreachable, SETTINGS, token),
+            lambda: self.leave(token, unreachable),
+            lambda: self.leave_all(token, unreachable),
             lambda: sessions.open_session(unreachable, SETTINGS, "ana@demo.example", PASSWORD),
         ):
             with self.assertRaises(DatabaseUnavailable):

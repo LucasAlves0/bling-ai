@@ -49,6 +49,15 @@ class Step(StrEnum):
         return self not in (Step.NONE, Step.ENDED, Step.EXPIRED)
 
 
+class SignOut(StrEnum):
+    """O que havia quando a pessoa pediu para sair."""
+
+    CLOSED = "closed"  # estava aberta, e foi encerrada agora
+    EXPIRED = "expired"  # já tinha vencido
+    ENDED = "ended"  # já tinha sido encerrada, por ela ou por uma mudança no acesso
+    NONE = "none"  # nenhuma sessão com este código
+
+
 class SessionIncomplete(Exception):
     """A sessão não pode ser usada. A etapa diz o que falta."""
 
@@ -161,20 +170,31 @@ async def choose_company(
     return OpenedSession(step, replacement)
 
 
-async def close_session(database: Database, token: str) -> bool:
-    """False se não havia uma sessão aberta com este código. Quem chama apaga o cookie de qualquer modo."""
+async def close_session(database: Database, settings: AccessSettings, token: str) -> SignOut:
+    """Encerra a sessão deste código, mesmo que outra aba o tenha trocado há menos de dois minutos.
+
+    Quem chama apaga o cookie em qualquer resposta.
+    """
     if not is_token(token):
-        return False
+        return SignOut.NONE
     async with database.transaction() as session:
-        statement = text("SELECT close_session(:token, :correlation)")
-        return await session.scalar(statement, {"token": hash_token(token), "correlation": uuid.uuid4()})
+        statement = text("SELECT close_session(:token, :idle, :seller_idle, :correlation)")
+        values = {"token": hash_token(token), "correlation": uuid.uuid4(), **_limits(settings)}
+        return SignOut(await session.scalar(statement, values))
 
 
 async def close_all_sessions(database: Database, settings: AccessSettings, token: str) -> int:
-    """Encerra todas as sessões da pessoa, em qualquer empresa, inclusive esta. Devolve quantas eram."""
+    """Encerra todas as sessões da pessoa, em qualquer empresa, inclusive esta. Devolve quantas valiam.
+
+    Sem uma sessão válida, nada é encerrado e a recusa é explícita: zero pareceria um sucesso.
+    """
     if not is_token(token):
-        return 0
+        raise SessionIncomplete(Step.NONE)
     async with database.transaction() as session:
-        statement = text("SELECT close_all_sessions(:token, :idle, :seller_idle, :correlation)")
+        statement = text("SELECT * FROM close_all_sessions(:token, :idle, :seller_idle, :correlation)")
         values = {"token": hash_token(token), "correlation": uuid.uuid4(), **_limits(settings)}
-        return await session.scalar(statement, values)
+        found = (await session.execute(statement, values)).one()
+    step = Step(found.step)
+    if not step.alive:
+        raise SessionIncomplete(step)
+    return found.total

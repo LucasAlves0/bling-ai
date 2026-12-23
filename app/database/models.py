@@ -2,7 +2,7 @@
 
 As regras de integridade ficam no banco, porque valem também para scripts, migrações e
 correções manuais, e não só para o código que passa por aqui. O filtro por empresa, os gatilhos
-e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 0007 a 0010.
+e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 0007 a 0011.
 """
 
 import uuid
@@ -24,7 +24,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.access.actions import AccountAction, Action
@@ -300,9 +300,9 @@ class AuditEvent(Base):
 
 
 class Session(Base):
-    """Uma sessão, desde a senha certa. Só fatos: a etapa é calculada por `session_step`, na 0010.
+    """Uma sessão, desde a senha certa. Só fatos: a etapa é calculada por `session_step`, na 0011.
 
-    A API não tem permissão nesta tabela, só nas funções da 0010. Os dados ficam fora do backup.
+    A API não tem permissão nesta tabela, só nas funções da 0010 e da 0011. Os dados ficam fora do backup.
     """
 
     __tablename__ = "sessions"
@@ -319,6 +319,8 @@ class Session(Base):
         CheckConstraint(
             "end_reason::text IN ('signed_out', 'all_signed_out', 'access_changed', 'idle')", name="end_reason_known"
         ),
+        CheckConstraint("cardinality(retired_token_hashes) <= 5", name="few_retired_tokens"),
+        CheckConstraint("(rotated_at IS NULL) = (cardinality(retired_token_hashes) = 0)", name="rotated_with_retired"),
         # Com a pessoa na chave, uma sessão não existe em uma empresa sem vínculo.
         ForeignKeyConstraint(
             ["company_id", "user_id"],
@@ -327,6 +329,7 @@ class Session(Base):
         ),
         UniqueConstraint("token_hash"),
         Index("ix_sessions_open_by_user", "user_id", postgresql_where=text("ended_at IS NULL")),
+        Index("ix_sessions_retired_tokens", "retired_token_hashes", postgresql_using="gin"),
     )
 
     id: Mapped[uuid.UUID] = _new_id()
@@ -340,6 +343,9 @@ class Session(Base):
     password_confirmed_at: Mapped[datetime]
     ended_at: Mapped[datetime | None]
     end_reason: Mapped[str | None] = mapped_column(String(20))
+    # Os códigos anteriores: por dois minutos depois da troca, servem só para sair.
+    retired_token_hashes: Mapped[list[bytes]] = mapped_column(ARRAY(LargeBinary), server_default=text("'{}'::bytea[]"))
+    rotated_at: Mapped[datetime | None]
 
 
 class AccountEvent(Base):
