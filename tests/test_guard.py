@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
-from fastapi import APIRouter, Depends, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, Request
 from isolation import block_external_access
 from starlette.responses import Response
 
@@ -32,7 +32,8 @@ DEAD = Step.NONE, Step.ENDED, Step.EXPIRED
 RULES = {
     "GET /aberta": Rule(RouteAccess.PUBLIC, "Teste"),
     "GET /dev": Rule(RouteAccess.DEVELOPMENT, "Teste"),
-    "POST /sair": Rule(RouteAccess.ANY_SESSION, "Teste"),
+    "POST /sair": Rule(RouteAccess.LEAVING, "Teste"),
+    "GET /entrada": Rule(RouteAccess.ANY_SESSION, "Teste"),
     "GET /conta": Rule(RouteAccess.READY, "Teste"),
     "GET /situacao": Rule(RouteAccess.READY, "Teste", activity=False),
     "POST /senha": Rule(RouteAccess.READY, "Teste", recent_password=True),
@@ -50,7 +51,7 @@ def session(step: Step, minutes: float = 0) -> CurrentSession:
 
 class GuardTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.commercial = AsyncMock(return_value=True)
+        self.commercial, self.identified = AsyncMock(return_value=True), []
 
         async def conferred(request: guard.Request) -> None:
             await self.guard(request)
@@ -75,8 +76,8 @@ class GuardTestCase(unittest.IsolatedAsyncioTestCase):
         )
         self.addAsyncCleanup(self.http.aclose)
 
-    @staticmethod
-    async def answer() -> str:
+    async def answer(self, request: Request) -> str:
+        self.identified.append(hasattr(request.state, "session"))
         return "conteudo-reservado"
 
     async def status(self, name: str, current: CurrentSession, **options) -> int:
@@ -93,13 +94,30 @@ class GuardTests(GuardTestCase):
         for step in Step:
             for name, rule in RULES.items():
                 expected = 200
-                if rule.needs_session and step in DEAD:
+                if rule.access is RouteAccess.LEAVING:
+                    pass  # quem confere o código é a operação de sair
+                elif rule.needs_session and step in DEAD:
                     expected = 401
                 elif rule.access in (RouteAccess.READY, RouteAccess.COMMERCIAL) and step is not Step.READY:
                     expected = 403
                 with self.subTest(step=step, route=name):
                     self.assertEqual(await self.status(name, session(step)), expected)
         self.assertEqual({*LIVE, *DEAD}, set(Step))
+
+    async def test_leaving_reaches_the_operation_without_becoming_public(self):
+        """O código não é lido antes, porque pode ter sido trocado agora. A origem continua exigida."""
+        cookie = {"cookie": f"{SESSION_COOKIE}=trocado"}
+        for headers, expected in (
+            (cookie | {"sec-fetch-site": "same-origin"}, 200),
+            (cookie, 403),
+            (cookie | {"sec-fetch-site": "same-site"}, 403),
+            (cookie | {"origin": "https://outro.example"}, 403),
+            ({"origin": "https://outro.example"}, 403),
+        ):
+            with self.subTest(headers=headers):
+                self.assertEqual(await self.status("POST /sair", session(Step.NONE), headers=headers), expected)
+        self.reading.assert_not_awaited()
+        self.assertEqual(self.identified, [False])  # chegou uma vez, e sem sessão nem identidade
 
     async def test_unknown_step_is_no_session(self):
         self.assertIs(Step("etapa_futura"), Step.NONE)
@@ -138,7 +156,8 @@ class GuardTests(GuardTestCase):
 
     async def test_without_a_database_nothing_is_granted(self):
         install_database(self.app)  # o tratamento de erros da aplicação real; deixa o banco vazio
-        for name, expected in (("GET /conta", 503), ("GET /loja/pedidos/{numero}", 503), ("GET /aberta", 200)):
+        unavailable = "GET /conta", "GET /loja/pedidos/{numero}", "POST /sair"
+        for name, expected in (*((name, 503) for name in unavailable), ("GET /aberta", 200)):
             self.assertEqual(await self.status(name, session(Step.READY)), expected)
         self.reading.assert_not_awaited()
 

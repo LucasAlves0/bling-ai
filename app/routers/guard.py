@@ -47,6 +47,10 @@ class SessionGuard:
         database: Database | None = request.app.state.database
         if database is None:
             raise DatabaseUnavailable()  # 503: sem banco não há como conferir, então não há acesso
+        if rule.access is RouteAccess.LEAVING:
+            # Sem `request.state.session`: quem sai não ganha identidade. A origem já foi conferida por
+            # SameOriginMiddleware, que a exige de toda ação que traga o cookie.
+            return
         token = request.cookies.get(SESSION_COOKIE, "")
         current = await read_session(database, self._settings, token, activity=rule.activity)
         if not current.step.alive:

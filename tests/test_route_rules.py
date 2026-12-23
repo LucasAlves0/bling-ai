@@ -75,6 +75,7 @@ class TableTests(unittest.TestCase):
                 RouteAccess.PUBLIC: PUBLIC,
                 RouteAccess.COMMERCIAL: COMMERCIAL,
                 RouteAccess.DEVELOPMENT: DEVELOPMENT,
+                RouteAccess.LEAVING: set(),
                 RouteAccess.ANY_SESSION: set(),
                 RouteAccess.READY: set(),
             },
@@ -90,8 +91,9 @@ class TableTests(unittest.TestCase):
     def test_rules_need_a_reason_and_a_meaning(self):
         with self.assertRaisesRegex(ValueError, "motivo"):
             Rule(RouteAccess.PUBLIC, " ")
-        with self.assertRaisesRegex(ValueError, "sessão"):
-            Rule(RouteAccess.PUBLIC, "Teste", recent_password=True)
+        for access in (RouteAccess.PUBLIC, RouteAccess.LEAVING):  # sair não pode depender da senha
+            with self.assertRaisesRegex(ValueError, "sessão"):
+                Rule(access, "Teste", recent_password=True)
 
 
 class StartupTests(unittest.TestCase):
@@ -130,6 +132,15 @@ class CheckTests(unittest.TestCase):
         names = ["GET /a/b/aninhada/{x}", "GET /direta", "GET /varios", "POST /varios", "GET /oculta", "GET /avulsa"]
         self.assertEqual(self.problems(application), [f"{name}: sem classificação" for name in names])
         self.assertEqual(len(check_routes(application, dict.fromkeys(names, OPEN), {})), 7)  # e o HEAD da avulsa
+
+    def test_leaving_is_always_an_action(self):
+        application, leaving = bare(), Rule(RouteAccess.LEAVING, "Teste")
+        application.add_api_route("/sair", answer, methods=["GET", "POST"])
+        rules = {"GET /sair": leaving, "POST /sair": leaving}
+        self.assertEqual(self.problems(application, rules), ["GET /sair: sair só pode ser POST"])
+        application = bare()
+        application.add_route("/sair", plain, methods=["POST"])  # não passaria por SessionGuard
+        self.assertRegex(self.problems(application, {"POST /sair": leaving})[0], "não teria a sessão conferida")
 
     def test_automatic_documentation_is_found(self):
         self.assertEqual({p.partition(":")[0] for p in self.problems(FastAPI())}, DEVELOPMENT)

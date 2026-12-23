@@ -23,7 +23,10 @@ from app.web import STATIC_DIR
 
 class RouteAccess(StrEnum):
     PUBLIC = "public"
-    ANY_SESSION = "any_session"  # mesmo incompleta: concluir a entrada ou sair
+    # Sair. Não lê a sessão antes: um código que outra aba acabou de trocar não passaria, e a função de
+    # encerrar o aceita. Quem confere o código é ela, no banco. Só POST, com a origem comprovada.
+    LEAVING = "leaving"
+    ANY_SESSION = "any_session"  # mesmo incompleta: concluir a entrada
     READY = "ready"  # a própria conta, com a entrada concluída
     # Até a entrega 4.3: só o proprietário ativo da empresa configurada no servidor.
     COMMERCIAL = "commercial"
@@ -43,11 +46,12 @@ class Rule:
     def __post_init__(self) -> None:
         if not self.reason.strip():
             raise ValueError("Toda rota precisa de um motivo escrito.")
-        if self.recent_password and not self.needs_session:
+        if self.recent_password and (not self.needs_session or self.access is RouteAccess.LEAVING):
             raise ValueError("Só uma rota com sessão pode pedir a senha de novo.")
 
     @property
     def needs_session(self) -> bool:
+        """Se a rota precisa passar por SessionGuard. Vale também para sair, que tem um tratamento próprio."""
         return self.access not in _WITHOUT_SESSION
 
 
@@ -171,6 +175,9 @@ def check_routes(app: FastAPI, rules: Mapping[str, Rule] = RULES, mounts: Mappin
                 pass  # o problema já aparece no GET
             elif rule is None:
                 problems.append(f"{name}: sem classificação")
+            elif rule.access is RouteAccess.LEAVING and method != "POST":
+                # A origem só é conferida em ações: um link ou uma imagem de outro site encerraria a sessão.
+                problems.append(f"{name}: sair só pode ser POST")
             elif not isinstance(route, APIRoute) and rule.needs_session:
                 problems.append(f"{name}: fora dos routers do FastAPI, não teria a sessão conferida")
             elif not routes.add(route, method, rule):
