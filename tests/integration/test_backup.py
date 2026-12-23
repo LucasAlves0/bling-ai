@@ -7,22 +7,26 @@ import json
 import threading
 import unittest
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import psycopg
 from access_support import ANA, DAVI, A, B
+from invitation_support import CHEAP
 from psycopg import sql
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from support import PROJECT, DatabaseTestCase, admin, create_database, test_settings
 
+from app.access import invitations, passwords
+from app.access.accounts import sign_in
 from app.access.context import Identity, company_transaction
-from app.access.permissions import AccessDenied
+from app.access.permissions import AccessDenied, Role
 from app.config import AdminDatabase, ApiDatabase, BackupDatabase, MigrationDatabase
 from app.database.engine import Database
-from app.database.models import Unit
+from app.database.errors import DatabaseFailure
+from app.database.models import CompanyMembership, Unit
 from app.database.seed import seed
 from app.jobs.demo import EVENT, register_demo_tasks
 from app.jobs.queue import create_queue, enqueue
@@ -193,6 +197,31 @@ class IsolationTests(BackupTestCase):
             self.query_in(self.target, "UPDATE company_memberships SET role = 'seller'")
         with self.assertRaisesRegex(psycopg.Error, "só aceita acréscimos"):
             self.query_in(self.target, "DELETE FROM audit_events")
+
+    async def test_passwords_and_invitations_work_after_the_restore(self):
+        day, password = timedelta(days=1), "frase fictícia de teste"
+        with patch.object(passwords, "_HASHER", CHEAP):
+            database, ana = self.open(), Identity(ANA, A)
+            for name in ("aceita", "pendente"):
+                issued = await invitations.issue(database, ana, f"{name}@demo.example", Role.SELLER, ["Norte"], day)
+                if name == "aceita":
+                    self.assertEqual(await invitations.accept(database, issued.token, password, "Aceita"), "accepted")
+            self.assertEqual(self.restore(self.create()), [])
+
+            restored = Database(test_settings(ApiDatabase, self.target))
+            self.addAsyncCleanup(restored.close)
+            person = await sign_in(restored, "aceita@demo.example", password)
+            async with company_transaction(restored, Identity(person, A)) as operation:
+                self.assertEqual(operation.access.role, "seller")
+            self.assertEqual(await invitations.accept(restored, issued.token, password, "Pendente"), "accepted")
+        with self.assertRaises(DatabaseFailure) as caught:
+            async with company_transaction(restored, ana) as operation:
+                await operation.session.execute(
+                    insert(CompanyMembership).values(company_id=A, user_id=DAVI, role="seller")
+                )
+        self.assertEqual(caught.exception.sqlstate, "42501")
+        # Usar o restaurado não alcança o original.
+        self.assertEqual(self.value("SELECT status FROM invitations WHERE id = %s", issued.id), "pending")
 
     async def test_filtered_reading_is_an_error_and_not_a_smaller_backup(self):
         """Um papel de backup sem BYPASSRLS, como o da entrega 3, leria só uma parte das linhas."""
