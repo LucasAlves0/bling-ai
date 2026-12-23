@@ -177,8 +177,8 @@ erDiagram
         uuid company_id FK
         uuid unit_id FK "opcional"
         uuid actor_id FK "vazio = comando local"
-        varchar action "unit.renamed"
-        varchar resource_type
+        varchar action "catálogo fechado"
+        varchar resource_type "início da ação"
         uuid resource_id
         varchar outcome "succeeded, denied, failed"
         uuid correlation_id
@@ -225,7 +225,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0006 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0007 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.

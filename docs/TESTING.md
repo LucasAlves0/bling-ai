@@ -81,12 +81,12 @@ npm audit
 | `test_chat.py` | O que o modelo recebe, validação do que ele propõe e falhas do provedor |
 | `test_database_config.py` | Configuração, loop de eventos e a API sem banco |
 | `test_jobs.py`, `test_backup_protection.py`, `test_provision.py` | Novas tentativas, comandos e proteções que não precisam do banco |
-| `test_access.py` | A matriz de perfis e permissões, sem banco |
+| `test_access.py` | A matriz de perfis e permissões e o catálogo da trilha, sem banco |
 | `integration/test_connection.py` | Transações, limite de conexões, quedas e encerramento |
 | `integration/test_organization.py` | Regras de integridade e dados fictícios |
 | `integration/test_isolation.py` | Leitura e gravação entre empresas, revogação, conexão reaproveitada e requisições simultâneas |
 | `integration/test_roles.py` | Hierarquia no banco igual à do código, permissões adicionais e último proprietário |
-| `integration/test_audit.py` | O que a trilha registra, quem lê e a recusa de alterações |
+| `integration/test_audit.py` | O que a trilha registra, quem lê, a recusa de alterações e de ações fora do catálogo |
 | `integration/test_server_identity.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
 | `integration/test_migrations.py` | Do zero, sobre dados existentes, reversão, falha no meio e execução simultânea |
 | `integration/test_permissions.py` | O que cada papel pode e não pode, e um banco criado antes dos papéis |

@@ -236,7 +236,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Uma tabela nova com `company_id` recebe *Row-Level Security*, regras e permissões na mesma migração. Nunca dê `BYPASSRLS` nem o papel da dona à API ou ao worker para contornar uma recusa.
 - Perfis e permissões mudam em `app/access/permissions.py`, na migração, em `docs/ACCESS.md` e em `tests/test_access.py`, juntos. Um teste compara o banco com o código.
 - `Access` vale para uma transação; não o guarde. Sem unidade informada, a pergunta é sobre a empresa toda, e gerentes e vendedores recebem não.
-- Ações administrativas usam `audited`. A trilha não tem texto livre: não acrescente campos para nomes, e-mails ou mensagens.
+- Ações administrativas usam `audited`, com uma `Action` de `app/access/actions.py`. O catálogo é fechado no código e no banco: uma ação nova entra no PR da operação que a usa, com uma migração como a `0006`. Não aceite textos no lugar da ação nem acrescente campos para nomes, e-mails ou mensagens.
 - Em regras `CHECK` com lista de textos, use `coluna::text IN (…)`. Sem isso, o `pg_dump` devolve a regra escrita de outro modo, e a conferência da restauração acusa uma diferença.
 - A pessoa é global e a senha será uma só: um administrador não pode redefinir a de quem é proprietário ou administrador em qualquer empresa.
 
@@ -245,7 +245,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
-- No acesso: estoque e gestão de unidades para o administrador, que ficaram negados por não constarem na matriz do usuário; e o cookie `Secure` em `127.0.0.1` no Chrome.
+- No acesso: o cookie `Secure` em `127.0.0.1` no Chrome.
 - Totais em períodos longos e respostas do modelo a perguntas variadas.
 - Banco com volume real, backup fora deste computador e Azure.
 
@@ -257,7 +257,7 @@ A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22
 
 A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por etapa. Cada etapa começa só com a autorização do usuário:
 
-1. Preparação e base de segurança: implementada, aguardando a revisão do usuário.
+1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
 2. 4.1, ativação do proprietário e convites. 3. 4.2, autenticação e sessões. 4. 4.3, perfis e unidades nas rotas. 5. 4.4, gestão de acesso. 6. Validação integrada.
 
 Decisões do usuário para a entrega, de 23 de dezembro de 2026:
@@ -267,6 +267,8 @@ Decisões do usuário para a entrega, de 23 de dezembro de 2026:
 - **Sessões** de até 12 h; inatividade de 30 min, ou 60 min para vendedores, configuráveis. Consultas automáticas não prolongam. Operações sensíveis pedem nova autenticação.
 - **Segundo fator** obrigatório para proprietário, administrador e gerente; opcional para vendedores.
 - **Até a entrega 6**, uma instalação atende uma empresa do Bling, indicada no servidor. Pedidos ficam bloqueados para gerentes e vendedores até existir o vínculo entre unidade e loja.
+- **Administrador:** consulta unidades e estoque de toda a empresa e define onde gerentes e vendedores atuam. Criar, editar e desativar unidades é só do proprietário.
+- **Convites:** as nove regras da 4.1 estão em [docs/ACCESS.md](docs/ACCESS.md#regras-da-entrega-41). A DT-34 é resolvida nela.
 - **Só pessoas fictícias** até haver segurança, recuperação e backup externo cifrado.
 
 Dados de referência do Bling, para a entrega 6:

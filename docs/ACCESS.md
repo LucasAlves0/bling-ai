@@ -21,12 +21,12 @@ O perfil pertence ao **vínculo** entre a pessoa e a empresa. A mesma pessoa pod
 
 | Permissão | Proprietário | Administrador | Gerente | Vendedor |
 | --- | --- | --- | --- | --- |
-| Gerenciar pessoas | todas | gerentes e vendedores | — | — |
-| Gerenciar unidades | sim | — | — | — |
+| Gerenciar pessoas e as unidades em que atuam | todas | gerentes e vendedores | — | — |
+| Criar, editar e desativar unidades | sim | — | — | — |
 | Gerenciar a conexão com o Bling | sim | sim | — | — |
 | Ver a trilha administrativa | sim | sim | — | — |
 | Ver pedidos | empresa | empresa | suas unidades | suas unidades |
-| Ver estoque | empresa | — | suas unidades | suas unidades |
+| Ver estoque | empresa | empresa | suas unidades | suas unidades |
 | Ver faturamento | empresa | empresa | suas unidades | — |
 | Ver custos e margens | empresa | se liberado | se liberado, nas suas unidades | nunca |
 | Curadoria | sim | se liberada | se liberada | se liberada |
@@ -38,7 +38,7 @@ O perfil pertence ao **vínculo** entre a pessoa e a empresa. A mesma pessoa pod
 - **O chat não amplia nada.** Ele só poderá consultar o que a pessoa já pode ver.
 - **O último proprietário ativo não pode sair, ser rebaixado nem desativado**, nem por dois pedidos ao mesmo tempo.
 
-**Pontos a confirmar:** a definição dos perfis não citou estoque para o administrador nem quem gerencia unidades. Na dúvida, o acesso ficou negado ao administrador nos dois casos.
+**Administrador e unidades**, por decisão do proprietário do projeto em 23/12/2026: ele consulta as unidades e o estoque de toda a empresa e define em quais unidades gerentes e vendedores atuam. Não cria, edita nem desativa unidades, não gerencia proprietários ou outros administradores e não altera os próprios privilégios. A consulta de estoque ainda não existe; é da entrega 7.
 
 A tabela está em `app/access/permissions.py`. `tests/test_access.py` a repete por extenso, para que uma mudança acidental falhe.
 
@@ -69,7 +69,7 @@ A empresa vem da sessão guardada no servidor, nunca de um campo, cabeçalho ou 
 Uso previsto, já coberto pelos testes:
 
 ```python
-async with audited(database, identity, "unit.renamed", "unit", unit_id) as operation:
+async with audited(database, identity, Action.UNIT_RENAMED, unit_id) as operation:
     operation.access.require(Permission.MANAGE_UNITS)
     ...  # consultas com operation.session
 ```
@@ -120,9 +120,11 @@ Cada registro diz quem, em qual empresa e unidade, fez qual ação, em qual recu
 
 - **Sucesso e ação são confirmados juntos:** ou os dois ficam gravados, ou nenhum.
 - **Recusas e falhas** desfazem a ação e são registradas em outra transação.
-- **Sem texto livre.** Ações e recursos têm nomes fixos, em um formato que não aceita um e-mail nem uma senha.
+- **Catálogo fechado.** Só entram as ações de `app/access/actions.py`, e o recurso sai da própria ação. Um texto solto é recusado antes de abrir a transação e antes de chegar ao log, mesmo que seja igual a uma ação conhecida. O PostgreSQL tem a mesma lista e recusa o resto.
 - **Só aceita acréscimos.** Um gatilho recusa alterar e apagar, até para o administrador do banco. Ele evita enganos: quem administra o servidor consegue desligá-lo.
 - **A data e o processo que gravou** são preenchidos pelo banco.
+
+**Para acrescentar uma ação:** inclua-a em `Action`, com o recurso em `Resource` se for novo, e crie uma migração que troque a regra `action_known`, como a `0006`. Faça isso no PR da operação que a usa. Hoje há três, sobre unidades. Um teste compara o banco com o código, porque o `alembic check` não percebe mudanças nessas regras.
 
 Não ficam na trilha um cancelamento no meio, porque nada aconteceu, nem a tentativa de quem não tem vínculo com a empresa. Essa fica só no log.
 
@@ -241,6 +243,24 @@ erDiagram
 | Só o hash de tokens e códigos | Um backup vazado não permite entrar | O link não pode ser mostrado de novo: é preciso gerar outro |
 | Sessão no banco, e não um JWT | A revogação vale na hora | Uma consulta por requisição |
 
+### Regras da entrega 4.1
+
+Definidas pelo proprietário do projeto em 23/12/2026. **Nenhuma está implementada.**
+
+| Regra | O que ela impede |
+| --- | --- |
+| Todo novo vínculo de funcionário nasce de um convite válido e aceito | Alguém entrar em uma empresa sem saber |
+| Nenhuma rota administrativa vincula uma pessoa pelo identificador enviado pelo navegador | Descobrir nome e e-mail de pessoas de outra empresa (DT-34) |
+| Quem já tem conta não cria outra ao aceitar o convite de uma nova empresa | Duas contas e duas senhas para a mesma pessoa |
+| Aceitar um convite não redefine credenciais existentes | Um convite virar um meio de tomar a conta de alguém |
+| O aceite por uma conta existente exige comprovar a identidade da pessoa convidada | Quem encontrar o link entrar no lugar dela |
+| Um convite não concede mais do que o emissor pode conceder | Um administrador convidar um proprietário, ou liberar custos |
+| A autorização do emissor é reavaliada no aceite | Um convite antigo valer depois que o emissor foi rebaixado ou saiu |
+| Convites expirados, cancelados ou já usados não criam vínculos | Reaproveitar um link |
+| O cadastro do primeiro proprietário também serve para empresas migradas sem proprietário ativo | Uma empresa anterior aos perfis ficar sem ninguém que a administre, já que a migração só cria vendedores |
+
+A DT-34 deve ser resolvida nessa entrega. O banco também precisa mudar: hoje a API pode inserir em `company_memberships` diretamente, dentro das regras de perfil. Com os convites, só o aceite deve criar um vínculo.
+
 ### Decisões que afetam os próximos PRs
 
 - **Recuperar a senha de quem está em duas empresas.** A senha é uma só. Um administrador de uma empresa não pode redefini-la se a pessoa for proprietária ou administradora em outra: isso daria acesso à outra empresa.
@@ -255,9 +275,11 @@ erDiagram
 | --- | --- |
 | `app/access/permissions.py` | Perfis, permissões e a decisão. Não depende do banco, do HTTP nem do modelo |
 | `app/access/context.py` | A transação dentro de uma empresa e a leitura do vínculo |
+| `app/access/actions.py` | Ações e recursos que a trilha aceita |
 | `app/access/audit.py` | Registro das ações administrativas |
 | Migração `0004` | Perfis, trilha e último proprietário |
 | Migração `0005` | Regras de isolamento e o novo acesso da API |
+| Migração `0006` | Catálogo fechado da trilha |
 | `tests/test_access.py` | A matriz, sem banco |
 | `tests/integration/test_isolation.py`, `test_roles.py`, `test_audit.py` | As regras no PostgreSQL real |
 
