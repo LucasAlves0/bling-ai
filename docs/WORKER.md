@@ -1,0 +1,95 @@
+# Tarefas em segundo plano
+
+Um processo separado, o worker, executa tarefas guardadas em uma fila no PostgreSQL. A API pode reiniciar sem perder tarefas, e uma tarefa demorada não prende uma requisição.
+
+Hoje só existem duas tarefas **fictícias**, `demo.evento` e `demo.arquivo`, para validar e estudar a fila. Nada está ligado ao Bling, à IA nem ao experimento do PDV.
+
+## Experimentar
+
+Com o [banco pronto](DATABASE.md#primeira-vez), deixe o worker em um terminal. `Ctrl+C` encerra, esperando até 20 s pelas tarefas em andamento.
+
+```powershell
+.\.venv\Scripts\python.exe -m app.jobs worker
+```
+
+Em outro terminal:
+
+| Para | Comando, depois de `.\.venv\Scripts\python.exe -m app.jobs` |
+| --- | --- |
+| Uma tarefa curta | `demo evento` |
+| Falhar duas vezes e dar certo na terceira | `demo evento --falhas 2` |
+| Falhar de vez, sem repetir | `demo evento --invalido` |
+| Uma tarefa de 20 s, para interromper no meio | `demo arquivo --paginas 20 --segundos 1` |
+| Repetir a mesma chave e ver um só resultado | `demo evento --chave teste-1`, duas vezes |
+| Ver totais e as últimas tarefas | `status` ou `status 12` |
+| Repetir uma tarefa que falhou de vez | `retry 12` |
+
+Para ver a recuperação, inicie a tarefa de 20 s e **feche a janela** do worker no meio. Abra outro: em cerca de 45 s ele devolve a tarefa à fila e a conclui.
+
+## Estados
+
+```mermaid
+stateDiagram-v2
+    [*] --> todo: enqueue
+    todo --> doing: worker pega
+    doing --> succeeded: efeito gravado
+    doing --> todo: falha temporária, com espera
+    doing --> todo: worker encerrado ou morto
+    doing --> failed: falha permanente ou 5 execuções
+    failed --> todo: retry manual
+```
+
+A espera entre tentativas é de cerca de 2, 4, 8 e 16 s, com uma parte sorteada para as tarefas não voltarem juntas.
+
+## Garantias
+
+**A entrega é ao menos uma vez.** Se o worker cair depois de fazer o trabalho e antes de registrar o fim, a tarefa volta. Nenhuma fila evita isso sozinha; quem evita o efeito repetido é a tarefa.
+
+Cada tarefa tem uma **chave**, como o número de um evento. O efeito e a linha de `task_results` com essa chave são gravados na **mesma transação**: ou os dois existem, ou nenhum. Na segunda vez a chave já existe e nada é repetido, mesmo com duas execuções simultâneas.
+
+| Situação | O que acontece |
+| --- | --- |
+| Quem enfileira desfaz a transação | A tarefa não existe: ela entra na mesma transação |
+| Mesma chave já esperando | A segunda é ignorada |
+| Mesma chave depois de concluída | Executa e percebe que já foi feita |
+| Tarefa passa do tempo limite | É interrompida e conta como falha temporária |
+| Worker recebe pedido de parada | Não pega novas e espera as atuais; a que passar do prazo volta à fila |
+| Worker morre | Sem sinal de vida por 30 s, a tarefa volta e gasta uma tentativa |
+| Banco cai | O worker espera e retoma sozinho |
+
+**A garantia vale só para efeitos no nosso banco.** Um e-mail ou uma chamada externa pode se repetir; nesse caso, o serviço de destino precisa aceitar uma chave de repetição. Um sistema externo também não é desfeito com a transação.
+
+## Criar uma tarefa
+
+```python
+@idempotent_task(queue, "vendas.evento", timeout=30, effect=save_sale)
+async def read_sale(*, attempt: int, sale_id: str) -> dict:
+    sale = await fetch_sale(sale_id)  # consulta e calcula; pode ser repetida
+    return {"total": str(sale.total)}
+```
+
+- A função **calcula** e pode repetir. `effect` **grava**, dentro da transação.
+- Lance `PermanentFailure` quando tentar de novo não resolve.
+- Enfileire com `enqueue(session, queue, "vendas.evento", chave, sale_id=…)`.
+- Argumentos ficam gravados na fila: envie identificadores, nunca conteúdo nem dados pessoais. Os logs mostram nome, número, tentativa e tipo do erro, sem argumentos nem mensagem.
+- Registre a função em `_queue`, em `app/jobs/__main__.py`.
+
+Use `async` com pausas reais. Um cálculo longo sem `await` impede o worker de avisar que está vivo, e outro pode assumir a tarefa.
+
+## Por que o Procrastinate
+
+| Opção | A favor | Contra |
+| --- | --- | --- |
+| **Procrastinate 3.12** (escolhido) | Fila no próprio PostgreSQL, com o mesmo driver; a tarefa entra na transação de quem a cria; publicado desde 2019, com 10 versões no último ano | Recuperação de tarefas abandonadas, parada no Windows e volta após queda do banco ficaram por nossa conta |
+| PgQueuer 2.4 | Também no PostgreSQL e assíncrono; muito ativo | Mais novo (2024), com 22 versões no último ano |
+| Celery 5.7 | O mais usado, com muito material | Pede RabbitMQ ou Redis; não tem suporte oficial ao Windows |
+| Dramatiq 2.2, RQ e ARQ | Simples e maduros | Pedem RabbitMQ ou Redis |
+| Tabela e código próprios | Nenhuma dependência | Concorrência e aviso de tarefa nova são fáceis de errar |
+
+Um segundo serviço significaria mais um item para instalar, proteger e copiar no backup. Além disso, gravar no banco e enfileirar deixariam de ser uma operação só. O volume esperado, de uma loja, não justifica esse custo. Se um dia justificar, as tarefas dependem só de `idempotent_task` e `enqueue`.
+
+Versões e datas conferidas no PyPI em 23/12/2026.
+
+## Atualizar a biblioteca
+
+O esquema da fila é uma cópia fixa em `app/database/migrations/sql/`. Se uma versão nova do Procrastinate mudar o esquema, um teste falha. Nesse caso, crie uma migração com os arquivos que a biblioteca publica em `procrastinate/sql/migrations`, e não altere a `0002`.

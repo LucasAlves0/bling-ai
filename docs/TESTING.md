@@ -1,6 +1,6 @@
 # Testes
 
-Os testes rodam sem credenciais, sem rede e sem custo. O Bling e a OpenAI são simulados na camada HTTP, então o código dos SDKs é o real.
+Os testes rodam sem credenciais, sem rede externa e sem custo. O Bling e a OpenAI são simulados na camada HTTP, então o código dos SDKs é o real.
 
 ## Preparar
 
@@ -20,12 +20,29 @@ As mesmas verificações do GitHub Actions:
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report
+.\.venv\Scripts\python.exe -m coverage report --omit="app/database/*,app/jobs/*,ops/*"
 
 # Interface
 npm run lint
 npm run test:coverage
 ```
+
+Esses testes não precisam do Docker. O que depende do banco é medido com a integração, abaixo.
+
+### Integração com o PostgreSQL
+
+Usa um banco descartável, com projeto, porta (55432) e senha fictícia próprios. Não lê o `.env` e não alcança o seu banco. Com o Docker Desktop aberto:
+
+```powershell
+docker compose --env-file tests/integration/banco.env -p bling-ai-test up -d --wait
+.\.venv\Scripts\python.exe -m coverage run --append -m unittest discover -s tests/integration
+.\.venv\Scripts\python.exe -m coverage report
+docker compose --env-file tests/integration/banco.env -p bling-ai-test down -v
+```
+
+O `-v` da última linha apaga só o volume do projeto `bling-ai-test`. Confira o nome antes de executar. O `--append` soma a cobertura à dos testes sem banco; o piso de 95% vale para o total.
+
+### Um teste só
 
 Um arquivo, uma classe ou um teste:
 
@@ -62,6 +79,15 @@ npm audit
 | `test_bling_failures.py` | Erros HTTP 4xx e 5xx, reconexão, consultas simultâneas, dados malformados |
 | `test_sales_totals.py` | Critérios do total, `Decimal`, todas as páginas e resultado incompleto |
 | `test_chat.py` | O que o modelo recebe, validação do que ele propõe e falhas do provedor |
+| `test_database_config.py` | Configuração, loop de eventos e a API sem banco |
+| `test_jobs.py`, `test_backup_protection.py` | Novas tentativas, comandos e proteções que não precisam do banco |
+| `integration/test_connection.py` | Transações, limite de conexões, quedas e encerramento |
+| `integration/test_organization.py` | Regras de integridade, isolamento entre empresas e dados fictícios |
+| `integration/test_migrations.py` | Do zero, sobre dados existentes, reversão, falha no meio e execução simultânea |
+| `integration/test_queue.py` | Transação, tentativas, concorrência, idempotência e recuperação |
+| `integration/test_processes.py` | Worker morto no meio da tarefa, parada pedida e reinício da API |
+| `integration/test_container.py` | `compose.yaml` real: exposição, persistência, queda e volta do banco |
+| `integration/test_backup.py` | Cópia, restauração, conferência e recusas |
 | `test_web.py` | Arquivos servidos, cabeçalhos e ausência de credenciais no navegador |
 | `ui/session.test.mjs` | Estado da interface e chamadas à API |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
@@ -87,6 +113,8 @@ A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de
 ## Isolamento
 
 - `tests/isolation.py` bloqueia conexões fora de `127.0.0.1` e a abertura do navegador. Todo arquivo que faz requisições deve chamar `block_external_access()` ou importar um módulo que chame.
+- Na integração, cada teste cria e apaga o próprio banco, com o prefixo `bling_ai_test_`. O endereço vem só de `banco.env`; variáveis do ambiente e o `.env` são ignorados. `test_container.py` cria um projeto com nome sorteado e só apaga esse.
+- Não use *mocks* onde o objetivo é comprovar o PostgreSQL.
 - Use só dados fictícios. Nunca copie uma resposta real do Bling para um teste.
 - Cada teste recria o estado global da conexão no `asyncSetUp`. A suíte deve passar em qualquer ordem.
 - Não há teste automático contra o Bling ou a OpenAI reais. Se um dia houver, deve ficar fora de `tests/`, exigir uma variável de ambiente explícita e nunca rodar no CI. Até lá, a validação real é manual, feita por quem tem acesso à conta.
@@ -98,7 +126,7 @@ A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de
 3. Em falhas, confira também o que não pode aparecer na resposta e no log.
 4. Ao corrigir um defeito, escreva antes o teste que falha.
 
-A suíte usa `unittest`: ele já atende aos testes assíncronos, aos subtestes e ao CI. O `pytest` traria sintaxe mais curta e fixtures, mas nenhum caso atual está bloqueado sem ele. Vale reavaliar na entrega 3, quando o banco pedir fixtures por escopo.
+A suíte usa `unittest`: ele já atende aos testes assíncronos, aos subtestes e ao CI. O `pytest` traria sintaxe mais curta e fixtures, mas nenhum caso atual está bloqueado sem ele. Na entrega 3, as classes de `tests/integration/support.py` cobriram a preparação do banco sem ele.
 
 ## Cobertura
 
@@ -107,6 +135,8 @@ A suíte usa `unittest`: ele já atende aos testes assíncronos, aos subtestes e
 | API, linhas e ramos | 97% | 99% |
 | Interface, `session.js` (linhas) | 94% | 99% |
 | Interface, `app.js` (linhas) | sem teste | 100% |
+
+Na entrega 3, em 23/12/2026: 99% no código anterior, medido só com os testes sem banco, e 96% no total com a integração. O número menor vem de `app/jobs/__main__.py` (60%): os comandos são testados em processos separados, que a medida não alcança.
 
 A cobertura inicial já era alta e mesmo assim havia quatro defeitos: a porcentagem mostra o que foi executado, não o que foi conferido. Por isso o CI usa **pisos**, e não metas: 95% na API e 90% das linhas na interface. Suba um piso quando a cobertura real ficar estável acima dele; não o reduza para fazer um PR passar.
 

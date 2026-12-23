@@ -10,8 +10,8 @@ Atualizado em 23/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | --- | --- | --- |
 | 1 | **Concluída**, aceita em 22/12/2026 | Inventário, testes, pipeline e documentação |
 | 2 | **Parcial, em espera** | [Viável com restrições, validação parcial](experiments/POS_MONITORING_RESULTS.md): pedidos observados no Bling real antes do pagamento; falta garantir o vendedor cedo e o aviso de ponta a ponta |
-| 3 | **Próxima prioridade** | Não iniciada. Não depende do que falta na 2 |
-| 4 | Não iniciada | — |
+| 3 | **Implementada, aguarda aceite** | [Banco e migrações](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios |
+| 4 | Não iniciada | Empresas, unidades, usuários e vínculos no banco (3.2), sem login |
 | 5 | Adiantada em parte | Interface local de uma página, com estados de carregamento e erro |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
 | 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
