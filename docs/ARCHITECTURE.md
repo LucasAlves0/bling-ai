@@ -100,6 +100,8 @@ As mensagens são escritas pela aplicação. Textos do Bling e da OpenAI não vo
 
 `experiments/pos_monitoring/` é a prova de viabilidade da entrega 2: um processo à parte, com portas, configuração e autorização próprias. Só reaproveita de `app/` a proteção de Host e origem e a limpeza de logs; `app/` não importa nada dele. A aplicação principal continua restrita a `127.0.0.1:8000` e nunca recebe webhooks. Desenho e decisões em [POS_MONITORING.md](experiments/POS_MONITORING.md).
 
+**Direção preliminar, depois da validação real parcial de 23/12/2026:** webhook para saber que algo mudou e REST para ler o detalhe. Serve de base para a entrega 8. Para a entrega 9, só se o vendedor estiver definido no início da venda, porque uma venda que o Bling ainda não salvou não aparece em nenhum dos dois. Evidências e alternativas em [POS_MONITORING_RESULTS.md](experiments/POS_MONITORING_RESULTS.md#decisões-arquiteturais-preliminares).
+
 ## Arquitetura planejada
 
 Nada desta seção existe hoje. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).

@@ -2,7 +2,7 @@
 
 Prova de viabilidade da [entrega 2](../ROADMAP.md#2-prova-de-viabilidade-no-frente-de-caixa). O código está em `experiments/pos_monitoring/` e é temporário: serve para responder a uma pergunta, não para uso contínuo.
 
-**Estado em 22/12/2026:** implementado e validado em simulação. **Nada foi testado com o Bling real.** Números e conclusões em [POS_MONITORING_RESULTS.md](POS_MONITORING_RESULTS.md).
+**Estado em 23/12/2026: viável com restrições, validação parcial.** Validado em simulação e, em parte, com o Bling real. A identificação antecipada do vendedor está em espera. Números, hipóteses e decisões em [POS_MONITORING_RESULTS.md](POS_MONITORING_RESULTS.md).
 
 - [Pergunta e hipóteses](#pergunta-e-hipóteses)
 - [Como funciona](#como-funciona)
@@ -18,16 +18,16 @@ Prova de viabilidade da [entrega 2](../ROADMAP.md#2-prova-de-viabilidade-no-fren
 
 > É possível avisar o vendedor certo, no computador certo, enquanto a venda ainda está aberta?
 
-| | Hipótese | O que a documentação diz | Situação |
+| | Hipótese | O que a documentação diz | Situação em 23/12/2026 |
 | --- | --- | --- | --- |
-| H1 | O caixa gera um evento a cada mudança, antes do pagamento | Há eventos de criação, atualização e exclusão de pedido. Não diz em que momento do caixa são enviados | A observar |
-| H2 | O detalhe do pedido já mostra os itens quando o evento chega | O evento não traz itens; `GET /pedidos/vendas/{id}` traz | A observar |
-| H3 | O vendedor está no pedido antes do pagamento | Um [artigo da ajuda](https://ajuda.bling.com.br/hc/pt-br/articles/10448621211671), lido só no resumo da busca, indica que o vendedor é informado **na etapa de pagamento** | **Em risco** |
-| H4 | O pedido identifica o caixa ou a pessoa logada | Nenhum campo de usuário, operador ou terminal na referência da API | Improvável |
-| H5 | O aviso chega em poucos segundos | O Bling não publica prazo de entrega do webhook | A medir |
-| H6 | O Chrome mostra o aviso com o caixa em primeiro plano | Depende da permissão do Chrome e do Windows | A observar |
+| H1 | O caixa gera um evento a cada mudança, antes do pagamento | Há eventos de criação, atualização e exclusão de pedido. Não diz em que momento do caixa são enviados | Confirmada com restrição: só depois que a venda é salva |
+| H2 | O detalhe do pedido já mostra os itens quando o evento chega | O evento não traz itens; `GET /pedidos/vendas/{id}` traz | Confirmada na amostra, exceto na finalização |
+| H3 | O vendedor está no pedido antes do pagamento | A ajuda diz que o vendedor é escolhido [na aba Pagamento](https://ajuda.bling.com.br/hc/pt-br/articles/10448621211671), ou atribuído sozinho [no login do vendedor](https://ajuda.bling.com.br/hc/pt-br/articles/360035444474-Cadastrar-vendedores) | **Parcial, em espera** |
+| H4 | O pedido identifica o caixa ou a pessoa logada | Nenhum campo de usuário, operador ou terminal na referência da API | Sem evidência |
+| H5 | O aviso chega em poucos segundos | O Bling não publica prazo de entrega do webhook | Parcial: medido até a leitura dos itens |
+| H6 | O Chrome mostra o aviso com o caixa em primeiro plano | Depende da permissão do Chrome e do Windows | Não testada com o caixa |
 
-H3 é a que mais pode mudar a decisão: se o vendedor só aparece no pagamento, o aviso chega tarde.
+H3 é a que decide: se o vendedor só for escolhido no pagamento, o pedido pode nem existir antes disso, e o aviso chega tarde. O que foi observado e o que ainda não está provado: [Hipóteses](POS_MONITORING_RESULTS.md#hipóteses).
 
 ## Como funciona
 
@@ -181,7 +181,7 @@ Não envie na conversa: segredo, códigos, conteúdo de webhooks, nomes de clien
 
 1. Em *Central de Extensões › Área do Integrador*, crie um aplicativo **privado** só para o teste. Um aplicativo separado evita mexer no que já existe: mudar os escopos revoga as autorizações.
 2. Escopos, sempre de **leitura**: pedidos de venda, situações e seus módulos, e dados básicos da empresa. Os nomes na tela podem ser outros. Não marque escrita.
-3. Link de redirecionamento: `http://127.0.0.1:8101/oauth/callback`. **Não confirmei se o Bling aceita um endereço local.** Se recusar, pare aqui e me diga a mensagem, sem dados da conta.
+3. Link de redirecionamento: `http://127.0.0.1:8101/oauth/callback`. O Bling aceitou esse endereço local em 23/12/2026. Se recusar, pare aqui e me diga a mensagem, sem dados da conta.
 4. Crie o arquivo local e preencha `POS_MODE=real`, `POS_BLING_CLIENT_ID` e `POS_BLING_CLIENT_SECRET` com os valores da aba *Informações do app*:
 
 ```powershell
@@ -234,7 +234,8 @@ Remove-Item Env:POS_MODE -ErrorAction SilentlyContinue
 cloudflared tunnel --url http://127.0.0.1:8100
 ```
 
-4. *Como confirmar*, trocando o endereço: o primeiro comando deve responder `OK`; o segundo deve falhar com **404**.
+4. O endereço pode levar alguns minutos para existir no DNS. Espere sem reiniciar: cada reinício cria outro endereço. Em 23/12/2026, dos quatro túneis abertos, um levou cerca de 1,5 minuto, outro cerca de 5, e um não respondeu em 11.
+5. *Como confirmar*, trocando o endereço: o primeiro comando deve responder `OK`; o segundo deve falhar com **404**.
 
 ```powershell
 Invoke-RestMethod https://SEU-ENDERECO.trycloudflare.com/health
@@ -266,9 +267,11 @@ Um caixa por vez. Antes de cada ação, escreva-a em **Marcar uma ação no caix
 | Finalizar | | | |
 | Em outra venda: cancelar | | | |
 
+Escolha o vendedor **antes** do primeiro produto; foi assim que o pedido nasceu mais cedo no teste de 23/12/2026. A marca vale para o próximo evento de **qualquer** pedido, então confira pelo apelido se ele é o da sua venda.
+
 Se a situação aparecer como desconhecida ou diferente de "Em aberto", ajuste `POS_ACTIVE_STATUSES` com o nome mostrado e reinicie. Baixe o relatório ao terminar.
 
-**Ponto de decisão.** Se nenhum evento chegar antes do pagamento, ou se o vendedor ficar *ausente* até lá, a identificação automática não serve ao objetivo. Registre e siga para a etapa 6.
+**Ponto de decisão.** Se nenhum evento chegar antes do pagamento, ou se o vendedor ficar *ausente* até lá, a identificação automática não serve ao objetivo. Registre e siga para a etapa 6. Na execução de 23/12/2026 a validação parou aqui, por decisão do usuário.
 
 ### Etapa 5 — Dois vendedores e a notificação (30 min)
 
@@ -294,7 +297,7 @@ Siga [Encerrar e limpar](#encerrar-e-limpar) no mesmo dia e envie o relatório e
 | Sinal | Interpretação |
 | --- | --- |
 | Vendedor presente antes do pagamento, avisos corretos e em poucos segundos | O caminho automático é viável |
-| Eventos a tempo, vendedor só no pagamento | Usar associação explícita entre a venda e o dispositivo |
+| Nenhum evento até o vendedor ser escolhido | A venda ainda não foi salva pelo Bling. Confira se ela aparece em Pedidos de Venda |
 | Eventos só depois de finalizar | O webhook não serve para avisar durante a venda |
 | "Rejeitado: assinatura" subindo | Segredo errado no `.env` ou tráfego estranho no endereço |
 | Nenhum evento | Falta a autorização, o escopo, ou o endereço do túnel mudou |
@@ -355,6 +358,8 @@ Nenhum modelo de IA participa: tudo aqui é determinístico, e o custo com token
 
 ## Limitações
 
+- Uma venda que o Bling ainda não salvou é invisível para o webhook e para a API.
+- O modo real **começa com os avisos ligados**. Para só observar, clique em **Desligar avisos** antes de autorizar. Sem um par de produtos configurado, nada é avisado de qualquer forma.
 - Um processo, uma empresa e estado só em memória.
 - O ritmo de 2 consultas por segundo vale só para este programa. As outras integrações da empresa não são vistas; se elas ocuparem o limite, o Bling responde 429 e há duas novas tentativas, depois de 0,5 e 1 segundo.
 - Um aviso já entregue não pode ser recolhido se a venda mudar em seguida.
@@ -366,8 +371,8 @@ Nenhum modelo de IA participa: tudo aqui é determinístico, e o custo com token
 
 ## Fontes oficiais
 
-Consultadas em 22/12/2026.
+Consultadas em 22 e 23/12/2026.
 
 - Bling: [webhooks](https://developer.bling.com.br/webhooks), [aplicativos e OAuth](https://developer.bling.com.br/aplicativos), [limites](https://developer.bling.com.br/limites), [referência da API](https://developer.bling.com.br/referencia), [migração para JWT](https://developer.bling.com.br/migracao-jwt), [servidor MCP](https://developer.bling.com.br/mcp-server)
-- Bling, ajuda: [vendas no Frente de Caixa](https://ajuda.bling.com.br/hc/pt-br/articles/360035625414-Fazer-vendas-no-Frente-de-Caixa)
+- Bling, ajuda: [vendas no Frente de Caixa](https://ajuda.bling.com.br/hc/pt-br/articles/360035625414-Fazer-vendas-no-Frente-de-Caixa), [cadastro de vendedores](https://ajuda.bling.com.br/hc/pt-br/articles/360035444474-Cadastrar-vendedores)
 - Cloudflare: [Quick Tunnels](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels/)

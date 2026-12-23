@@ -1,21 +1,110 @@
 # Resultados do experimento no Frente de Caixa
 
-Medido em 22/12/2026, em um computador com Windows 11, sobre a `main` em `f92febc` com as mudanças da branch `feat/bling-pos-monitoring-poc`. Descrição e roteiro em [POS_MONITORING.md](POS_MONITORING.md).
+Descrição e roteiro em [POS_MONITORING.md](POS_MONITORING.md). Há dois tipos de resultado nesta página, e um não substitui o outro:
 
-> **Tudo nesta página é simulação.** O Bling fictício responde em cerca de 120 ms, valor escolhido, não medido. Estes números mostram o comportamento do nosso programa, não o do Bling.
+| Origem | O que mostra | Onde |
+| --- | --- | --- |
+| **Real**, 23/12/2026 | Como o Bling e o Frente de Caixa se comportam | [Validação real](#validação-real-de-23122026) |
+| **Simulada**, 22 e 23/12/2026 | Como o nosso programa se comporta. O Bling fictício responde em cerca de 120 ms, valor escolhido, não medido | De [O que foi verificado em simulação](#o-que-foi-verificado-em-simulação) até [Custo](#custo) |
 
-## Conclusão preliminar
+## Conclusão
 
-Na simulação, o nosso lado entrega ao destino certo e sem repetição, mas fica lento com muitas vendas ao mesmo tempo. **Ainda não dá para dizer se a ideia é viável**, porque as duas respostas que decidem dependem do Bling: se o evento chega antes do pagamento e se o vendedor já está no pedido nesse momento. Um artigo da ajuda do Bling, lido só no resumo da busca, sugere que o vendedor é informado no pagamento.
+**VIÁVEL COM RESTRIÇÕES — VALIDAÇÃO PARCIAL.**
 
-| Item | Estado |
-| --- | --- |
-| 2.1 Receptor | Implementado, aguardando validação real |
-| 2.2 Ciclo de vida do pedido | Implementado, aguardando validação real |
-| 2.3 Identificação do vendedor | Implementado, aguardando validação real |
-| 2.4 Notificação e custo | Implementado, aguardando validação real |
+Com o Bling real, o experimento viu pedidos "Em aberto", com itens e vendedor, **antes do pagamento**, e leu cada mudança de produto em até 2 segundos, contados do horário do evento. A restrição: a venda só existe para nós depois que o Bling a salva, e nos testes controlados isso só aconteceu com o vendedor já escolhido. Se ele for escolhido no fim, a sugestão chega tarde.
 
-## O que foi verificado
+| Item | Simulação | Bling real |
+| --- | --- | --- |
+| 2.1 Receptor | Validado | **Validado experimentalmente** |
+| 2.2 Linha do tempo da venda | Validada | **Parcial:** faltam desconto, trocas, venda parada, finalização e cancelamento controlados |
+| 2.3 Identificação do vendedor | Validada | **Pausada:** o vendedor vem no pedido, mas não se sabe como garantir que venha cedo |
+| 2.4 Notificação | Parcial: [vista no Windows](#teste-manual-de-23122026), faltam a tela cheia e uma confirmação visual | **Pendente** de ponta a ponta |
+
+## Validação real de 23/12/2026
+
+### Metodologia
+
+- Aplicativo privado e dedicado, com escopos só de leitura. O receptor ficou atrás de um túnel temporário, que expunha apenas a porta 8100; painel e autorização ficaram locais.
+- **Só observação:** sem par de produtos configurado, avisos desligados, nenhum dispositivo pareado e nenhuma chamada a IA. O ritmo foi reduzido a 1 consulta por segundo.
+- As ações nas vendas foram feitas por uma pessoa autorizada pela empresa, no próprio caixa, e marcadas à mão no painel. O experimento só leu.
+- Junto com as vendas de teste chegaram vendas normais da loja, observadas sem intervenção. Nelas, sabemos o que chegou, mas não o que foi feito no caixa.
+- Os dados ficaram em memória e foram apagados. Aqui só há contagens e tempos.
+
+**Amostra:** 25 eventos aceitos de 7 pedidos em cerca de 25 minutos: 17 eventos de 5 vendas da loja e 8 eventos de 2 vendas de teste. As 3 mensagens recusadas foram testes nossos de assinatura.
+
+### Cenários controlados
+
+Cada um foi executado **uma vez**.
+
+| Ação no caixa | Evento? | O que chegou |
+| --- | --- | --- |
+| Abrir a venda, sem produtos | Não | — |
+| Venda 1: incluir o 1º produto, sem vendedor | Não, em mais de 50 s | — |
+| Venda 1: escolher o vendedor, na aba Pagamento | Não, em ao menos 20 s | A venda também não aparecia em Pedidos de Venda |
+| Venda 1: incluir o 2º produto | **Sim** | Pedido criado com os **dois** produtos e o vendedor |
+| Venda 1: mudar a quantidade | **Sim** | 1 evento, mudança reconhecida |
+| Venda 1: remover um produto | **Sim** | 1 evento, mudança reconhecida |
+| Venda 2: escolher o vendedor e só depois incluir o 1º produto | **Sim** | Pedido criado já no 1º produto |
+| Excluir o pedido (não previsto; as duas vendas) | **Sim** | Uma atualização e uma exclusão; o pedido foi encerrado |
+
+**Não executados com o Bling real:** desconto, troca de vendedor, troca entre produtos de mesmo valor, venda parada por alguns minutos, finalização e cancelamento controlados, dois vendedores ao mesmo tempo e aviso na tela.
+
+### Vendas da loja
+
+- As 5 nasceram "Em aberto" e **já com vendedor**, no evento e no detalhe: 4 com um item e 1 com dois.
+- Três mudaram enquanto estavam abertas: duas ganharam produtos e uma perdeu um.
+- Quatro foram vistas até "Atendido", 5 s, 38 s, 3 min 56 s e 8 min 36 s depois de nascer. Isso é o tempo em que o pedido ficou aberto, **não** o tempo útil para oferecer algo.
+
+### Tempos
+
+| Etapa | Amostras | Mediana | Média | P95 | Máximo |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Do horário do evento até receber (T1 → T2) | 25 | 0,96 s | 0,98 s | 1,40 s | 1,56 s |
+| Uma consulta ao detalhe | 24 | 0,43 s | 0,45 s | 0,62 s | 0,63 s |
+| Do recebimento ao detalhe lido, com releituras (T2 → T4) | 21 | 0,52 s | 0,84 s | 1,87 s | 1,90 s |
+| Da marcação manual até receber (T0 → T2) | 4 | 3,86 s | 3,80 s | — | 4,19 s |
+
+- Nas 6 mudanças de produto, do horário do evento até os itens lidos passaram **0,9 a 1,9 s**.
+- O Bling informa o horário em segundos inteiros: o tempo até receber pode ser até 1 s menor.
+- T0 inclui o intervalo entre marcar no painel e clicar no caixa. Não mede só o Bling.
+- A diferença do relógio do computador para um servidor de horário era de cerca de 0,04 s.
+
+### Consumo
+
+- 28 consultas ao Bling: 25 de detalhe e 3 de preparação. Média de **3,6 eventos e 3,6 consultas de detalhe por pedido**.
+- Nas 7 criações e nas 6 mudanças de produto, o detalhe já estava atualizado na primeira consulta.
+- Na finalização chegaram **dois eventos quase juntos**, nas 4 vendas. O detalhe não coincidia com o primeiro e coincidia com o segundo. Todas as releituras vieram daí. O experimento trata esse caso como dúvida e não avisaria.
+- Nenhum tempo esgotado nem recusa por limite. Processo com até 59 MB e 17 s de CPU em 49 minutos. Tokens de IA: zero.
+
+### Hipóteses
+
+| | Hipótese | Situação |
+| --- | --- | --- |
+| H1 | O caixa gera um evento a cada mudança, antes do pagamento | **Confirmada com restrição:** vale depois que a venda é salva, para inclusão, quantidade e remoção |
+| H2 | O detalhe já mostra os itens quando o evento chega | **Confirmada na amostra**, exceto na finalização |
+| H3 | O vendedor está no pedido antes do pagamento | **Parcial:** estava em todos os 7 pedidos, mas a venda pode não ser salva enquanto ele não é escolhido |
+| H4 | O pedido identifica o caixa ou a pessoa logada | Sem evidência; o detalhe documentado não traz esse campo |
+| H5 | O aviso chega em poucos segundos | **Parcial:** até ler os itens, sim. O trecho até a tela só foi medido em simulação |
+| H6 | O Chrome mostra o aviso com o caixa em primeiro plano | Não testada com o caixa |
+| — | O Bling aceita retorno em `http://127.0.0.1` e um aplicativo só de leitura | **Confirmada** |
+
+**Ainda não comprovado:**
+
+- **O que faz o Bling salvar a venda.** As duas vendas controladas são compatíveis com "vendedor definido, mais uma ação". Cada ordem foi testada uma vez.
+- **O papel da opção "Vendedor obrigatório nos pedidos de vendas".** Ela estava ligada, e isso pode explicar o comportamento, mas não foi testado com ela desligada. É uma coincidência observada, não uma causa.
+- **O login de vendedor.** A [ajuda do Bling](https://ajuda.bling.com.br/hc/pt-br/articles/360035444474-Cadastrar-vendedores) diz que a venda feita no login do vendedor é atribuída a ele automaticamente. Não diz se o campo já vem preenchido no início da venda no Frente de Caixa.
+
+### Limites da amostra
+
+- Um dia, uma loja, um horário e 7 pedidos. Não é possível estimar frequência nem taxa de falha.
+- Os eventos de uma mesma venda não são independentes, e um P95 com 21 a 25 amostras é só ordem de grandeza.
+- Não apareceram eventos repetidos nem fora de ordem. Isso não prova que não ocorram: a documentação avisa que podem ocorrer.
+- "Não chegou evento" vale para o tempo esperado em cada teste.
+- O simulador é mais otimista que o observado: ele envia eventos de vendas ainda sem vendedor, o que não apareceu no Bling real.
+
+## O que foi verificado em simulação
+
+Medido em um computador com Windows 11, sobre a `main` em `f92febc` com as mudanças da branch `feat/bling-pos-monitoring-poc`.
 
 - **Testes automáticos:** receptor, consulta, regra, pareamento, páginas e o programa inteiro em outro processo.
 - **Cenários:** os 20 do simulador tiveram o resultado esperado, inclusive repetição, eventos fora de ordem, assinatura falsa, venda cancelada e troca de vendedor.
@@ -40,7 +129,7 @@ Defeitos encontrados pelos testes e corrigidos:
 - o agrupamento de eventos escondia parte da espera e perdia a marcação manual;
 - cada mudança que chegava na fila provocava uma consulta a mais.
 
-## Tempos sem carga
+## Tempos sem carga (simulados)
 
 Medido antes das correções de validade, em uma venda com 7 eventos no navegador embutido:
 
@@ -52,7 +141,7 @@ Medido antes das correções de validade, em uma venda com 7 eventos no navegado
 | Do recebimento ao envio do aviso | 124 ms (1 amostra) |
 | Do envio ao recibo do navegador | 4 ms (1 amostra) |
 
-O tempo que o Bling leva para enviar o evento (T0 a T2) **não foi medido** e deve ser a maior parte do total.
+O tempo do Bling não aparece aqui. O valor real está em [Tempos](#tempos).
 
 ## Teste manual de 23/12/2026
 
@@ -159,8 +248,8 @@ O Bling fictício recusa a quarta consulta no mesmo segundo, como o real. Não h
 | --- | --- | --- |
 | Recebido pelo cliente HTTP simulado | 584 avisos | Carga simulada |
 | Recebido por um navegador real | 7 avisos, no ensaio do [roteiro manual](POS_MANUAL_TEST.md) | Navegador embutido no aplicativo Claude |
-| Exibição pedida ao sistema operacional | **Nenhuma.** O navegador embutido bloqueia notificações, e a página nem chega a pedir | — |
-| Exibição confirmada | **Nenhuma** | Falta o teste manual no Chrome |
+| Exibição confirmada por uma pessoa | 7 notificações, em simulação | [Teste manual](#teste-manual-de-23122026) no Chrome e no Windows |
+| Exibição com o Bling real e o caixa em primeiro plano | **Nenhuma** | Pendente |
 
 O recibo do gerador diz "solicitado" só para completar o fluxo. **Ele não prova exibição no Chrome.**
 
@@ -193,40 +282,41 @@ Uma mensagem de acompanhamento citou 184 amostras, e a tabela publicada somava 2
 | Disco | Zero |
 | Processo | 65 a 74 MB de memória e até 3,6% de um núcleo |
 
-O limite diário do Bling, 120.000 requisições por conta, não preocupa: em uma conta ilustrativa, 200 pedidos por dia com 7 consultas cada somam 1.400, ou 1,2%. O limite de 3 por segundo é o que importa, e ele é **dividido com as outras integrações da empresa**. Não encontrei na documentação uma cobrança por requisição; confirme no plano contratado. O custo de hospedagem não foi estimado: depende do serviço da entrega 16.
+O limite diário do Bling, 120.000 requisições por conta, não preocupa: em uma conta ilustrativa, 200 pedidos por dia com 7 consultas cada somam 1.400, ou 1,2%. Na validação real foram 3,6 por pedido. O limite de 3 por segundo é o que importa, e ele é **dividido com as outras integrações da empresa**. Não encontrei na documentação uma cobrança por requisição; confirme no plano contratado. O custo de hospedagem não foi estimado: depende do serviço da entrega 16.
 
 ## Alternativas
 
 | | A. Webhook + REST | B. Webhook + MCP | C. Webhook + consulta periódica limitada | D. Associação explícita | E. Extensão do Chrome |
 | --- | --- | --- | --- | --- | --- |
 | **Ideia** | A atual | Detalhe pelo MCP | A, com releitura das vendas abertas | O vendedor escolhe a sua venda na página | Ler a tela do caixa |
-| **Viabilidade** | Provável; depende de H1 a H3 | Provável; duas autorizações | Provável | Alta, se os eventos chegarem a tempo | Não avaliada em código |
-| **Latência** | Simulada: 0,1 s além da consulta, sem fila | Maior: mais idas e voltas | A de A, ou até um intervalo se o evento falhar | A de A mais o tempo do vendedor | Potencialmente a menor |
+| **Viabilidade** | **Observada**, depois que a venda é salva | Provável; duas autorizações | Provável | Só depois que a venda é salva | Não avaliada em código |
+| **Vê a venda ainda não salva** | Não | Não | Não: ela não está na lista de pedidos | Não: não há o que escolher | Em tese, sim |
+| **Latência** | Real: 0,9 a 1,9 s até ler os itens | Maior: mais idas e voltas | A de A, ou até um intervalo se o evento falhar | A de A mais o tempo do vendedor | Potencialmente a menor |
 | **Consultas por mudança** | 1 | 7 na simulação da aplicação | 1, mais uma por intervalo e venda aberta | 1 | 0 |
 | **Escala** | Limitada por 3 por segundo | Pior: a mesma cota | Pior que A | Igual a A | Não usa a cota |
 | **Custo mensal** | Um processo pequeno com HTTPS | Igual a A | Igual a A | Igual a A | Sem servidor para ler a tela; alta manutenção |
 | **Manutenção** | Baixa | Média | Média | Baixa | Alta: quebra quando a tela muda |
 | **Depende do Bling em** | Webhook e API documentados | Também do MCP | Webhook e API | Webhook e API | Tela sem contrato |
 | **Segurança e privacidade** | Só leitura, sem dados do cliente | Consentimento MCP inclui escrita | Igual a A | Igual a A | Lê tudo o que está na tela |
-| **Confiança no vendedor** | Depende de H3 | A mesma | A mesma | **Alta: a pessoa confirma** | Sabe o computador, não a pessoa |
-| **Adequação** | Boa, se H3 se confirmar | Sem vantagem sobre A | Só como reserva | **Boa mesmo sem H3** | Último recurso, com autorização |
+| **Confiança no vendedor** | A do campo do pedido | A mesma | A mesma | **Alta: a pessoa confirma** | Sabe o computador, não a pessoa |
+| **Adequação** | **Boa, se o vendedor for definido no início** | Sem vantagem sobre A | Só como reserva | Só se o vendedor do pedido não for confiável | Último recurso, com autorização |
 
-## Recomendação preliminar
+## Decisões arquiteturais preliminares
 
-Vale até a validação real, que pode mudá-la.
+- **Manter A (webhook e REST)** como base da entrega 8, central de vendas ao vivo. Ela não depende de saber cedo quem é o vendedor. Eventos e pareamentos devem ficar no banco da entrega 3, com parte do limite de consultas reservada ao resto da empresa.
+- **Entrega 9, sugestões no balcão: condicionada** a ter o vendedor definido no início da venda. Caminhos, na ordem a investigar: login ligado ao cadastro de vendedor; hábito de escolher o vendedor antes do primeiro produto, que funcionou no teste; extensão do Chrome, só se os dois falharem.
+- **D deixou de ser o plano B.** A versão anterior desta página a recomendava se o vendedor só aparecesse no pagamento. A validação mostrou que, nesse caso, pode nem haver pedido para o vendedor escolher.
+- **Não desligar "Vendedor obrigatório" para contornar o problema.** A causa não está provada, a mudança valeria para a loja inteira e um pedido sem vendedor não diz a quem avisar.
+- **Não seguir agora:** B gasta mais da mesma cota; C só entra se aparecerem eventos perdidos.
 
-- **Entrega 8, central de vendas ao vivo:** A. Não depende de saber quem é o vendedor. Guardar eventos e pareamentos no banco da entrega 3 e reservar parte do limite de consultas para o resto da empresa.
-- **Entrega 9, sugestões no balcão:** A para detectar a mudança, com **D como plano principal se o vendedor só aparecer no pagamento**. Nesse caso a página mostraria as vendas abertas da loja e a pessoa escolheria a sua.
-- **Não seguir agora:** B gasta mais da mesma cota; E é frágil e lê dados demais. C só entra se a validação mostrar eventos perdidos.
+## Pendências
 
-## O que ainda falta saber
+Em espera por decisão do usuário em 23/12/2026. Não impedem a entrega 3.
 
-1. O evento chega durante a venda ou só ao finalizar? Quantos por mudança?
-2. Em que momento o vendedor aparece no evento e no detalhe?
-3. Quanto tempo o Bling leva para enviar o evento?
-4. O detalhe já reflete a mudança quando o evento chega?
-5. O Bling aceita `http://127.0.0.1` como redirecionamento?
-6. O aviso aparece com o Frente de Caixa em primeiro plano?
-7. Em dois computadores, cada vendedor recebe só o seu aviso?
+1. **Prioritária:** com um login ligado diretamente ao cadastro de vendedor, o campo já vem preenchido, e o pedido nasce no primeiro produto?
+2. **Tempo útil:** medir quanto passa entre identificar a oportunidade e o último momento em que ainda dá para oferecer o produto ao cliente. É esse tempo, não a latência, que diz se o aviso serve.
+3. Repetir os cenários controlados e executar os que faltaram.
+4. O aviso aparece com o Frente de Caixa em primeiro plano, a partir de uma venda real?
+5. Em dois computadores, cada vendedor recebe só o seu aviso?
 
-**Registro da validação real** — Data ___ · Vendas observadas ___ · Relatório ___ · Decisão ___
+**Registro da validação real** — Data 23/12/2026 · Vendas observadas 7 · Relatório nesta página · Decisão: viável com restrições, validação parcial. Os processos, as portas e o túnel locais foram encerrados. A remoção do webhook e a revogação da autorização no Bling cabem ao usuário e não foram confirmadas até este registro.

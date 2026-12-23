@@ -112,7 +112,7 @@ Em cada pull request e em cada push na `main`, o [GitHub Actions](.github/workfl
 
 ## Experimento: avisos no Frente de Caixa
 
-Um programa separado, desligado por padrão, verifica se é possível avisar o vendedor durante a venda. Funciona em simulação e **ainda não foi validado com o Bling real**. Para experimentar sem credenciais e ver o roteiro da validação: [docs/experiments/POS_MONITORING.md](docs/experiments/POS_MONITORING.md).
+Um programa separado, desligado por padrão, verifica se é possível avisar o vendedor durante a venda. Resultado até agora: **viável com restrições, com validação parcial no Bling real**. Não está pronto para uso. Veja [os resultados](docs/experiments/POS_MONITORING_RESULTS.md) e [como experimentar sem credenciais](docs/experiments/POS_MONITORING.md).
 
 ## Limitações
 
