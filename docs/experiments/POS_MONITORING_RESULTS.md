@@ -311,7 +311,7 @@ O limite diário do Bling, 120.000 requisições por conta, não preocupa: em um
 
 ## Pendências
 
-Em espera por decisão do usuário em 23/12/2026. Não impedem a entrega 3.
+A prova de viabilidade foi aceita em 23/12/2026 com esta conclusão. **Os itens abaixo não foram testados** e continuam nas entregas [8.5](../ROADMAP.md#8-central-de-vendas-ao-vivo) (2 e 3) e [9.6](../ROADMAP.md#9-sugestões-de-venda-e-notificações-no-chrome) (1, 4 e 5).
 
 1. **Prioritária:** com um login ligado diretamente ao cadastro de vendedor, o campo já vem preenchido, e o pedido nasce no primeiro produto?
 2. **Tempo útil:** medir quanto passa entre identificar a oportunidade e o último momento em que ainda dá para oferecer o produto ao cliente. É esse tempo, não a latência, que diz se o aviso serve.

@@ -1,6 +1,6 @@
 # Bling AI • Roteiro de entregas
 
-**Versão 1 · 22/12/2026 · 17 entregas principais · 72 subentregas**
+**Versão 1 · 22/12/2026 · 17 entregas principais · 74 subentregas**
 
 ## Estado de progresso
 
@@ -9,8 +9,8 @@ Atualizado em 23/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | Entrega | Estado | O que já existe |
 | --- | --- | --- |
 | 1 | **Concluída**, aceita em 22/12/2026 | Inventário, testes, pipeline e documentação |
-| 2 | **Parcial, em espera** | [Viável com restrições, validação parcial](experiments/POS_MONITORING_RESULTS.md): pedidos observados no Bling real antes do pagamento; falta garantir o vendedor cedo e o aviso de ponta a ponta |
-| 3 | **Implementada, aguarda aceite** | [Banco e migrações](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios |
+| 2 | **Concluída**, aceita em 23/12/2026 | [Viável com restrições, validação parcial](experiments/POS_MONITORING_RESULTS.md): pedidos observados no Bling real antes do pagamento. O que não foi testado passou para 8.5 e 9.6 |
+| 3 | **Implementada, aguarda aceite** | [Banco, migrações e papéis](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios. Arquitetura e modelagem inicial aprovadas; o aceite definitivo depende da revisão do PR 9 |
 | 4 | Não iniciada | Empresas, unidades, usuários e vínculos no banco (3.2), sem login |
 | 5 | Adiantada em parte | Interface local de uma página, com estados de carregamento e erro |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
@@ -67,21 +67,21 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
 **Aceite do tópico** — Um relatório demonstra se é possível sugerir a peça no computador certo antes do pagamento, com evidências e limitações.
 
-- [ ] **2.1 · Receptor de teste** — Preparar ambiente isolado para eventos de pedidos do app Bling, separado do login MCP. Validar assinatura e empresa, usar HTTPS e excluir dados sensíveis do registro.
-- [ ] **2.2 · Linha do tempo da venda** — Medir inserção, alteração, remoção de item e finalização ou cancelamento. Comparar hora da ação, evento e disponibilidade dos itens no detalhe do pedido.
-- [ ] **2.3 · Identificação do vendedor** — Testar dois usuários em dois PCs ao mesmo tempo. Registrar quando loja, pedido e vendedor ou operador ficam identificáveis. Não presumir que o usuário logado é o vendedor registrado.
-- [ ] **2.4 · Aviso experimental e decisão** — Com permissão, testar um aviso fictício no Chrome com o caixa em primeiro plano. Se faltar vínculo ou tempo hábil, avaliar associação explícita do pedido ou integração autorizada. Registrar decisão e evidências, mesmo se o resultado for negativo.
+- [x] **2.1 · Receptor de teste** — Preparar ambiente isolado para eventos de pedidos do app Bling, separado do login MCP. Validar assinatura e empresa, usar HTTPS e excluir dados sensíveis do registro.
+- [x] **2.2 · Linha do tempo da venda** — Medir inserção, alteração, remoção de item e finalização ou cancelamento. Comparar hora da ação, evento e disponibilidade dos itens no detalhe do pedido.
+- [x] **2.3 · Identificação do vendedor** — Testar dois usuários em dois PCs ao mesmo tempo. Registrar quando loja, pedido e vendedor ou operador ficam identificáveis. Não presumir que o usuário logado é o vendedor registrado.
+- [x] **2.4 · Aviso experimental e decisão** — Com permissão, testar um aviso fictício no Chrome com o caixa em primeiro plano. Se faltar vínculo ou tempo hábil, avaliar associação explícita do pedido ou integração autorizada. Registrar decisão e evidências, mesmo se o resultado for negativo.
 
-**Situação em 23/12/2026** — Viável com restrições, validação parcial. Evidências em [POS_MONITORING_RESULTS.md](experiments/POS_MONITORING_RESULTS.md); roteiro em [POS_MONITORING.md](experiments/POS_MONITORING.md).
+**Situação em 23/12/2026** — Viável com restrições, validação parcial. **As caixas registram o aceite da prova, não que todos os testes foram feitos:** a tabela diz o que faltou e para onde foi. Evidências em [POS_MONITORING_RESULTS.md](experiments/POS_MONITORING_RESULTS.md); roteiro em [POS_MONITORING.md](experiments/POS_MONITORING.md).
 
-| Item | Estado |
-| --- | --- |
-| 2.1 | Receptor validado experimentalmente com o Bling real |
-| 2.2 | Parcial: inclusão, quantidade e remoção observadas; faltam os demais cenários e o tempo útil para oferecer o produto |
-| 2.3 | **Pausada.** Ao retomar, a prioridade é testar um login ligado ao cadastro de vendedor |
-| 2.4 | Parcial em simulação; integração real de ponta a ponta pendente |
+| Item | O que foi feito | O que não foi feito, e onde continua |
+| --- | --- | --- |
+| 2.1 | Receptor validado experimentalmente com o Bling real | — |
+| 2.2 | Inclusão, quantidade e remoção observadas | Desconto, trocas, venda parada, finalização, cancelamento e tempo útil para oferecer: 8.5 |
+| 2.3 | O vendedor vem no pedido, mas só depois que a venda é salva | Como tê-lo desde o início, com prioridade para um login ligado ao cadastro de vendedor, e dois caixas ao mesmo tempo: 9.6 |
+| 2.4 | Aviso visto no Windows em simulação; decisão registrada | Aviso a partir de uma venda real, com o caixa em primeiro plano: 9.6 |
 
-**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+**Registro de aceite** — Data 23/12/2026 · Versão `main`, com o PR 8 · Evidência [POS_MONITORING_RESULTS.md](experiments/POS_MONITORING_RESULTS.md) · Pendências: as da tabela, transferidas para 8.5 e 9.6; não impedem a entrega 3
 
 ## 3. Banco de dados e ambiente reproduzível
 
@@ -158,6 +158,7 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 - [ ] **8.2 · Atualização de pedidos** — Processar a fila, consultar detalhes somente quando necessário e reconciliar alterações fora de ordem, exclusões e falhas. Testar reprocessamento.
 - [ ] **8.3 · Tela de operações** — Exibir pedidos ativos, unidades, vendedor quando identificado, duração, itens, valores permitidos e última sincronização. Usar 20 minutos como inatividade configurável.
 - [ ] **8.4 · Atualização da tela e recuperação** — Atualizar sem recarregar, recuperar lacunas após reconexão e sinalizar defasagem. Se 2 não confirmar venda em andamento, mostrar apenas os estados observados.
+- [ ] **8.5 · Cenários de venda que a prova não cobriu** — No Bling real, com autorização, repetir os cenários controlados e executar os que faltaram: desconto, troca de cliente e de vendedor, venda parada, finalização e cancelamento. Medir o tempo entre identificar a oportunidade e o último momento em que ainda dá para oferecer o produto.
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
@@ -172,6 +173,7 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 - [ ] **9.3 · Simulação silenciosa** — Registrar oportunidades, motivos de descarte, latência e custo sem enviar avisos. Testar caixas simultâneos, item removido e pagamento realizado.
 - [ ] **9.4 · Central de notificações e Web Push** — Entregar avisos internos e notificações opcionais por dispositivo, com opt-in, pausa, expiração e desligamento global. Começar com uma sugestão por pedido e bloquear destinos incertos.
 - [ ] **9.5 · Resultado da oferta** — Registrar “Já ofereci”, “Dispensar” e “Incompatível”. Identificar inclusão posterior e permanência do item na venda finalizada, separando essas etapas.
+- [ ] **9.6 · Vendedor e aviso no caixa real** — Antes de ligar avisos: verificar se um login ligado ao cadastro de vendedor preenche o campo desde o primeiro produto; confirmar o aviso com o Frente de Caixa em primeiro plano, a partir de uma venda real; e provar que, em dois computadores, cada vendedor recebe só o seu. Sem isso, não há avisos ao vivo.
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
