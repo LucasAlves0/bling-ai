@@ -2,7 +2,7 @@
 
 Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-**Estado:** uso local, por uma pessoa, só para consulta. O banco de dados está preparado, mas nenhuma função o usa ainda. Não há login nem hospedagem. As entregas 1 a 3 do [roadmap](docs/ROADMAP.md) estão concluídas; a próxima é a 4, com login e permissões.
+**Estado:** uso local, por uma pessoa, só para consulta. O banco de dados e a base de permissões estão preparados, mas nenhuma função os usa ainda. Não há login nem hospedagem. As entregas 1 a 3 do [roadmap](docs/ROADMAP.md) estão concluídas; a 4, com login e permissões, está em andamento.
 
 ## O que já faz
 
@@ -70,6 +70,8 @@ docker compose up -d --wait
 .\.venv\Scripts\python.exe -m ops.provision
 .\.venv\Scripts\python.exe -m alembic upgrade head
 ```
+
+Repita os dois últimos comandos, nesta ordem, sempre que atualizar o projeto com um banco já criado.
 
 Com a API em execução, <http://127.0.0.1:8000/ready> responde `OK` quando o banco está acessível. O passo a passo está em [docs/DATABASE.md](docs/DATABASE.md), as tarefas em segundo plano em [docs/WORKER.md](docs/WORKER.md), e o backup em [docs/BACKUP.md](docs/BACKUP.md).
 
@@ -147,6 +149,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 
 - [Roadmap](docs/ROADMAP.md): as 17 entregas e o progresso
 - [Arquitetura](docs/ARCHITECTURE.md)
+- [Acesso, perfis e isolamento](docs/ACCESS.md)
 - [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)
 - [Testes](docs/TESTING.md)
 - [Fluxo de Git](docs/GIT_WORKFLOW.md)

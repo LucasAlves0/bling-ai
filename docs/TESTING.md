@@ -20,7 +20,7 @@ As mesmas verificações do GitHub Actions:
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/context.py,app/access/audit.py,app/database/*,app/jobs/*,ops/*"
 
 # Interface
 npm run lint
@@ -81,15 +81,20 @@ npm audit
 | `test_chat.py` | O que o modelo recebe, validação do que ele propõe e falhas do provedor |
 | `test_database_config.py` | Configuração, loop de eventos e a API sem banco |
 | `test_jobs.py`, `test_backup_protection.py`, `test_provision.py` | Novas tentativas, comandos e proteções que não precisam do banco |
+| `test_access.py` | A matriz de perfis e permissões, sem banco |
 | `integration/test_connection.py` | Transações, limite de conexões, quedas e encerramento |
-| `integration/test_organization.py` | Regras de integridade, isolamento entre empresas e dados fictícios |
+| `integration/test_organization.py` | Regras de integridade e dados fictícios |
+| `integration/test_isolation.py` | Leitura e gravação entre empresas, revogação, conexão reaproveitada e requisições simultâneas |
+| `integration/test_roles.py` | Hierarquia no banco igual à do código, permissões adicionais e último proprietário |
+| `integration/test_audit.py` | O que a trilha registra, quem lê e a recusa de alterações |
+| `integration/test_provision.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
 | `integration/test_migrations.py` | Do zero, sobre dados existentes, reversão, falha no meio e execução simultânea |
 | `integration/test_permissions.py` | O que cada papel pode e não pode, e um banco criado antes dos papéis |
 | `integration/test_errors.py` | Respostas, logs e tracebacks sem os valores recusados |
 | `integration/test_queue.py` | Transação, tentativas, concorrência, idempotência e recuperação |
 | `integration/test_processes.py` | Worker morto no meio da tarefa, parada pedida e reinício da API |
 | `integration/test_container.py` | `compose.yaml` real: exposição, persistência, queda e volta do banco |
-| `integration/test_backup.py` | Cópia, restauração, conferência, execuções simultâneas, falhas em cada etapa e recusas de exclusão |
+| `integration/test_backup.py` | Cópia, restauração, conferência, execuções simultâneas, falhas em cada etapa, recusas de exclusão e isolamento preservado |
 | `test_web.py` | Arquivos servidos, cabeçalhos e ausência de credenciais no navegador |
 | `ui/session.test.mjs` | Estado da interface e chamadas à API |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
@@ -117,6 +122,7 @@ A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de
 - `tests/isolation.py` bloqueia conexões fora de `127.0.0.1` e a abertura do navegador. Todo arquivo que faz requisições deve chamar `block_external_access()` ou importar um módulo que chame.
 - Na integração, cada teste cria e apaga o próprio banco, com o prefixo `bling_ai_test_`. O endereço vem só de `banco.env`; variáveis do ambiente e o `.env` são ignorados. `test_container.py` cria um projeto com nome sorteado e só apaga esse.
 - O código testado entra no banco com o papel que teria em uso. O administrador só prepara e confere.
+- Quem testa acesso usa `access_support.py`: duas empresas, com todos os perfis. O método `raw` pula as conferências do código, para provar que o banco protege sozinho.
 - Não use *mocks* onde o objetivo é comprovar o PostgreSQL.
 - Use só dados fictícios. Nunca copie uma resposta real do Bling para um teste.
 - Cada teste recria o estado global da conexão no `asyncSetUp`. A suíte deve passar em qualquer ordem.
