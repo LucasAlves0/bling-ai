@@ -87,7 +87,7 @@ npm audit
 | `integration/test_isolation.py` | Leitura e gravação entre empresas, revogação, conexão reaproveitada e requisições simultâneas |
 | `integration/test_roles.py` | Hierarquia no banco igual à do código, permissões adicionais e último proprietário |
 | `integration/test_audit.py` | O que a trilha registra, quem lê e a recusa de alterações |
-| `integration/test_provision.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
+| `integration/test_server_identity.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
 | `integration/test_migrations.py` | Do zero, sobre dados existentes, reversão, falha no meio e execução simultânea |
 | `integration/test_permissions.py` | O que cada papel pode e não pode, e um banco criado antes dos papéis |
 | `integration/test_errors.py` | Respostas, logs e tracebacks sem os valores recusados |
@@ -123,6 +123,7 @@ A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de
 - Na integração, cada teste cria e apaga o próprio banco, com o prefixo `bling_ai_test_`. O endereço vem só de `banco.env`; variáveis do ambiente e o `.env` são ignorados. `test_container.py` cria um projeto com nome sorteado e só apaga esse.
 - O código testado entra no banco com o papel que teria em uso. O administrador só prepara e confere.
 - Quem testa acesso usa `access_support.py`: duas empresas, com todos os perfis. O método `raw` pula as conferências do código, para provar que o banco protege sozinho.
+- Um arquivo em `tests/integration/` não pode ter o nome de outro em `tests/`: o `unittest` carrega os dois no mesmo processo e para com erro.
 - Não use *mocks* onde o objetivo é comprovar o PostgreSQL.
 - Use só dados fictícios. Nunca copie uma resposta real do Bling para um teste.
 - Cada teste recria o estado global da conexão no `asyncSetUp`. A suíte deve passar em qualquer ordem.
