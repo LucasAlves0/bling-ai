@@ -52,7 +52,7 @@ PostgreSQL 18, em um contêiner. A API e o worker rodam na `.venv`, fora do Dock
 
 **`docker compose down -v` apaga o volume, ou seja, todos os dados.** Faça um [backup](BACKUP.md) antes.
 
-**Senhas:** a do administrador, `POSTGRES_PASSWORD`, é gravada na criação do volume, e mudar o `.env` depois não a altera no banco. Para trocar as outras quatro, mude o `.env` e repita `ops.provision`.
+**Senhas:** a do administrador, `POSTGRES_PASSWORD`, é gravada na criação do volume, e mudar o `.env` depois não a altera no banco. Para trocar as outras quatro, mude o `.env` e repita `ops.provision`. Ele altera o servidor que estiver em `POSTGRES_PORT`, sem conferir se é o deste projeto (DT-29): verifique a porta antes.
 
 **Banco criado antes dos papéis:** acrescente as quatro senhas novas, execute `ops.provision` e depois `alembic upgrade head`. Os dados continuam; só muda o dono das tabelas.
 

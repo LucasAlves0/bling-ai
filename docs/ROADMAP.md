@@ -10,8 +10,8 @@ Atualizado em 23/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | --- | --- | --- |
 | 1 | **Concluída**, aceita em 22/12/2026 | Inventário, testes, pipeline e documentação |
 | 2 | **Concluída**, aceita em 23/12/2026 | [Viável com restrições, validação parcial](experiments/POS_MONITORING_RESULTS.md): pedidos observados no Bling real antes do pagamento. O que não foi testado passou para 8.5 e 9.6 |
-| 3 | **Implementada, aguarda aceite** | [Banco, migrações e papéis](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios. Arquitetura e modelagem inicial aprovadas; o aceite definitivo depende da revisão do PR 9 |
-| 4 | Não iniciada | Empresas, unidades, usuários e vínculos no banco (3.2), sem login |
+| 3 | **Concluída**, aceita em 23/12/2026 | [Banco, migrações e papéis](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios |
+| 4 | **Próxima prioridade**, não iniciada | Empresas, unidades, usuários e vínculos no banco (3.2), sem login |
 | 5 | Adiantada em parte | Interface local de uma página, com estados de carregamento e erro |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
 | 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
@@ -89,12 +89,21 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
 **Aceite do tópico** — A aplicação sobe em ambiente limpo, preserva dados após reinício e permite desfazer uma atualização de teste.
 
-- [ ] **3.1 · Ambiente local** — Preservar FastAPI e a interface existente. Preparar PostgreSQL, configuração por ambiente e inicialização documentada com Docker Compose ou equivalente já adotado.
-- [ ] **3.2 · Migrações e modelo inicial** — Criar empresas, unidades, usuários, vínculos e restrições de integridade. Testar criação do zero e atualização de uma cópia sintética.
-- [ ] **3.3 · Processamento em segundo plano** — Disponibilizar um trabalhador para eventos e arquivos com tarefas persistentes, limites de tentativas e acompanhamento de falhas. Validar retomada após interrupção.
-- [ ] **3.4 · Recuperação dos dados** — Gerar dados de demonstração, testar restauração em banco isolado e documentar como recuperar a versão anterior sem perder registros.
+- [x] **3.1 · Ambiente local** — Preservar FastAPI e a interface existente. Preparar PostgreSQL, configuração por ambiente e inicialização documentada com Docker Compose ou equivalente já adotado.
+- [x] **3.2 · Migrações e modelo inicial** — Criar empresas, unidades, usuários, vínculos e restrições de integridade. Testar criação do zero e atualização de uma cópia sintética.
+- [x] **3.3 · Processamento em segundo plano** — Disponibilizar um trabalhador para eventos e arquivos com tarefas persistentes, limites de tentativas e acompanhamento de falhas. Validar retomada após interrupção.
+- [x] **3.4 · Recuperação dos dados** — Gerar dados de demonstração, testar restauração em banco isolado e documentar como recuperar a versão anterior sem perder registros.
 
-**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+**Evidências** — Só com dados fictícios e bancos descartáveis:
+
+| Item | Documento | Testes, em `tests/integration/` |
+| --- | --- | --- |
+| 3.1 | [Primeira vez](DATABASE.md#primeira-vez) e [papéis](DATABASE.md#papéis-e-permissões) | `test_connection.py`, `test_container.py`, `test_permissions.py` |
+| 3.2 | [Modelo](DATABASE.md#modelo-de-dados) e [migrações](DATABASE.md#migrações) | `test_organization.py`, `test_migrations.py`, `test_errors.py` |
+| 3.3 | [Garantias da fila](WORKER.md#garantias) | `test_queue.py`, `test_processes.py` |
+| 3.4 | [Backup e recuperação](BACKUP.md) | `test_backup.py` |
+
+**Registro de aceite** — Data 23/12/2026 · Versão PR 9, código em `19a043d` · Evidência tabela acima e [GitHub Actions](https://github.com/LucasAlves0/bling-ai/actions/runs/51376612310): 155 testes sem banco, 91 de integração e 96% de cobertura · Pendências: DT-24 e DT-26 a DT-31 em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md); volume real, Azure e recuperação em outro computador não foram testados
 
 ## 4. Login, cadastro e permissões
 

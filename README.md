@@ -2,7 +2,7 @@
 
 Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-**Estado:** uso local, por uma pessoa, só para consulta. O banco de dados está preparado, mas nenhuma função o usa ainda. Não há login nem hospedagem.
+**Estado:** uso local, por uma pessoa, só para consulta. O banco de dados está preparado, mas nenhuma função o usa ainda. Não há login nem hospedagem. As entregas 1 a 3 do [roadmap](docs/ROADMAP.md) estão concluídas; a próxima é a 4, com login e permissões.
 
 ## O que já faz
 

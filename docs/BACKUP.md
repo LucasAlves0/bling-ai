@@ -52,7 +52,7 @@ O nome não prova nada: qualquer pessoa pode criar um `x_restore_1`. Ao fim da r
 
 Faltando qualquer uma, recusa e não apaga. Nesse caso, confira o conteúdo e, se for mesmo descartável, apague à mão com `DROP DATABASE`. É o que acontece com um banco cuja restauração foi encerrada à força, porque ele fica sem a marca.
 
-A marca protege contra enganos, não contra quem já é administrador do servidor.
+A marca protege contra enganos, não contra quem já é administrador do servidor. Não use o banco enquanto o exclui: uma gravação entre a conferência e a exclusão não seria percebida (DT-30).
 
 ### Sequências
 

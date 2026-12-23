@@ -216,7 +216,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 ### Banco, fila e backup (entrega 3)
 
-- **Implementada e testada com dados fictícios; aguarda o aceite definitivo.** O usuário aprovou a arquitetura, as tecnologias e a modelagem inicial. O banco do usuário ainda não foi criado por ele.
+- **Concluída e aceita pelo usuário em 23 de dezembro de 2026, validada só com dados fictícios.** O banco do usuário ainda não foi criado por ele.
 - No Windows, o Psycopg assíncrono não aceita o loop padrão. Mantenha `--loop app.runtime:new_event_loop`; não mude a política global do asyncio.
 - Tabelas mudam só por migração do Alembic, aplicada à parte. Nunca use `create_all` nem edite uma migração publicada.
 - Cada processo entra no banco com o próprio papel, e a matriz está em [docs/DATABASE.md](docs/DATABASE.md#papéis-e-permissões). A API e o worker nunca usam o administrador, nem como reserva de uma senha ausente. Uma tabela nova só é acessível se a migração conceder o acesso.
@@ -237,9 +237,11 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
-## 6. Próximo objetivo: aceite da entrega 3
+## 6. Próximo objetivo: entrega 4
 
-A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. A entrega 2 (prova de viabilidade no Frente de Caixa) foi aceita em 23 de dezembro de 2026, com validação parcial. A entrega 3 (banco de dados e ambiente reproduzível) está implementada, passou por uma revisão independente e aguarda o aceite; não a marque antes dele. Depois vem a entrega 4 (login, cadastro e permissões), que usa as tabelas de empresas, unidades, usuários e vínculos. Antes da primeira consulta que separa empresas, resolva o que resta da DT-24 (filtro de linhas por empresa).
+A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. A entrega 2 (prova de viabilidade no Frente de Caixa) foi aceita em 23 de dezembro de 2026, com validação parcial. A entrega 3 (banco de dados e ambiente reproduzível) foi aceita no mesmo dia, pelo PR 9.
+
+A próxima prioridade é a entrega 4 (login, cadastro e permissões), que usa as tabelas de empresas, unidades, usuários e vínculos. Ela ainda não começou: não instale dependências nem implemente nada dela antes do pedido do usuário. Antes de guardar pessoas, resolva a DT-29. Antes da primeira consulta que separa empresas, resolva a DT-24 e a DT-31 juntas.
 
 Dados de referência do Bling, para a entrega 6:
 
