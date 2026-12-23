@@ -499,21 +499,20 @@ class RevocationTests(SessionTestCase):
         self.assertEqual((await self.step(token), self.reason(token)), (Step.READY, None))
         self.assertEqual(self.trail(ANA), [("session.opened", "succeeded")])
 
-    async def test_link_is_checked_even_if_the_trigger_fails(self):
-        for table, change in (
-            ("company_memberships", "UPDATE company_memberships SET deactivated_at = now() WHERE user_id = %s"),
-            ("users", "UPDATE users SET deactivated_at = now() WHERE id = %s"),
-        ):
+    async def test_link_is_checked_even_if_every_trigger_fails(self):
+        """Sem nenhum gatilho, `access_since` também não muda: só a situação lida na hora recusa."""
+        for table, row in (("company_memberships", "user_id"), ("companies", "id"), ("users", "id")):
+            subject = A if table == "companies" else BRUNO
             token = await self.enter(BRUNO)
-            self.query(f"ALTER TABLE {table} DISABLE TRIGGER revoke_sessions")
-            self.query(change, BRUNO)
+            self.query(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+            self.query(f"UPDATE {table} SET deactivated_at = now() WHERE {row} = %s", subject)  # noqa: S608
             with self.subTest(table=table):
                 self.assertIsNone(self.reason(token))
                 self.assertEqual(await self.step(token), Step.ENDED)
                 # Quem pede para sair não pode voltar se o acesso voltar.
                 self.assertEqual(await self.leave(token), SignOut.ENDED)
                 self.assertEqual(self.reason(token), "access_changed")
-            self.query("UPDATE company_memberships SET deactivated_at = NULL WHERE user_id = %s", BRUNO)
+            self.query(f"UPDATE {table} SET deactivated_at = NULL WHERE {row} = %s", subject)  # noqa: S608
 
     async def test_person_ends_one_or_all(self):
         in_a, in_b, choosing, ana = await self.open_everything()
