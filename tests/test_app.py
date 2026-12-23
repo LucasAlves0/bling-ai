@@ -18,6 +18,7 @@ block_external_access()
 # Toda a superfície HTTP da aplicação. Uma rota nova, sobretudo de escrita, precisa entrar aqui.
 PUBLIC_API = {
     ("GET", "/health"),
+    ("GET", "/ready"),
     ("POST", "/auth/bling/connect"),
     ("GET", "/auth/bling/status"),
     ("GET", "/auth/bling/tools"),

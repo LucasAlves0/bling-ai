@@ -7,6 +7,11 @@ __pycache__/
 .env.*
 !.env.example
 
+# Cópias do banco: contêm todos os dados
+backups/
+*.dump
+*.parcial
+
 # Cópias de trabalho e configuração local do Claude
 .claude/
 
