@@ -29,6 +29,18 @@ class WebInterfaceTests(unittest.IsolatedAsyncioTestCase):
             if path.endswith(".js"):
                 self.assertTrue(response.headers["content-type"].startswith("text/javascript"))
 
+    async def test_invitation_page_is_self_contained_and_not_stored(self):
+        page = await self.http.get("/convite")
+        self.assertEqual((page.status_code, page.headers["cache-control"]), (200, "no-store"))
+        self.assertEqual(page.headers["referrer-policy"], "no-referrer")
+        self.assertIn("default-src 'none'", page.headers["content-security-policy"])
+        paths = re.findall(r'(?:src|href)="([^"]+)"', page.text)
+        self.assertEqual(paths, ["/static/icon.svg", "/static/style.css", "/static/invitation.js"])
+        for path in paths:
+            self.assertEqual((await self.http.get(path)).status_code, 200, path)
+        script = (STATIC_DIR / "invitation.js").read_text(encoding="utf-8")
+        self.assertNotRegex(script, r"localStorage|sessionStorage|indexedDB|document\.cookie|https?://|console\.")
+
     async def test_only_static_files_are_exposed(self):
         for path in ("/static/../config.py", "/static/%2e%2e/config.py", "/static/..%5cconfig.py", "/.env"):
             self.assertEqual((await self.http.get(path)).status_code, 404, path)

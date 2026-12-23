@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Convite · Bling AI</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/invitation.js"></script>
+</head>
+<body class="narrow">
+  <header><h1>Bling AI</h1></header>
+  <main>
+    <p id="status" role="status">Abrindo o convite…</p>
+    <section id="closed" class="card" hidden>
+      <h2 id="closed-title" tabindex="-1">Não foi possível abrir o convite</h2>
+      <p id="closed-text"></p>
+    </section>
+
+    <form id="invitation" hidden>
+      <h2>Convite para <span id="company"></span></h2>
+      <dl>
+        <div><dt>Perfil</dt><dd id="role"></dd></div>
+        <div id="units-row"><dt>Unidades</dt><dd id="units"></dd></div>
+        <div><dt>Válido até</dt><dd id="expires"></dd></div>
+      </dl>
+
+      <fieldset>
+        <legend>Você já usa o Bling AI?</legend>
+        <label class="choice"><input type="radio" name="kind" value="primeiro_acesso" checked> É meu primeiro acesso</label>
+        <label class="choice"><input type="radio" name="kind" value="conta_existente"> Já tenho uma conta</label>
+      </fieldset>
+
+      <label for="email">E-mail convidado</label>
+      <input id="email" type="email" autocomplete="username" readonly>
+
+      <div id="name-row" class="field">
+        <label for="name">Seu nome</label>
+        <input id="name" type="text" autocomplete="name" minlength="2" maxlength="120" required>
+      </div>
+
+      <label id="password-label" for="password">Crie uma senha</label>
+      <input id="password" type="password" autocomplete="new-password" required aria-describedby="password-help">
+      <p id="password-help">Use 15 caracteres ou mais. Uma frase com espaços funciona bem.</p>
+
+      <div id="repeat-row" class="field">
+        <label for="repeat">Repita a senha</label>
+        <input id="repeat" type="password" autocomplete="new-password" required>
+      </div>
+      <label class="choice"><input id="show" type="checkbox"> Mostrar a senha</label>
+
+      <p id="error" class="warning" role="alert"></p>
+      <button id="accept" type="submit">Aceitar convite</button>
+    </form>
+
+    <section id="done" class="card" hidden>
+      <h2 id="done-title" tabindex="-1">Convite aceito</h2>
+      <p>Seu acesso a <span id="done-company"></span> está registrado. Guarde sua senha: ela será pedida quando o login estiver disponível.</p>
+      <p>Você já pode fechar esta página.</p>
+    </section>
+  </main>
+</body>
+</html>
