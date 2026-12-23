@@ -22,7 +22,9 @@ Cria um banco `bling_ai_restore_…`, restaura e confere os registros de cada ta
 
 **O `banco.dump` contém todos os dados, sem cifra.** A pasta `backups/` e os arquivos `.dump` ficam fora do Git, mas a proteção do computador é sua. Uma cópia só neste computador não protege contra a perda dele.
 
-Backups feitos antes do isolamento entre empresas não são aceitos, porque não têm como provar que ele voltou: gere um novo.
+**As sessões não são copiadas.** A tabela volta vazia, e todos entram de novo. Senão, uma sessão encerrada depois do backup voltaria a valer. A estrutura, as funções e as permissões dela continuam conferidas.
+
+Backups feitos por uma versão anterior da ferramenta não são aceitos: gere um novo depois de atualizar.
 
 ## Proteções
 
@@ -39,6 +41,8 @@ Backups feitos antes do isolamento entre empresas não são aceitos, porque não
 | Restauração que falha no meio | Apaga só o banco que ela mesma criou |
 | Cópia só de uma parte das empresas | O papel de backup lê todas. Se deixar de ler, o PostgreSQL recusa a cópia com erro, em vez de entregar menos linhas |
 | Restauração sem o isolamento | A conferência compara o filtro de cada tabela, cada regra e cada gatilho, inclusive se está ligado |
+| Sessões na cópia | O manifesto declara que a tabela foi copiada vazia, e a restauração confere isso no banco novo. Uma sessão encontrada é um erro |
+| Manifesto que esconde a falta de outros dados | Só as tabelas escritas no programa podem vir vazias. Qualquer outra declarada é recusada |
 | Dados mudando durante a cópia | Cópia e conferência leem a mesma fotografia do banco |
 | Ferramenta de outra versão | Usa `pg_dump` e `pg_restore` do próprio contêiner |
 
@@ -49,7 +53,7 @@ O nome não prova nada: qualquer pessoa pode criar um `x_restore_1`. Ao fim da r
 1. O servidor é o deste projeto, é local e não é de produção.
 2. O nome está no formato e não é o do banco configurado no `.env`.
 3. A marca foi feita por esta ferramenta, neste servidor, para este banco. Ela guarda o número interno do banco (`oid`), então copiá-la para outro não funciona.
-4. O conteúdo é o mesmo do fim da restauração. Um banco que recebeu dados novos pode ser a única cópia deles.
+4. O conteúdo é o mesmo do fim da restauração, inclusive nenhuma sessão aberta. Um banco que recebeu dados novos pode ser a única cópia deles.
 5. Ninguém está conectado.
 
 Faltando qualquer uma, recusa e não apaga. Nesse caso, confira o conteúdo e, se for mesmo descartável, apague à mão com `DROP DATABASE`. É o que acontece com um banco cuja restauração foi encerrada à força, porque ele fica sem a marca.
@@ -83,8 +87,24 @@ Antes de aplicar migrações em um banco com dados, encerre a API e o worker, fa
 5. Guarde o banco com problema até conferir se algo foi gravado nele depois do backup. **O que entrou nesse intervalo não está no restaurado** e precisa ser recuperado à mão.
 6. Se havia tarefas pendentes no backup, elas serão executadas. As que já tinham sido concluídas depois dele também: um efeito externo pode se repetir.
 
+## Depois de restaurar
+
+Um backup é uma fotografia do passado. Se alguém foi desligado ontem e o backup é de anteontem, **a restauração devolve o acesso**. O mesmo vale para uma senha que vazou e já tinha sido trocada. As sessões não voltam, mas a pessoa consegue entrar de novo.
+
+Enquanto não há uma proteção automática, antes de usar um banco restaurado compare com o que mudou depois do backup: pessoas desligadas ou bloqueadas, perfis, senhas trocadas e convites cancelados.
+
+**Pendência obrigatória antes de dados reais (DT-38):** um banco restaurado ficará em **quarentena**, sem aceitar logins, até um comando próprio liberá-lo. Entra na 4.2.6, a última etapa do login, porque só então existem todos os itens que ela precisa tratar. Critérios de aceite:
+
+1. Um banco restaurado recusa logins, convites e recuperações até ser liberado, mesmo que a API seja apontada para ele.
+2. A liberação é uma transação só, feita por um comando local, nunca por uma rota.
+3. Ela encerra sessões e links, cancela convites pendentes e anula os códigos de emergência.
+4. Todas as senhas precisam ser redefinidas pelo e-mail comprovado.
+5. Vínculos e perfis são mostrados para revisão. Se o banco anterior ainda abrir, só as diferenças.
+6. As trilhas são preservadas, e a restauração fica registrada.
+7. Um teste restaura um backup anterior a um desligamento e prova que a pessoa não entra.
+
 ## O que foi comprovado
 
-Em 23/12/2026, só com dados fictícios e em bancos descartáveis: restauração igual ao original, banco restaurado aceitando gravações e recusando exclusões inválidas, banco de origem intacto, recuperação depois de uma atualização que estragou dados, dois backups simultâneos, falhas em cada etapa e recusa de apagar bancos de outra origem. Com o isolamento ativo e duas empresas: todos os registros de ambas voltam, cada uma continua vendo só os seus, e as regras de proprietário e da trilha continuam valendo. Os testes em `tests/integration/test_backup.py` repetem isso a cada mudança.
+Em 23/12/2026, só com dados fictícios e em bancos descartáveis: restauração igual ao original, banco restaurado aceitando gravações e recusando exclusões inválidas, banco de origem intacto, recuperação depois de uma atualização que estragou dados, dois backups simultâneos, falhas em cada etapa e recusa de apagar bancos de outra origem. Com o isolamento ativo e duas empresas: todos os registros de ambas voltam, cada uma continua vendo só os seus, e as regras de proprietário e da trilha continuam valendo. Sessões abertas na origem não aparecem no banco restaurado, e a trilha da conta volta inteira. Os testes em `tests/integration/test_backup.py` repetem isso a cada mudança.
 
 **Não comprovado:** tempo com um banco grande, recuperação em outro computador e restauração na Azure. Ainda não há agendamento, cifra nem cópia externa (DT-27).

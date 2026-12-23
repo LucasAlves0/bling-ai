@@ -66,7 +66,7 @@ Cada processo entra no banco com um papel que só faz o necessário. Assim, um d
 | --- | --- | --- | --- |
 | `bling_ai` (`POSTGRES_USER`) | `ops.provision`, `ops.backup restore` e `discard` | `POSTGRES_PASSWORD` | Tudo: é o administrador do servidor |
 | `bling_ai_migracao` | Alembic, dados fictícios e `ops.access` | `POSTGRES_MIGRATION_PASSWORD` | É dono das tabelas e muda a estrutura deste banco. Não é filtrado por empresa |
-| `bling_ai_api` | API e `app.jobs demo` | `POSTGRES_API_PASSWORD` | Cadastros da empresa atual, convites, [funções do aceite](ACCESS.md#como-um-vínculo-nasce) e criação de tarefas |
+| `bling_ai_api` | API e `app.jobs demo` | `POSTGRES_API_PASSWORD` | Cadastros da empresa atual, convites, funções [do aceite](ACCESS.md#como-um-vínculo-nasce) e [das sessões](SESSIONS.md#funções-e-permissões) e criação de tarefas |
 | `bling_ai_worker` | `app.jobs worker`, `status` e `retry` | `POSTGRES_WORKER_PASSWORD` | Execução das tarefas |
 | `bling_ai_backup` | `ops.backup create` | `POSTGRES_BACKUP_PASSWORD` | Ler todas as empresas, sem gravar |
 
@@ -80,6 +80,7 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `invitations` | ler, menos o hash do link, as tentativas e quem aceitou; inserir; encerrar | — | ler | dona |
 | `invitation_units` | ler, inserir | — | ler | dona |
 | `user_credentials`, `password_attempts` | — | — | ler | dona |
+| `sessions`, `account_events` | — | — | ler | dona |
 | `audit_events` | ler, inserir sem escolher data nem autor do registro | — | ler | dona |
 | `task_results` | — | ler, inserir | ler | dona |
 | `fila.procrastinate_jobs` | inserir e ler só a coluna `id` | ler, alterar | ler | dona |
@@ -89,7 +90,7 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 
 O acesso da API vale só para [a empresa atual](ACCESS.md#isolamento-entre-empresas). Nenhum dos quatro cria bancos ou papéis, nem lê arquivos do servidor. Só o de backup ignora o filtro por empresa (`BYPASSRLS`), porque uma cópia filtrada seria incompleta; ele não grava nada. A API e o worker também não criam tabelas, nem temporárias. `tests/integration/test_permissions.py` confere a matriz inteira e as recusas.
 
-- **Senhas e contagem de tentativas não são lidas por consultas.** A API só as alcança por funções que tratam uma pessoa por vez.
+- **Senhas, tentativas, sessões e a trilha da conta não são lidas por consultas.** A API só as alcança por funções que tratam uma pessoa por vez.
 - **O Procrastinate não precisa de administrador.** As funções dele rodam com o acesso de quem chama. A API só acrescenta tarefas, e não lê os argumentos das que existem.
 - **Tabela nova nasce fechada.** Conceda o acesso na migração que a cria, como em `0005_isolamento.py`, inclusive ao worker, se uma tarefa gravar nela. Com dados de empresa, ative também o isolamento.
 - **Um administrador continua existindo**, porque alguém precisa criar os papéis e restaurar. Nenhum processo contínuo usa a senha dele. Quem opera o Docker neste computador também tem esse poder.
@@ -134,6 +135,8 @@ O asyncio usa por padrão no Windows o `ProactorEventLoop`, que o Psycopg assín
 O loop compatível não cria subprocessos assíncronos no Windows. A aplicação não usa esse recurso.
 
 ## Modelo de dados
+
+`sessions` e `account_events` têm diagrama próprio, em [SESSIONS.md](SESSIONS.md#modelo).
 
 ```mermaid
 erDiagram
@@ -239,7 +242,7 @@ erDiagram
 
 | Decisão | Motivo | Alternativa e custo |
 | --- | --- | --- |
-| Pessoa separada do vínculo | Quem trabalha em duas empresas tem um só e-mail e, na entrega 4.2, terá um só login | Um usuário por empresa duplicaria contas e senhas |
+| Pessoa separada do vínculo | Quem trabalha em duas empresas tem um só e-mail e terá um só login | Um usuário por empresa duplicaria contas e senhas |
 | Dois vínculos, com empresa e com unidade | Um proprietário pode não atuar em loja nenhuma. O perfil fica em `company_memberships` | Só o vínculo com unidade obrigaria a criar uma unidade fictícia |
 | `company_id` repetido em `unit_memberships` | Participa de duas chaves estrangeiras compostas, então o **banco** recusa ligar alguém a uma unidade de outra empresa | Conferir só no código falha em scripts e correções manuais |
 | UUIDv7 como identificador | Não revela quantos registros existem e, por ser ordenado no tempo, não fragmenta o índice | Um número sequencial é menor, mas permite adivinhar os vizinhos |
@@ -257,7 +260,7 @@ erDiagram
 
 **O último proprietário ativo não pode sair.** Um gatilho recusa rebaixar, desativar ou apagar, inclusive para o administrador. Uma empresa recém-criada fica sem proprietário até ele [aceitar o link](ACCESS.md#cadastrar-a-equipe).
 
-**Ainda não existe:** sessão, segundo fator, recuperação de senha, dados do Bling e histórico. A modelagem do restante da entrega 4, os perfis e o filtro por empresa estão em [ACCESS.md](ACCESS.md).
+**Ainda não existe:** segundo fator, recuperação de senha, dados do Bling e histórico. A modelagem do restante da entrega 4, os perfis e o filtro por empresa estão em [ACCESS.md](ACCESS.md).
 
 ## Migrações
 
@@ -273,7 +276,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0010 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0011 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.
@@ -281,7 +284,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 - Duas pessoas migrando ao mesmo tempo não conflitam: a segunda espera a primeira por até 10 s.
 - Uma alteração que não consegue o bloqueio da tabela em 10 s desiste, em vez de parar a aplicação.
 - Uma coluna obrigatória em tabela com dados tem três passos: criar vazia, preencher e só então exigir.
-- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, a trilha administrativa, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
+- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
 
 ## Problemas comuns
 

@@ -11,8 +11,9 @@ Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento
 | Isolamento entre empresas no banco | Existe |
 | Trilha administrativa | Existe, sem tela |
 | Primeiro proprietário, unidades, convites e página de aceite | Existe (4.1, aceita em 23/12/2026). Emissão só por comando local |
+| Sessões no banco, trilha da conta e classificação das rotas | Existe, sem uso pelas rotas ([SESSIONS.md](SESSIONS.md)) |
 | Regras e cálculo da senha, limite de tentativas | Existe, em uso no aceite e nos comandos |
-| Login na página, sessão, segundo fator e recuperação | 4.2 |
+| Login na página, segundo fator e recuperação | 4.2 |
 | Permissões aplicadas nas rotas e no chat | 4.2 e 4.3 |
 | Telas de gestão de pessoas | 4.4 |
 
@@ -254,6 +255,7 @@ O PostgreSQL chama isto de [*Row-Level Security*](https://www.postgresql.org/doc
 | `unit_memberships` | da empresa atual | proprietário; administrador, para gerentes e vendedores |
 | `invitations`, `invitation_units` | os que a pessoa pode gerenciar | emite em nome próprio e encerra. Não marca como aceito |
 | `user_credentials`, `password_attempts` | nada | nada |
+| `sessions`, `account_events` | nada | nada; só pelas [funções de sessão](SESSIONS.md#funções-e-permissões) |
 | `audit_events` | da empresa atual, só proprietário e administrador | acréscimo, em nome da própria pessoa |
 
 ### Como um vínculo nasce
@@ -292,11 +294,11 @@ O login acontece quando ainda não se sabe a empresa, e o banco nega tudo sem co
 
 | Momento | O que o banco permite |
 | --- | --- |
-| 1. Ninguém identificado | Nada. Funções específicas buscam o convite de **um** código ou a credencial de **um** e-mail, sem permitir listagem. Na 4.2, também a sessão de **um** identificador |
+| 1. Ninguém identificado | Nada. Funções específicas buscam o convite de **um** código, a credencial de **um** e-mail ou a sessão de **um** código, sem permitir listagem |
 | 2. Pessoa identificada, sem empresa | O próprio cadastro, os próprios vínculos e o nome das próprias empresas |
 | 3. Empresa escolhida | O que a tabela de isolamento descreve |
 
-Os três existem e estão testados. Não há login provisório: nenhuma rota devolve uma sessão. Os comandos de `app.access` conferem a senha a cada execução e não guardam nada.
+Os três existem e estão testados. Nenhuma rota cria uma sessão antes da 4.2.2. Os comandos de `app.access` conferem a senha a cada execução e não guardam nada.
 
 ## Trilha administrativa
 
@@ -325,12 +327,12 @@ Não ficam na trilha uma interrupção ou um cancelamento no meio, porque nada a
 
 ## Como as funções atuais receberão a proteção
 
-Nada desta seção existe ainda.
+As rotas ainda não aplicam nada desta seção.
 
 | Função | O que muda | Entrega |
 | --- | --- | --- |
-| Todas as rotas | Exigem sessão por padrão, e um teste falha se uma rota não declarar sua permissão. Ficam públicas só a página, `/health`, `/ready` e o login | 4.2 |
-| Requisições de outros sites | Sem origem declarada, passam a ser recusadas quando houver cookie | 4.2 |
+| Todas as rotas | Passam a exigir a classe de acesso da [tabela](SESSIONS.md#classificação-das-rotas), que já é obrigatória para a API iniciar | 4.2.2 |
+| Requisições de outros sites | Já implementado: com o cookie da sessão, sem origem declarada são recusadas. Tem efeito quando houver cookie | 4.2.2 |
 | `/pedidos/vendas` e detalhe | `VIEW_ORDERS` na empresa toda | 4.3 |
 | Total de vendas | `VIEW_REVENUE` na empresa toda | 4.3 |
 | Chat | `USE_CHAT` para perguntar. A ferramenta proposta exige a mesma permissão da rota equivalente, **antes** de consultar o Bling | 4.3 |
@@ -345,54 +347,15 @@ Nada desta seção existe ainda.
 
 ## Dados da entrega 4
 
-O diagrama do que existe, inclusive convites e senhas, está em [DATABASE.md](DATABASE.md#modelo-de-dados). O restante, abaixo, é plano da 4.2: os nomes podem mudar, e cada tabela será criada só no PR que a usar.
+O diagrama do que existe, inclusive convites e senhas, está em [DATABASE.md](DATABASE.md#modelo-de-dados). Na 4.2 entram cinco tabelas, aprovadas em conceito em 23/12/2026. As duas primeiras existem ([modelo](SESSIONS.md#modelo)). Cada uma das outras é criada só no PR que a usar, depois da aprovação da modelagem detalhada.
 
-```mermaid
-erDiagram
-    users ||--o{ sessions : "4.2"
-    users ||--o{ access_recoveries : "4.2"
-    users ||--o| totp_factors : "4.2"
-    users ||--o{ recovery_codes : "4.2"
-    companies |o--o{ sessions : "empresa escolhida"
-
-    sessions {
-        bytea token_hash PK
-        uuid user_id FK
-        uuid company_id FK "vazio até escolher"
-        timestamptz last_activity_at
-        timestamptz expires_at
-        timestamptz reauthenticated_at
-        timestamptz revoked_at
-    }
-    access_recoveries {
-        uuid id PK
-        uuid user_id FK
-        bytea token_hash UK
-        uuid created_by FK
-        timestamptz expires_at
-        timestamptz used_at
-        timestamptz cancelled_at
-    }
-    totp_factors {
-        uuid user_id PK, FK
-        bytea secret "cifrado"
-        smallint key_version
-        bigint last_used_step
-        timestamptz confirmed_at
-    }
-    recovery_codes {
-        uuid user_id PK, FK
-        bytea code_hash PK
-        timestamptz used_at
-    }
-```
-
-| Tabela | Regras e índices | Ciclo de vida |
+| Tabela | Para que serve | Etapa |
 | --- | --- | --- |
-| `sessions` | Índice pela pessoa, para encerrar todas, e pelo prazo, para a limpeza | Até sair, expirar, ficar inativa ou ser revogada; apagada depois |
-| `access_recoveries` | Hash do token único; uma pendente por pessoa | Pendente → usada, cancelada ou expirada |
-| `totp_factors` | Segredo cifrado, com a versão da chave; o último intervalo usado impede repetir um código | Só vale depois de confirmado |
-| `recovery_codes` | Só o hash; cada código serve uma vez | Todos são trocados ao gerar novos |
+| `sessions` | Quem está com a sessão aberta e em qual empresa. Só o hash do código | 4.2.1 |
+| `account_events` | Trilha da conta: a pessoa é global, e `audit_events` pertence a uma empresa | 4.2.1 |
+| `email_links` | Links de confirmação do e-mail e de recuperação. Só o hash | 4.2.3 |
+| `totp_factors` | Segundo fator, com o segredo cifrado e a chave fora do banco | 4.2.4 |
+| `recovery_codes` | Códigos de emergência. Só o hash; cada um serve uma vez | 4.2.4 |
 
 ### Justificativas
 
@@ -423,13 +386,13 @@ Definidas pelo proprietário do projeto em 23/12/2026. Aceitas no mesmo dia, com
 ### Decisões que afetam os próximos PRs
 
 - **Recuperar a senha de quem está em duas empresas.** A senha é uma só. Um administrador de uma empresa não pode redefini-la se a pessoa for proprietária ou administradora em outra: isso daria acesso à outra empresa.
-- **O link de recuperação segue o do convite:** código depois do `#`, consumido só ao confirmar, porque aplicativos de mensagem abrem links para mostrar a prévia, e linha bloqueada para que duas confirmações não valham.
-- **`SameSite=Lax` no cookie:** com `Strict`, o retorno do login do Bling chegaria sem a sessão. O prefixo `__Host-` e o cookie `Secure` em `127.0.0.1` precisam ser confirmados no Chrome para Windows antes da 4.2.
+- **O link de recuperação vai só para o e-mail comprovado da própria pessoa.** Ninguém o entrega à mão nem o vê no lugar dela. Como no convite, o código fica depois do `#`, só é consumido ao confirmar, porque programas de e-mail abrem links sozinhos, e a linha é bloqueada para que duas confirmações não valham.
+- **`SameSite=Lax` no cookie:** com `Strict`, o retorno do login do Bling chegaria sem a sessão. Confirmado em 23/12/2026 no Chrome 159 para Windows, com um servidor de teste: o prefixo `__Host-` com `Secure` funciona em `http://127.0.0.1`, e o cookie é enviado também a outras portas do mesmo endereço.
 - **Consultas automáticas da página não podem prolongar a sessão.** Só uma ação da pessoa conta como atividade.
 
 ### Decisões para a 4.2
 
-Definidas pelo proprietário do projeto em 23/12/2026. **Nada disto existe ainda.**
+Definidas pelo proprietário do projeto em 23/12/2026. Só existem as sessões, o backup sem elas e a classificação das rotas.
 
 | Assunto | Decisão |
 | --- | --- |
@@ -439,8 +402,25 @@ Definidas pelo proprietário do projeto em 23/12/2026. **Nada disto existe ainda
 | Envio de e-mails | Avaliar uma interface de serviço, com um simulador ou captura local no desenvolvimento e um provedor real no futuro. Nenhum serviço será contratado agora |
 | Identidade | Continua global: uma pessoa, um e-mail e uma senha, em qualquer empresa |
 | Convite para conta com segundo fator | O aceite também pede o segundo fator. Só a senha não basta |
-| Recuperação de senha | Será implementada com códigos de emergência, e não contorna o segundo fator (DT-37) |
-| Senhas comprometidas | Aprimorar a proteção atual (DT-36) |
+| Recuperação de senha (DT-37) | Link individual, temporário e de uso único, para o e-mail comprovado da pessoa. Substitui a entrega manual, decidida no início da entrega 4. Não entra sozinho depois, encerra as sessões anteriores, preserva o segundo fator e avisa o titular |
+| Perda do segundo fator | Procedimento próprio, com códigos de emergência |
+| Administradores | Nunca consultam senhas nem obtêm links de recuperação de outras pessoas |
+| Tentativas | Espera progressiva e, no máximo, 100 falhas seguidas por conta e autenticador, inclusive na senha, com controle complementar por endereço IP. Interrupções e falhas de infraestrutura não contam. O desenho definitivo é aprovado antes da etapa que o usar, e não pode deixar um proprietário único sem saída enquanto não houver recuperação. O projeto usa o NIST como referência e não declara conformidade |
+| Trava temporária | Da 4.2.2 até a 4.3, só o proprietário ativo da empresa configurada usa Bling, pedidos, totais e chat. Vale no backend |
+| Senhas comprometidas (DT-36) | Lista local, sem enviar senhas a serviços externos. A escolha da lista depende da avaliação de licença, origem, tamanho e memória, na 4.2.6 |
+| Backup | Sessões e links temporários ficam fora dos dados copiados; a estrutura é mantida e conferida |
+| Dependências | PyOTP, `qrcode` e `cryptography`, aprovadas em conceito. Cada uma entra só na etapa que a usar |
+
+#### Etapas da 4.2
+
+Um PR por etapa, com revisão e aceite antes do merge:
+
+1. **4.2.1** — sessões e verificação das rotas. Só infraestrutura: nenhuma rota passa a ser protegida. Em revisão; [desenho](SESSIONS.md).
+2. **4.2.2** — login, logout e proteção das rotas. [Critérios](SESSIONS.md#o-que-a-422-precisa-garantir).
+3. **4.2.3** — comprovação do e-mail e convites.
+4. **4.2.4** — segundo fator e códigos de emergência.
+5. **4.2.5** — recuperação e troca de senha.
+6. **4.2.6** — senhas comprometidas, [quarentena depois de restaurar](BACKUP.md#depois-de-restaurar) e validação integrada.
 
 ## Onde está cada parte
 
@@ -453,6 +433,8 @@ Definidas pelo proprietário do projeto em 23/12/2026. **Nada disto existe ainda
 | `app/access/passwords.py`, `common_passwords.txt` | Regras, cálculo e limite das senhas |
 | `app/access/accounts.py` | Conferir e-mail e senha, com o limite de tentativas |
 | `app/access/invitations.py`, `units.py` | Convites, aceite e criação de unidades |
+| `app/access/sessions.py`, `tokens.py` | Sessões e os códigos secretos de sessões e convites |
+| `app/route_rules.py`, `app/routers/guard.py` | Classificação das rotas, conferência da sessão e cookie |
 | `app/access/__main__.py`, `prompt.py` | Comandos de proprietários e administradores, e a senha digitada no terminal |
 | `ops/access.py` | Primeiro proprietário e primeira senha de cadastros antigos |
 | `app/routers/invitations.py`, `app/static/invitation.*` | Rotas e página do convite |
@@ -462,6 +444,7 @@ Definidas pelo proprietário do projeto em 23/12/2026. **Nada disto existe ainda
 | Migração `0007` | Senhas, convites, tentativas e o catálogo ampliado |
 | Migração `0008` | Funções do aceite e do login, e o fim da criação direta de vínculos |
 | Migração `0009` | A recusa contada na conclusão e a situação real dos pendentes |
+| Migração `0010` | Sessões, trilha da conta e o encerramento quando o acesso muda |
 | `tests/test_access.py` | A matriz, sem banco |
 | `tests/integration/test_isolation.py`, `test_roles.py`, `test_audit.py` | As regras no PostgreSQL real |
 | `tests/integration/test_activation.py`, `test_invitations.py`, `test_acceptance.py`, `test_interruption.py`, `test_invitation_routes.py` | O cadastro inteiro, com concorrência, recusas e quedas no meio |
