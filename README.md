@@ -2,7 +2,7 @@
 
 Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-**Estado:** uso local, por uma pessoa, só para consulta. O banco de dados e a base de permissões estão preparados, mas nenhuma função os usa ainda. Não há login nem hospedagem. As entregas 1 a 3 do [roadmap](docs/ROADMAP.md) estão concluídas; a 4, com login e permissões, está em andamento.
+**Estado:** uso local, por uma pessoa, só para consulta. Já é possível cadastrar a equipe por convites, mas ainda não há login na página nem hospedagem. As entregas 1 a 3 do [roadmap](docs/ROADMAP.md) estão concluídas; a 4, com login e permissões, está em andamento.
 
 ## O que já faz
 
@@ -11,6 +11,7 @@ Assistente de IA para consultar informações do ERP Bling em português. Está 
 - Calcula quantidade e valor dos pedidos atendidos em um período.
 - Interpreta perguntas em português sobre pedidos e totais, com um modelo da OpenAI.
 - Oferece tudo isso em uma página no navegador e em uma API.
+- Cadastra empresa, unidades e equipe por convites individuais, com perfis. O cadastro ainda não dá acesso a nada: o login é a próxima etapa.
 
 A aplicação nunca cria nem altera registros no Bling.
 
@@ -18,7 +19,7 @@ A aplicação nunca cria nem altera registros no Bling.
 
 O modelo de IA só interpreta a pergunta e propõe datas e limites. A aplicação valida a proposta, consulta o Bling, calcula e escreve a resposta. Os pedidos não são enviados à OpenAI. Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Tecnologias:** Python 3.12, FastAPI, Pydantic Settings, PostgreSQL 18, SQLAlchemy, Alembic, Procrastinate, SDK MCP (`mcp` 2.3.0), SDK da OpenAI (`openai` 3.74.1) e HTML, CSS e JavaScript sem framework.
+**Tecnologias:** Python 3.12, FastAPI, Pydantic Settings, PostgreSQL 18, SQLAlchemy, Alembic, Procrastinate, Argon2id (`argon2-cffi`), SDK MCP (`mcp` 2.3.0), SDK da OpenAI (`openai` 3.74.1) e HTML, CSS e JavaScript sem framework.
 
 ## Instalar e executar
 
@@ -38,7 +39,7 @@ Use a porta 8000: é o endereço de retorno registrado na autorização do Bling
 
 O `--loop` só é necessário para usar o banco no Windows; sem ele, o resto funciona igual.
 
-Não exponha a aplicação na rede: ela não tem login.
+Não exponha a aplicação na rede: pedidos e chat ainda não exigem login.
 
 ## Configurar o modelo de IA
 
@@ -57,7 +58,7 @@ Evite escrever dados de clientes nas perguntas: o texto digitado é enviado à O
 
 ## Preparar o banco de dados
 
-Opcional por enquanto: pedidos, totais e chat funcionam sem ele. Exige o Docker Desktop aberto e cinco senhas no `.env`, uma para cada papel do banco. O primeiro comando gera as linhas para você copiar, sem alterar arquivos:
+Necessário só para cadastrar a equipe: pedidos, totais e chat funcionam sem ele. Exige o Docker Desktop aberto e cinco senhas no `.env`, uma para cada papel do banco. O primeiro comando gera as linhas para você copiar, sem alterar arquivos:
 
 ```powershell
 .\.venv\Scripts\python.exe -m ops.provision --senhas
@@ -74,6 +75,32 @@ docker compose up -d --wait
 Repita os dois últimos comandos, nesta ordem, sempre que atualizar o projeto com um banco já criado.
 
 Com a API em execução, <http://127.0.0.1:8000/ready> responde `OK` quando o banco está acessível. O passo a passo está em [docs/DATABASE.md](docs/DATABASE.md), as tarefas em segundo plano em [docs/WORKER.md](docs/WORKER.md), e o backup em [docs/BACKUP.md](docs/BACKUP.md).
+
+## Cadastrar a equipe
+
+Use só pessoas fictícias por enquanto: faltam login, recuperação de senha e backup cifrado. Com o banco preparado e a API em execução, abra outro PowerShell na raiz do projeto.
+
+1. Crie a empresa e o link do primeiro proprietário, que vale 24 horas:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m ops.access create-company "Loja Modelo" --owner dona@demo.example
+   ```
+
+2. Abra o link no navegador, preencha o nome e crie uma senha com pelo menos 15 caracteres. Uma frase funciona bem.
+
+3. Como proprietário, crie uma unidade e convide alguém. Os comandos pedem a senha sem mostrá-la:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m app.access --login dona@demo.example create-unit "Centro"
+   ```
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m app.access --login dona@demo.example invite gerente@demo.example --role gerente --unit "Centro"
+   ```
+
+4. Entregue o link à pessoa. Ele vale 72 horas, funciona uma vez e não é mostrado de novo.
+
+Os perfis são `proprietario`, `administrador`, `gerente` e `vendedor`. Para listar, cancelar ou trocar convites, use `pending`, `cancel E-MAIL` e `reissue E-MAIL` no lugar de `invite`. Quem pode convidar quem e todos os comandos estão em [docs/ACCESS.md](docs/ACCESS.md#cadastrar-a-equipe).
 
 ## Usar
 
@@ -124,7 +151,7 @@ Os testes usam dados fictícios e não acessam a rede. Os de integração usam u
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/invitations.py,app/access/units.py,app/routers/invitations.py,app/database/*,app/jobs/*,ops/*"
 npm ci --ignore-scripts
 npm run lint
 npm run test:coverage
@@ -138,7 +165,8 @@ Um programa separado, desligado por padrão, verifica se é possível avisar o v
 
 ## Limitações
 
-- Uma conta do Bling por vez, sem login na aplicação.
+- Uma conta do Bling por vez, sem login na aplicação. As pessoas cadastradas ainda não conseguem entrar.
+- Convites são emitidos só pelo terminal, e quem esquecer a senha não tem como recuperá-la.
 - Cada pergunta é independente; "hoje" e "esta semana" ainda não funcionam.
 - Pedidos são filtrados só por data. Não há consulta de produtos nem de estoque.
 - O total percorre todas as páginas, então períodos longos demoram.
@@ -149,7 +177,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 
 - [Roadmap](docs/ROADMAP.md): as 17 entregas e o progresso
 - [Arquitetura](docs/ARCHITECTURE.md)
-- [Acesso, perfis, isolamento e auditoria](docs/ACCESS.md)
+- [Acesso, convites, perfis, isolamento e auditoria](docs/ACCESS.md)
 - [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)
 - [Testes](docs/TESTING.md)
 - [Fluxo de Git](docs/GIT_WORKFLOW.md)

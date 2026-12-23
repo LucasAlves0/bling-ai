@@ -81,6 +81,7 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 | SDK da OpenAI `openai` | Versão 3.74.1, usada no `POST /chat`; validada com o modelo e o Bling reais |
 | PostgreSQL 18 | Em contêiner, só em `127.0.0.1:5433`; validado com dados fictícios. Nenhuma função do MVP depende dele |
 | SQLAlchemy 2.1, Psycopg 3, Alembic | Acesso assíncrono e migrações; versões em `requirements.txt` |
+| argon2-cffi 25.1 | Cálculo das senhas (Argon2id); parâmetros em `app/access/passwords.py` |
 | Procrastinate 3.12 | Fila no PostgreSQL, com worker em processo separado; só tarefas fictícias |
 | Azure | Destino de hospedagem escolhido; deploy ainda não realizado |
 | Docker Compose | Só para o banco; a API e o worker rodam na `.venv` |
@@ -101,7 +102,7 @@ O papel de cada arquivo de `app/` está em [docs/ARCHITECTURE.md](docs/ARCHITECT
 | `tests/` | Testes locais com dados fictícios, sem rede; os da interface ficam em `tests/ui/` |
 | `tests/integration/` | Testes com PostgreSQL real, em um banco descartável |
 | `compose.yaml` | PostgreSQL local |
-| `ops/` | Papéis do banco, backup e restauração; `app/` não importa nada daqui |
+| `ops/` | Papéis do banco, primeiro proprietário, backup e restauração; `app/` não importa nada daqui |
 | `requirements.txt` | Dependências de execução, com versões fixas |
 | `requirements-dev.txt`, `pyproject.toml` | Ferramentas de desenvolvimento da API e suas regras |
 | `package.json`, `biome.json` | Ferramentas de teste da interface |
@@ -136,6 +137,10 @@ docker compose up -d --wait
 .\.venv\Scripts\python.exe -m ops.provision
 .\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m app.jobs worker
+
+# Primeiro proprietário e convites (docs/ACCESS.md)
+.\.venv\Scripts\python.exe -m ops.access --help
+.\.venv\Scripts\python.exe -m app.access --help
 
 # Executar os testes
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
@@ -231,12 +236,18 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 ### Acesso e isolamento (entrega 4, em andamento)
 
-- **Base implementada e testada só com dados fictícios. Nenhuma rota, o chat ou o worker a usa: não descreva as rotas como protegidas.** Regras, matriz e plano em [docs/ACCESS.md](docs/ACCESS.md).
-- Dados de empresa são lidos e gravados só dentro de `company_transaction`. A `Identity` vem da sessão no servidor, nunca do navegador; até a 4.2, nenhuma rota cria uma.
+- **Base aprovada; 4.1 implementada e testada só com dados fictícios, aguardando aceite.** As rotas de pedidos, o chat e o worker ainda não usam essa base: não descreva as rotas como protegidas. Regras, matriz e plano em [docs/ACCESS.md](docs/ACCESS.md).
+- **Um vínculo só nasce ou volta por um convite aceito**, dentro de `finish_acceptance`, no banco. Nunca devolva à API o `INSERT` em `company_memberships`, nem crie uma função que aceite identificador de pessoa, empresa ou unidade.
+- Uma regra do aceite muda na migração, em `docs/ACCESS.md` e em `tests/integration/test_acceptance.py`. A conferência que vale é a de dentro da transação, com as linhas bloqueadas na ordem escrita na função.
+- Recusas de identidade têm uma só mensagem. Não diferencie "não existe", "bloqueada" e "senha errada", nem avise quem convida sobre outras empresas.
+- Senhas passam por `app/access/passwords.py`: `check_policy` ao criar, `slot()` antes de contar a tentativa. Nunca em argumentos, logs, `repr` ou respostas, e nunca a serviços externos.
+- O código do convite aparece uma vez e vai depois do `#`. Não o coloque em parâmetros de consulta, no log ou na trilha.
+- `ops.access` é só para o primeiro proprietário e a primeira senha de cadastros antigos. Não o transforme em recuperação de senha.
+- Dados de empresa são lidos e gravados só dentro de `company_transaction`. A `Identity` vem da sessão no servidor, nunca do navegador; até a 4.2, só os comandos de `app.access` criam uma, depois de conferir a senha, e nenhuma rota cria.
 - Uma tabela nova com `company_id` recebe *Row-Level Security*, regras e permissões na mesma migração. Nunca dê `BYPASSRLS` nem o papel da dona à API ou ao worker para contornar uma recusa.
 - Perfis e permissões mudam em `app/access/permissions.py`, na migração, em `docs/ACCESS.md` e em `tests/test_access.py`, juntos. Um teste compara o banco com o código.
 - `Access` vale para uma transação; não o guarde. Sem unidade informada, a pergunta é sobre a empresa toda, e gerentes e vendedores recebem não.
-- Ações administrativas usam `audited`, com uma `Action` de `app/access/actions.py`. O catálogo é fechado no código e no banco: uma ação nova entra no PR da operação que a usa, com uma migração como a `0006`. Não aceite textos no lugar da ação nem acrescente campos para nomes, e-mails ou mensagens.
+- Ações administrativas usam `audited`, com uma `Action` de `app/access/actions.py`. O catálogo é fechado no código e no banco: uma ação nova entra no PR da operação que a usa, com uma migração como a `0007`. Não aceite textos no lugar da ação nem acrescente campos para nomes, e-mails ou mensagens.
 - Em regras `CHECK` com lista de textos, use `coluna::text IN (…)`. Sem isso, o `pg_dump` devolve a regra escrita de outro modo, e a conferência da restauração acusa uma diferença.
 - A pessoa é global e a senha será uma só: um administrador não pode redefinir a de quem é proprietário ou administrador em qualquer empresa.
 
@@ -258,7 +269,8 @@ A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22
 A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por etapa. Cada etapa começa só com a autorização do usuário:
 
 1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
-2. 4.1, ativação do proprietário e convites. 3. 4.2, autenticação e sessões. 4. 4.3, perfis e unidades nas rotas. 5. 4.4, gestão de acesso. 6. Validação integrada.
+2. 4.1, ativação do proprietário e convites: implementada na branch `feat/owner-and-invitations`, **aguardando o aceite do usuário**.
+3. 4.2, autenticação e sessões. 4. 4.3, perfis e unidades nas rotas. 5. 4.4, gestão de acesso. 6. Validação integrada.
 
 Decisões do usuário para a entrega, de 23 de dezembro de 2026:
 
@@ -268,7 +280,7 @@ Decisões do usuário para a entrega, de 23 de dezembro de 2026:
 - **Segundo fator** obrigatório para proprietário, administrador e gerente; opcional para vendedores.
 - **Até a entrega 6**, uma instalação atende uma empresa do Bling, indicada no servidor. Pedidos ficam bloqueados para gerentes e vendedores até existir o vínculo entre unidade e loja.
 - **Administrador:** consulta unidades e estoque de toda a empresa e define onde gerentes e vendedores atuam. Criar, editar e desativar unidades é só do proprietário.
-- **Convites:** as nove regras da 4.1 estão em [docs/ACCESS.md](docs/ACCESS.md#regras-da-entrega-41). A DT-34 é resolvida nela.
+- **Convites:** as nove regras da 4.1 estão em [docs/ACCESS.md](docs/ACCESS.md#regras-da-entrega-41). Prazos de 24 h para o primeiro proprietário e 72 h para os demais. Permissões adicionais não vêm no convite. Quem volta à empresa precisa de um convite novo.
 - **Só pessoas fictícias** até haver segurança, recuperação e backup externo cifrado.
 
 Dados de referência do Bling, para a entrega 6:

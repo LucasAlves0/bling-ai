@@ -20,7 +20,7 @@ As mesmas verificações do GitHub Actions:
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/context.py,app/access/audit.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/invitations.py,app/access/units.py,app/routers/invitations.py,app/database/*,app/jobs/*,ops/*"
 
 # Interface
 npm run lint
@@ -72,7 +72,7 @@ npm audit
 
 | Arquivo | Escopo |
 | --- | --- |
-| `test_app.py` | Lista de rotas públicas, somente leitura, Host e origem, log de acesso, barreira de rede |
+| `test_app.py` | Lista de rotas públicas, somente leitura, Host e origem, tamanho do corpo, erros sem o valor enviado, log de acesso, barreira de rede |
 | `test_bling_auth.py` | Callback, `state`, `iss`, concorrência, cancelamento e tempo esgotado |
 | `test_mcp_flow.py` | OAuth e sessão MCP de ponta a ponta contra o Bling simulado; logs sem segredos |
 | `test_sales_orders.py` | Listagem, detalhe, situações, privacidade, renovação e revogação do acesso |
@@ -81,12 +81,17 @@ npm audit
 | `test_chat.py` | O que o modelo recebe, validação do que ele propõe e falhas do provedor |
 | `test_database_config.py` | Configuração, loop de eventos e a API sem banco |
 | `test_jobs.py`, `test_backup_protection.py`, `test_provision.py` | Novas tentativas, comandos e proteções que não precisam do banco |
+| `test_passwords.py` | Regras, custo e limite das senhas; prazos, link e senha pedida só no terminal |
 | `test_access.py` | A matriz de perfis e permissões e o catálogo da trilha, sem banco |
 | `integration/test_connection.py` | Transações, limite de conexões, quedas e encerramento |
 | `integration/test_organization.py` | Regras de integridade e dados fictícios |
 | `integration/test_isolation.py` | Leitura e gravação entre empresas, revogação, conexão reaproveitada e requisições simultâneas |
 | `integration/test_roles.py` | Hierarquia no banco igual à do código, permissões adicionais e último proprietário |
 | `integration/test_audit.py` | O que a trilha registra, quem lê, a recusa de alterações e de ações fora do catálogo |
+| `integration/test_activation.py` | Os comandos: do banco vazio à equipe, primeiro proprietário, primeira senha |
+| `integration/test_invitations.py` | Emitir, cancelar, reemitir e listar, com e sem as conferências do código |
+| `integration/test_acceptance.py` | Aceite: identidade, mudanças depois da emissão, recontratação, tentativas, concorrência e DT-34 |
+| `integration/test_invitation_routes.py` | As rotas do convite e a ausência de segredos em logs, respostas e trilha |
 | `integration/test_server_identity.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
 | `integration/test_migrations.py` | Do zero, sobre dados existentes, reversão, falha no meio e execução simultânea |
 | `integration/test_permissions.py` | O que cada papel pode e não pode, e um banco criado antes dos papéis |
@@ -97,6 +102,7 @@ npm audit
 | `integration/test_backup.py` | Cópia, restauração, conferência, execuções simultâneas, falhas em cada etapa, recusas de exclusão e isolamento preservado |
 | `test_web.py` | Arquivos servidos, cabeçalhos e ausência de credenciais no navegador |
 | `ui/session.test.mjs` | Estado da interface e chamadas à API |
+| `ui/invitation.test.mjs` | Página real do convite: código fora do endereço, os dois caminhos, erros e HTML hostil |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
 
 ## Experimento do PDV
@@ -123,6 +129,7 @@ A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de
 - Na integração, cada teste cria e apaga o próprio banco, com o prefixo `bling_ai_test_`. O endereço vem só de `banco.env`; variáveis do ambiente e o `.env` são ignorados. `test_container.py` cria um projeto com nome sorteado e só apaga esse.
 - O código testado entra no banco com o papel que teria em uso. O administrador só prepara e confere.
 - Quem testa acesso usa `access_support.py`: duas empresas, com todos os perfis. O método `raw` pula as conferências do código, para provar que o banco protege sozinho.
+- Quem testa convites usa `invitation_support.py`, que calcula senhas com um custo mínimo. O custo real é conferido em `test_passwords.py`.
 - Um arquivo em `tests/integration/` não pode ter o nome de outro em `tests/`: o `unittest` carrega os dois no mesmo processo e para com erro.
 - Não use *mocks* onde o objetivo é comprovar o PostgreSQL.
 - Use só dados fictícios. Nunca copie uma resposta real do Bling para um teste.
@@ -147,6 +154,8 @@ A suíte usa `unittest`: ele já atende aos testes assíncronos, aos subtestes e
 | Interface, `app.js` (linhas) | sem teste | 100% |
 
 Na entrega 3, em 23/12/2026: 99% no código anterior, medido só com os testes sem banco, e 96% no total com a integração. O número menor vem de `app/jobs/__main__.py` (56%): os comandos são testados em processos separados, que a medida não alcança.
+
+Na entrega 4.1, em 23/12/2026: 99% sem banco e 97% no total. Além da cobertura, 16 proteções do aceite foram retiradas uma por vez, em uma cópia, para conferir se algum teste acusava. Três passaram na primeira rodada: faltavam dois casos, e um era conferido em outro arquivo. Os casos foram acrescentados.
 
 A cobertura inicial já era alta e mesmo assim havia quatro defeitos: a porcentagem mostra o que foi executado, não o que foi conferido. Por isso o CI usa **pisos**, e não metas: 95% na API e 90% das linhas na interface. Suba um piso quando a cobertura real ficar estável acima dele; não o reduza para fazer um PR passar.
 

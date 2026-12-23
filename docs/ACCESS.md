@@ -2,7 +2,7 @@
 
 Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento cobre a entrega 4 inteira e separa o que já existe do que é plano.
 
-> **As rotas atuais ainda não têm login.** A base descrita aqui está pronta e testada, mas nenhuma rota, o chat ou o worker a usa. Até a entrega 4.2, a proteção continua sendo escutar só em `127.0.0.1` (DT-01).
+> **As rotas de pedidos, totais e chat ainda não têm login.** Já é possível cadastrar pessoas por convite, mas a senha criada ainda não abre nada na página: o login é da entrega 4.2. Até lá, a proteção continua sendo escutar só em `127.0.0.1` (DT-01).
 
 | Parte | Estado |
 | --- | --- |
@@ -10,8 +10,9 @@ Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento
 | Autorização central em `app/access/` | Existe, sem uso pelas rotas |
 | Isolamento entre empresas no banco | Existe |
 | Trilha administrativa | Existe, sem tela |
-| Convites e ativação do proprietário | 4.1 |
-| Senha, sessão, segundo fator e recuperação | 4.2 |
+| Primeiro proprietário, unidades, convites e página de aceite | Existe, aguardando aceite da 4.1. Emissão só por comando local |
+| Regras e cálculo da senha, limite de tentativas | Existe, em uso no aceite e nos comandos |
+| Login na página, sessão, segundo fator e recuperação | 4.2 |
 | Permissões aplicadas nas rotas e no chat | 4.2 e 4.3 |
 | Telas de gestão de pessoas | 4.4 |
 
@@ -41,6 +42,149 @@ O perfil pertence ao **vínculo** entre a pessoa e a empresa. A mesma pessoa pod
 **Administrador e unidades**, por decisão do proprietário do projeto em 23/12/2026: ele consulta as unidades e o estoque de toda a empresa e define em quais unidades gerentes e vendedores atuam. Não cria, edita nem desativa unidades, não gerencia proprietários ou outros administradores e não altera os próprios privilégios. A consulta de estoque ainda não existe; é da entrega 7.
 
 A tabela está em `app/access/permissions.py`. `tests/test_access.py` a repete por extenso, para que uma mudança acidental falhe.
+
+## Cadastrar a equipe
+
+Tudo começa em comandos no computador do banco, porque ainda não há login na página. O roteiro completo está no [README](../README.md#cadastrar-a-equipe).
+
+| Quem | Comando | Faz |
+| --- | --- | --- |
+| Quem opera o computador | `ops.access companies` | Lista empresas sem proprietário ativo |
+| | `ops.access create-company NOME --owner E-MAIL` | Cria a empresa e o link do primeiro proprietário |
+| | `ops.access activate EMPRESA --owner E-MAIL` | O mesmo, para uma empresa que já existe e está sem proprietário |
+| | `ops.access reissue EMPRESA` e `cancel EMPRESA` | Troca ou cancela esse link |
+| | `ops.access first-password E-MAIL` | Primeira senha de um cadastro antigo ([quando usar](#cadastros-antigos-sem-senha)) |
+| Proprietário | `app.access --login E-MAIL create-unit NOME` | Cria uma unidade |
+| Proprietário ou administrador | `app.access --login E-MAIL invite E-MAIL --role PERFIL --unit NOME` | Emite um convite. Repita `--unit` para várias unidades |
+| | `app.access --login E-MAIL pending` | Convites pendentes que a pessoa pode gerenciar |
+| | `app.access --login E-MAIL cancel E-MAIL` e `reissue E-MAIL` | Cancela ou troca o link |
+
+- **`ops.access` usa o papel de migração** e confere o servidor antes, como os outros comandos de `ops/`. Ele recusa uma empresa que já tem proprietário ativo, então não serve para tomar o lugar dele nem para recuperar senha.
+- **`app.access` usa o papel da API e pede a senha a cada comando.** Vale o perfil daquele momento. A senha é digitada sem aparecer e nunca vai como argumento, que ficaria no histórico do terminal.
+- **O link aparece uma vez.** O banco guarda só o hash dele. Perdeu o link? Use `reissue`, que invalida o anterior.
+- **O link aparece no terminal.** Entregue-o só à pessoa convidada, por um canal em que você confie, e feche a janela depois.
+
+### Do link ao vínculo
+
+```mermaid
+sequenceDiagram
+    actor E as Quem convida
+    actor C as Pessoa convidada
+    participant N as Página /convite
+    participant A as Aplicação
+    participant P as PostgreSQL
+    E->>A: comando, com e-mail e senha
+    A->>P: convite com o hash do código
+    A-->>E: link, uma única vez
+    E->>C: entrega à mão
+    C->>N: abre o link
+    N->>N: guarda o código na memória e o tira do endereço
+    N->>A: POST /convites/consulta
+    A-->>N: empresa, perfil, unidades e validade
+    Note over N,P: abrir não gasta o convite
+    C->>N: nome e senha nova, ou senha atual
+    N->>A: POST /convites/aceite
+    A->>P: 1. conta a tentativa
+    A->>A: 2. calcula ou confere a senha
+    A->>P: 3. confere tudo de novo e grava, em uma transação
+    A-->>N: aceito, sem abrir uma sessão
+```
+
+O código vai depois do `#` porque o navegador não envia essa parte ao servidor. Assim, ele não aparece em logs de acesso.
+
+### Situações de um convite
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending: emitido
+    pending --> accepted: aceito
+    pending --> cancelled: cancelado
+    pending --> replaced: reemitido
+    pending --> expired: venceu e outro foi emitido
+    pending --> locked: cinco tentativas recusadas
+```
+
+Um convite vencido deixa de valer na hora, mesmo que a coluna ainda diga `pending`: quem decide é a data. Nada é apagado, e `replaces_id` liga o novo ao anterior.
+
+Além disso, **um convite pendente deixa de valer enquanto algo de que ele depende não estiver mais de pé**: quem convidou foi desligado, bloqueado ou rebaixado; uma das unidades foi desativada; a empresa foi desativada; ou, na ativação, a empresa já tem proprietário.
+
+| Prazo | Padrão | Variável |
+| --- | --- | --- |
+| Primeiro proprietário | 24 horas | `ACCESS_ACTIVATION_HOURS` |
+| Demais convites | 72 horas | `ACCESS_INVITATION_HOURS` |
+
+### Quem está aceitando
+
+A pessoa escolhe na página se é seu primeiro acesso ou se já tem conta. A aplicação não diz qual é o caso, para que o link não sirva para descobrir quem tem cadastro.
+
+| Situação do e-mail convidado | Primeiro acesso | Já tenho conta |
+| --- | --- | --- |
+| Sem cadastro | Cria a pessoa, a senha e o vínculo | Recusa |
+| Tem senha, em qualquer empresa | Recusa: a senha não é trocada | Senha certa: cria só o vínculo |
+| Cadastro antigo sem senha, só nesta empresa | Define a primeira senha e mantém o cadastro | Recusa |
+| Cadastro antigo sem senha, ligado a outra empresa | Recusa: exige o [procedimento local](#cadastros-antigos-sem-senha) | Recusa |
+| Pessoa bloqueada em todo o sistema | Recusa | Recusa, mesmo com a senha certa |
+
+Todas as recusas têm a mesma resposta. Quem convida também não é avisado de que a pessoa participa de outra empresa.
+
+### Quem volta à empresa
+
+**Desligar de uma empresa** (`company_memberships.deactivated_at`) e **bloquear a pessoa** (`users.deactivated_at`) são coisas diferentes. A primeira afeta uma empresa e se desfaz com um novo convite aceito. A segunda vale para todas, e nenhum convite a desfaz.
+
+Quem volta usa a mesma conta e a mesma senha. O perfil e as unidades são só os do convite novo. Custos, margens e curadoria voltam desligados. Um administrador não convida quem já foi proprietário ou administrador: isso cabe a um proprietário.
+
+### Cadastros antigos sem senha
+
+Quem foi cadastrado antes da 4.1 não tem senha. Um convite comum resolve quando a pessoa só existe na empresa que convida. Se ela estiver ligada a **outra** empresa, o convite é recusado: senão, uma empresa poderia criar a senha que abre a outra.
+
+Nesse caso, com a pessoa presente e a identidade conferida, no computador do banco:
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.access first-password pessoa@exemplo.com
+```
+
+A pessoa digita a senha duas vezes. O comando recusa quem já tem senha e quem está bloqueado, não muda perfil nem unidades, e registra `account.activated` na trilha de cada empresa dela.
+
+## Senhas
+
+| Regra | Valor | Origem |
+| --- | --- | --- |
+| Tamanho | De 15 a 128 caracteres. Um emoji conta como um | [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b/authenticators): mínimo de 15 quando a senha é o único fator, e máximo de pelo menos 64 |
+| Composição | Nenhuma exigência de maiúscula, número ou símbolo | NIST: essas regras levam a padrões previsíveis |
+| Troca periódica | Não há | NIST: só trocar diante de um indício de vazamento |
+| Espaços, acentos e emojis | Aceitos, sem corte. O texto é normalizado (NFC) | NIST. Sem isso, o mesmo "ç" digitado em outro teclado poderia não conferir |
+| Senha comum, sequência ou repetição | Recusada, com o motivo | NIST. A comparação é com a senha **inteira** |
+| Igual ao e-mail, ao nome ou à empresa | Recusada. **Conter** um deles é permitido | NIST pede comparar a senha inteira, e não partes |
+| Colar e usar gerenciador | Permitido; a página também mostra a senha, se a pessoa pedir | NIST |
+| Cálculo | Argon2id, 64 MiB, 3 iterações, paralelismo 1 | [OWASP](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html): mínimo de 19 MiB, 2 iterações e paralelismo 1, em menos de um segundo |
+
+**Por que 64 MiB e 3 iterações.** Medido no computador de desenvolvimento, em 23/12/2026, com a mediana de nove cálculos:
+
+| Memória, iterações, paralelismo | Tempo |
+| --- | --- |
+| 19 MiB, 2, 1 (mínimo da OWASP) | 29 ms |
+| 64 MiB, 2, 1 | 109 ms |
+| **64 MiB, 3, 1** | **148 ms** |
+| 128 MiB, 3, 1 | 299 ms |
+
+A pessoa não percebe 150 ms, e quem roubar os hashes paga esse custo a cada palpite. No servidor de hospedagem, meça de novo. Ao mudar os valores, as senhas antigas continuam valendo e são recalculadas quando a pessoa informa a senha em um comando de `app.access`; o login da 4.2 usará a mesma função.
+
+- **Dois cálculos por vez, até 16 na espera.** O resto recebe 503. Sem esse limite, muitos pedidos juntos esgotariam a memória. O limite vale por processo.
+- **Conta inexistente custa o mesmo cálculo**, para que o tempo da resposta não diga se ela existe.
+- **A senha não aparece** em logs, trilha, tracebacks, respostas nem mensagens de erro. A resposta 422 padrão do FastAPI repetiria o valor recusado; a aplicação retira esse campo em todas as rotas.
+- **Nenhuma senha sai do computador.** A lista de senhas comuns fica no projeto e é pequena (DT-36).
+
+### Tentativas
+
+- **A tentativa é contada antes de conferir a senha.** Pedidos simultâneos não passam do limite.
+- **Cinco por convite.** A quinta recusa o cancela.
+- **Por pessoa, a espera cresce:** a partir da terceira, 15 segundos, dobrando até 15 minutos. Some com a senha certa ou depois de 24 horas.
+- **Reemitir o convite não zera a espera**, porque ela pertence ao e-mail, e não ao link.
+- **Nunca há bloqueio permanente.** Senão, qualquer pessoa poderia trancar a conta de outra errando de propósito.
+- **Convite e comando têm contagens separadas:** errar em um não faz esperar no outro. A 4.2 usará a do comando.
+- **Senha fraca ou servidor ocupado não gastam tentativa.**
+
+`password_attempts` guarda o hash do e-mail, e a contagem existe mesmo para e-mails sem conta.
 
 ## Como uma operação é autorizada
 
@@ -89,15 +233,37 @@ O PostgreSQL chama isto de [*Row-Level Security*](https://www.postgresql.org/doc
 | `companies` | a empresa atual | — |
 | `users` | pessoas com vínculo na empresa atual | — |
 | `units` | da empresa atual | proprietário |
-| `company_memberships`, `unit_memberships` | da empresa atual | proprietário; administrador, para gerentes e vendedores |
+| `company_memberships` | da empresa atual | **não cria**; altera vínculos ativos: proprietário, e administrador para gerentes e vendedores |
+| `unit_memberships` | da empresa atual | proprietário; administrador, para gerentes e vendedores |
+| `invitations`, `invitation_units` | os que a pessoa pode gerenciar | emite em nome próprio e encerra. Não marca como aceito |
+| `user_credentials`, `password_attempts` | nada | nada |
 | `audit_events` | da empresa atual, só proprietário e administrador | acréscimo, em nome da própria pessoa |
+
+### Como um vínculo nasce
+
+A API perdeu a permissão de inserir em `company_memberships` e não alcança mais um vínculo desativado. No lugar, chama funções do banco que rodam com o acesso da dona das tabelas (`SECURITY DEFINER`). É a solução da antiga DT-34.
+
+| Função | Recebe | Devolve |
+| --- | --- | --- |
+| `view_invitation` | hash do código | O que a página mostra, e só se o convite valer |
+| `begin_acceptance` | hash do código | A situação e o hash da senha, se houver, depois de contar a tentativa |
+| `finish_acceptance` | hash do código, nome, hash novo ou hash conferido | Só a situação final |
+| `begin_sign_in`, `finish_sign_in` | e-mail; hash conferido | O hash da senha; o identificador da pessoa |
+| `already_participates` | e-mail | Sim ou não, só sobre a empresa atual e só a quem gerencia pessoas |
+
+- **Nenhuma aceita identificador de pessoa, empresa ou unidade.** O convite é achado pelo código, que ninguém adivinha (256 bits), e todo o resto sai dele.
+- **`finish_acceptance` confere tudo de novo**, com as linhas bloqueadas: validade, autoridade de quem convidou, unidades, identidade e vínculo atual. Entre abrir a página e confirmar, qualquer coisa pode ter mudado.
+- **O PostgreSQL não calcula Argon2id.** A aplicação confere a senha e devolve o hash que conferiu; se ele não for mais o guardado, o aceite é recusado.
+- **`search_path` vazio e nomes completos**, para que ninguém troque uma tabela por outra de mesmo nome. A execução foi retirada de `PUBLIC` e dada só à API. As funções internas não podem ser chamadas por ela.
 
 ### Limites desta proteção
 
 - **Não protege contra uma API invadida.** Quem executa SQL como `bling_ai_api` pode informar outra pessoa e outra empresa. A proteção é contra defeitos, como um filtro esquecido.
 - **O banco separa empresas, não unidades.** O acesso por unidade é decidido em `Access`; uma consulta futura por unidade precisa aplicar esse filtro.
 - **Qualquer pessoa da empresa enxerga, no banco, os colegas e seus perfis.** Cada rota deve devolver só o necessário.
-- **Vincular exige conhecer o identificador da pessoa.** O banco aceita que um proprietário vincule qualquer identificador existente, e isso revelaria nome e e-mail. Nenhuma rota faz isso; na 4.1, o vínculo só poderá nascer de um convite aceito.
+- **O e-mail convidado não é comprovado.** O link é entregue à mão, e quem convida também o vê. Essa pessoa poderia aceitar no lugar da convidada, se ela ainda não tiver conta (DT-35).
+- **O histórico do navegador pode guardar o link.** A página troca o endereço assim que lê o código, mas não foi verificado se o Chrome guarda o endereço inicial. Depois de usado ou vencido, ele não serve para nada.
+- **Uma API invadida lê o hash de uma senha** por vez, pelas funções acima, se souber o e-mail. Ela não consegue listar pessoas nem hashes.
 - **O worker não acessa cadastros.** Uma tarefa que precise deles exigirá uma regra própria, criada junto com ela.
 - **A dona das tabelas e o administrador não são filtrados.** São usados só por migrações e comandos locais.
 - **O Bling fica fora.** Pedidos vêm direto dele, e o filtro do banco não os alcança. Veja [Bling](#bling-até-a-entrega-6).
@@ -108,11 +274,11 @@ O login acontece quando ainda não se sabe a empresa, e o banco nega tudo sem co
 
 | Momento | O que o banco permite |
 | --- | --- |
-| 1. Ninguém identificado | Nada. Na 4.2, funções específicas buscarão a credencial de **um** e-mail ou a sessão de **um** identificador, sem permitir listagem |
+| 1. Ninguém identificado | Nada. Funções específicas buscam o convite de **um** código ou a credencial de **um** e-mail, sem permitir listagem. Na 4.2, também a sessão de **um** identificador |
 | 2. Pessoa identificada, sem empresa | O próprio cadastro, os próprios vínculos e o nome das próprias empresas |
 | 3. Empresa escolhida | O que a tabela de isolamento descreve |
 
-Os momentos 2 e 3 existem e estão testados. O 1 depende das credenciais. Não há login provisório: os testes informam a pessoa diretamente à camada de acesso, e nenhuma rota faz isso.
+Os três existem e estão testados. Não há login provisório: nenhuma rota devolve uma sessão. Os comandos de `app.access` conferem a senha a cada execução e não guardam nada.
 
 ## Trilha administrativa
 
@@ -124,7 +290,18 @@ Cada registro diz quem, em qual empresa e unidade, fez qual ação, em qual recu
 - **Só aceita acréscimos.** Um gatilho recusa alterar e apagar, até para o administrador do banco. Ele evita enganos: quem administra o servidor consegue desligá-lo.
 - **A data e o processo que gravou** são preenchidos pelo banco.
 
-**Para acrescentar uma ação:** inclua-a em `Action`, com o recurso em `Resource` se for novo, e crie uma migração que troque a regra `action_known`, como a `0006`. Faça isso no PR da operação que a usa. Hoje há três, sobre unidades. Um teste compara o banco com o código, porque o `alembic check` não percebe mudanças nessas regras.
+| Recurso | Ações registradas |
+| --- | --- |
+| Empresa | criada |
+| Unidade | criada, renomeada, desativada |
+| Ativação do proprietário | emitida, reemitida, cancelada, aceita |
+| Convite | emitido, reemitido, cancelado, aceito |
+| Vínculo | criado, reativado, alterado |
+| Conta | ativada (primeira senha pelo comando local) |
+
+Uma tentativa recusada de aceitar aparece como `invitation.accepted` com resultado `denied`, sem autor: não se sabe quem tentou. Um convite que perdeu a validade aparece uma vez como `failed`. A trilha aponta o convite pelo identificador; e-mail, código, link e senha nunca entram nela.
+
+**Para acrescentar uma ação:** inclua-a em `Action`, com o recurso em `Resource` se for novo, e crie uma migração que troque a regra `action_known`, como a `0007`. Faça isso no PR da operação que a usa. Um teste compara o banco com o código, porque o `alembic check` não percebe mudanças nessas regras.
 
 Não ficam na trilha um cancelamento no meio, porque nada aconteceu, nem a tentativa de quem não tem vínculo com a empresa. Essa fica só no log.
 
@@ -150,41 +327,16 @@ Nada desta seção existe ainda.
 
 ## Dados da entrega 4
 
-O diagrama do que existe está em [DATABASE.md](DATABASE.md#modelo-de-dados). O restante, abaixo, é plano: os nomes podem mudar, e cada tabela será criada só no PR que a usar.
+O diagrama do que existe, inclusive convites e senhas, está em [DATABASE.md](DATABASE.md#modelo-de-dados). O restante, abaixo, é plano da 4.2: os nomes podem mudar, e cada tabela será criada só no PR que a usar.
 
 ```mermaid
 erDiagram
-    users ||--o| user_credentials : "4.1"
     users ||--o{ sessions : "4.2"
     users ||--o{ access_recoveries : "4.2"
     users ||--o| totp_factors : "4.2"
     users ||--o{ recovery_codes : "4.2"
-    companies ||--o{ invitations : "4.1"
-    invitations ||--o{ invitation_units : "4.1"
-    units ||--o{ invitation_units : "4.1"
     companies |o--o{ sessions : "empresa escolhida"
 
-    user_credentials {
-        uuid user_id PK, FK
-        text password_hash "Argon2id"
-        timestamptz changed_at
-    }
-    invitations {
-        uuid id PK
-        uuid company_id FK
-        bytea token_hash UK
-        varchar email "minúsculo"
-        varchar role
-        uuid invited_by FK
-        timestamptz expires_at
-        timestamptz accepted_at
-        timestamptz cancelled_at
-    }
-    invitation_units {
-        uuid invitation_id PK, FK
-        uuid unit_id PK, FK
-        uuid company_id FK "nas duas chaves"
-    }
     sessions {
         bytea token_hash PK
         uuid user_id FK
@@ -215,23 +367,14 @@ erDiagram
         bytea code_hash PK
         timestamptz used_at
     }
-    login_attempts {
-        bytea subject_hash PK "conta ou origem"
-        int failures
-        timestamptz blocked_until
-    }
 ```
 
 | Tabela | Regras e índices | Ciclo de vida |
 | --- | --- | --- |
-| `user_credentials` | Uma por pessoa. Separada de `users` para que uma listagem de pessoas nunca carregue o hash | Nasce ao aceitar o convite; muda na troca ou recuperação da senha |
-| `invitations` | Hash do token único; um pendente por e-mail e empresa (índice único parcial) | Pendente → aceito, cancelado ou expirado. O registro fica |
-| `invitation_units` | Chave composta com a empresa: o banco recusa uma unidade de outra | Acompanha o convite |
 | `sessions` | Índice pela pessoa, para encerrar todas, e pelo prazo, para a limpeza | Até sair, expirar, ficar inativa ou ser revogada; apagada depois |
 | `access_recoveries` | Hash do token único; uma pendente por pessoa | Pendente → usada, cancelada ou expirada |
 | `totp_factors` | Segredo cifrado, com a versão da chave; o último intervalo usado impede repetir um código | Só vale depois de confirmado |
 | `recovery_codes` | Só o hash; cada código serve uma vez | Todos são trocados ao gerar novos |
-| `login_attempts` | Não diz se a conta existe | Apagada depois do período |
 
 ### Justificativas
 
@@ -245,27 +388,24 @@ erDiagram
 
 ### Regras da entrega 4.1
 
-Definidas pelo proprietário do projeto em 23/12/2026. **Nenhuma está implementada.**
+Definidas pelo proprietário do projeto em 23/12/2026. Implementadas e testadas com dados fictícios; aguardam o aceite.
 
-| Regra | O que ela impede |
-| --- | --- |
-| Todo novo vínculo de funcionário nasce de um convite válido e aceito | Alguém entrar em uma empresa sem saber |
-| Nenhuma rota administrativa vincula uma pessoa pelo identificador enviado pelo navegador | Descobrir nome e e-mail de pessoas de outra empresa (DT-34) |
-| Quem já tem conta não cria outra ao aceitar o convite de uma nova empresa | Duas contas e duas senhas para a mesma pessoa |
-| Aceitar um convite não redefine credenciais existentes | Um convite virar um meio de tomar a conta de alguém |
-| O aceite por uma conta existente exige comprovar a identidade da pessoa convidada | Quem encontrar o link entrar no lugar dela |
-| Um convite não concede mais do que o emissor pode conceder | Um administrador convidar um proprietário, ou liberar custos |
-| A autorização do emissor é reavaliada no aceite | Um convite antigo valer depois que o emissor foi rebaixado ou saiu |
-| Convites expirados, cancelados ou já usados não criam vínculos | Reaproveitar um link |
-| O cadastro do primeiro proprietário também serve para empresas migradas sem proprietário ativo | Uma empresa anterior aos perfis ficar sem ninguém que a administre, já que a migração só cria vendedores |
-
-A DT-34 deve ser resolvida nessa entrega. O banco também precisa mudar: hoje a API pode inserir em `company_memberships` diretamente, dentro das regras de perfil. Com os convites, só o aceite deve criar um vínculo.
+| Regra | Onde é garantida | Teste |
+| --- | --- | --- |
+| Todo novo vínculo de funcionário nasce de um convite válido e aceito | Banco: a API não insere vínculos | `test_api_does_not_create_or_return_a_link` |
+| Nenhuma rota administrativa vincula uma pessoa pelo identificador enviado pelo navegador | Banco: as funções só recebem o código do link | `test_only_the_link_opens_the_functions` |
+| Quem já tem conta não cria outra ao aceitar o convite de uma nova empresa | Banco: e-mail único e busca pelo e-mail do convite | `test_person_of_another_company_keeps_one_account` |
+| Aceitar um convite não redefine credenciais existentes | Banco | `test_first_access_does_not_replace_an_existing_password` |
+| O aceite por uma conta existente exige comprovar a identidade da pessoa convidada | Aplicação confere a senha; banco confere o hash usado | `test_refusals_look_the_same_from_outside` |
+| Um convite não concede mais do que o emissor pode conceder | Código e banco; adicionais nem existem no convite | `test_who_invites_whom_follows_the_matrix` |
+| A autorização do emissor é reavaliada no aceite | Banco, com as linhas bloqueadas | `RevalidationTests` |
+| Convites expirados, cancelados ou já usados não criam vínculos | Banco | `test_link_that_no_longer_works_says_nothing_about_the_offer` |
+| O cadastro do primeiro proprietário também serve para empresas migradas sem proprietário ativo | `ops.access activate` | `test_old_company_promotes_who_was_already_registered` |
 
 ### Decisões que afetam os próximos PRs
 
 - **Recuperar a senha de quem está em duas empresas.** A senha é uma só. Um administrador de uma empresa não pode redefini-la se a pessoa for proprietária ou administradora em outra: isso daria acesso à outra empresa.
-- **Um link só é consumido ao confirmar**, e não ao abrir. Aplicativos de mensagem abrem links para mostrar a prévia.
-- **Duas confirmações ao mesmo tempo:** a primeira grava com a condição "ainda não usado" e a segunda não encontra a linha.
+- **O link de recuperação segue o do convite:** código depois do `#`, consumido só ao confirmar, porque aplicativos de mensagem abrem links para mostrar a prévia, e linha bloqueada para que duas confirmações não valham.
 - **`SameSite=Lax` no cookie:** com `Strict`, o retorno do login do Bling chegaria sem a sessão. O prefixo `__Host-` e o cookie `Secure` em `127.0.0.1` precisam ser confirmados no Chrome para Windows antes da 4.2.
 - **Consultas automáticas da página não podem prolongar a sessão.** Só uma ação da pessoa conta como atividade.
 
@@ -277,10 +417,19 @@ A DT-34 deve ser resolvida nessa entrega. O banco também precisa mudar: hoje a 
 | `app/access/context.py` | A transação dentro de uma empresa e a leitura do vínculo |
 | `app/access/actions.py` | Ações e recursos que a trilha aceita |
 | `app/access/audit.py` | Registro das ações administrativas |
+| `app/access/passwords.py`, `common_passwords.txt` | Regras, cálculo e limite das senhas |
+| `app/access/accounts.py` | Conferir e-mail e senha, com o limite de tentativas |
+| `app/access/invitations.py`, `units.py` | Convites, aceite e criação de unidades |
+| `app/access/__main__.py`, `prompt.py` | Comandos de proprietários e administradores, e a senha digitada no terminal |
+| `ops/access.py` | Primeiro proprietário e primeira senha de cadastros antigos |
+| `app/routers/invitations.py`, `app/static/invitation.*` | Rotas e página do convite |
 | Migração `0004` | Perfis, trilha e último proprietário |
 | Migração `0005` | Regras de isolamento e o novo acesso da API |
 | Migração `0006` | Catálogo fechado da trilha |
+| Migração `0007` | Senhas, convites, tentativas e o catálogo ampliado |
+| Migração `0008` | Funções do aceite e do login, e o fim da criação direta de vínculos |
 | `tests/test_access.py` | A matriz, sem banco |
 | `tests/integration/test_isolation.py`, `test_roles.py`, `test_audit.py` | As regras no PostgreSQL real |
+| `tests/integration/test_activation.py`, `test_invitations.py`, `test_acceptance.py`, `test_invitation_routes.py` | O cadastro inteiro, com concorrência e recusas |
 
 **Uma tabela nova com dados de empresa** precisa de `company_id`, *Row-Level Security*, regras e permissões na mesma migração. Um teste falha se o isolamento for esquecido.
