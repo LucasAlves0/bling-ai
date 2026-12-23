@@ -1,7 +1,9 @@
 from pathlib import Path
+from typing import ClassVar, Literal, Self
 
-from pydantic import Field, SecretStr, ValidationError
+from pydantic import Field, SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy import URL
 
 
 class Settings(BaseSettings):
@@ -27,3 +29,142 @@ def load_model_settings(env_file: str | Path | None = ".env") -> ModelSettings |
         return ModelSettings(_env_file=env_file)
     except ValidationError:
         return None
+
+
+class DatabaseConfigurationError(Exception):
+    """Diz qual variável está errada, nunca o valor lido."""
+
+
+class DatabaseSettings(BaseSettings):
+    """Endereço do PostgreSQL, comum a todos. Cada processo usa a subclasse do próprio papel.
+
+    A senha de cada papel tem uma variável só dela: um processo sem a sua fica sem banco, em vez
+    de usar a de outro. O que cada papel pode fazer está em docs/DATABASE.md.
+    """
+
+    environment: Literal["development", "test", "production"] = Field("development", validation_alias="APP_ENV")
+    host: str = Field("127.0.0.1", min_length=1)
+    port: int = Field(5433, ge=1, le=65535)
+    db: str = Field("bling_ai", min_length=1)
+    sslmode: Literal["disable", "prefer", "require", "verify-full"] = "prefer"
+    pool_size: int = Field(5, ge=1, le=50)
+
+    role: ClassVar[str]
+    credential_variable: ClassVar[str]
+    password: SecretStr
+
+    model_config = SettingsConfigDict(
+        env_prefix="POSTGRES_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        hide_input_in_errors=True,
+    )
+
+    @model_validator(mode="after")
+    def _protect_production(self) -> Self:
+        # "require" cifra, mas não confere com quem está falando.
+        if self.environment == "production" and self.sslmode != "verify-full":
+            raise ValueError("em produção, POSTGRES_SSLMODE precisa ser verify-full")
+        return self
+
+    @property
+    def username(self) -> str:
+        return self.role
+
+    @property
+    def is_local(self) -> bool:
+        return self.host in ("127.0.0.1", "localhost", "::1") and self.environment != "production"
+
+    def url(self) -> URL:
+        """Montada por partes: uma senha com @ ou / não quebra o endereço, e `str()` a esconde."""
+        return URL.create(
+            "postgresql+psycopg",
+            username=self.username,
+            password=self.password.get_secret_value(),
+            host=self.host,
+            port=self.port,
+            database=self.db,
+        )
+
+    def connection(self, application_name: str, database: str | None = None) -> dict[str, str | int]:
+        """Os mesmos dados de `url`, para quem usa o psycopg diretamente."""
+        return {
+            "host": self.host,
+            "port": self.port,
+            "dbname": database or self.db,
+            "user": self.username,
+            "password": self.password.get_secret_value(),
+            **self.connect_args(application_name),
+        }
+
+    def connect_args(self, application_name: str) -> dict[str, str | int]:
+        return {
+            "sslmode": self.sslmode,
+            "connect_timeout": 5,
+            "application_name": application_name,
+            # As tabelas da fila ficam no esquema "fila". O fuso fixo evita depender do servidor.
+            "options": "-c search_path=public,fila -c timezone=UTC -c statement_timeout=30s "
+            "-c idle_in_transaction_session_timeout=60s",
+        }
+
+
+class AdminDatabase(DatabaseSettings):
+    """Cria os papéis e restaura backups. É o administrador que a imagem do PostgreSQL cria."""
+
+    credential_variable = "POSTGRES_PASSWORD"
+    user: str = Field("bling_ai", min_length=1)
+    password: SecretStr = Field(min_length=1, validation_alias=credential_variable)
+
+    @property
+    def username(self) -> str:
+        return self.user
+
+
+class MigrationDatabase(DatabaseSettings):
+    """Dono das tabelas: o único que muda a estrutura."""
+
+    role = "bling_ai_migracao"
+    credential_variable = "POSTGRES_MIGRATION_PASSWORD"
+    password: SecretStr = Field(min_length=1, validation_alias=credential_variable)
+
+
+class ApiDatabase(DatabaseSettings):
+    role = "bling_ai_api"
+    credential_variable = "POSTGRES_API_PASSWORD"
+    password: SecretStr = Field(min_length=1, validation_alias=credential_variable)
+
+
+class WorkerDatabase(DatabaseSettings):
+    role = "bling_ai_worker"
+    credential_variable = "POSTGRES_WORKER_PASSWORD"
+    password: SecretStr = Field(min_length=1, validation_alias=credential_variable)
+
+
+class BackupDatabase(DatabaseSettings):
+    """Lê tudo e não grava nada."""
+
+    role = "bling_ai_backup"
+    credential_variable = "POSTGRES_BACKUP_PASSWORD"
+    password: SecretStr = Field(min_length=1, validation_alias=credential_variable)
+
+
+def load_database_settings[T: DatabaseSettings](kind: type[T], env_file: str | Path | None = ".env") -> T | None:
+    """None se a senha do papel não foi preenchida; erro se algo foi preenchido errado."""
+    try:
+        return kind(_env_file=env_file)
+    except ValidationError as exc:
+        errors = exc.errors(include_input=False, include_url=False, include_context=False)
+        if all(error["loc"] == (kind.credential_variable,) for error in errors):
+            return None
+        fields = sorted({str(error["loc"][0]) if error["loc"] else error["msg"] for error in errors})
+    names = ", ".join(f"POSTGRES_{field.upper()}" if field.islower() else field for field in fields)
+    raise DatabaseConfigurationError(f"configuração inválida ({names}).")
+
+
+def require_database_settings[T: DatabaseSettings](kind: type[T]) -> T:
+    """Para os comandos, que não têm o que fazer sem o banco."""
+    settings = load_database_settings(kind)
+    if settings is None:
+        raise DatabaseConfigurationError(f"preencha {kind.credential_variable} no .env (docs/DATABASE.md).")
+    return settings

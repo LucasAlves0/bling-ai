@@ -1,0 +1,168 @@
+"""Linha de comando da fila: python -m app.jobs --help"""
+
+import argparse
+import asyncio
+import logging
+import signal
+import sys
+import uuid
+
+from sqlalchemy import text
+
+from app.config import (
+    ApiDatabase,
+    DatabaseConfigurationError,
+    DatabaseSettings,
+    WorkerDatabase,
+    require_database_settings,
+)
+from app.database.engine import Database
+from app.database.errors import DatabaseError, DatabaseFailure
+from app.jobs.demo import EVENT, FILE, register_demo_tasks
+from app.jobs.queue import create_queue, enqueue
+from app.jobs.worker import Worker, WorkerOptions
+from app.log_safety import install_sdk_log_redaction
+from app.runtime import run
+
+_SIGNALS = [signal.SIGINT, signal.SIGTERM, *([signal.SIGBREAK] if sys.platform == "win32" else [])]
+_WAITING_CONSTRAINT = "procrastinate_jobs_queueing_lock_idx_v1"
+_COUNTS = "SELECT status::text, count(*) FROM fila.procrastinate_jobs GROUP BY status ORDER BY status"
+# Os argumentos ficam de fora: a tela de diagnóstico não precisa deles.
+_JOBS = """
+SELECT id, task_name, status::text, attempts, scheduled_at,
+       (SELECT max(at) FROM fila.procrastinate_events WHERE job_id = job.id) AS changed_at
+FROM fila.procrastinate_jobs AS job
+WHERE CAST(:only AS bigint) IS NULL OR id = :only
+ORDER BY id DESC LIMIT 10
+"""
+
+
+def _queue(settings: DatabaseSettings, connections: int = 4):
+    demo = [] if settings.environment == "production" else [register_demo_tasks]
+    return create_queue(settings, *demo, max_connections=connections)
+
+
+async def work(settings: DatabaseSettings, database: Database, options: WorkerOptions) -> None:
+    worker = Worker(database, _queue(settings, options.concurrency + 3), options)
+    stopped = False
+
+    def stop(*_: object) -> None:
+        nonlocal stopped
+        stopped = True
+
+    async def watch() -> None:
+        # No Windows um sinal não acorda o loop de eventos; conferir a cada instante funciona em todos.
+        while not stopped:  # noqa: ASYNC110 (um asyncio.Event teria o mesmo problema)
+            await asyncio.sleep(0.3)
+        logging.getLogger("app.jobs").info("Encerrando: esperando as tarefas em andamento.")
+        worker.stop()
+
+    for number in _SIGNALS:
+        signal.signal(number, stop)
+    watcher = asyncio.create_task(watch())
+    try:
+        await worker.run()
+    finally:
+        watcher.cancel()
+
+
+async def status(database: Database, job_id: int | None) -> None:
+    async with database.transaction() as session:
+        counts = (await session.execute(text(_COUNTS))).all()
+        jobs = (await session.execute(text(_JOBS), {"only": job_id})).all()
+    print("Totais:", ", ".join(f"{name}={count}" for name, count in counts) or "fila vazia")
+    for job in jobs:
+        # `attempts` conta as execuções que já terminaram em nova tentativa.
+        line = f"  id={job.id} {job.task_name} {job.status} execuções={job.attempts}"
+        line += f" mudou={job.changed_at:%Y-%m-%d %H:%M:%S}Z"
+        if job.status == "todo" and job.scheduled_at:
+            line += f" próxima={job.scheduled_at:%H:%M:%S}Z"
+        print(line)
+
+
+async def demo(settings: DatabaseSettings, database: Database, options: argparse.Namespace) -> None:
+    if settings.environment == "production":
+        raise SystemExit("As tarefas de demonstração não existem em produção.")
+    if options.kind == "evento":
+        task, arguments = EVENT, {"falhas": options.falhas, "invalido": options.invalido}
+    else:
+        task, arguments = FILE, {"paginas": options.paginas, "segundos_por_pagina": options.segundos}
+    key = options.chave or str(uuid.uuid4())
+    async with database.transaction() as session:
+        job_id = await enqueue(session, _queue(settings), task, key, **arguments)
+    print(f"Tarefa {job_id} enfileirada com a chave {key}." if job_id else "Já existe uma tarefa igual esperando.")
+
+
+async def retry(database: Database, job_id: int) -> None:
+    # Só o que falhou de vez. O contador recomeça, e a chave continua impedindo efeito repetido.
+    statement = (
+        "UPDATE fila.procrastinate_jobs SET status = 'todo', attempts = 0, abort_requested = false, "
+        "scheduled_at = now() WHERE id = :id AND status = 'failed' RETURNING id"
+    )
+    try:
+        async with database.transaction() as session:
+            found = await session.scalar(text(statement), {"id": job_id})
+    except DatabaseFailure as exc:
+        if exc.constraint != _WAITING_CONSTRAINT:
+            raise
+        print("Já existe uma tarefa igual esperando; ela fará o mesmo trabalho.")
+        return
+    print(f"Tarefa {job_id} de volta à fila." if found else "Só uma tarefa com falha pode ser repetida.")
+
+
+def parse(arguments: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python -m app.jobs", description="Fila de tarefas em segundo plano.")
+    commands = parser.add_subparsers(dest="command", required=True)
+    worker = commands.add_parser("worker", help="executa as tarefas até Ctrl+C")
+    worker.add_argument("--concurrency", type=int, default=WorkerOptions.concurrency, choices=range(1, 11))
+    worker.add_argument("--grace", type=float, default=WorkerOptions.grace_seconds, metavar="SEGUNDOS")
+    worker.add_argument("--stalled", type=float, default=WorkerOptions.stalled_seconds, metavar="SEGUNDOS")
+    show = commands.add_parser("status", help="totais e últimas tarefas, sem os argumentos")
+    show.add_argument("id", type=int, nargs="?")
+    again = commands.add_parser("retry", help="repete uma tarefa que falhou de vez")
+    again.add_argument("id", type=int)
+    example = commands.add_parser("demo", help="enfileira uma tarefa fictícia")
+    example.add_argument("kind", choices=["evento", "arquivo"])
+    example.add_argument("--chave", help="identifica o trabalho; repetir a chave não repete o efeito")
+    example.add_argument("--falhas", type=int, default=0, help="evento: quantas vezes falha antes de dar certo")
+    example.add_argument("--invalido", action="store_true", help="evento: falha permanente")
+    example.add_argument("--paginas", type=int, default=3, help="arquivo: quantidade de páginas")
+    example.add_argument("--segundos", type=float, default=0.1, help="arquivo: tempo por página")
+    return parser.parse_args(arguments)
+
+
+async def execute(settings: DatabaseSettings, options: argparse.Namespace) -> None:
+    database = Database(settings)
+    try:
+        if options.command == "worker":
+            limits = WorkerOptions(options.concurrency, options.grace, options.stalled)
+            await work(settings, database, limits)
+        elif options.command == "status":
+            await status(database, options.id)
+        elif options.command == "retry":
+            await retry(database, options.id)
+        else:
+            await demo(settings, database, options)
+    finally:
+        await database.close()
+
+
+def main(arguments: list[str] | None = None) -> None:
+    options = parse(arguments)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    install_sdk_log_redaction()
+    try:
+        # Quem enfileira tem o acesso da API; quem executa ou acompanha, o do worker.
+        settings = require_database_settings(ApiDatabase if options.command == "demo" else WorkerDatabase)
+        run(execute(settings, options))
+    except DatabaseConfigurationError as exc:
+        raise SystemExit(f"Banco de dados: {exc}") from None
+    except DatabaseError as exc:
+        hint = ""
+        if isinstance(exc, DatabaseFailure) and exc.needs_setup:
+            hint = " Execute: python -m alembic upgrade head"
+        raise SystemExit(f"{exc}{hint} [{exc.diagnosis}]") from None
+
+
+if __name__ == "__main__":
+    main()

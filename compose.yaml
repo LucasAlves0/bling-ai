@@ -1,0 +1,32 @@
+# PostgreSQL local. A API continua na .venv. Uso em docs/DATABASE.md.
+name: bling-ai
+
+services:
+  postgres:
+    # Versão e conteúdo fixos: a etiqueta diz qual é, e o digest garante que não muda.
+    image: postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
+    # Os erros do PostgreSQL citam os valores recusados, como um e-mail. Eles não vão para o log do
+    # servidor: a aplicação registra o código e a restrição. Falhas do próprio servidor continuam.
+    command: ["postgres", "-c", "log_min_messages=log", "-c", "log_min_error_statement=panic"]
+    environment:
+      # O administrador, usado só por ops/provision.py e pela restauração.
+      POSTGRES_DB: ${POSTGRES_DB:-bling_ai}
+      POSTGRES_USER: ${POSTGRES_USER:-bling_ai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?preencha POSTGRES_PASSWORD no .env}
+    ports:
+      # Só esta máquina alcança o banco. A 5433 evita conflito com outro PostgreSQL na 5432.
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      # Desde a versão 18 o volume fica um nível acima: os dados vão para /var/lib/postgresql/18/docker.
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      # Por TCP: na primeira inicialização, o servidor provisório só atende pelo socket e daria um falso pronto.
+      test: ["CMD-SHELL", 'pg_isready -q -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    stop_grace_period: 30s
+    mem_limit: 512m
+
+volumes:
+  postgres_data:

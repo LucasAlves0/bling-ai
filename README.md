@@ -2,7 +2,7 @@
 
 Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-**Estado:** uso local, por uma pessoa, só para consulta. Ainda não há login, banco de dados nem hospedagem.
+**Estado:** uso local, por uma pessoa, só para consulta. O banco de dados está preparado, mas nenhuma função o usa ainda. Não há login nem hospedagem. As entregas 1 a 3 do [roadmap](docs/ROADMAP.md) estão concluídas; a próxima é a 4, com login e permissões.
 
 ## O que já faz
 
@@ -18,7 +18,7 @@ A aplicação nunca cria nem altera registros no Bling.
 
 O modelo de IA só interpreta a pergunta e propõe datas e limites. A aplicação valida a proposta, consulta o Bling, calcula e escreve a resposta. Os pedidos não são enviados à OpenAI. Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Tecnologias:** Python 3.12, FastAPI, Pydantic Settings, SDK MCP (`mcp` 2.3.0), SDK da OpenAI (`openai` 3.74.1) e HTML, CSS e JavaScript sem framework.
+**Tecnologias:** Python 3.12, FastAPI, Pydantic Settings, PostgreSQL 18, SQLAlchemy, Alembic, Procrastinate, SDK MCP (`mcp` 2.3.0), SDK da OpenAI (`openai` 3.74.1) e HTML, CSS e JavaScript sem framework.
 
 ## Instalar e executar
 
@@ -27,7 +27,7 @@ O modelo de IA só interpreta a pergunta e propõe datas e limites. A aplicaçã
 ```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --loop app.runtime:new_event_loop
 ```
 
 Use a porta 8000: é o endereço de retorno registrado na autorização do Bling. Com o servidor em execução:
@@ -35,6 +35,8 @@ Use a porta 8000: é o endereço de retorno registrado na autorização do Bling
 - [Interface](http://127.0.0.1:8000/)
 - [Documentação da API](http://127.0.0.1:8000/docs)
 - [Health check](http://127.0.0.1:8000/health)
+
+O `--loop` só é necessário para usar o banco no Windows; sem ele, o resto funciona igual.
 
 Não exponha a aplicação na rede: ela não tem login.
 
@@ -52,6 +54,24 @@ Abra o `.env` no editor e preencha as variáveis. Se o arquivo já existia, acre
 - `OPENAI_MODEL`: modelo com suporte a ferramentas, disponível para a chave.
 
 Evite escrever dados de clientes nas perguntas: o texto digitado é enviado à OpenAI.
+
+## Preparar o banco de dados
+
+Opcional por enquanto: pedidos, totais e chat funcionam sem ele. Exige o Docker Desktop aberto e cinco senhas no `.env`, uma para cada papel do banco. O primeiro comando gera as linhas para você copiar, sem alterar arquivos:
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.provision --senhas
+```
+
+Depois de salvar o `.env`:
+
+```powershell
+docker compose up -d --wait
+.\.venv\Scripts\python.exe -m ops.provision
+.\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
+Com a API em execução, <http://127.0.0.1:8000/ready> responde `OK` quando o banco está acessível. O passo a passo está em [docs/DATABASE.md](docs/DATABASE.md), as tarefas em segundo plano em [docs/WORKER.md](docs/WORKER.md), e o backup em [docs/BACKUP.md](docs/BACKUP.md).
 
 ## Usar
 
@@ -95,14 +115,14 @@ $r = Invoke-WebRequest -UseBasicParsing -Method Post "http://127.0.0.1:8000/chat
 
 ## Testes e qualidade
 
-Os testes usam dados fictícios e não acessam a rede. Os da interface precisam do Node.js 24.15 ou mais recente.
+Os testes usam dados fictícios e não acessam a rede. Os de integração usam um PostgreSQL descartável, separado do seu, e têm [instruções próprias](docs/TESTING.md#integração-com-o-postgresql). Os da interface precisam do Node.js 24.15 ou mais recente.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report
+.\.venv\Scripts\python.exe -m coverage report --omit="app/database/*,app/jobs/*,ops/*"
 npm ci --ignore-scripts
 npm run lint
 npm run test:coverage
@@ -127,6 +147,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 
 - [Roadmap](docs/ROADMAP.md): as 17 entregas e o progresso
 - [Arquitetura](docs/ARCHITECTURE.md)
+- [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)
 - [Testes](docs/TESTING.md)
 - [Fluxo de Git](docs/GIT_WORKFLOW.md)
 - [Dívida técnica](docs/TECHNICAL_DEBT.md)

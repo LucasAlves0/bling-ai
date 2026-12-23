@@ -18,7 +18,7 @@ jobs:
   api:
     name: API (lint, testes e cobertura)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -33,8 +33,20 @@ jobs:
         run: ruff check --output-format=github .
       - name: Formatação
         run: ruff format --check .
-      - name: Testes
+      - name: Testes sem banco
         run: coverage run -m unittest discover -s tests -v
+      # Os testes com banco não podem esconder uma queda na cobertura do que já existia.
+      - name: Piso sem banco
+        run: coverage report --omit="app/database/*,app/jobs/*,ops/*"
+      # O compose.yaml do projeto, e não um serviço do Actions: a mesma imagem e o mesmo healthcheck
+      # do uso local, com a senha fictícia dos testes.
+      - name: PostgreSQL
+        run: docker compose --env-file tests/integration/banco.env -p bling-ai-test up -d --wait
+      - name: Testes de integração
+        run: coverage run --append -m unittest discover -s tests/integration -v
+      - name: Log do PostgreSQL
+        if: failure()
+        run: docker compose --env-file tests/integration/banco.env -p bling-ai-test logs --tail 100
       - name: Resumo da cobertura
         run: coverage report --format=markdown --fail-under=0 >> "$GITHUB_STEP_SUMMARY"
       - name: Piso de cobertura

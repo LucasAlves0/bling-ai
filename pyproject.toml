@@ -27,11 +27,19 @@ exclude = [
 
 [tool.coverage.run]
 branch = true
-source = ["app"]
+source = ["app", "ops"]
 relative_files = true
+# O SQLAlchemy assíncrono executa as consultas em greenlets; sem isto, a medida perde linhas.
+concurrency = ["thread", "greenlet"]
 
 [tool.coverage.report]
 show_missing = true
 skip_empty = true
 # Piso, não meta: a base da entrega 1 fica acima dele. Subir quando a cobertura real subir.
 fail_under = 95
+
+[tool.alembic]
+script_location = "%(here)s/app/database/migrations"
+prepend_sys_path = ["%(here)s"]
+# Número em ordem e assunto, em vez de um código aleatório.
+file_template = "%%(rev)s_%%(slug)s"

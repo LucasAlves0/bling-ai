@@ -1,4 +1,4 @@
-"""Logs sem segredos: bibliotecas de MCP, HTTP e OpenAI, e log de acesso do Uvicorn.
+"""Logs sem segredos: bibliotecas de MCP, HTTP, OpenAI, banco e fila, e log de acesso do Uvicorn.
 
 O SDK MCP pode registrar exceções com o texto original (por exemplo, o corpo de uma
 resposta de token ou o state divergente). Aqui os registros dessas bibliotecas passam
@@ -12,7 +12,11 @@ import sys
 from typing import TextIO
 
 # "client" é o nome que o SDK 2.3.0 usa em mcp/client/session.py.
-SDK_LOGGERS = ("mcp", "client", "mcp_types", "httpx2", "httpcore2", "httpx", "httpcore", "openai")
+_HTTP_LOGGERS = ("mcp", "client", "mcp_types", "httpx2", "httpcore2", "httpx", "httpcore", "openai")
+# As mensagens do banco trazem endereço e usuário; as da fila, os argumentos das tarefas.
+_DATABASE_LOGGERS = ("sqlalchemy", "psycopg", "procrastinate")
+# O asyncio escreve o traceback de uma tarefa que falhou sem ninguém esperar por ela.
+SDK_LOGGERS = (*_HTTP_LOGGERS, *_DATABASE_LOGGERS, "asyncio")
 
 
 class RedactingFormatter(logging.Formatter):
