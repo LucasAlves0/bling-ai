@@ -84,9 +84,9 @@ sequenceDiagram
     Note over N,P: abrir não gasta o convite
     C->>N: nome e senha nova, ou senha atual
     N->>A: POST /convites/aceite
-    A->>P: 1. conta a tentativa
-    A->>A: 2. calcula ou confere a senha
-    A->>P: 3. confere tudo de novo e grava, em uma transação
+    A->>P: 1. reserva a tentativa: a espera começa a contar
+    A->>A: 2. calcula ou confere a senha, sem transação aberta
+    A->>P: 3. confere tudo de novo e grava o aceite ou a recusa, em uma transação
     A-->>N: aceito, sem abrir uma sessão
 ```
 
@@ -101,12 +101,27 @@ stateDiagram-v2
     pending --> cancelled: cancelado
     pending --> replaced: reemitido
     pending --> expired: venceu e outro foi emitido
-    pending --> locked: cinco tentativas recusadas
+    pending --> locked: quinta recusa
 ```
 
 Um convite vencido deixa de valer na hora, mesmo que a coluna ainda diga `pending`: quem decide é a data. Nada é apagado, e `replaces_id` liga o novo ao anterior.
 
 Além disso, **um convite pendente deixa de valer enquanto algo de que ele depende não estiver mais de pé**: quem convidou foi desligado, bloqueado ou rebaixado; uma das unidades foi desativada; a empresa foi desativada; ou, na ativação, a empresa já tem proprietário.
+
+**A página e a lista de quem convidou dizem a mesma coisa.** `pending` consulta a situação do momento, pela função `pending_states`, e mostra "não vale mais" quando for o caso. Só há uma diferença: se a pessoa já entrou na empresa por outro caminho, a lista avisa, e a página não. Avisar ali revelaria a quem tem o link que a conta existe.
+
+### Quando algo falha no meio
+
+| Falha | O que fica gravado | O que a pessoa vê |
+| --- | --- | --- |
+| Conexão, prazo de 20 s ou erro 5xx ao abrir | Nada | "Não foi possível abrir o convite agora", com **Tentar novamente**. O código continua só na memória da página |
+| Servidor pede para esperar (429 ou 503 com `Retry-After`) | Nada | O botão mostra os segundos e volta sozinho. Quem tenta de novo é a pessoa |
+| Queda entre a reserva e a conclusão | Só a espera. O convite continua com as mesmas tentativas | Não foi possível saber o resultado; ela decide se repete |
+| Queda durante a conclusão | Tudo ou nada: é uma transação | O mesmo. Se tinha dado certo, a repetição responde que o convite já foi utilizado |
+| Defeito inesperado no banco | Nada, e o log guarda a ocorrência | 500, e nunca a mensagem de identidade |
+
+- **O aceite nunca é repetido sozinho**, porque a página não sabe se a primeira confirmação foi gravada.
+- **O código é descartado** depois do aceite e quando o convite não serve mais. Ele não volta ao endereço nem vai para cookies, `localStorage` ou `sessionStorage`: ao recarregar, é preciso abrir o link original.
 
 | Prazo | Padrão | Variável |
 | --- | --- | --- |
@@ -176,9 +191,11 @@ A pessoa não percebe 150 ms, e quem roubar os hashes paga esse custo a cada pal
 
 ### Tentativas
 
-- **A tentativa é contada antes de conferir a senha.** Pedidos simultâneos não passam do limite.
-- **Cinco por convite.** A quinta recusa o cancela.
-- **Por pessoa, a espera cresce:** a partir da terceira, 15 segundos, dobrando até 15 minutos. Some com a senha certa ou depois de 24 horas.
+- **Cinco recusas por convite.** A quinta o encerra. A recusa é somada na conclusão, junto com o registro na trilha, então os dois números são sempre iguais.
+- **Uma interrupção não é uma recusa.** Se a API ou o banco cair no meio, o convite continua valendo com as tentativas que tinha. O banco não aceita um convite pendente com cinco recusas, que ficaria preso.
+- **A espera é contada antes de conferir a senha**, e uma interrupção também a aumenta. Ela limita os pedidos simultâneos e impede que derrubar conexões sirva para tentar sem parar. Quem interrompe também não recebe resposta sobre a senha.
+- **A última tentativa em andamento é protegida.** A espera considera as recusas do próprio convite: com quatro, a tentativa seguinte abre 60 segundos em que nenhuma outra começa. Uma consulta ao banco é cortada em 30.
+- **Por pessoa, a espera cresce:** a partir da terceira tentativa, 15 segundos, dobrando até 15 minutos. Some com a senha certa ou depois de 24 horas.
 - **Reemitir o convite não zera a espera**, porque ela pertence ao e-mail, e não ao link.
 - **Nunca há bloqueio permanente.** Senão, qualquer pessoa poderia trancar a conta de outra errando de propósito.
 - **Convite e comando têm contagens separadas:** errar em um não faz esperar no outro. A 4.2 usará a do comando.
@@ -246,10 +263,11 @@ A API perdeu a permissão de inserir em `company_memberships` e não alcança ma
 | Função | Recebe | Devolve |
 | --- | --- | --- |
 | `view_invitation` | hash do código | O que a página mostra, e só se o convite valer |
-| `begin_acceptance` | hash do código | A situação e o hash da senha, se houver, depois de contar a tentativa |
+| `begin_acceptance` | hash do código | A situação e o hash da senha, se houver, depois de começar a contar a espera |
 | `finish_acceptance` | hash do código, nome, hash novo ou hash conferido | Só a situação final |
 | `begin_sign_in`, `finish_sign_in` | e-mail; hash conferido | O hash da senha; o identificador da pessoa |
 | `already_participates` | e-mail | Sim ou não, só sobre a empresa atual e só a quem gerencia pessoas |
+| `pending_states` | nada | A situação dos convites pendentes que a pessoa pode gerenciar na empresa atual |
 
 - **Nenhuma aceita identificador de pessoa, empresa ou unidade.** O convite é achado pelo código, que ninguém adivinha (256 bits), e todo o resto sai dele.
 - **`finish_acceptance` confere tudo de novo**, com as linhas bloqueadas: validade, autoridade de quem convidou, unidades, identidade e vínculo atual. Entre abrir a página e confirmar, qualquer coisa pode ter mudado.
@@ -303,7 +321,7 @@ Uma tentativa recusada de aceitar aparece como `invitation.accepted` com resulta
 
 **Para acrescentar uma ação:** inclua-a em `Action`, com o recurso em `Resource` se for novo, e crie uma migração que troque a regra `action_known`, como a `0007`. Faça isso no PR da operação que a usa. Um teste compara o banco com o código, porque o `alembic check` não percebe mudanças nessas regras.
 
-Não ficam na trilha um cancelamento no meio, porque nada aconteceu, nem a tentativa de quem não tem vínculo com a empresa. Essa fica só no log.
+Não ficam na trilha uma interrupção ou um cancelamento no meio, porque nada aconteceu, nem a tentativa de quem não tem vínculo com a empresa. Essa fica só no log.
 
 ## Como as funções atuais receberão a proteção
 
@@ -409,6 +427,21 @@ Definidas pelo proprietário do projeto em 23/12/2026. Implementadas e testadas 
 - **`SameSite=Lax` no cookie:** com `Strict`, o retorno do login do Bling chegaria sem a sessão. O prefixo `__Host-` e o cookie `Secure` em `127.0.0.1` precisam ser confirmados no Chrome para Windows antes da 4.2.
 - **Consultas automáticas da página não podem prolongar a sessão.** Só uma ação da pessoa conta como atividade.
 
+### Decisões para a 4.2
+
+Definidas pelo proprietário do projeto em 23/12/2026. **Nada disto existe ainda.**
+
+| Assunto | Decisão |
+| --- | --- |
+| Comprovação do e-mail (DT-35) | Tratada na 4.2. Uma conta real só recebe acesso efetivo depois de comprovar que controla o e-mail |
+| Informado e verificado | São estados diferentes: o e-mail digitado por quem convida não é prova de nada |
+| Link de ativação | No fluxo definitivo de produção, quem convida não recebe o link secreto. Ele vai só para o e-mail convidado |
+| Envio de e-mails | Avaliar uma interface de serviço, com um simulador ou captura local no desenvolvimento e um provedor real no futuro. Nenhum serviço será contratado agora |
+| Identidade | Continua global: uma pessoa, um e-mail e uma senha, em qualquer empresa |
+| Convite para conta com segundo fator | O aceite também pede o segundo fator. Só a senha não basta |
+| Recuperação de senha | Será implementada com códigos de emergência, e não contorna o segundo fator (DT-37) |
+| Senhas comprometidas | Aprimorar a proteção atual (DT-36) |
+
 ## Onde está cada parte
 
 | Arquivo | Responsabilidade |
@@ -428,8 +461,9 @@ Definidas pelo proprietário do projeto em 23/12/2026. Implementadas e testadas 
 | Migração `0006` | Catálogo fechado da trilha |
 | Migração `0007` | Senhas, convites, tentativas e o catálogo ampliado |
 | Migração `0008` | Funções do aceite e do login, e o fim da criação direta de vínculos |
+| Migração `0009` | A recusa contada na conclusão e a situação real dos pendentes |
 | `tests/test_access.py` | A matriz, sem banco |
 | `tests/integration/test_isolation.py`, `test_roles.py`, `test_audit.py` | As regras no PostgreSQL real |
-| `tests/integration/test_activation.py`, `test_invitations.py`, `test_acceptance.py`, `test_invitation_routes.py` | O cadastro inteiro, com concorrência e recusas |
+| `tests/integration/test_activation.py`, `test_invitations.py`, `test_acceptance.py`, `test_interruption.py`, `test_invitation_routes.py` | O cadastro inteiro, com concorrência, recusas e quedas no meio |
 
 **Uma tabela nova com dados de empresa** precisa de `company_id`, *Row-Level Security*, regras e permissões na mesma migração. Um teste falha se o isolamento for esquecido.

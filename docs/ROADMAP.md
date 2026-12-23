@@ -112,7 +112,7 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 **Aceite do tópico** — Duas pessoas de unidades diferentes entram, acessam apenas o permitido e perdem acesso assim que o vínculo é revogado.
 
 - [ ] **4.1 · Proprietário e convites** — Ativar a primeira conta de proprietário sem senha padrão. Permitir convite individual, expiração, cancelamento e conclusão do cadastro.
-- [ ] **4.2 · Telas de autenticação** — Entregar login, recuperação de acesso, segundo fator para contas privilegiadas e logout. Testar tentativas excessivas, sessão expirada e revogação.
+- [ ] **4.2 · Telas de autenticação** — Entregar login, recuperação de acesso, segundo fator para contas privilegiadas e logout. Comprovar o controle do e-mail antes do acesso efetivo, com envio simulado no desenvolvimento. Testar tentativas excessivas, sessão expirada e revogação. [Decisões já tomadas](ACCESS.md#decisões-para-a-42).
 - [ ] **4.3 · Perfis e unidades** — Aplicar no backend a matriz de proprietário, administrador, gerente e vendedor. Prever permissão de curadoria, acesso por unidade e limites para valores, custos e margens.
 - [ ] **4.4 · Gestão de acesso** — Convidar, alterar permissões, bloquear contas, encerrar sessões e consultar a trilha administrativa. Provar que a API recusa acesso indevido mesmo por ID direto.
 

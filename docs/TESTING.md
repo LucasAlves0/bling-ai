@@ -91,6 +91,7 @@ npm audit
 | `integration/test_activation.py` | Os comandos: do banco vazio à equipe, primeiro proprietário, primeira senha |
 | `integration/test_invitations.py` | Emitir, cancelar, reemitir e listar, com e sem as conferências do código |
 | `integration/test_acceptance.py` | Aceite: identidade, mudanças depois da emissão, recontratação, tentativas, concorrência e DT-34 |
+| `integration/test_interruption.py` | Aceite interrompido: queda da API e do banco, cancelamento, resposta perdida e confirmações perto do limite |
 | `integration/test_invitation_routes.py` | As rotas do convite e a ausência de segredos em logs, respostas e trilha |
 | `integration/test_server_identity.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
 | `integration/test_migrations.py` | Do zero, sobre dados existentes, reversão, falha no meio e execução simultânea |
@@ -102,7 +103,7 @@ npm audit
 | `integration/test_backup.py` | Cópia, restauração, conferência, execuções simultâneas, falhas em cada etapa, recusas de exclusão e isolamento preservado |
 | `test_web.py` | Arquivos servidos, cabeçalhos e ausência de credenciais no navegador |
 | `ui/session.test.mjs` | Estado da interface e chamadas à API |
-| `ui/invitation.test.mjs` | Página real do convite: código fora do endereço, os dois caminhos, erros e HTML hostil |
+| `ui/invitation.test.mjs` | Página real do convite: código fora do endereço, os dois caminhos, nova tentativa, espera, foco, erros e HTML hostil |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
 
 ## Experimento do PDV
@@ -156,6 +157,8 @@ A suíte usa `unittest`: ele já atende aos testes assíncronos, aos subtestes e
 Na entrega 3, em 23/12/2026: 99% no código anterior, medido só com os testes sem banco, e 96% no total com a integração. O número menor vem de `app/jobs/__main__.py` (56%): os comandos são testados em processos separados, que a medida não alcança.
 
 Na entrega 4.1, em 23/12/2026: 99% sem banco e 97% no total. Além da cobertura, 16 proteções do aceite foram retiradas uma por vez, em uma cópia, para conferir se algum teste acusava. Três passaram na primeira rodada: faltavam dois casos, e um era conferido em outro arquivo. Os casos foram acrescentados.
+
+Na última revisão da 4.1, no mesmo dia, os testes de `test_interruption.py` foram executados também no código anterior, onde acusaram o convite preso. As 11 proteções novas, no banco, na API e na página, foram retiradas uma por vez, e todas foram acusadas.
 
 A cobertura inicial já era alta e mesmo assim havia quatro defeitos: a porcentagem mostra o que foi executado, não o que foi conferido. Por isso o CI usa **pisos**, e não metas: 95% na API e 90% das linhas na interface. Suba um piso quando a cobertura real ficar estável acima dele; não o reduza para fazer um PR passar.
 

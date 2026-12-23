@@ -238,6 +238,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 - **Base aprovada; 4.1 implementada e testada só com dados fictícios, aguardando aceite.** As rotas de pedidos, o chat e o worker ainda não usam essa base: não descreva as rotas como protegidas. Regras, matriz e plano em [docs/ACCESS.md](docs/ACCESS.md).
 - **Um vínculo só nasce ou volta por um convite aceito**, dentro de `finish_acceptance`, no banco. Nunca devolva à API o `INSERT` em `company_memberships`, nem crie uma função que aceite identificador de pessoa, empresa ou unidade.
+- **Uma interrupção não é uma recusa.** `failed_attempts` só aumenta em `finish_acceptance`, junto com a trilha; a espera é contada antes, em `begin_acceptance`. Não volte a somar na reserva. A página não repete um aceite sozinha, e um defeito do banco nunca vira a mensagem de identidade.
 - Uma regra do aceite muda na migração, em `docs/ACCESS.md` e em `tests/integration/test_acceptance.py`. A conferência que vale é a de dentro da transação, com as linhas bloqueadas na ordem escrita na função.
 - Recusas de identidade têm uma só mensagem. Não diferencie "não existe", "bloqueada" e "senha errada", nem avise quem convida sobre outras empresas.
 - Senhas passam por `app/access/passwords.py`: `check_policy` ao criar, `slot()` antes de contar a tentativa. Nunca em argumentos, logs, `repr` ou respostas, e nunca a serviços externos.
@@ -269,7 +270,7 @@ A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22
 A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por etapa. Cada etapa começa só com a autorização do usuário:
 
 1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
-2. 4.1, ativação do proprietário e convites: implementada na branch `feat/owner-and-invitations`, **aguardando o aceite do usuário**.
+2. 4.1, ativação do proprietário e convites: arquitetura aprovada em 23 de dezembro de 2026; ajustes da última revisão feitos no PR 11, **aguardando o aceite definitivo do usuário**.
 3. 4.2, autenticação e sessões. 4. 4.3, perfis e unidades nas rotas. 5. 4.4, gestão de acesso. 6. Validação integrada.
 
 Decisões do usuário para a entrega, de 23 de dezembro de 2026:
@@ -281,6 +282,7 @@ Decisões do usuário para a entrega, de 23 de dezembro de 2026:
 - **Até a entrega 6**, uma instalação atende uma empresa do Bling, indicada no servidor. Pedidos ficam bloqueados para gerentes e vendedores até existir o vínculo entre unidade e loja.
 - **Administrador:** consulta unidades e estoque de toda a empresa e define onde gerentes e vendedores atuam. Criar, editar e desativar unidades é só do proprietário.
 - **Convites:** as nove regras da 4.1 estão em [docs/ACCESS.md](docs/ACCESS.md#regras-da-entrega-41). Prazos de 24 h para o primeiro proprietário e 72 h para os demais. Permissões adicionais não vêm no convite. Quem volta à empresa precisa de um convite novo.
+- **Para a 4.2, sem implementar antes:** comprovar o e-mail antes do acesso efetivo (DT-35), envio por uma interface com simulador local, link secreto fora do alcance de quem convida, e segundo fator respeitado no aceite e na recuperação. A lista completa está em [docs/ACCESS.md](docs/ACCESS.md#decisões-para-a-42).
 - **Só pessoas fictícias** até haver segurança, recuperação e backup externo cifrado.
 
 Dados de referência do Bling, para a entrega 6:
