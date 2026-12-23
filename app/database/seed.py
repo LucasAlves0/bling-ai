@@ -1,0 +1,107 @@
+"""Dados fictícios de demonstração: python -m app.database.seed
+
+Sempre os mesmos registros, com os mesmos identificadores, então repetir não duplica nada e o
+que alguém editou na demonstração é preservado. Recusa bancos com cadastros de verdade.
+"""
+
+import uuid
+from datetime import UTC, datetime
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import ProgrammingError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import DatabaseConfigurationError, load_database_settings
+from app.database.engine import Database, DatabaseUnavailable
+from app.database.models import Company, CompanyMembership, Unit, UnitMembership, User
+from app.runtime import run
+
+_NAMESPACE = uuid.UUID("6f0a4c1e-5d0b-4c55-9a57-3b1f0f8f2a10")
+
+# Empresa → unidades. ".example" é um domínio reservado: nenhum e-mail sai daqui.
+_COMPANIES = {
+    "Peças Aurora (fictícia)": ["Centro", "Norte", "Depósito"],
+    "Casa do Reparo Exemplo (fictícia)": ["Centro", "Sul"],  # o mesmo nome de unidade em outra empresa
+}
+# Pessoa → (empresa, unidades) de cada vínculo. Cobre os casos que a entrega 4 precisa separar.
+_AURORA, _REPARO = _COMPANIES
+_PEOPLE: dict[str, list[tuple[str, list[str]]]] = {
+    "Ana Exemplo": [(_AURORA, ["Centro", "Norte", "Depósito"])],
+    "Bruno Exemplo": [(_AURORA, ["Centro", "Norte"])],  # duas unidades
+    "Carla Exemplo": [(_AURORA, ["Norte"])],
+    "Davi Exemplo": [(_REPARO, ["Centro"])],
+    "Elisa Exemplo": [(_REPARO, ["Sul"])],
+    "Fábio Exemplo": [(_AURORA, ["Depósito"]), (_REPARO, ["Sul"])],  # duas empresas
+    "Gabi Exemplo": [(_REPARO, [])],  # vinculada à empresa, ainda sem unidade
+}
+_FORMER = "Carla Exemplo"  # saiu: continua no histórico, desativada
+_LEFT_AT = datetime(2026, 12, 1, 12, tzinfo=UTC)
+
+
+class SeedRefused(Exception):
+    """O banco não parece ser de demonstração."""
+
+
+def demo_id(*parts: str) -> uuid.UUID:
+    return uuid.uuid5(_NAMESPACE, "/".join(parts))
+
+
+def _email(person: str) -> str:
+    return person.split()[0].lower().replace("á", "a") + "@demo.example"
+
+
+async def seed(session: AsyncSession) -> int:
+    """Quantidade de registros criados; zero na segunda vez."""
+    known = {demo_id("empresa", name) for name in _COMPANIES}
+    if set(await session.scalars(select(Company.id))) - known:
+        raise SeedRefused("Há empresas que não são da demonstração. Nada foi criado.")
+
+    rows: list[tuple[type[Company | Unit | User | CompanyMembership | UnitMembership], dict]] = []
+    for company, units in _COMPANIES.items():
+        rows.append((Company, {"id": demo_id("empresa", company), "name": company}))
+        rows += [
+            (Unit, {"id": demo_id("unidade", company, u), "company_id": demo_id("empresa", company), "name": u})
+            for u in units
+        ]
+    for person, links in _PEOPLE.items():
+        user, left = demo_id("pessoa", person), _LEFT_AT if person == _FORMER else None
+        rows.append((User, {"id": user, "email": _email(person), "name": person, "deactivated_at": left}))
+        for company, units in links:
+            link = {"company_id": demo_id("empresa", company), "user_id": user, "deactivated_at": left}
+            rows.append((CompanyMembership, link))
+            rows += [(UnitMembership, {**link, "unit_id": demo_id("unidade", company, unit)}) for unit in units]
+
+    created = 0
+    for model, values in rows:
+        statement = insert(model).values(**values).on_conflict_do_nothing().returning(model.created_at)
+        created += await session.scalar(statement) is not None
+    return created
+
+
+async def _main() -> None:
+    settings = load_database_settings()
+    if settings is None:
+        raise SystemExit("Banco de dados: preencha POSTGRES_PASSWORD no .env.")
+    if settings.environment == "production":
+        raise SystemExit("Dados de demonstração não são criados em produção.")
+    database = Database(settings)
+    try:
+        async with database.transaction() as session:
+            created = await seed(session)
+    except ProgrammingError:
+        raise SystemExit("As tabelas não existem. Aplique as migrações antes: python -m alembic upgrade head") from None
+    finally:
+        await database.close()
+    print(f"{created} registros fictícios criados." if created else "Os dados de demonstração já existiam.")
+
+
+def main() -> None:
+    try:
+        run(_main())
+    except (DatabaseConfigurationError, DatabaseUnavailable, SeedRefused) as exc:
+        raise SystemExit(str(exc)) from None
+
+
+if __name__ == "__main__":
+    main()
