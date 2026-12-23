@@ -13,11 +13,16 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import psycopg
+from access_support import ANA, DAVI, A, B
 from psycopg import sql
+from sqlalchemy import select
 from support import PROJECT, DatabaseTestCase, admin, create_database, test_settings
 
+from app.access.context import Identity, company_transaction
+from app.access.permissions import AccessDenied
 from app.config import AdminDatabase, ApiDatabase, BackupDatabase, MigrationDatabase
 from app.database.engine import Database
+from app.database.models import Unit
 from app.database.seed import seed
 from app.jobs.demo import EVENT, register_demo_tasks
 from app.jobs.queue import create_queue, enqueue
@@ -144,6 +149,90 @@ class RestoreTests(BackupTestCase):
         ):
             run("create", "--folder", str(self.folder))
         self.assertNotIn("ana@x", str(caught.exception))
+
+
+class IsolationTests(BackupTestCase):
+    """O filtro por empresa não pode deixar o backup incompleto nem faltar no banco restaurado."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.query(
+            "INSERT INTO audit_events (company_id, actor_id, action, resource_type, outcome, correlation_id) "
+            "SELECT company_id, user_id, 'company.created', 'company', 'succeeded', gen_random_uuid() "
+            "FROM company_memberships WHERE role = 'owner'"
+        )
+
+    def by_company(self, name: str) -> dict:
+        """Registros de cada empresa, tabela por tabela, vistos pelo administrador."""
+        with psycopg.connect(**self.settings(AdminDatabase).connection("conferencia", name)) as connection:
+            return {
+                table: dict(connection.execute(f"SELECT company_id, count(*) FROM {table} GROUP BY 1").fetchall())  # noqa: S608
+                for table in ("units", "company_memberships", "unit_memberships", "audit_events")
+            }
+
+    async def test_all_companies_are_restored_and_stay_apart(self):
+        original = self.by_company(self.name)
+        self.assertEqual({len(companies) for companies in original.values()}, {2})
+        self.assertNotEqual(original["units"][A], original["units"][B])
+        self.assertEqual(self.restore(self.create()), [])
+        self.assertEqual(self.by_company(self.target), original)
+
+        restored = Database(test_settings(ApiDatabase, self.target))
+        self.addAsyncCleanup(restored.close)
+        for actor, company in ((ANA, A), (DAVI, B)):
+            async with company_transaction(restored, Identity(actor, company)) as operation:
+                self.assertEqual(operation.access.role, "owner")
+                self.assertEqual(set(await operation.session.scalars(select(Unit.company_id))), {company})
+                operation.session.add(Unit(company_id=company, name="Criada no restaurado"))
+        with self.assertRaises(AccessDenied):
+            async with company_transaction(restored, Identity(ANA, B)):
+                pass
+        async with restored.transaction() as session:
+            self.assertEqual((await session.scalars(select(Unit.id))).all(), [])
+        with self.assertRaisesRegex(psycopg.Error, "sem proprietário"):
+            self.query_in(self.target, "UPDATE company_memberships SET role = 'seller'")
+        with self.assertRaisesRegex(psycopg.Error, "só aceita acréscimos"):
+            self.query_in(self.target, "DELETE FROM audit_events")
+
+    async def test_filtered_reading_is_an_error_and_not_a_smaller_backup(self):
+        """Um papel de backup sem BYPASSRLS, como o da entrega 3, leria só uma parte das linhas."""
+
+        class FilteredBackup(BackupDatabase):
+            role = f"bling_ai_test_leitor_{uuid.uuid4().hex[:8]}"
+
+        role = FilteredBackup.role  # sorteado aqui: só letras, números e _
+        secret = self.settings(BackupDatabase).password.get_secret_value()
+        self.query(f"CREATE ROLE {role} LOGIN PASSWORD '{secret}'")
+        self.addCleanup(self.query, f"DROP OWNED BY {role}; DROP ROLE {role}")
+        self.query(f"GRANT pg_read_all_data TO {role}; GRANT CONNECT ON DATABASE {self.name} TO {role}")
+
+        settings = self.settings(FilteredBackup)
+        with psycopg.connect(**settings.connection("filtrado")) as connection:
+            # É isto que o backup copiaria sem a proteção: nenhum erro e nenhuma linha.
+            self.assertEqual(connection.execute("SELECT count(*) FROM units").fetchone(), (0,))
+        with (
+            backup.connect(settings) as connection,
+            self.assertRaisesRegex(psycopg.errors.InsufficientPrivilege, "row-level security"),
+        ):
+            backup.describe(connection)
+        reader = self.server(BackupDatabase)
+        reader.settings = settings
+        with self.assertRaisesRegex(OpsError, "pg_dump falhou"):
+            backup.create(reader, self.folder)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
+    async def test_missing_protection_is_a_difference(self):
+        before = self.snapshot(self.name)
+        for statement, expected in (
+            ("ALTER TABLE units DISABLE ROW LEVEL SECURITY", "isolamento: public.units"),
+            ("DROP POLICY current_company ON units", "politicas: public.units.current_company"),
+            ("ALTER POLICY oneself ON users USING (true)", "politicas: public.users.oneself"),
+            ("ALTER TABLE audit_events DISABLE TRIGGER append_only", "gatilhos: public.audit_events.append_only"),
+            ("GRANT EXECUTE ON FUNCTION actor_role() TO PUBLIC", "funcoes: public.actor_role()"),
+        ):
+            self.query(statement)
+            with self.subTest(statement=statement):
+                self.assertIn(expected, backup.differences(before, self.snapshot(self.name)))
 
 
 class SimultaneousBackupTests(BackupTestCase):

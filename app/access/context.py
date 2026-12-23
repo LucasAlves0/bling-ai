@@ -1,0 +1,97 @@
+"""A única porta para os dados de uma empresa.
+
+`company_transaction` informa ao banco quem é a pessoa e em qual empresa ela está, e lê o perfil na
+mesma transação. O contexto vale só até o fim dela: confirmar, desfazer, falhar ou cancelar o apaga,
+então a conexão volta limpa ao pool. Uma transação aberta sem ele não enxerga nenhuma empresa.
+"""
+
+import uuid
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+
+from sqlalchemy import Row, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.access.permissions import Access, AccessDenied, Permission, Role
+from app.database.engine import Database
+from app.database.models import Company, CompanyMembership, Unit, UnitMembership
+
+
+@dataclass(frozen=True)
+class Identity:
+    """Quem entrou e qual empresa escolheu, segundo a sessão guardada no servidor.
+
+    Nunca monte a partir de um campo, cabeçalho ou endereço enviado pelo navegador. A sessão chega
+    na entrega 4.2; até lá, nenhuma rota cria uma identidade.
+    """
+
+    user_id: uuid.UUID
+    company_id: uuid.UUID
+    # Liga a requisição, o log e a auditoria.
+    correlation_id: uuid.UUID = field(default_factory=uuid.uuid4)
+
+
+@dataclass(frozen=True)
+class Operation:
+    """Uma transação dentro de uma empresa, com o que a pessoa pode fazer nela."""
+
+    session: AsyncSession
+    access: Access
+    correlation_id: uuid.UUID
+
+
+async def _enter(session: AsyncSession, user_id: uuid.UUID, company_id: uuid.UUID | None) -> None:
+    # O terceiro argumento limita o valor a esta transação.
+    company = "" if company_id is None else str(company_id)
+    await session.execute(
+        select(func.set_config("app.user_id", str(user_id), True), func.set_config("app.company_id", company, True))
+    )
+
+
+async def _load_access(session: AsyncSession, identity: Identity) -> Access:
+    member = CompanyMembership
+    found = await session.execute(
+        select(member.role, member.can_view_costs, member.can_curate).where(
+            member.company_id == identity.company_id,
+            member.user_id == identity.user_id,
+            # Só responde se a pessoa, o vínculo e a empresa estiverem ativos.
+            member.company_id == func.actor_company(),
+        )
+    )
+    row = found.one_or_none()
+    if row is None:
+        raise AccessDenied()
+    units = await session.scalars(
+        select(UnitMembership.unit_id)
+        .join(Unit, Unit.id == UnitMembership.unit_id)
+        .where(
+            UnitMembership.company_id == identity.company_id,
+            UnitMembership.user_id == identity.user_id,
+            UnitMembership.deactivated_at.is_(None),
+            Unit.deactivated_at.is_(None),
+        )
+    )
+    extras = {Permission.VIEW_COSTS: row.can_view_costs, Permission.CURATE: row.can_curate}
+    return Access(
+        user_id=identity.user_id,
+        company_id=identity.company_id,
+        role=Role(row.role),
+        units=frozenset(units),
+        extras=frozenset(permission for permission, enabled in extras.items() if enabled),
+    )
+
+
+@asynccontextmanager
+async def company_transaction(database: Database, identity: Identity) -> AsyncIterator[Operation]:
+    """AccessDenied se a pessoa não tiver um vínculo ativo com a empresa."""
+    async with database.transaction() as session:
+        await _enter(session, identity.user_id, identity.company_id)
+        yield Operation(session, await _load_access(session, identity), identity.correlation_id)
+
+
+async def available_companies(database: Database, user_id: uuid.UUID) -> Sequence[Row[tuple[uuid.UUID, str]]]:
+    """Depois do login e antes da escolha: as empresas em que a pessoa tem um vínculo ativo."""
+    async with database.transaction() as session:
+        await _enter(session, user_id, None)
+        return (await session.execute(select(Company.id, Company.name).order_by(Company.name, Company.id))).all()
