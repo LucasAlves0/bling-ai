@@ -52,7 +52,9 @@ flowchart LR
 | `ops/server.py` | Prova de que o servidor é o deste projeto, exigida antes de qualquer operação administrativa |
 | `ops/provision.py` | Papéis do PostgreSQL e o acesso de cada um |
 | `ops/access.py` | Primeiro proprietário de uma empresa e primeira senha de cadastros antigos |
-| `ops/backup.py` | Backup, restauração, conferência e exclusão com prova de origem. A aplicação não importa nada de `ops/` |
+| `ops/backup.py` | Backup, restauração, conferência e exclusão com prova de origem |
+| `ops/quarantine.py` | Revisão e liberação de um banco restaurado |
+| `ops/common_passwords.py` | Refaz a lista de senhas muito usadas. A aplicação não importa nada de `ops/` |
 | `app/web.py` | Serve a página e define seus cabeçalhos de segurança |
 | `app/static/auth.js`, `sales.js` | Estado de quem entrou e das vendas, sem acesso à página |
 | `app/static/auth-view.js`, `sales-view.js` | Desenham cada estado; textos do Bling entram como texto, nunca como HTML |

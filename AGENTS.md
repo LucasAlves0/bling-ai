@@ -271,7 +271,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Sair usa a classe `leaving`**, que não lê a sessão antes. Não a troque por uma classe pública nem por `any_session`, que recusaria o código recém-trocado.
 - Prazos usam só o relógio do banco. A atividade nunca muda `expires_at`.
 - `account_events` guarda o que é da pessoa; `audit_events`, o que é da empresa. Os dois catálogos são fechados no código e no banco.
-- Uma tabela temporária nova entra em `TRANSIENT`, em `ops/backup.py`, só se puder voltar vazia. A quarentena depois de restaurar (DT-38) é obrigatória antes de dados reais.
+- Uma tabela temporária nova entra em `TRANSIENT`, em `ops/backup.py`, só se puder voltar vazia. Todo banco restaurado nasce em quarentena (4.2.6).
 - Em uma consulta sobre muitas linhas, guarde `clock_timestamp()` em uma variável antes. Comparar uma coluna direto com ela impede o uso do índice.
 
 ### Entrar, sair e proteção das rotas (entrega 4.2.2, em revisão)
@@ -318,6 +318,14 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **O teto não pode trancar ninguém para sempre:** sem e-mail comprovado, nada é suspenso; sem códigos de emergência, a senha é suspensa no lugar do aplicativo.
 - O limite por origem usa só a ponta da conexão, fica desligado e ignora o loopback.
 
+### Quarentena e senhas muito usadas (entrega 4.2.6, em revisão)
+
+- **O banco restaurado não dá `CONNECT` à API, ao worker nem ao backup.** Só `ops.quarantine release` devolve esse acesso, na mesma transação da revisão. Não crie rota, tarefa ou opção que o faça.
+- **O que não foi confirmado fica desativado.** Com a origem aberta, só o que é igual a hoje pode ser confirmado. Sem ela, exija `--without-reference`.
+- Um comando novo de `ops` que altere dados chama `refuse_quarantined` depois de `server.confirm`.
+- **Uma prova de identidade nova** (outro fator, outro tipo de link) precisa ser tratada em `_close_old_proofs` e, se puder mudar depois do backup, em `_adopt_today`, com um caso em `test_quarantine.py`.
+- `known_passwords.txt` é gerado. Não o edite; palavras do projeto vão em `common_passwords.txt`.
+
 ### Ainda não confirmado
 
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
@@ -338,7 +346,7 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 
 1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
 2. 4.1, ativação do proprietário e convites: aceita pelo usuário em 23 de dezembro de 2026, no PR 11.
-3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; a 4.2.3, a 4.2.4 e a 4.2.5 estão em revisão. A análise das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
+3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; as etapas 4.2.3 a 4.2.6 estão em revisão. A análise das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
 4. 4.3, perfis e unidades nas rotas.
 5. 4.4, gestão de acesso.
 6. Validação integrada.

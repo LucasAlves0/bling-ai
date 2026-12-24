@@ -164,7 +164,7 @@ Os testes usam dados fictícios e não acessam a rede. Os de integração usam u
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/invitations.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/recovery.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/passwords.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
 npm ci --ignore-scripts
 npm run lint
 npm run test:coverage

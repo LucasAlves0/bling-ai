@@ -103,6 +103,9 @@ npm audit
 | `integration/test_factors.py` | Segundo fator: quem precisa, uso único entre conexões, troca, códigos de emergência, chave ausente e convites, com o relógio controlado |
 | `integration/test_factor_routes.py` | O segundo fator pelas rotas e o comando que confere a chave |
 | `integration/test_recovery.py`, `test_recovery_routes.py` | Redefinir e trocar a senha, suspensão com cem recusas, perda do aparelho e o que as respostas revelam |
+| `integration/test_quarantine.py` | Um banco restaurado: fechado em todos os momentos, revisão, liberação, recusa e retorno das pessoas |
+| `integration/test_journey.py` | A conta inteira, do convite à nova entrada depois da recuperação, pelas rotas |
+| `test_common_passwords.py` | A lista de senhas muito usadas só nasce do arquivo conferido |
 | `integration/test_origins.py`, `test_recovery_mail.py` | Limite por origem e os textos das mensagens |
 | `integration/test_session_routes.py` | Rotas, guard, cookie, troca de código e banco juntos; conexão com o Bling quando a sessão muda no meio |
 | `integration/test_session_concurrency.py` | Operações simultâneas com a ordem controlada, impasses e dois processos |
@@ -228,5 +231,7 @@ Na entrega 4.2.4, em 24/12/2026: 262 testes da API sem banco, 490 de integraçã
 ### Recuperação
 
 Na entrega 4.2.5, em 24/12/2026: 265 testes da API sem banco, 536 de integração e 140 da interface. Cobertura de 99% sem banco, 97% no total e 99% na interface. Na execução completa, dois testes antigos falharam porque descreviam a regra anterior: cem recusas só avisavam, e agora suspendem a senha. Atualizados, passaram. Nenhum e-mail real foi enviado, e a origem dos pedidos é simulada, porque ainda não há um proxy.
+
+Na entrega 4.2.6, em 24/12/2026: 268 testes da API sem banco, 555 de integração e 140 da interface. Cobertura de 99% sem banco, 97% no total e 99% na interface. Na execução completa, um teste de migração falhou porque a revisão fictícia dele ainda apontava para a 0016. Corrigida, os 20 do módulo passaram. A restauração usou só bancos descartáveis.
 
 **Não foi testado:** a leitura do QR code por um celular de verdade.

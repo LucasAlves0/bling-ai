@@ -477,7 +477,7 @@ Definidos na 4.2.1, antes da implementação. "Navegador" é a página real no C
 | Mudar o perfil derruba a sessão no meio do trabalho | Raro e intencional |
 | Uma transação a mais por requisição | De 3 a 7 ms neste computador. Veja [Desempenho](#desempenho) |
 | Outro programa que use `bling-ai.localhost` neste computador | Receberia o cookie, em qualquer porta (DT-39) |
-| Um banco restaurado pode ter vínculos e senhas antigos | [Quarentena](BACKUP.md#depois-de-restaurar), obrigatória antes de dados reais (DT-38) |
+| Um banco restaurado pode ter vínculos e senhas antigos | [Quarentena](BACKUP.md#depois-de-restaurar): o banco restaurado recusa a aplicação até a revisão terminar |
 
 ## Desempenho
 

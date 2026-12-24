@@ -58,6 +58,19 @@ class PolicyTests(unittest.TestCase):
             "deusnocomando 1",
         ):
             self.refused(password, "muito usada")
+        self.refused("superman superman", "repetição ou sequência")
+
+    def test_known_list_has_a_source_and_only_what_the_policy_uses(self):
+        with patch("socket.socket", side_effect=AssertionError("a política nunca usa a rede")):
+            for password in ("Dragon!2024 !!!!", "football1234567", "1qazxsw23edcvfr4"):
+                self.refused(password, "muito usada")
+        lines = passwords.KNOWN.read_text(encoding="utf-8").splitlines()
+        self.assertRegex("\n".join(lines[:3]), r"zxcvbn 4.5.0[\s\S]*Licença MIT")
+        words = lines[3:]
+        self.assertEqual(words, sorted(set(words)))
+        self.assertGreater(len(words), 20_000)
+        useless = [word for word in words if len(word) < 15 and passwords.core_of(word) != word]
+        self.assertEqual(useless, [])
 
     def test_personal_data_only_matters_as_the_whole_password(self):
         for password in (CONTEXT[0], CONTEXT[1], "ana exemplo da silva!", "pecas aurora", "PEÇAS AURORA DO CENTRO"):

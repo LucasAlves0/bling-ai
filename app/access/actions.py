@@ -27,6 +27,7 @@ class Action(StrEnum):
     UNIT_RENAMED = "unit.renamed"
     UNIT_DEACTIVATED = "unit.deactivated"
     COMPANY_CREATED = "company.created"
+    COMPANY_RESTORED = "company.restored"  # veio de um backup, revisado e liberado por ops.quarantine
     ACTIVATION_ISSUED = "activation.issued"
     ACTIVATION_REISSUED = "activation.reissued"
     ACTIVATION_CANCELLED = "activation.cancelled"
@@ -38,6 +39,7 @@ class Action(StrEnum):
     MEMBERSHIP_CREATED = "membership.created"
     MEMBERSHIP_REACTIVATED = "membership.reactivated"
     MEMBERSHIP_CHANGED = "membership.changed"  # cadastro antigo, ainda ativo, que aceitou um convite
+    MEMBERSHIP_DEACTIVATED = "membership.deactivated"
     ACCOUNT_ACTIVATED = "account.activated"  # primeira senha definida pelo procedimento local
 
     @property

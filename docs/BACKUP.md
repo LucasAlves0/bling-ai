@@ -14,7 +14,7 @@ Cria uma pasta em `backups/`, com `banco.dump`, que tem os dados, e `manifesto.j
 .\.venv\Scripts\python.exe -m ops.backup restore backups\PASTA
 ```
 
-Cria um banco `bling_ai_restore_…`, restaura e confere os registros de cada tabela, colunas, chaves, restrições, índices, funções, gatilhos, sequências, donos, permissões e as regras de isolamento entre empresas. Qualquer diferença é listada pelo nome. A API entra nele com as mesmas senhas. Quando não precisar mais dele:
+Cria um banco `bling_ai_restore_…`, restaura e confere os registros de cada tabela, colunas, chaves, restrições, índices, funções, gatilhos, sequências, donos, permissões e as regras de isolamento entre empresas. Qualquer diferença é listada pelo nome. O banco novo fica [em quarentena](#depois-de-restaurar): a API e o worker não conseguem entrar nele. Se era só um teste e você não precisa mais dele:
 
 ```powershell
 .\.venv\Scripts\python.exe -m ops.backup discard NOME_DO_BANCO
@@ -41,6 +41,7 @@ Backups feitos por uma versão anterior da ferramenta não são aceitos: gere um
 | Restauração que falha no meio | Apaga só o banco que ela mesma criou |
 | Cópia só de uma parte das empresas | O papel de backup lê todas. Se deixar de ler, o PostgreSQL recusa a cópia com erro, em vez de entregar menos linhas |
 | Restauração sem o isolamento | A conferência compara o filtro de cada tabela, cada regra e cada gatilho, inclusive se está ligado |
+| Acessos antigos que voltariam a valer | O banco nasce [em quarentena](#depois-de-restaurar) e só abre depois da revisão |
 | Sessões na cópia | O manifesto declara que a tabela foi copiada vazia, e a restauração confere isso no banco novo. Uma sessão encontrada é um erro |
 | Manifesto que esconde a falta de outros dados | Só as tabelas escritas no programa podem vir vazias. Qualquer outra declarada é recusada |
 | Dados mudando durante a cópia | Cópia e conferência leem a mesma fotografia do banco |
@@ -82,31 +83,93 @@ Antes de aplicar migrações em um banco com dados, encerre a API e o worker, fa
 
 1. Mantenha a API e o worker parados.
 2. Restaure com `ops.backup restore` e espere a confirmação de que tudo é igual.
-3. No `.env`, defina `POSTGRES_DB` com o nome do banco restaurado.
-4. Volte o código para a versão da época do backup e inicie a API. `/ready` deve responder `OK`.
+3. Volte o código para a versão da época do backup.
+4. [Revise e libere](#depois-de-restaurar) o banco. Só depois defina `POSTGRES_DB` com o nome dele e inicie a API. `/ready` deve responder `OK`.
 5. Guarde o banco com problema até conferir se algo foi gravado nele depois do backup. **O que entrou nesse intervalo não está no restaurado** e precisa ser recuperado à mão.
 6. Se havia tarefas pendentes no backup, elas serão executadas. As que já tinham sido concluídas depois dele também: um efeito externo pode se repetir.
 
 ## Depois de restaurar
 
-Um backup é uma fotografia do passado. Se alguém foi desligado ontem e o backup é de anteontem, **a restauração devolve o acesso**. O mesmo vale para uma senha que vazou e já tinha sido trocada. As sessões não voltam, mas a pessoa consegue entrar de novo.
+Um backup é uma fotografia do passado. Se alguém foi desligado ontem e o backup é de anteontem, restaurar devolveria o acesso. O mesmo vale para uma senha que vazou e já tinha sido trocada. Por isso, **todo banco restaurado nasce em quarentena**.
 
-**O backup não contém a chave que cifra o segundo fator.** Sem ela, quem tem segundo fator não entra no banco restaurado. Guarde-a [separada do backup](ACCOUNT_SECURITY.md#a-chave-que-cifra-os-segredos) e confira com `ops.factors check`.
+### O que a quarentena fecha
 
-Enquanto não há uma proteção automática, antes de usar um banco restaurado compare com o que mudou depois do backup: pessoas desligadas ou bloqueadas, perfis, senhas trocadas e convites cancelados.
+A API, o worker e o papel de backup **não têm permissão de conexão** com esse banco. Quem recusa é o próprio PostgreSQL, desde antes de o primeiro dado entrar: não há login, convite, recuperação, consulta nem envio de e-mail, mesmo que o `.env` aponte para ele. Uma queda no meio da restauração deixa o banco fechado, e não aberto.
 
-**Pendência obrigatória antes de dados reais (DT-38):** um banco restaurado ficará em **quarentena**, sem aceitar logins, até um comando próprio liberá-lo. Entra na 4.2.6, a última etapa do login, porque só então existem todos os itens que ela precisa tratar. Critérios de aceite:
+Só dois papéis entram: o administrador, que faz a revisão, e o de migração, porque um backup antigo pode precisar ser atualizado. `ops.provision` e `ops.access` também recusam um banco em quarentena.
 
-1. Um banco restaurado recusa logins, convites e recuperações até ser liberado, mesmo que a API seja apontada para ele.
-2. A liberação é uma transação só, feita por um comando local, nunca por uma rota.
-3. Ela encerra sessões e links, cancela convites pendentes e anula os códigos de emergência.
-4. Todas as senhas precisam ser redefinidas pelo e-mail comprovado.
-5. Vínculos e perfis são mostrados para revisão. Se o banco anterior ainda abrir, só as diferenças.
-6. As trilhas são preservadas, e a restauração fica registrada.
-7. Um teste restaura um backup anterior a um desligamento e prova que a pessoa não entra.
+### Revisar
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.quarantine review NOME_DO_BANCO
+```
+
+Mostra, sem alterar nada, cada acesso que voltaria a valer: pessoa, e-mail, perfil, unidades e permissões. Quando o banco de origem ainda abre, compara com ele:
+
+| O que aparece | Pode ser confirmado? |
+| --- | --- |
+| Igual a hoje | Sim |
+| Igual a hoje, com outro e-mail | Sim, e o e-mail de hoje substitui o antigo |
+| Hoje é diferente: perfil, unidade ou permissão | Não. A pessoa recebe um convite novo |
+| Hoje não tem acesso | Não |
+| Não conseguiria entrar | Não. O segundo fator está suspenso, ou a [chave que o abre](ACCOUNT_SECURITY.md#a-chave-que-cifra-os-segredos) não é a configurada |
+
+A lista vem com um código, que vale só para ela. Se algo mudar antes da liberação, é preciso revisar de novo.
+
+**Sem o banco de origem**, porque ele se perdeu ou não é confiável, use `--without-reference` nos dois comandos. A ferramenta não tem como saber quem saiu depois do backup. **Confirme cada acesso com quem responde pela empresa, por um meio que não seja uma conta deste banco**: a conta pode ser justamente a que foi tomada.
+
+### Liberar
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.quarantine release NOME_DO_BANCO --review CÓDIGO --keep 1,3,5-8
+```
+
+Tudo acontece em uma transação. Se algo falhar, nada muda e o banco continua fechado.
+
+| O que é tratado | Como fica |
+| --- | --- |
+| Acessos não confirmados | Desativados, sem unidades e sem permissões adicionais. Para voltar, só por convite |
+| Senhas | Suspensas. Cada pessoa redefine a sua em "Esqueci minha senha", pelo e-mail comprovado e com o segundo fator, se tiver |
+| Senha de quem não comprovou o e-mail | Apagada, porque não há para onde mandar o link. A nova é definida com a pessoa presente, em `ops.access first-password`, e ela ainda comprova o e-mail ao entrar |
+| Códigos de emergência | Anulados. A pessoa gera outros depois de entrar |
+| Segundo fator | Com a origem aberta, vale o aparelho de hoje, e não o do dia do backup |
+| Sessões e links | Apagados. Já voltam vazios |
+| Convites pendentes | Cancelados |
+| E-mails na fila | Cancelados. As outras tarefas continuam: veja o passo 6 [acima](#atualização-malsucedida) |
+| Trilhas | Preservadas, com um registro da restauração em cada empresa |
+
+Só existe este comando. Nenhuma rota, perfil ou tarefa libera um banco.
+
+### Ordem das operações
+
+1. Pare a API e o worker.
+2. `ops.backup restore`, e espere a confirmação de que tudo é igual.
+3. Se o backup for de uma versão anterior do banco, defina `POSTGRES_DB` com o nome do restaurado e rode `alembic upgrade head`.
+4. `ops.factors check`, com o mesmo `POSTGRES_DB`, confirma que a chave do segundo fator é a certa.
+5. `ops.quarantine review`. **Aqui uma pessoa decide**, e a ferramenta não decide por ela.
+6. `ops.quarantine release`.
+7. Defina `POSTGRES_DB` com o nome do banco liberado e inicie a API e o worker. O worker precisa estar ativo, porque os links de redefinição saem por ele.
+8. Avise as pessoas de que todas precisam redefinir a senha.
+
+### Quando não há saída pela ferramenta
+
+A liberação recusa uma empresa que ficaria sem proprietário, e não confirma um proprietário que não teria como entrar. Se ele for o único, estas são as opções, da melhor para a pior:
+
+1. **Chave errada:** recupere a cópia da chave guardada fora do backup. Tudo volta a funcionar.
+2. **Segundo fator suspenso ou celular perdido no dia do backup:** use um backup de outro dia, ou o banco de origem, se ele ainda abrir.
+3. **Nenhuma prova restante:** não existe comando que dê acesso. É uma decisão humana e excepcional, com a identidade conferida pessoalmente por quem responde pela empresa, e exigiria um procedimento novo, escrito e revisado antes de ser usado. O projeto não o tem, de propósito.
+
+### Limites
+
+- **A comparação é tão boa quanto a origem.** Se ela foi alterada por um invasor, use `--without-reference` e confirme por fora.
+- **Sem a origem, um aparelho trocado depois do backup volta a ser o antigo.** A pessoa não conseguirá redefinir a senha com o novo. É uma recusa segura, mas ela fica de fora.
+- **Quem administra o servidor pode abrir o banco à mão**, com um `GRANT`. A quarentena protege contra enganos, não contra essa pessoa.
+- **O que entrou depois do backup não está no restaurado.** Pessoas convidadas nesse intervalo precisam de convite novo.
 
 ## O que foi comprovado
 
 Em 23/12/2026, só com dados fictícios e em bancos descartáveis: restauração igual ao original, banco restaurado aceitando gravações e recusando exclusões inválidas, banco de origem intacto, recuperação depois de uma atualização que estragou dados, dois backups simultâneos, falhas em cada etapa e recusa de apagar bancos de outra origem. Com o isolamento ativo e duas empresas: todos os registros de ambas voltam, cada uma continua vendo só os seus, e as regras de proprietário e da trilha continuam valendo. Sessões abertas na origem não aparecem no banco restaurado, e a trilha da conta volta inteira. Os testes em `tests/integration/test_backup.py` repetem isso a cada mudança.
+
+Desde a 4.2.6, também está provado que o banco restaurado recusa a API, o worker e o backup em todos os momentos da restauração; que desligamento, perfil, senha, aparelho e endereço mudados depois do backup não voltam; que a pessoa autorizada se recupera sozinha com as provas certas, e é recusada sem elas; que uma falha na liberação desfaz tudo; e que o banco de origem não muda (`tests/integration/test_quarantine.py`).
 
 **Não comprovado:** tempo com um banco grande, recuperação em outro computador e restauração na Azure. Ainda não há agendamento, cifra nem cópia externa (DT-27).

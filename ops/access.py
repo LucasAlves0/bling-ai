@@ -26,7 +26,7 @@ from app.config import (
 )
 from app.database.errors import translate
 from app.jobs.mail import queue_mail_from_ops
-from ops.server import OpsError, Server, add_project_option, connect
+from ops.server import OpsError, Server, add_project_option, connect, refuse_quarantined
 
 _COMPANIES = """
 SELECT c.id, c.name, i.expires_at, i.expires_at <= now() AS expired, EXISTS (
@@ -207,17 +207,20 @@ def execute(server: Server, options: argparse.Namespace) -> None:
         email = normalize_email(options.email)
         with connect(server.settings) as connection:
             server.confirm(connection)
+            refuse_quarantined(connection)
             _, name, companies = person_without_password(connection, email)
         # Fora da transação: a pessoa pode demorar a digitar.
         print(f"Cadastro de {name}, em: {', '.join(companies)}. Confira a identidade antes de continuar.")
         password = ask_new_password()
         with connect(server.settings) as connection:
             server.confirm(connection)
+            refuse_quarantined(connection)
             set_first_password(connection, email, password)
         print("Senha definida.")
         return
     with connect(server.settings) as connection:
         server.confirm(connection)
+        refuse_quarantined(connection)
         if options.command == "companies":
             rows = active_companies(connection)
             for company, name, expires_at, expired, owned in rows:
