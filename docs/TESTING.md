@@ -234,4 +234,6 @@ Na entrega 4.2.5, em 24/12/2026: 265 testes da API sem banco, 536 de integraçã
 
 Na entrega 4.2.6, em 24/12/2026: 268 testes da API sem banco, 555 de integração e 140 da interface. Cobertura de 99% sem banco, 97% no total e 99% na interface. Na execução completa, um teste de migração falhou porque a revisão fictícia dele ainda apontava para a 0016. Corrigida, os 20 do módulo passaram. A restauração usou só bancos descartáveis.
 
+Na entrega 4.3, em 24/12/2026: 275 testes da API sem banco, 562 de integração e 141 da interface, sem falhas na execução completa. Cobertura de 99% sem banco, 97% no total e 99% na interface. O Bling e o modelo foram simulados, com contagem das chamadas.
+
 **Não foi testado:** a leitura do QR code por um celular de verdade.
