@@ -3,6 +3,9 @@
 import { formatDate, formatMoney, formatPeriod, statusLabel } from "./sales.js";
 import { $, el } from "./ui.js";
 
+const LIMIT = 1000; // o mesmo do servidor
+const NEAR_LIMIT = 100;
+
 const CONNECTION = {
   checking: { text: "Verificando a conexão…" },
   idle: { text: "Bling não conectado", button: "Conectar ao Bling" },
@@ -15,6 +18,7 @@ const CONNECTION = {
 
 const LOADING = {
   question: "Interpretando a pergunta e consultando o Bling…",
+  orders: "Consultando os pedidos no Bling…",
   page: "Buscando a página…",
   total: "Percorrendo todas as páginas do período. Pode levar alguns segundos…",
 };
@@ -25,7 +29,7 @@ function renderConnection({ status, message }) {
   $("connection-text").textContent = view.text;
   const help = message ?? view.help ?? "";
   $("connection-help").textContent = help;
-  $("connection-help").hidden = !help;
+  $("connection-help").hidden = !help || $("connection").hidden;
   $("connect").textContent = view.button ?? "";
   $("connect").hidden = !view.button;
 }
@@ -33,7 +37,7 @@ function renderConnection({ status, message }) {
 function renderTotal(total) {
   const criteria = total.criterios;
   return el("section", { className: total.completo ? "panel total" : "panel total incomplete" },
-    el("h2", { textContent: total.completo ? "Total do período" : "Total incompleto" }),
+    el("h3", { textContent: total.completo ? "Total do período" : "Total incompleto" }),
     total.completo ? null : el("p", { className: "warning", textContent: `${total.motivo_incompleto} Os números abaixo são parciais e não valem como total do período.` }),
     el("p", { className: "amount", textContent: formatMoney(total.valor) }),
     el("p", { textContent: `${total.quantidade} ${total.quantidade === 1 ? "pedido atendido" : "pedidos atendidos"} de ${total.pedidos_consultados} consultados` }),
@@ -59,13 +63,14 @@ function table(headers, rows) {
     el("tbody", {}, ...rows.map((row) => el("tr", {}, ...row.map((data) => cell("td", data)))))));
 }
 
-function renderPage(sales, { catalog, canTotal }, page, busy) {
+function renderPage(sales, place, { catalog, canTotal }, page, busy) {
+  const title = place === "results" ? "page-title" : "listing-title";
   const count = page.quantidade === 1 ? "1 pedido" : `${page.quantidade} pedidos`;
   const heading = el("div", { className: "heading" },
-    el("h2", { id: "page-title", tabIndex: -1, textContent: `Pedidos de ${formatPeriod(page)}` }),
+    el("h3", { id: title, tabIndex: -1, textContent: `Pedidos de ${formatPeriod(page)}` }),
     el("p", { textContent: `Página ${page.pagina} · ${count} nesta página` }),
     canTotal
-      ? el("button", { type: "button", className: "secondary", disabled: busy, textContent: "Calcular total do período", onclick: sales.calculateTotal })
+      ? el("button", { type: "button", className: "secondary", disabled: busy, textContent: "Calcular total do período", onclick: () => sales.calculateTotal(place) })
       : null);
   const orders = page.pedidos.length
     ? table(
@@ -84,30 +89,39 @@ function renderPage(sales, { catalog, canTotal }, page, busy) {
       ]))
     : el("p", { className: "empty", textContent: page.pagina === 1 ? "Nenhum pedido registrado neste período." : "Esta página não tem pedidos." });
   const navigation = el("nav", { className: "pages", ariaLabel: "Páginas de pedidos" },
-    el("button", { type: "button", className: "secondary", disabled: busy || page.pagina <= 1, textContent: "Página anterior", onclick: () => turnPage(sales.previousPage) }),
-    el("button", { type: "button", className: "secondary", disabled: busy || !page.proxima_pagina, textContent: "Próxima página", onclick: () => turnPage(sales.nextPage) }),
+    el("button", { type: "button", className: "secondary", disabled: busy || page.pagina <= 1, textContent: "Página anterior", onclick: () => turnPage(sales.previousPage, place, title) }),
+    el("button", { type: "button", className: "secondary", disabled: busy || !page.proxima_pagina, textContent: "Próxima página", onclick: () => turnPage(sales.nextPage, place, title) }),
     page.tem_mais === null && page.proxima_pagina
       ? el("span", { textContent: "O Bling não informou se há mais pedidos." }) : null);
   return el("section", { className: "card" }, heading, orders, navigation);
 }
 
-async function turnPage(action) {
-  await action();
-  $("page-title")?.focus();
+async function turnPage(action, place, title) {
+  await action(place);
+  $(title)?.focus();
 }
 
-function renderResults(sales, state) {
-  const { results, connection } = state;
-  const { loading, answer, page, total, error } = results;
-  $("ask").disabled = Boolean(loading) || connection.status !== "connected";
-  $("example-total").hidden = !state.canTotal;
-  $("ask-hint").hidden = connection.status === "connected";
-  $("progress").textContent = loading ? LOADING[loading] : "";
-  $("answer").textContent = answer ?? "";
-  $("error").textContent = error ?? "";
-  $("results").replaceChildren(
+function renderPlace(sales, place, prefix, state) {
+  const { loading, page, total, error } = state[place];
+  const busy = Boolean(state.results.loading || state.listing.loading);
+  $(`${prefix}progress`).textContent = loading ? LOADING[loading] : "";
+  $(`${prefix}error`).textContent = error ?? "";
+  $(`${prefix}results`).replaceChildren(
     ...(total ? [renderTotal(total)] : []),
-    ...(page ? [renderPage(sales, state, page, Boolean(loading))] : []));
+    ...(page ? [renderPage(sales, place, state, page, busy)] : []));
+}
+
+function renderControls({ connection, results, listing, asked, canTotal }) {
+  const connected = connection.status === "connected";
+  const blocked = Boolean(results.loading || listing.loading) || !connected;
+  $("chat").dataset.empty = String(!asked && !results.error);
+  $("asked").textContent = asked ?? "";
+  $("answer").textContent = results.answer ?? "";
+  $("question-form").setAttribute("aria-busy", String(results.loading === "question"));
+  for (const id of ["ask", "list-orders", "period-total"]) $(id).disabled = blocked;
+  $("example-total").hidden = !canTotal;
+  $("period-total").hidden = !canTotal;
+  $("ask-hint").hidden = connected;
 }
 
 function renderDetail({ detail, catalog }) {
@@ -148,32 +162,95 @@ function renderDetail({ detail, catalog }) {
 }
 
 function lastDays(days) {
-  const format = (date) => date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
   const end = new Date();
   const start = new Date(end);
   start.setDate(end.getDate() - days + 1);
-  return `${format(start)} e ${format(end)}`;
+  return [start, end];
 }
 
-export function installSalesView(sales) {
-  $("connect").addEventListener("click", () =>
-    sales.state.connection.status === "offline" ? sales.start() : sales.connect());
-  $("question-form").addEventListener("submit", (event) => {
+function writtenPeriod() {
+  const format = (date) => date.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric" });
+  return lastDays(7).map(format).join(" e ");
+}
+
+// Um dia do calendário deste computador, no formato do campo. O toISOString usaria outro fuso.
+const fieldDate = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+
+function installQuestion(sales) {
+  const field = $("question");
+  const left = () => {
+    const rest = LIMIT - field.value.length;
+    $("question-left").hidden = rest > NEAR_LIMIT;
+    $("question-left").textContent = rest > 0 ? `Restam ${rest} caracteres.` : "Limite de 1.000 caracteres atingido.";
+  };
+  field.addEventListener("input", left);
+  field.addEventListener("keydown", (event) => {
+    // Quem escreve com composição de caracteres usa o Enter para aceitar a sugestão, e não para enviar.
+    if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
-    if (!$("ask").disabled) sales.ask($("question").value);
+    $("question-form").requestSubmit();
+  });
+  $("question-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const sent = field.value;
+    if ($("ask").disabled || !sent.trim()) return;
+    const sending = sales.ask(sent);
+    $("chat").scrollIntoView?.({ block: "start" });
+    await sending;
+    // A pergunta só sai do campo com a resposta. Em uma falha, ela continua ali para outra tentativa.
+    if (sales.state.results.answer !== null && field.value === sent) {
+      field.value = "";
+      left();
+    }
   });
   for (const [id, start] of [["example-orders", "Quais pedidos foram registrados"], ["example-total", "Qual o total de vendas"]]) {
     $(id).addEventListener("click", () => {
-      $("question").value = `${start} entre ${lastDays(7)}?`;
-      $("question").focus();
+      field.value = `${start} entre ${writtenPeriod()}?`;
+      left();
+      field.focus();
     });
   }
+}
+
+function installPeriod(sales) {
+  const [start, end] = [$("period-start"), $("period-end")];
+  [start.value, end.value] = lastDays(7).map(fieldDate);
+  const check = () => end.setCustomValidity(start.value && end.value && start.value > end.value ? "A data final precisa ser igual ou posterior à inicial." : "");
+  for (const field of [start, end]) field.addEventListener("input", check);
+  const period = () => ({ data_inicial: start.value, data_final: end.value });
+  $("period-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!$("list-orders").disabled) void sales.listOrders(period());
+  });
+  $("period-total").addEventListener("click", () => {
+    if ($("period-form").reportValidity()) void sales.calculateTotal("listing", period());
+  });
+}
+
+export function installSalesView(sales, { openChat }) {
+  $("connect").addEventListener("click", () =>
+    sales.state.connection.status === "offline" ? sales.start() : sales.connect());
+  installQuestion(sales);
+  installPeriod(sales);
+  $("new-question").addEventListener("click", () => {
+    openChat();
+    sales.clearChat();
+    $("question").focus();
+  });
   $("detail").addEventListener("close", () => sales.state.detail.open && sales.closeDetail());
   $("detail-close").addEventListener("click", sales.closeDetail);
 
+  let drawn = [];
   return (state) => {
     renderConnection(state.connection);
-    renderResults(sales, state);
+    renderControls(state);
+    // Refazer a tabela só quando ela muda: abrir um detalhe não pode apagar o botão que receberá o foco de volta.
+    const next = [state.results, state.listing, state.catalog, state.canTotal];
+    if (next.some((value, index) => value !== drawn[index])) {
+      drawn = next;
+      renderPlace(sales, "results", "", state);
+      renderPlace(sales, "listing", "listing-", state);
+    }
     renderDetail(state);
   };
 }

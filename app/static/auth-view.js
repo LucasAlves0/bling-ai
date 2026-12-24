@@ -2,7 +2,8 @@
 
 import { factorPanel, installFactorView } from "./factor-view.js";
 import { installOwnView, ownPanel } from "./own-view.js";
-import { $, ROLES, busy, el, hold, release } from "./ui.js";
+import { showSidebar } from "./sidebar.js";
+import { $, ROLES, busy, el, hold, initials, release } from "./ui.js";
 
 const DELIVERIES = {
   none: "Peça o link, abra a mensagem que chegar e confirme. Isto é feito uma vez só.",
@@ -15,8 +16,10 @@ const LINK_OPEN = "Você abriu o link recebido. Falta só confirmar que este end
 
 const PANELS = [
   "checking", "unavailable", "sign-in", "email-proof", "second-factor", "enrollment", "recovery-codes", "company",
-  "security", "new-password", "own-sessions", "own-email", "use-email", "leaving", "blocked", "sales", "team",
+  "security", "new-password", "own-sessions", "own-email", "use-email", "leaving", "blocked", "chat", "sales", "team",
 ];
+// As áreas da lateral e o que o servidor precisa permitir para cada uma. Uma área nova entra aqui e no HTML.
+const AREAS = { chat: "pedidos", sales: "pedidos", team: "pessoas" };
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);
 
 function places(units) {
@@ -25,10 +28,9 @@ function places(units) {
 }
 
 // Quem não consulta pedidos aqui, mas administra, começa pela equipe.
-function areaOf({ step, can, area }) {
-  if (step !== "ready") return null;
-  if (!can.includes("pessoas")) return "sales";
-  return can.includes("pedidos") ? area : "team";
+function areaOf({ can, area }) {
+  const allowed = Object.keys(AREAS).filter((name) => can.includes(AREAS[name]));
+  return allowed.includes(area) ? area : allowed[0];
 }
 
 function panelFor(state) {
@@ -37,8 +39,7 @@ function panelFor(state) {
   const protection = ownPanel(state) ?? factorPanel(state);
   if (protection) return protection;
   if (state.step === "company" || (state.step === "ready" && state.switching)) return "company";
-  if (areaOf(state) === "team") return "team";
-  if (state.step === "ready") return state.can.includes("pedidos") ? "sales" : "blocked";
+  if (state.step === "ready") return areaOf(state) ?? "blocked";
   return state.step;
 }
 
@@ -58,12 +59,7 @@ export function installAuthView(auth) {
   function show(state) {
     const panel = panelFor(state);
     for (const id of PANELS) $(id).hidden = id !== panel;
-    $("areas").hidden = !["sales", "team"].includes(panel) || !state.can.includes("pessoas") || !state.can.includes("pedidos");
-    for (const area of ["sales", "team"]) {
-      if (area === panel) $(`area-${area}`).setAttribute("aria-current", "page");
-      else $(`area-${area}`).removeAttribute("aria-current");
-    }
-    $("connection").hidden = panel !== "sales" || !state.can.includes("bling");
+    showShell(state, panel);
     if (panel === shown) return;
     if (shown === "sign-in") clearPassword($("sign-in"));
     const first = shown === null || shown === "checking";
@@ -72,6 +68,26 @@ export function installAuthView(auth) {
     if (panel === "sign-in") $(first ? "email" : "sign-in-title").focus();
     else if (panel === "second-factor") $("factor-code").focus();
     else if (!first) $(`${panel}-title`)?.focus();
+  }
+
+  // A moldura da aplicação só existe para quem terminou de entrar. Antes disso, o menu da conta fica no topo.
+  function showShell({ step, can, codes }, panel) {
+    const inside = step === "ready";
+    showSidebar(inside);
+    const home = $(inside ? "sidebar-account" : "top-account");
+    if ($("account").parentElement !== home) home.append($("account"));
+    $("where").hidden = !inside;
+    // Os códigos de emergência aparecem uma vez só: nada convida a sair dali antes de guardá-los.
+    $("areas").hidden = Boolean(codes) || !Object.values(AREAS).some((needed) => can.includes(needed));
+    $("new-question").hidden = Boolean(codes) || !can.includes(AREAS.chat);
+    for (const [area, needed] of Object.entries(AREAS)) {
+      $(`area-${area}`).hidden = !can.includes(needed);
+      if (area === panel) $(`area-${area}`).setAttribute("aria-current", "page");
+      else $(`area-${area}`).removeAttribute("aria-current");
+    }
+    const selling = panel === "chat" || panel === "sales";
+    $("connection").hidden = !selling || !can.includes("bling");
+    $("connection-help").hidden = !selling || !$("connection-help").textContent;
   }
 
   function renderAccount({ step, person, company, companies, units, busy: working }) {
@@ -84,13 +100,16 @@ export function installAuthView(auth) {
     const incomplete = INCOMPLETE.has(step);
     $("open-security").hidden = step !== "ready";
     $("account-name").textContent = person.name ?? person.email;
-    $("account-company").textContent = incomplete
+    $("account-initials").textContent = initials(person.name ?? person.email);
+    $("account-role").textContent = incomplete
       ? "Entrada incompleta"
-      : (company?.nome ?? (companies.length ? "Escolha a empresa" : "Sem empresa"));
+      : (ROLES[company?.perfil] ?? (companies.length ? "Escolha a empresa" : "Sem empresa"));
+    $("account-company").textContent = company?.nome ?? "";
+    const [first] = (person.name ?? "").trim().split(/\s+/);
+    $("chat-title").textContent = first ? `Olá, ${first}!` : "Olá!";
     $("leave-everywhere").hidden = incomplete; // o servidor só aceita de quem terminou de entrar
     $("account-email").textContent = person.email;
-    $("account-role").textContent = company ? ROLES[company.perfil] : "";
-    $("account-units").textContent = places(units);
+    $("account-units").textContent = places(units) || (["owner", "admin"].includes(company?.perfil) ? "Todas as unidades" : "");
     $("switch-company").hidden = !company || companies.length < 2;
     for (const id of ["switch-company", "open-security", "leave", "leave-everywhere"]) $(id).disabled = Boolean(working);
   }
@@ -216,7 +235,7 @@ export function installAuthView(auth) {
   $("confirm").addEventListener("cancel", (event) => auth.state.busy && event.preventDefault());
   $("confirm").addEventListener("close", () => auth.state.confirming && auth.cancelConfirming());
   $("retry-session").addEventListener("click", auth.recheck);
-  for (const area of ["sales", "team"]) $(`area-${area}`).addEventListener("click", () => auth.openArea(area));
+  for (const area of Object.keys(AREAS)) $(`area-${area}`).addEventListener("click", () => auth.openArea(area));
   $("switch-company").addEventListener("click", () => auth.switchCompany(true));
   $("company-back").addEventListener("click", () => auth.switchCompany(false));
   for (const id of ["leave", "leave-again"]) $(id).addEventListener("click", auth.leave);

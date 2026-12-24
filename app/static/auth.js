@@ -52,7 +52,7 @@ const OUT = {
   securing: false, // true, com a tela de segurança aberta; "password", "email" ou "sessions", em uma parte dela
   sessions: null, // as sessões abertas da pessoa, enquanto a tela delas está aberta
   pendingEmail: null, // o endereço novo que ainda não foi confirmado
-  area: "sales", // sales | team
+  area: "chat", // chat | sales | team
   enrollment: null, // a chave nova, enquanto ela não é confirmada
   codes: null, // os códigos de emergência, até a pessoa dizer que os guardou
   confirming: null, // { company, message, again }: falta digitar a senha de novo
@@ -112,7 +112,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
         delivery: view.envio ?? null,
         factor: view.fator ?? null,
         securing: step === "ready" && !moved ? state.securing : false,
-        area: moved ? "sales" : state.area,
+        area: moved ? OUT.area : state.area,
         ...(!STARTING.has(step) && { enrollment: null }),
         ...(!identified && { codes: null }),
         switching: state.switching && step === "ready" && !moved,
@@ -329,7 +329,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
     confirmPassword,
     leave,
     leaveEverywhere,
-    openArea: (area) => update({ area, securing: false, notice: null, error: null }),
+    openArea: (area) => update({ area, securing: false, enrollment: null, switching: false, notice: null, error: null }),
     useEmail: () => own.useEmail(() => link, forgetLink),
     dropNewEmail: () => update({ ...forgetLink(), notice: "O seu e-mail continua o mesmo.", error: null }),
     switchCompany: (switching) => update({ switching, error: null }),
