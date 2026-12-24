@@ -266,9 +266,9 @@ class FailureReportingTests(McpFlowTestCase):
         body, app_text, _ = await self.run_failing(fake)
         self.assertEqual(body["status"], "failed")
         self.assertEqual(body["error"], {
-            "stage": "token_exchange", "message": "Falha na troca do código por token (HTTP 400).",
+            "stage": "token_exchange", "message": "O Bling não liberou o acesso. Tente conectar de novo.",
         })
-        self.assertIn("token_exchange", app_text)
+        self.assertIn("Falha na troca do código por token (HTTP 400).", app_text)
         # O SDK registrou a exceção; o handler seguro manteve só o tipo.
         self.assertIn("(exceção: OAuthTokenError)", self.sdk_log.getvalue())
 
@@ -287,7 +287,7 @@ class FailureReportingTests(McpFlowTestCase):
         self.assertEqual(response.status_code, 303)
         body = await self.finished_status()
         self.assertEqual(body["error"], {
-            "stage": "authorization", "message": "Autorização recusada pelo provedor (access_denied).",
+            "stage": "authorization", "message": "A autorização no Bling não foi concluída. Tente conectar de novo.",
         })
         self.assert_hidden(response.text, json.dumps(body), self.sdk_log.getvalue(), extra=(state,))
         self.assertEqual(fake.token_requests, [])

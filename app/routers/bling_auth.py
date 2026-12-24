@@ -24,7 +24,9 @@ async def bling_connect(request: Request):
 
 @router.get("/auth/bling/status")
 async def bling_status():
-    return await bling_mcp.current_status()
+    current = await bling_mcp.current_status()
+    error = current.error and {"stage": current.error.stage, "message": current.error.shown}
+    return {"status": current.status, "tools": current.tools, "error": error}
 
 
 @router.get("/auth/bling/tools")

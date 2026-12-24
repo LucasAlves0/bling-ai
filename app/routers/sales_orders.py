@@ -65,13 +65,14 @@ def _bling_errors(operation: str) -> Iterator[None]:
     except UnexpectedToolResponse as exc:
         logger.error("%s: formato de resposta inesperado (%s).", operation, exc.shape)
         raise HTTPException(
-            status_code=502, detail=f"O Bling respondeu em um formato inesperado ({exc.shape})."
+            status_code=502,
+            detail="O Bling respondeu de um jeito que a aplicação não reconhece. Avise quem cuida do sistema.",
         ) from None
     except Exception as exc:
         failure = describe_failure(exc)
         logger.error("%s falhou na etapa %s: %s", operation, failure.stage, failure.message)
         status_code = 504 if failure.stage == "timeout" else 502
-        raise HTTPException(status_code=status_code, detail=failure.message) from None
+        raise HTTPException(status_code=status_code, detail=failure.shown) from None
 
 
 def _parse_iso_date(value: Any) -> date:

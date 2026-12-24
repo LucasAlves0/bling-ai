@@ -213,7 +213,26 @@ _HTTP_STATUS = re.compile(r"^(?:Token exchange failed \(|Token refresh failed: |
 @dataclass
 class Failure:
     stage: str
-    message: str
+    message: str  # para o log e para quem investiga: pode citar o protocolo e códigos
+    plain: str = ""
+
+    @property
+    def shown(self) -> str:
+        """O que a pessoa lê na página."""
+        return self.plain or _PLAIN.get(self.stage) or self.message
+
+
+# Na etapa "authorization" e em "timeout", a mensagem já serve para a pessoa, salvo onde houver `plain`.
+_PLAIN = {
+    "client_registration": "O Bling não aceitou iniciar a conexão. Tente conectar de novo.",
+    "token_exchange": "O Bling não liberou o acesso. Tente conectar de novo.",
+    "issuer": "Não foi possível confirmar que a resposta veio do Bling. Por segurança, a conexão foi interrompida.",
+    "discovery": "Não foi possível começar a conexão com o Bling. Tente de novo em instantes.",
+    "mcp_session": "O Bling não conseguiu responder agora. Tente de novo em instantes.",
+    "network": "Não foi possível falar com o Bling. Tente de novo em instantes.",
+    "unexpected": "Algo deu errado ao falar com o Bling. Tente de novo em instantes.",
+}
+_NOT_COMPLETED = "A autorização no Bling não foi concluída. Tente conectar de novo."
 
 
 def _leaf_exceptions(exc: BaseException) -> list[BaseException]:
@@ -234,7 +253,7 @@ def describe_failure(exc: BaseException) -> Failure:
     text = str(leaf)
 
     if isinstance(leaf, AuthorizationDenied):
-        return Failure("authorization", f"Autorização recusada pelo provedor ({leaf.code}).")
+        return Failure("authorization", f"Autorização recusada pelo provedor ({leaf.code}).", _NOT_COMPLETED)
     if isinstance(leaf, AuthorizationTimeout):
         return Failure("authorization", "Tempo esgotado aguardando a autorização no navegador.")
     if isinstance(leaf, AuthorizationInProgress):
@@ -244,7 +263,7 @@ def describe_failure(exc: BaseException) -> Failure:
     if isinstance(leaf, BrowserUnavailable):
         return Failure("authorization", "Não foi possível abrir o navegador.")
     if isinstance(leaf, InvalidAuthorizationUrl):
-        return Failure("authorization", "A URL de autorização gerada pelo SDK não tem state válido.")
+        return Failure("authorization", "A URL de autorização gerada pelo SDK não tem state válido.", _NOT_COMPLETED)
     if isinstance(leaf, OAuthRegistrationError):
         return Failure("client_registration", "Falha no registro dinâmico do cliente" + _http_status_suffix(leaf) + ".")
     if isinstance(leaf, OAuthTokenError):
@@ -259,10 +278,10 @@ def describe_failure(exc: BaseException) -> Failure:
         if text.startswith("Authorization server metadata issuer mismatch"):
             return Failure("issuer", "O emissor dos metadados não corresponde ao servidor de autorização esperado.")
         if text.startswith("State parameter mismatch"):
-            return Failure("authorization", "O state recebido não corresponde ao gerado pelo SDK.")
+            return Failure("authorization", "O state recebido não corresponde ao gerado pelo SDK.", _NOT_COMPLETED)
         if text.startswith("Protected resource"):
             return Failure("discovery", "Falha na descoberta dos metadados do recurso protegido.")
-        return Failure("authorization", "Falha no fluxo OAuth.")
+        return Failure("authorization", "Falha no fluxo OAuth.", _NOT_COMPLETED)
     if isinstance(leaf, httpx2.TimeoutException) or (isinstance(leaf, MCPError) and leaf.code == REQUEST_TIMEOUT):
         return Failure("timeout", "O Bling não respondeu dentro do tempo limite.")
     if isinstance(leaf, MCPError):

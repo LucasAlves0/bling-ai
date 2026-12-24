@@ -277,14 +277,17 @@ class SalesStatusesTests(SalesOrdersTestCase):
 
 
 class SalesOrdersFailureTests(SalesOrdersTestCase):
-    async def query_failing(self, status_code: int, path: str = "/pedidos/vendas") -> str:
+    async def query_failing(self, status_code: int, path: str = "/pedidos/vendas", logged: str = "") -> str:
         with self.assertLogs("uvicorn.error", level="INFO") as app_log:
             response = await self.http.get(path, params=PERIOD)
         self.assertEqual(response.status_code, status_code, response.text)
         for text in (response.text, "\n".join(app_log.output), self.sdk_log.getvalue()):
             for value in (PROVIDER_TEXT, CUSTOMER, ACCESS_TOKEN):
                 self.assertNotIn(value, text)
-        return response.json()["detail"]
+        detail = response.json()["detail"]
+        self.assertIn(logged, "\n".join(app_log.output))
+        self.assertNotRegex(detail, r"HTTP|MCP|JSON|OPENAI|código -?\d|blocos=")  # isso é para o log
+        return detail
 
     async def test_tool_error(self):
         await self.connect()
@@ -294,12 +297,12 @@ class SalesOrdersFailureTests(SalesOrdersTestCase):
     async def test_protocol_error(self):
         await self.connect()
         self.fake.rpc_error = {"code": -32603, "message": PROVIDER_TEXT}
-        self.assertIn("-32603", await self.query_failing(502))
+        self.assertIn("não conseguiu", await self.query_failing(502, logged="-32603"))
 
     async def test_unexpected_format_describes_only_the_structure(self):
         await self.connect()
         self.fake.result = text_result({"mensagem": f"{PROVIDER_TEXT} {CUSTOMER}"})
-        self.assertIn("blocos=text; json=dict", await self.query_failing(502))
+        self.assertIn("não reconhece", await self.query_failing(502, logged="blocos=text; json=dict"))
 
     async def test_detail_and_statuses_hide_provider_errors(self):
         await self.connect()
@@ -310,7 +313,7 @@ class SalesOrdersFailureTests(SalesOrdersTestCase):
         self.fake.result = text_result({"mensagem": f"{PROVIDER_TEXT} {CUSTOMER}"})
         for path in (DETAIL_PATH, STATUSES_PATH):
             with self.subTest(path=path):
-                self.assertIn("formato inesperado", await self.query_failing(502, path))
+                self.assertIn("não reconhece", await self.query_failing(502, path, "formato de resposta inesperado"))
 
     async def test_sales_module_must_be_identified(self):
         await self.connect()
