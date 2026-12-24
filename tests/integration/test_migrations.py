@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0023"
+HEAD = "0024"
 # Uma sessão como a API abriria na versão atual.
 OPENED = (
     "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), NULL, false, "
@@ -68,7 +68,7 @@ class MigrationTests(DatabaseTestCase):
         command.check(alembic_config(self.settings(MigrationDatabase)))
         tables = "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'fila')"
         functions = "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
-        self.assertEqual(self.value(tables), 29)
+        self.assertEqual(self.value(tables), 31)
         command.downgrade(self.config, "base")
         # Sobra só a tabela de controle, vazia.
         self.assertEqual((self.value(tables), self.value(functions)), (1, 0))
@@ -403,7 +403,7 @@ class MigrationTests(DatabaseTestCase):
         """Quem parou em qualquer versão da entrega 4 chega à atual e, se nada novo foi gravado, volta igual."""
         command.upgrade(self.config, "0012")
         self.query(FORMER_RECORDS)
-        for revision in ("0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022"):
+        for revision in ("0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023"):
             with self.subTest(revision=revision):
                 command.upgrade(self.config, revision)
                 before = self.snapshot()

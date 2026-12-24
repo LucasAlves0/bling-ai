@@ -4,6 +4,7 @@ O texto das exceções do SDK pode conter corpo de resposta, state ou URLs. Aqui
 escolhida pelo tipo do erro; números de status HTTP são os únicos valores extraídos.
 """
 
+import math
 import re
 from dataclasses import dataclass
 
@@ -13,7 +14,9 @@ from mcp.shared.exceptions import MCPError
 from mcp_types import REQUEST_TIMEOUT
 
 from app.access.permissions import AccessDenied
+from app.integrations.catalog import ContractChanged
 from app.integrations.codes import FailureCode, SecretsUnavailable
+from app.integrations.resilience import BlingForbidden, BlingLimited, BlingUnavailable, leaves
 from app.mcp_auth import (
     AuthorizationDenied,
     AuthorizationInProgress,
@@ -71,6 +74,11 @@ _PLAIN = {
     "mcp_session": "O Bling não conseguiu responder agora. Tente de novo em instantes.",
     "network": "Não foi possível falar com o Bling. Tente de novo em instantes.",
     "unexpected": "Algo deu errado ao falar com o Bling. Tente de novo em instantes.",
+    "limited": "O Bling recebeu consultas demais agora. Tente de novo em instantes.",
+    "unavailable": "O Bling não conseguiu responder agora. Tente de novo em instantes.",
+    "forbidden": "O Bling não permitiu esta consulta com o acesso atual. Quem administra pode conectar de novo.",
+    "contract": "O Bling mudou esta consulta, e ela fica parada até o Teseu ser ajustado. Avise quem cuida do sistema.",
+    "tool": "O Bling não conseguiu executar a consulta.",
 }
 # Erros nossos cuja frase já serve para a pessoa.
 _EXPLAINED = {
@@ -101,21 +109,21 @@ def recall_failure(code: str) -> Failure:
     return Failure(kind, {"timeout": _TIMED_OUT, "storage": str(SecretsUnavailable())}.get(kind, _PLAIN.get(kind, "")))
 
 
-def _leaf_exceptions(exc: BaseException) -> list[BaseException]:
-    if isinstance(exc, BaseExceptionGroup):
-        return [leaf for inner in exc.exceptions for leaf in _leaf_exceptions(inner)]
-    return [exc]
-
-
 def _http_status_suffix(exc: BaseException) -> str:
     match = _HTTP_STATUS.match(str(exc))
     return f" (HTTP {match.group(1)})" if match else ""
 
 
+def _wait_message(seconds: float | None) -> str:
+    if not seconds or seconds < 1:
+        return ""
+    return f"O Bling recebeu consultas demais agora. Tente de novo em {math.ceil(seconds)} segundos."
+
+
 def describe_failure(exc: BaseException) -> Failure:
-    leaves = _leaf_exceptions(exc)
+    found = leaves(exc)
     # Prefere o erro mais específico quando o grupo tiver vários.
-    leaf = next((e for e in leaves if isinstance(e, (OAuthFlowError, MCPError))), leaves[0])
+    leaf = next((e for e in found if isinstance(e, (OAuthFlowError, MCPError))), found[0])
     if isinstance(leaf, AccessDenied):  # o vínculo acabou enquanto o Bling respondia
         leaf = ConnectionNotAllowed()
     text = str(leaf)
@@ -134,6 +142,14 @@ def describe_failure(exc: BaseException) -> Failure:
         return Failure("scope", str(leaf))
     if isinstance(leaf, InvalidAuthorizationUrl):
         return Failure("authorization", str(leaf), _NOT_COMPLETED, FailureCode.INVALID_URL)
+    if isinstance(leaf, BlingLimited):
+        return Failure("limited", str(leaf), _wait_message(leaf.seconds))
+    if isinstance(leaf, BlingUnavailable):
+        return Failure("unavailable", f"{leaf} (HTTP {leaf.status}).")
+    if isinstance(leaf, BlingForbidden):
+        return Failure("forbidden", "O Bling recusou a consulta com um acesso válido (HTTP 403).")
+    if isinstance(leaf, ContractChanged):
+        return Failure("contract", str(leaf))
     if isinstance(leaf, RenewalFailed):
         return Failure("renewal", f"{leaf} (HTTP {leaf.status})." if leaf.status else str(leaf))
     if isinstance(leaf, OAuthRegistrationError):
@@ -159,7 +175,9 @@ def describe_failure(exc: BaseException) -> Failure:
         if text.startswith("Protected resource"):
             return Failure("discovery", "Falha na descoberta dos metadados do recurso protegido.")
         return Failure("authorization", "Falha no fluxo OAuth.", _NOT_COMPLETED, FailureCode.FLOW)
-    if isinstance(leaf, httpx2.TimeoutException) or (isinstance(leaf, MCPError) and leaf.code == REQUEST_TIMEOUT):
+    if isinstance(leaf, httpx2.TimeoutException | TimeoutError) or (
+        isinstance(leaf, MCPError) and leaf.code == REQUEST_TIMEOUT
+    ):
         return Failure("timeout", _TIMED_OUT)
     if isinstance(leaf, MCPError):
         return Failure("mcp_session", f"O servidor MCP retornou erro (código {leaf.code}).")

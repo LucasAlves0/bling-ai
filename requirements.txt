@@ -31,6 +31,7 @@ httpx2==2.18.0
 idna==3.21
 Jinja2==3.1.6
 jiter==0.21.0
+jsonschema==4.26.0
 Mako==1.4.3
 markdown-it-py==4.3.0
 MarkupSafe==3.0.4
@@ -63,6 +64,7 @@ python-dotenv==1.2.4
 python-multipart==0.0.34
 PyYAML==6.0.4
 qrcode==8.3.1
+referencing==0.37.0
 requests==2.34.2
 rich==15.0.0
 rich-toolkit==0.20.6

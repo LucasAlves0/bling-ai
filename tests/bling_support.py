@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import logging
+import time
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
@@ -16,6 +17,7 @@ from connection_store import MemoryConnections
 from isolation import block_external_access
 
 from app.bling_mcp import BlingConnection, BlingConnections
+from app.integrations.resilience import Pace
 from app.log_safety import install_sdk_log_redaction
 
 block_external_access()
@@ -25,6 +27,32 @@ CODE = "codigo-ficticio"
 ACCESS_TOKEN = "token-ficticio"
 SHORT_SECRET = "s3gr3d0"
 LONG_SECRET = "valor-ficticio-longo-0123456789abcdefghijklmnopqrstuvwxyz"
+
+
+def tool(name: str, required: tuple[str, ...] = (), **parameters: dict) -> dict:
+    schema = {"type": "object", "properties": parameters, "required": list(required)}
+    return {"name": name, "inputSchema": schema, "annotations": {"readOnlyHint": True}}
+
+
+def sales_tools() -> list[dict]:
+    """Os parâmetros são os lidos no catálogo real em dezembro de 2026. Os tipos são uma suposição."""
+    text, number = {"type": "string"}, {"type": "integer"}
+    return [
+        tool(
+            "listSalesOrders",
+            dataInicial=text,
+            dataFinal=text,
+            idsSituacoes={"type": "array", "items": number},
+            pagina=number,
+            limite={**number, "maximum": 100},
+            fields={"type": "array", "items": text},
+            buscar_tudo={"type": "boolean"},
+        ),
+        tool("getSalesOrder", ("idPedidoVenda",), idPedidoVenda=number),
+        tool("listStatusModules"),
+        tool("listStatusModuleTransitions", ("idModuloSistema",), idModuloSistema=number),
+        {**tool("deleteSalesOrder", ("idPedidoVenda",), idPedidoVenda=number), "annotations": {"readOnlyHint": False}},
+    ]
 
 
 class FakeBling:
@@ -39,6 +67,7 @@ class FakeBling:
         self.code_challenge: str | None = None
         self.token_requests: list[dict[str, str]] = []
         self.mcp_methods: list[str] = []
+        self.tools = [tool("pedidos_listar"), tool("pedidos_obter"), tool("situacoes_listar")]
 
     def transport(self) -> httpx2.MockTransport:
         return httpx2.MockTransport(self.handle)
@@ -137,17 +166,17 @@ class FakeBling:
                 }
             )
         if method == "tools/list":
-            tool = lambda name: {"name": name, "inputSchema": {"type": "object"}}  # noqa: E731
             if not (message.get("params") or {}).get("cursor"):
-                return reply({"tools": [tool("pedidos_listar"), tool("pedidos_obter")], "nextCursor": "pagina-2"})
-            return reply({"tools": [tool("situacoes_listar")]})
+                return reply({"tools": self.tools[:-1], "nextCursor": "pagina-2"})
+            return reply({"tools": self.tools[-1:]})
         return reply(error={"code": -32601, "message": "Method not found"})
 
 
 class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         self.store = MemoryConnections()
-        self.connections = BlingConnections(BLING, self.store)
+        self.waits: list[float] = []
+        self.connections = BlingConnections(BLING, self.store, pace=Pace(self.wait, self.clock, lambda: 1.0))
         changed = patch.object(app.state, "bling", self.connections)
         changed.start()
         self.addCleanup(changed.stop)
@@ -161,6 +190,14 @@ class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
         self.http = client()
         self.addAsyncCleanup(self.http.aclose)
         self.addAsyncCleanup(self.stop_attempts)
+
+    async def wait(self, seconds: float) -> None:
+        """Uma espera só avança o relógio: nenhum teste fica parado."""
+        self.waits.append(seconds)
+        await asyncio.sleep(0)
+
+    def clock(self) -> float:
+        return time.monotonic() + sum(self.waits)
 
     async def stop_attempts(self) -> None:
         await self.connections.close()
@@ -288,6 +325,7 @@ class SalesBling(FakeBling):
 
     def __init__(self) -> None:
         super().__init__()
+        self.tools = sales_tools()
         self.calls: list[dict] = []
         self.result: dict = text_result({"data": []})
         self.results: dict[str, dict] = {}  # por ferramenta; sem entrada, usa `result`

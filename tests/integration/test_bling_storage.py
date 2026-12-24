@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx2
 from access_support import BRUNO, DAVI, HUGO, identity
-from bling_support import CODE, ISSUER, SalesBling, order, text_result
+from bling_support import CODE, ISSUER, PROVIDER_TEXT, SalesBling, order, text_result
 from cryptography.fernet import Fernet
 from mcp.client.auth import AuthorizationCodeResult
 from session_support import ANA, FABIO, SETTINGS, A, B, SessionTestCase
@@ -550,6 +550,47 @@ class TwoProcessesTests(StorageTestCase):
         await self.first.close()
         view = await self.second.of(identity(ANA)).view()
         self.assertEqual((view.state, view.error.code), (ConnectionState.FAILED, FailureCode.INTERRUPTED))
+
+    async def test_a_pause_seen_by_one_process_is_obeyed_by_the_other(self):
+        await self.connect()
+        healthy = self.fake.mcp
+
+        def refusing(request: httpx2.Request) -> httpx2.Response:
+            if b"tools/call" in request.content:
+                return httpx2.Response(429, text=PROVIDER_TEXT, headers={"retry-after": "9"})
+            return healthy(request)
+
+        with patch.object(self.fake, "mcp", refusing), self.assertRaises(Exception):  # noqa: B017
+            await self.orders(self.first)
+        waited: list[float] = []
+
+        async def wait(seconds: float) -> None:
+            waited.append(seconds)
+
+        self.second.pace.sleep = wait
+        self.assertIn('"numero": 1', await self.orders(self.second))
+        self.assertTrue(6 < waited[0] <= 9, waited)
+        view = await self.first.of(identity(HUGO)).view()
+        self.assertEqual((view.health.failure, view.health.attempts), (FailureCode.LIMITED, 1))
+        self.assertGreater(view.health.answered_at, view.health.failed_at)
+        self.assertIsNotNone(view.health.limited_at)
+        kept = self.value("SELECT string_agg(h::text, '') FROM bling_health h")
+        for secret in (*SECRETS, PROVIDER_TEXT, PERIOD["dataInicial"]):
+            self.assertNotIn(secret, kept)
+
+    async def test_the_company_of_the_other_account_is_not_slowed(self):
+        await self.connect()
+        await self.connect(DAVI, B)
+        await self.first.store.hold(identity(ANA), 60)
+        waited: list[float] = []
+
+        async def wait(seconds: float) -> None:
+            waited.append(seconds)
+
+        self.second.pace.sleep = wait
+        self.fake.accepted_token = "token-ficticio"
+        await self.orders(self.second, identity(DAVI, B))
+        self.assertEqual(waited, [])
 
     async def test_rotating_codes_survive_many_queries_in_two_processes(self):
         await self.connect()

@@ -195,6 +195,9 @@ RULES: Mapping[str, Rule] = {
     ),
     "GET /auth/bling/status": _company(Permission.MANAGE_BLING, "Situação da conexão", activity=False),
     "GET /auth/bling/tools": _company(Permission.MANAGE_BLING, "Ferramentas do Bling"),
+    # A página a relê sozinha enquanto alguém conecta.
+    "GET /integracoes": _company(Permission.MANAGE_BLING, "Situação da integração", activity=False),
+    "POST /integracoes/bling/verificacao": _company(Permission.MANAGE_BLING, "Pergunta ao Bling se está tudo certo"),
     "GET /pedidos/vendas": _company(Permission.VIEW_ORDERS, "Pedidos"),
     "GET /pedidos/vendas/situacoes": _company(Permission.VIEW_ORDERS, "Nomes das situações", activity=False),
     "GET /pedidos/vendas/total": _company(Permission.VIEW_REVENUE, "Totais"),

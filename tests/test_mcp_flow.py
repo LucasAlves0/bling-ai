@@ -67,7 +67,7 @@ class EndToEndTests(McpFlowTestCase):
 
         tools = (await self.http.get("/auth/bling/tools")).json()
         self.assertEqual([t["name"] for t in tools], ["pedidos_listar", "pedidos_obter", "situacoes_listar"])
-        self.assertEqual(tools[0]["input_schema"], {"type": "object"})
+        self.assertEqual(tools[0]["input_schema"], {"type": "object", "properties": {}, "required": []})
         found = (await self.http.get("/auth/bling/tools", params={"search": "SITUACOES"})).json()
         self.assertEqual([t["name"] for t in found], ["situacoes_listar"])
         self.assertEqual(len(fake.mcp_methods), requests_before)  # nada foi pedido ao servidor

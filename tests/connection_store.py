@@ -7,7 +7,7 @@ são testados no PostgreSQL, em tests/integration/test_bling_storage.py.
 import asyncio
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
 from app.access.context import Identity
@@ -15,6 +15,8 @@ from app.integrations.contracts import (
     AccountMismatch,
     AttemptView,
     Authorization,
+    Call,
+    Health,
     Link,
     RemoteRevocation,
     Renewal,
@@ -22,6 +24,7 @@ from app.integrations.contracts import (
     Superseded,
     Withdrawn,
 )
+from app.integrations.resilience import Lane, Turn
 from app.mcp_auth import AuthorizationRequired
 
 
@@ -35,14 +38,43 @@ class _Company:
     state: str | None = None
     view: AttemptView = AttemptView()  # noqa: RUF009 (imutável)
     answer: object = None
+    calls: list[Call] = field(default_factory=list)  # tudo o que foi anotado, da conexão atual e das anteriores
+    held: list[float] = field(default_factory=list)
 
 
 class MemoryConnections:
     def __init__(self) -> None:
         self.companies: defaultdict[uuid.UUID, _Company] = defaultdict(_Company)
+        self.turns = 0
+        self.next_turn = Turn(True, 0)
         self._renewing: defaultdict[uuid.UUID, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def close(self) -> None: ...
+
+    async def turn(self, who: Identity, lane: Lane) -> Turn:
+        self.turns += 1
+        return self.next_turn
+
+    async def hold(self, who: Identity, seconds: float) -> None:
+        self.companies[who.company_id].held.append(seconds)
+
+    async def note(self, who: Identity, call: Call) -> None:
+        self.companies[who.company_id].calls.append(call)
+
+    async def health(self, who: Identity) -> Health:
+        mine = self.companies[who.company_id]
+        found = Health()
+        for call in mine.calls:
+            if mine.link is None or call.generation != mine.link.generation:
+                continue
+            now = datetime.now(UTC)
+            moment = {"answered_at": now} if call.failure is None else {"failure": call.failure, "failed_at": now}
+            found = replace(found, seconds=call.seconds, attempts=call.attempts, **moment)
+            if call.limited:
+                found = replace(found, limited_at=now)
+            if call.catalog is not None:
+                found = replace(found, tools=call.catalog.tools, broken=call.catalog.broken, checked_at=now)
+        return found
 
     async def link(self, who: Identity) -> Link | None:
         return self.companies[who.company_id].link
@@ -155,6 +187,6 @@ class MemoryConnections:
             raise AccountMismatch()
         now = datetime.now(UTC)
         mine.authorization = replace(fresh, generation=mine.base + 1, version=0)
-        mine.link = Link(mine.base + 1, True, fresh.account_id, fresh.expires_at, now, now)
+        mine.link = Link(mine.base + 1, True, fresh.account_id, fresh.expires_at, now, now, scopes=fresh.scopes)
         await self.end(attempt)
         return mine.authorization

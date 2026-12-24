@@ -16,7 +16,7 @@ SEPARATES_UNITS: frozenset[Connector] = frozenset()
 
 
 class FailureCode(StrEnum):
-    """O que fica no banco sobre uma tentativa que falhou. A lista é a mesma da migração 0022."""
+    """O que fica no banco sobre uma conexão ou consulta que falhou. A lista é a mesma das migrações 0022 e 0024."""
 
     DENIED = "denied"
     EXPIRED = "expired"
@@ -40,6 +40,12 @@ class FailureCode(StrEnum):
     MCP_SESSION = "mcp_session"
     STORAGE = "storage"
     UNEXPECTED = "unexpected"
+    # Desde a 6.4: o que o status HTTP e o catálogo permitem distinguir.
+    LIMITED = "limited"
+    UNAVAILABLE = "unavailable"
+    FORBIDDEN = "forbidden"
+    CONTRACT = "contract"
+    TOOL = "tool"  # o Bling respondeu, e disse que não conseguiu
 
 
 class SecretsUnavailable(Exception):

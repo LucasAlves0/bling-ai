@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import replace
+from datetime import UTC, datetime
 from functools import cache
 from typing import Any
 
@@ -28,12 +29,14 @@ from app.access.tokens import hash_token
 from app.config import AccessSettings
 from app.database.engine import Database
 from app.database.errors import DatabaseUnavailable
-from app.database.models import BlingConnection, BlingCredential
-from app.integrations.codes import Connector, SecretsUnavailable
+from app.database.models import BlingConnection, BlingCredential, BlingHealth
+from app.integrations.codes import Connector, FailureCode, SecretsUnavailable
 from app.integrations.contracts import (
     AccountMismatch,
     AttemptView,
     Authorization,
+    Call,
+    Health,
     Link,
     RemoteRevocation,
     Renewal,
@@ -43,6 +46,7 @@ from app.integrations.contracts import (
     Superseded,
     Withdrawn,
 )
+from app.integrations.resilience import PATIENCE_SECONDS, Lane, Turn, interval
 from app.integrations.secrets import ConnectionKeys, Kind, Owner
 from app.mcp_auth import AuthorizationDenied, AuthorizationRequired
 
@@ -138,6 +142,8 @@ class DatabaseConnections:
             connected_at=found.connected_at,
             changed_at=found.ended_at or found.connected_at,
             remote_revocation=RemoteRevocation(found.remote_revocation) if found.remote_revocation else None,
+            scopes=frozenset(found.scopes),
+            renewing=found.renewal_until is not None and found.renewal_until > datetime.now(UTC),
         )
 
     async def load(self, who: Identity) -> Authorization | None:
@@ -255,6 +261,66 @@ class DatabaseConnections:
             "settle_bling_revocation(:connection, :generation)",
             connection=withdrawn.connection_id,
             generation=withdrawn.generation,
+        )
+
+    # --- a comunicação ------------------------------------------------------------
+
+    async def turn(self, who: Identity, lane: Lane) -> Turn:
+        lane, seconds = interval(lane)
+        found = await self._ask(
+            who,
+            "take_bling_turn(:connector, :lane, :interval, :patience)",
+            connector=self._connector.value,
+            lane=lane.value,
+            interval=seconds,
+            patience=PATIENCE_SECONDS,
+        )
+        return Turn(found.granted, found.seconds)
+
+    async def hold(self, who: Identity, seconds: float) -> None:
+        await self._ask(who, "hold_bling(:connector, :seconds)", connector=self._connector.value, seconds=seconds)
+
+    async def note(self, who: Identity, call: Call) -> None:
+        catalog = call.catalog
+        await self._ask(
+            who,
+            "note_bling_call(:connector, :generation, :failure, :duration, :attempts, :limited, :fingerprint, "
+            "CAST(:tools AS text[]), CAST(:broken AS text[]))",
+            connector=self._connector.value,
+            generation=call.generation,
+            failure=call.failure,
+            duration=round(call.seconds * 1000),
+            attempts=call.attempts,
+            limited=call.limited,
+            fingerprint=catalog and catalog.fingerprint,
+            tools=catalog and list(catalog.tools),
+            broken=catalog and sorted(catalog.broken),
+        )
+
+    async def health(self, who: Identity) -> Health:
+        async with company_transaction(self._database, who) as operation:
+            both = select(BlingHealth).join(
+                BlingConnection,
+                (BlingConnection.company_id == BlingHealth.company_id)
+                & (BlingConnection.connector == BlingHealth.connector)
+                & (BlingConnection.generation == BlingHealth.generation),
+            )
+            found = await operation.session.scalar(
+                both.where(BlingHealth.company_id == who.company_id, BlingHealth.connector == self._connector.value)
+            )
+        if found is None:
+            return Health()
+        return Health(
+            answered_at=found.answered_at,
+            failure=FailureCode(found.failure) if found.failure else None,
+            failed_at=found.failed_at,
+            seconds=None if found.duration_ms is None else found.duration_ms / 1000,
+            attempts=found.attempts,
+            limited_at=found.limited_at,
+            tools=tuple(found.tools or ()),
+            broken=frozenset(found.broken or ()),
+            checked_at=found.checked_at,
+            changed_at=found.changed_at,
         )
 
     # --- a tentativa --------------------------------------------------------------

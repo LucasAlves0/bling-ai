@@ -42,7 +42,7 @@ class BlingHttpFailureTests(SalesOrdersTestCase):
 
     async def test_http_and_network_errors_become_controlled_answers(self):
         await self.connect()
-        cases = [(status, 502) for status in (400, 403, 404, 429, 500, 503)]
+        cases = [(status, 502) for status in (400, 403, 404, 500, 503)] + [(429, 503)]
         cases += [(httpx2.ConnectError(PROVIDER_TEXT), 502), (httpx2.ReadTimeout(PROVIDER_TEXT), 504)]
         for step in (b"initialize", b"tools/call"):
             for failure, expected in cases:

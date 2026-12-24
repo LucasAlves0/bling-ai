@@ -14,7 +14,10 @@ from typing import Protocol
 from mcp.client.auth import AuthorizationCodeResult
 
 from app.access.context import Identity
+from app.integrations.catalog import Catalog
+from app.integrations.codes import FailureCode
 from app.integrations.codes import SecretsUnavailable as SecretsUnavailable
+from app.integrations.resilience import Lane, Turn
 
 # Antes de vencer de fato: um acesso que vence no meio da consulta seria recusado.
 _MARGIN = timedelta(seconds=30)
@@ -35,6 +38,7 @@ class AccessState(StrEnum):
     NONE = "none"  # nunca conectada
     VALID = "valid"
     EXPIRED = "expired"  # venceu, e a próxima consulta o renova
+    RENEWING = "renewing"  # alguém o está renovando agora
     RECONNECT = "reconnect"  # o Bling não o aceita mais
     DISCONNECTED = "disconnected"  # desligado por quem administra a empresa
     UNAVAILABLE = "unavailable"  # existe, e este servidor não consegue abri-lo
@@ -82,6 +86,36 @@ class Link:
     connected_at: datetime
     changed_at: datetime  # quando começou ou, se já acabou, quando acabou
     remote_revocation: RemoteRevocation | None = None  # só depois de desconectar
+    scopes: frozenset[str] = frozenset()  # os que vieram com o acesso
+    renewing: bool = False
+
+
+@dataclass(frozen=True)
+class Call:
+    """Como terminou uma consulta, com as repetições dela. Nada do que foi pedido ou respondido."""
+
+    generation: int
+    failure: FailureCode | None  # None: o Bling respondeu
+    seconds: float
+    attempts: int
+    limited: bool = False
+    catalog: Catalog | None = None  # se ela chegou a lê-lo
+
+
+@dataclass(frozen=True)
+class Health:
+    """O que se sabe da comunicação na geração atual."""
+
+    answered_at: datetime | None = None  # a última resposta válida, e não a última tentativa
+    failure: FailureCode | None = None
+    failed_at: datetime | None = None
+    seconds: float | None = None
+    attempts: int | None = None
+    limited_at: datetime | None = None
+    tools: tuple[str, ...] = ()
+    broken: frozenset[str] = frozenset()
+    checked_at: datetime | None = None
+    changed_at: datetime | None = None  # quando o contrato mudou pela última vez
 
 
 @dataclass(frozen=True)
@@ -173,6 +207,18 @@ class ConnectionStore(Protocol):
     async def end(self, attempt: uuid.UUID, failure: str | None = None) -> None: ...
 
     async def close(self) -> None: ...
+
+    async def turn(self, who: Identity, lane: Lane) -> Turn:
+        """Reserva a vez de uma consulta, entre todos os processos. Sem reservar nada se a espera for longa."""
+        ...
+
+    async def hold(self, who: Identity, seconds: float) -> None:
+        """O Bling pediu uma pausa: ninguém da mesma conta consulta antes disso."""
+        ...
+
+    async def note(self, who: Identity, call: Call) -> None: ...
+
+    async def health(self, who: Identity) -> Health: ...
 
     async def cancel(self, who: Identity) -> bool: ...
 

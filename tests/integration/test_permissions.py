@@ -25,6 +25,7 @@ GRANTED = {
         "public.audit_events": {"SELECT"},
         "public.bling_connections": {"SELECT"},
         "public.bling_credentials": {"SELECT"},  # cifrados: a chave não está no banco
+        "public.bling_health": {"SELECT"},
         "public.bling_store_links": {"SELECT"},
         "public.bling_person_links": {"SELECT"},
         "fila.procrastinate_jobs": {"INSERT"},
@@ -121,7 +122,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 29)
+        self.assertEqual(len(tables), 31)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -176,6 +177,7 @@ class PermissionTests(DatabaseTestCase):
                 ("bling_attempt_is_alive", False, safe_path, []),
                 ("bling_link_holds", True, safe_path, []),
                 ("bling_starter_can", False, safe_path, []),
+                ("bling_turn_keys", False, safe_path, []),
                 ("cancel_bling_attempt", True, safe_path, api),
                 ("cancel_email_change", True, safe_path, api),
                 ("carries_link", False, safe_path, []),
@@ -209,6 +211,7 @@ class PermissionTests(DatabaseTestCase):
                 ("follow_bling_attempt", True, safe_path, api),
                 ("forget_email_proof", False, safe_path, []),
                 ("guard_extra_permissions", False, safe_path, []),
+                ("hold_bling", True, safe_path, api),
                 ("invitation_of_code", False, safe_path, []),
                 ("invitation_state", False, safe_path, []),
                 ("keep_a_unit", True, safe_path, []),
@@ -220,6 +223,7 @@ class PermissionTests(DatabaseTestCase):
                 ("lock_for_change", True, safe_path, api),
                 ("mark_access_change", False, safe_path, []),
                 ("needs_factor", False, safe_path, []),
+                ("note_bling_call", True, safe_path, api),
                 ("open_session", True, safe_path, api),
                 ("own_preferences", True, safe_path, api),
                 ("own_sessions", True, safe_path, api),
@@ -273,6 +277,7 @@ class PermissionTests(DatabaseTestCase):
                 ("start_factor", True, safe_path, api),
                 ("store_password", False, safe_path, []),
                 ("suspend_password", False, safe_path, []),
+                ("take_bling_turn", True, safe_path, api),
                 ("unlink_bling_person", True, safe_path, api),
                 ("unlink_bling_store", True, safe_path, api),
                 ("use_factor", False, safe_path, []),
@@ -371,6 +376,10 @@ class PermissionTests(DatabaseTestCase):
             "DELETE FROM bling_credentials",
             "SELECT id FROM bling_attempts",
             "SELECT require_bling_manager()",
+            "SELECT * FROM bling_turns",
+            "DELETE FROM bling_turns",
+            "UPDATE bling_health SET failure = NULL",
+            "SELECT bling_turn_keys(gen_random_uuid(), 'bling_mcp')",
             "SELECT token_hash FROM computers",
             "UPDATE computers SET ended_at = now()",
             "DELETE FROM bling_store_links",
@@ -388,6 +397,8 @@ class PermissionTests(DatabaseTestCase):
             "SELECT * FROM bling_connections",
             "SELECT * FROM bling_credentials",
             "SELECT * FROM bling_store_links",
+            "SELECT * FROM bling_health",
+            "SELECT * FROM bling_turns",
             "SELECT id FROM computers",
             "SELECT * FROM read_session(sha256('x'), false, 30, 60)",
             "INSERT INTO companies (name) VALUES ('x')",

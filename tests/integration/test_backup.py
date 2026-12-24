@@ -36,7 +36,15 @@ from ops.provision import provision_database
 from ops.server import OpsError
 
 JOBS_SEQUENCE = "fila.procrastinate_jobs_id_seq"
-TEMPORARY = "bling_attempts", "bling_credentials", "computers", "origin_attempts", "outgoing_emails", "sessions"
+TEMPORARY = (
+    "bling_attempts",
+    "bling_credentials",
+    "bling_turns",
+    "computers",
+    "origin_attempts",
+    "outgoing_emails",
+    "sessions",
+)
 
 
 class BackupTestCase(DatabaseTestCase):

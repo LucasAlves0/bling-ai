@@ -622,6 +622,47 @@ class BlingConnection(Base):
     renewal_until: Mapped[datetime | None]
 
 
+class BlingHealth(Base):
+    """Como anda a comunicação: horários, motivos e o resumo do contrato. Nada do que foi consultado."""
+
+    __tablename__ = "bling_health"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("octet_length(fingerprint) = 32", name="fingerprint_is_hash"),
+        CheckConstraint("duration_ms >= 0 AND attempts >= 0", name="counts_forward"),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    connector: Mapped[str] = mapped_column(String(20), primary_key=True)
+    generation: Mapped[int]  # as linhas de uma conexão anterior não dizem nada da atual
+    answered_at: Mapped[datetime | None]
+    duration_ms: Mapped[int | None]
+    attempts: Mapped[int | None] = mapped_column(SmallInteger)
+    failure: Mapped[str | None] = mapped_column(String(40))
+    failed_at: Mapped[datetime | None]
+    limited_at: Mapped[datetime | None]
+    fingerprint: Mapped[bytes | None]
+    tools: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    broken: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    checked_at: Mapped[datetime | None]
+    changed_at: Mapped[datetime | None]
+
+
+class BlingTurn(Base):
+    """De quando é a próxima vez de cada fila. Sem acesso para ninguém: só as funções da 0024."""
+
+    __tablename__ = "bling_turns"
+    __table_args__ = (CheckConstraint("lane::text IN ('common', 'urgent')", name="lane_known"),)
+
+    queue: Mapped[str] = mapped_column(String(80), primary_key=True)
+    lane: Mapped[str] = mapped_column(String(10), primary_key=True)
+    next_at: Mapped[datetime]
+
+
 class BlingCredential(Base):
     """Os segredos de uma conexão, cifrados pela aplicação (app/integrations/secrets.py). Ficam fora do backup."""
 
