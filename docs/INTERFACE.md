@@ -9,6 +9,7 @@ HTML, CSS e JavaScript sem framework e sem etapa de compilação. As telas não 
 | `index.html` | `/`, `/confirmar-email`, `/novo-email` | A entrada e a aplicação: um painel visível por vez |
 | `invitation.html` | `/convite` | Aceite, com e sem conta |
 | `password.html` | `/redefinir-senha` | Pedido do link e senha nova |
+| `not-found.html` | Qualquer endereço que não existe | Explica e leva ao início. As rotas da API continuam respondendo em JSON |
 
 ## Regras de um lado, desenho do outro
 
@@ -53,6 +54,39 @@ Uma janela sobre a página, com as categorias à esquerda. Até 700 px, ela ocup
 - Com a janela aberta, os avisos aparecem dentro dela: o resto da página está inerte, e o leitor de tela não o alcança.
 - Uma mudança a caminho segura a janela aberta, para a resposta ter onde aparecer.
 
+## Estados e falhas
+
+| Situação | O que a pessoa lê e pode fazer |
+| --- | --- |
+| Carregando | O que está sendo feito, no lugar do resultado |
+| Nenhum pedido | Que nada foi encontrado e que vale conferir as datas |
+| Aparelho sem rede | "Sem internet", com a pergunta ainda no campo |
+| Aplicação sem resposta | Que não foi possível falar com ela |
+| Bling ou modelo fora do ar | Que a resposta não saiu, sem códigos. No chat, que a consulta em Vendas não depende do modelo |
+| Conexão com o Bling perdida | Reconectar, no topo |
+| Total que não terminou | "Total incompleto", o motivo, os números parciais marcados como tais e "Calcular de novo" |
+| Banco fora do ar | Que a sessão não foi encerrada. A página confere sozinha a cada minuto |
+| Sessão vencida ou encerrada | O motivo, na tela de entrada, já sem os dados |
+| Sem permissão | O que falta para o perfil. Os dados não chegam a ser pedidos |
+| Mudança sem resposta | Que o resultado é desconhecido, e o que conferir antes de repetir |
+| Outra pessoa mudou antes | Que os dados estavam antigos, e os atuais |
+
+- **"Tentar de novo" só aparece quando repetir pode dar certo:** sem resposta, limite de uso ou erro 5xx. Uma data inválida não melhora com insistência. `again`, em `sales.js`, repete a mesma consulta, e só com um clique.
+- **Quando a rede volta, a página confere a sessão e mais nada.** Nenhuma pergunta é reenviada: ela custa dinheiro, e a pessoa pode já ter mudado de ideia.
+- **Uma falha tem dois textos.** O log recebe a etapa e o código, para quem investiga. A pessoa recebe uma frase que ela pode usar. No servidor, são `message` e `shown`, em `app/bling_mcp.py` e `app/chat_model.py`.
+
+## Acessibilidade
+
+A referência é a WCAG 2.2, nível AA. O que o código garante:
+
+- **O foco nunca some.** O botão que inicia uma consulta é desativado ou refeito. Depois dela, o foco vai ao título do que chegou ou ao "Tentar de novo". Na equipe, vai ao título da página quando a lista é refeita.
+- **Um anúncio curto por resultado.** `done` e `listing-done` dizem quantos pedidos vieram ou o total. A tabela inteira não é lida sozinha.
+- **Só a tabela rola para o lado.** A área dela recebe o foco e tem nome, para quem usa o teclado também alcançá-la. Ela é `position: relative`: sem isso, um texto só para leitor de tela escapa e estica a página inteira.
+- **E-mails aparecem como texto, que quebra a linha.** No convite e na senha nova, o campo de e-mail existe só para o gerenciador de senhas e fica fora da vista, do teclado e do leitor de tela.
+- **Com pouca altura**, como em zoom de 400% ou com o teclado do celular aberto, o campo da pergunta deixa de ser fixo.
+
+Não foi testado com um leitor de tela real nem no computador de um vendedor: veja [DT-42 e DT-43](TECHNICAL_DEBT.md).
+
 ## O que uma mudança precisa preservar
 
 **Contratos do servidor**
@@ -67,7 +101,7 @@ Uma janela sobre a página, com as categorias à esquerda. Até 700 px, ela ocup
 
 **Comportamentos**
 
-- Os dados saem da tela ao sair e ao mudar de pessoa, empresa ou permissão, antes de qualquer pedido.
+- Os dados saem da página, e não só da vista, ao sair e ao mudar de pessoa, empresa ou permissão, antes de qualquer pedido.
 - A página só diz que a pessoa saiu depois que o servidor confirma.
 - Uma mudança sem resposta não é sucesso e não se repete sozinha.
 - O código de um link sai do endereço antes de tudo, e só um clique o usa.
