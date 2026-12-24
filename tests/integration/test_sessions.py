@@ -29,7 +29,10 @@ from app.database.errors import DatabaseFailure, DatabaseUnavailable
 from app.database.models import CompanyMembership
 
 NOBODY = uuid.uuid4()
-OPEN = "SELECT open_session(:e, :h, NULL, clock_timestamp(), sha256('x'), {}, 30, 60, gen_random_uuid())"
+OPEN = (
+    "SELECT open_session(:e, :h, NULL, clock_timestamp(), sha256('x'), NULL, false, NULL, {}, 30, 60, "
+    "gen_random_uuid())"
+)
 
 
 class OpeningTests(SessionTestCase):
@@ -77,7 +80,9 @@ class OpeningTests(SessionTestCase):
         with self.assertRaises(SignInRefused):
             await sessions.open_session(self.database, SETTINGS, self.email(BRUNO), PASSWORD)
         self.assertEqual(self.value("SELECT count(*) FROM sessions"), 0)
-        self.assertEqual(self.value("SELECT count(*) FROM account_events"), 0)
+        # A resposta é uma só; a trilha, que a pessoa não vê, guarda cada recusa.
+        for person in (ANA, CARLA, BRUNO):
+            self.assertEqual(self.trail(person), [("session.opened", "denied")])
 
     async def test_database_demands_the_verified_password(self):
         """Uma rota com defeito não abre uma sessão só com o e-mail de alguém."""
