@@ -326,7 +326,6 @@ class RenewalTests(SalesOrdersTestCase):
         self.assertEqual((await self.connection.usable()).version, 1)
 
     async def test_only_what_never_left_keeps_the_access(self):
-        await self.connect()
         for response, expected, remains in (
             (httpx2.ConnectError(PROVIDER_TEXT), 502, True),  # não saiu daqui: o código continua valendo
             (httpx2.ConnectTimeout(PROVIDER_TEXT), 502, True),
@@ -335,7 +334,8 @@ class RenewalTests(SalesOrdersTestCase):
             (httpx2.Response(200, text=PROVIDER_TEXT), 409, False),
             (httpx2.Response(400, json={"error": "invalid_grant"}), 409, False),
         ):
-            await self.connect()
+            if await self.store.load(OWNER) is None:  # com um acesso que ainda vale, conectar não pede outro login
+                await self.connect()
             await self.expired()
             with self.subTest(response=repr(response)), patch.object(self.fake, "token", side_effect=[response]):
                 answer = await self.query()
