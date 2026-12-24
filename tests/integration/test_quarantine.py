@@ -15,11 +15,13 @@ import test_recovery
 from access_support import ANA, BRUNO, CARLA, DAVI, ELISA, FABIO, GABI, HUGO, A, B, identity
 from cryptography.fernet import Fernet
 from invitation_support import NEW_PASSWORD, PASSWORD
+from mail_support import code_for
 from session_support import SETTINGS
 from support import PROJECT, admin, test_settings
 
-from app.access import factors, invitations, recovery, sessions
+from app.access import factors, invitations, own_account, recovery, sessions
 from app.access.accounts import SignInRefused
+from app.access.email_proof import ProofRefused
 from app.access.factor_keys import FactorKeys
 from app.access.permissions import Role
 from app.access.sessions import Step
@@ -205,6 +207,31 @@ class ReleaseTests(QuarantineTestCase):
         self.lose_the_wait()
         await self.reset(link, self.code(HUGO))
         self.assertEqual(self.state(self.origin), origin)
+
+    async def test_addresses_changed_after_the_backup(self):
+        """Davi passou a usar o antigo endereço de Elisa, e ela, outro. O pedido de troca de antes não vale mais."""
+        ana = (await self.open_session(ANA)).token
+        await own_account.request_change(self.database, SETTINGS, ana, "ana.nova@demo.example")
+        asked = self.value("SELECT id FROM outgoing_emails WHERE kind = 'change_email'")
+        code = await code_for(self.worker, asked)
+        path = self.back_up()
+        for person, email in ((ELISA, "elisa.nova@demo.example"), (DAVI, "elisa@demo.example")):
+            self.query(
+                "UPDATE users SET email = %s, email_verified_at = clock_timestamp() WHERE id = %s", email, person
+            )
+        today = self.query("SELECT id, email, email_verified_at FROM users ORDER BY id")
+
+        self.restore(path)
+        self.release()
+        self.move(self.target)
+        self.assertEqual(self.query("SELECT id, email, email_verified_at FROM users ORDER BY id"), today)
+        self.assertIsNone(await own_account.pending_change(self.database, ANA))
+        await self.reset(await self.link(ANA))
+        self.lose_the_wait()
+        entered = await sessions.open_session(self.database, SETTINGS, self.email(ANA), NEW_PASSWORD)
+        with self.assertRaises(ProofRefused):
+            await own_account.confirm_change(self.database, SETTINGS, entered.token, code)
+        self.assertEqual(self.email(ANA), "ana@demo.example")
 
     def state(self, name: str) -> dict:
         with backup.connect(self.admin.settings, name) as connection:

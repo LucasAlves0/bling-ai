@@ -19,7 +19,7 @@ from app.access.actions import Action
 from app.access.audit import audited, record
 from app.access.context import Identity, Operation, company_transaction, load_access
 from app.access.invitations import NEEDS_UNIT
-from app.access.permissions import Access, AccessDenied, Permission, Role
+from app.access.permissions import OPTIONAL, Access, AccessDenied, Permission, Role
 from app.access.sessions import limits
 from app.config import AccessSettings
 from app.database.engine import Database
@@ -189,10 +189,10 @@ async def list_people(
         return people, total, operation.access
 
 
-async def get_person(database: Database, identity: Identity, person: uuid.UUID) -> tuple[Member, Access]:
+async def get_person(database: Database, identity: Identity, person: uuid.UUID) -> Member:
     async with company_transaction(database, identity) as operation:
         operation.access.require(Permission.MANAGE_PEOPLE)
-        return await _member(operation, person), operation.access
+        return await _member(operation, person)
 
 
 async def _member(operation: Operation, person: uuid.UUID) -> Member:
@@ -326,7 +326,7 @@ def _check_extras(access: Access, member: Member, desired: Desired) -> None:
     ):
         if not wanted:
             continue
-        if not desired.role.may_receive(permission):
+        if permission not in OPTIONAL[desired.role]:
             raise TeamRefused("Esse perfil não recebe uma das permissões adicionais escolhidas.")
         if not (had and same_role) and not access.may_grant(permission):
             raise AccessDenied()

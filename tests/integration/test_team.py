@@ -256,8 +256,8 @@ class LeavingTests(TeamTestCase):
         choosing = await self.enter(FABIO)
         total = await team.close_sessions(self.database, identity(HUGO), SETTINGS, FABIO)
         self.assertEqual(total, 1)
-        # A de outra empresa e a de quem ainda não escolheu nenhuma não são assunto desta.
-        self.assertEqual(await self.steps(here, there, choosing), [Step.ENDED, Step.READY, Step.COMPANY])
+        # A de outra empresa continua. A que ainda não escolheu nenhuma poderia entrar aqui: termina, sem ser contada.
+        self.assertEqual(await self.steps(here, there, choosing), [Step.ENDED, Step.READY, Step.ENDED])
         self.assertIn(("membership.sessions_closed", "succeeded", HUGO), self.events(FABIO))
         self.assertTrue(self.link(FABIO)[1])
 
@@ -302,7 +302,7 @@ class UnitTests(TeamTestCase):
         await self.change(ANA, FABIO, Role.SELLER, (NORTE, DEPOSITO))
         invited = await self.issue("nova@demo.example", units=("Depósito",))
         await self.deactivate(ANA, DEPOSITO)
-        self.assertEqual((await team.get_person(self.database, identity(ANA), FABIO))[0].units[0].name, "Norte")
+        self.assertEqual((await team.get_person(self.database, identity(ANA), FABIO)).units[0].name, "Norte")
         # Um convite só para ela deixa de valer, e a lista diz isso.
         states = {row.email: row.state for row in await invitations.list_pending(self.database, identity(ANA))}
         self.assertEqual(states["nova@demo.example"], "withdrawn")
@@ -500,10 +500,7 @@ class TeamRouteTests(SessionRouteTestCase):
         version = self.value(
             "SELECT updated_at FROM company_memberships WHERE user_id = %s AND company_id = %s", FABIO, A
         )
-        self.query(
-            "UPDATE sessions SET password_confirmed_at = password_confirmed_at - interval '11 minutes', "
-            "created_at = created_at - interval '11 minutes'"
-        )
+        self.age(owner.code, total=11)
         path, body = f"/equipe/pessoas/{FABIO}/desligamento", {"versao": version.isoformat()}
         self.refused(await owner.post(path, **body), 403, "confirmar_senha")
         self.assertTrue(self.link(FABIO)[1])

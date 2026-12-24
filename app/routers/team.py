@@ -152,7 +152,7 @@ def _explained() -> Iterator[None]:
 
 
 def _identity(request: Request) -> Identity:
-    return request.state.session.identity
+    return request.state.session.identity()
 
 
 def _person(member: team.Member) -> Person:

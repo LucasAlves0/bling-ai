@@ -84,20 +84,26 @@ BEGIN
 END $$
 """
 
-# Só as sessões que estão nesta empresa. As de outra, e a de quem ainda não escolheu nenhuma, não são assunto dela.
+# As sessões que estão nesta empresa, e as que ainda não escolheram nenhuma: uma delas poderia entrar aqui em seguida.
+# Só as primeiras são contadas. As outras indicariam a quem administra que a pessoa participa de outra empresa.
 _CLOSE_MEMBER = """
 CREATE FUNCTION close_member_sessions(p_user uuid, p_idle integer, p_seller_idle integer, p_correlation uuid)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
     company uuid := public.actor_company();
     target text;
+    total integer;
 BEGIN
     SELECT m.role INTO target FROM public.company_memberships m WHERE m.company_id = company AND m.user_id = p_user;
     IF target IS NULL OR NOT (public.actor_role() = 'owner'
                               OR (public.actor_role() = 'admin' AND target IN ('manager', 'seller'))) THEN
         RAISE EXCEPTION 'Pessoa fora do alcance.' USING ERRCODE = 'insufficient_privilege';
     END IF;
-    RETURN public.end_sessions(p_user, company, 'access_changed', p_idle, p_seller_idle, p_correlation);
+    SELECT count(*) INTO total FROM public.sessions s
+        WHERE s.user_id = p_user AND s.company_id = company AND s.ended_at IS NULL
+          AND s.expires_at > clock_timestamp() AND NOT public.session_is_idle(s, p_idle, p_seller_idle);
+    PERFORM public.end_sessions(p_user, company, 'access_changed', p_idle, p_seller_idle, p_correlation);
+    RETURN total;
 END $$
 """
 

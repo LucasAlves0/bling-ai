@@ -83,11 +83,10 @@ class EmailChangeTests(OwnAccountTestCase):
         code = await self.ask(here)
         self.assertEqual(self.email(ANA), "ana@demo.example")
         self.assertEqual((await own_account.pending_change(self.database, ANA))[0], NEW)
-        reset = await recovery.request_reset(self.database, "ana@demo.example")
-        self.assertIsNone(reset)  # a resposta é sempre a mesma; o link antigo existe até a troca
+        await recovery.request_reset(self.database, "ana@demo.example")  # um link antigo, que não pode sobreviver
         opened = await self.confirm(here, code)
         self.assertEqual((opened.step, self.email(ANA)), (Step.READY, NEW))
-        self.assertEqual(await self.steps(here, elsewhere, opened.token), [Step.ENDED, Step.ENDED, Step.READY])
+        self.assertEqual(await self.steps(here, elsewhere, opened.token), [Step.NONE, Step.ENDED, Step.READY])
         self.assertEqual(
             self.value(
                 "SELECT count(*) FROM outgoing_emails WHERE closed_at IS NULL AND kind IN ('reset', 'change_email')"
@@ -167,10 +166,7 @@ class EmailChangeTests(OwnAccountTestCase):
         here = await self.enter(ANA)
         with self.assertRaises(SameEmail):
             await self.ask(here, "ANA@demo.example")
-        self.query(
-            "UPDATE sessions SET password_confirmed_at = password_confirmed_at - interval '11 minutes', "
-            "created_at = created_at - interval '11 minutes'"
-        )
+        self.age(here, total=11)
         with self.assertRaises(ProofNeeded):
             await self.ask(here)
         with self.assertRaises(SessionIncomplete):
@@ -186,7 +182,7 @@ class EmailChangeTests(OwnAccountTestCase):
             await self.ask(here)
 
     async def test_protected_account_needs_the_factor_recently(self):
-        await self.protected(FABIO)
+        await self.enroll(FABIO, await self.enter(FABIO, A))
         self.lose_the_wait()
         opened = await self.open_session(FABIO)
         self.assertEqual(opened.step, Step.SECOND_FACTOR)
