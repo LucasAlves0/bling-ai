@@ -14,6 +14,7 @@ from unittest.mock import patch
 import httpx
 import psycopg
 from alembic import command
+from app_support import BASE, app
 from support import PROJECT, ROOT, VARIABLES, alembic_config, checked_server, eventually, test_settings
 
 from app.config import AdminDatabase, ApiDatabase, MigrationDatabase, WorkerDatabase
@@ -22,10 +23,10 @@ from app.database.engine import Database
 from app.database.errors import DatabaseFailure, DatabaseUnavailable
 from app.database.models import User
 from app.database.seed import seed
+from app.http_security import SESSION_COOKIE
 from app.jobs.demo import EVENT, register_demo_tasks
 from app.jobs.queue import create_queue, enqueue
 from app.jobs.worker import Worker, WorkerOptions
-from app.main import app
 from ops.provision import ROLES, provision
 from ops.server import OpsError, Server
 
@@ -84,15 +85,17 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(engine, "load_database_settings", return_value=self.settings(ApiDatabase)):
             async with app.router.lifespan_context(app):
                 transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as http:
+                cookie = {"cookie": f"{SESSION_COOKIE}={'x' * 43}"}  # um código bem formado, que não existe
+                async with httpx.AsyncClient(transport=transport, base_url=BASE, headers=cookie) as http:
 
                     async def statuses() -> tuple[int, int, int]:
-                        paths = "/health", "/ready", "/auth/bling/status"
+                        paths = "/health", "/ready", "/sessao"
                         return tuple([(await http.get(path)).status_code for path in paths])
 
-                    self.assertEqual(await statuses(), (200, 200, 200))
+                    # 401 é uma resposta do banco: ele procurou a sessão. Sem ele, 503, e não "você saiu".
+                    self.assertEqual(await statuses(), (200, 200, 401))
                     await asyncio.to_thread(self.compose, "stop")
-                    self.assertEqual(await statuses(), (200, 503, 200))
+                    self.assertEqual(await statuses(), (200, 503, 503))
                     with self.assertRaises(DatabaseUnavailable):
                         async with database.transaction() as session:
                             await seed(session)
@@ -104,7 +107,7 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
                     # Remove o contêiner e o cria de novo; só o volume continua.
                     await asyncio.to_thread(self.compose, "down")
                     await asyncio.to_thread(self.compose, "up", "--wait", "--wait-timeout", "90")
-                    self.assertEqual(await statuses(), (200, 200, 200))
+                    self.assertEqual(await statuses(), (200, 200, 401))
 
         async with database.transaction() as session:
             self.assertEqual(await seed(session), 0)  # os registros continuam lá

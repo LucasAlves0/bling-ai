@@ -1,0 +1,38 @@
+"""Monta a API. Separado de app/main.py para os testes montarem a deles sem ler o .env."""
+
+from fastapi import Depends, FastAPI
+
+from app.config import AccessSettings
+from app.database.engine import database_lifespan, install_database
+from app.http_security import install_http_security
+from app.route_rules import RULES, RouteAccess, check_routes
+from app.routers import bling_auth, chat, invitations, sales_orders, sessions
+from app.routers.guard import AccessRefused, SessionGuard, explain_refusal, guard_every_route
+from app.web import install_web_interface
+
+
+def create_app(settings: AccessSettings) -> FastAPI:
+    production = settings.environment == "production"
+    app = FastAPI(
+        title="Bling AI API",
+        lifespan=database_lifespan,
+        dependencies=[Depends(guard_every_route)],
+        # A documentação descreve toda a API para quem ainda não entrou: só fora de produção.
+        **({"docs_url": None, "redoc_url": None, "openapi_url": None} if production else {}),
+    )
+    app.state.access = settings
+    app.add_exception_handler(AccessRefused, explain_refusal)
+    install_http_security(app, settings.public_url)
+    install_database(app)
+    for module in (sessions, bling_auth, sales_orders, chat, invitations):
+        app.include_router(module.router)
+    install_web_interface(app)
+
+    @app.get("/health")
+    async def health() -> dict[str, str]:
+        return {"status": "OK"}
+
+    # Por último, com todas as rotas registradas: uma sem classificação impede o início.
+    rules = {name: rule for name, rule in RULES.items() if not (production and rule.access is RouteAccess.DEVELOPMENT)}
+    app.state.guard = SessionGuard(check_routes(app, rules), settings)
+    return app

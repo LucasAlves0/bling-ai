@@ -9,11 +9,11 @@ from unittest.mock import patch
 
 import httpx
 from access_support import ANA, HUGO, identity
+from app_support import BASE, app
 from invitation_support import NEW_PASSWORD, PASSWORD, WRONG, InvitationTestCase
 
 from app.access import invitations, passwords
 from app.access.permissions import Role
-from app.main import app
 
 IARA = "iara@demo.example"
 
@@ -23,7 +23,7 @@ class RouteTestCase(InvitationTestCase):
         await super().asyncSetUp()
         app.state.database = self.database
         self.addCleanup(setattr, app.state, "database", None)
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000")
+        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE)
         self.addAsyncCleanup(self.http.aclose)
 
     async def post(self, path: str, status: int, **body) -> dict:

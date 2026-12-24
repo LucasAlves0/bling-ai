@@ -1,7 +1,6 @@
-"""Quem poderá usar cada rota. A API não inicia se uma delas não estiver escrita aqui.
+"""Quem pode usar cada rota. A API não inicia se uma delas não estiver escrita aqui.
 
-ISTO AINDA NÃO PROTEGE NADA. A conferência da sessão está pronta em app/routers/guard.py, mas só é
-ligada na entrega 4.2.2. Até lá, quem alcança a porta usa todas as rotas (DT-01).
+Quem aplica estas regras, a cada requisição, é app/routers/guard.py.
 
 Uma tabela só, e não uma marca em cada rota, porque a documentação automática, os arquivos estáticos
 e as aplicações montadas não passam pelos decoradores nem pelas dependências do FastAPI.
@@ -30,7 +29,7 @@ class RouteAccess(StrEnum):
     READY = "ready"  # a própria conta, com a entrada concluída
     # Até a entrega 4.3: só o proprietário ativo da empresa configurada no servidor.
     COMMERCIAL = "commercial"
-    DEVELOPMENT = "development"  # deixará de existir em produção
+    DEVELOPMENT = "development"  # não existe em produção
 
 
 _WITHOUT_SESSION = frozenset({RouteAccess.PUBLIC, RouteAccess.DEVELOPMENT})
@@ -73,6 +72,13 @@ RULES: Mapping[str, Rule] = {
     "POST /convites/consulta": _public("O código do link é a credencial"),
     "POST /convites/aceite": _public("O código do link é a credencial"),
     "GET /auth/bling/callback": _public("Volta do Bling, protegida pelo state de uso único"),
+    "POST /sessao": _public("Ainda não há sessão; as tentativas são limitadas por conta"),
+    "GET /sessao": Rule(RouteAccess.ANY_SESSION, "Diz à página quem entrou e o que falta", activity=False),
+    "POST /sessao/empresa": Rule(RouteAccess.ANY_SESSION, "Escolher a empresa conclui a entrada"),
+    # Sem contar como atividade: se a senha estiver errada, a sessão não ganha tempo.
+    "POST /sessao/confirmacao": Rule(RouteAccess.ANY_SESSION, "A pessoa já identificada confirma", activity=False),
+    "POST /sessao/saida": Rule(RouteAccess.LEAVING, "Encerra esta sessão"),
+    "POST /sessao/saida-geral": Rule(RouteAccess.LEAVING, "Encerra todas as da pessoa, com o código atual"),
     "POST /auth/bling/connect": _commercial("Inicia a conexão da empresa"),
     "GET /auth/bling/status": _commercial("Situação da conexão", activity=False),
     "GET /auth/bling/tools": _commercial("Ferramentas do Bling"),
