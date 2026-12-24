@@ -14,7 +14,7 @@ from app.web import install_web_interface
 def create_app(settings: AccessSettings) -> FastAPI:
     production = settings.environment == "production"
     app = FastAPI(
-        title="Bling AI API",
+        title="Teseu API",
         lifespan=database_lifespan,
         dependencies=[Depends(guard_every_route)],
         # A documentação descreve toda a API para quem ainda não entrou: só fora de produção.

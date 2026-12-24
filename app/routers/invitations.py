@@ -50,7 +50,7 @@ _CLOSED = {
     State.FACTOR_REFUSED: (403, "O código do aplicativo está incorreto. Confira e tente de novo."),
     State.FACTOR_SUSPENDED: (
         403,
-        "O aplicativo desta conta foi suspenso depois de muitas tentativas. Entre no Bling AI com um código de "
+        "O aplicativo desta conta foi suspenso depois de muitas tentativas. Entre no Teseu com um código de "
         "emergência, cadastre-o de novo e volte a este convite.",
     ),
     State.CONFLICT: (409, "Outra confirmação aconteceu ao mesmo tempo. Tente de novo."),

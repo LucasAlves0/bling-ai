@@ -62,9 +62,9 @@ class TotpTests(unittest.TestCase):
         address = urlparse(drawn.call_args.args[1])
         query = parse_qs(address.query)
         self.assertEqual(
-            (address.scheme, address.netloc, address.path), ("otpauth", "totp", "/Bling%20AI:ana%40demo.example")
+            (address.scheme, address.netloc, address.path), ("otpauth", "totp", "/Teseu:ana%40demo.example")
         )
-        self.assertEqual((query["secret"], query["issuer"]), ([secret], ["Bling AI"]))
+        self.assertEqual((query["secret"], query["issuer"]), ([secret], ["Teseu"]))
         self.assertEqual((shown.key, shown.qr_size, shown.qr_path), (secret, 1, "M0 0h1v1h-1z"))
         self.assertNotIn(secret, repr(shown))
 

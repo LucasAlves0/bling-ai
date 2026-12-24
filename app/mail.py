@@ -51,41 +51,41 @@ _NOT_YOU = "Se não foi você, avise agora quem administra a empresa: alguém po
 # O que mudou na proteção da conta. Sem link: uma mensagem que pede para clicar parece um golpe.
 _NOTICES = {
     "factor_enabled": (
-        "Verificação em duas etapas cadastrada no Bling AI",
+        "Verificação em duas etapas cadastrada no Teseu",
         "A verificação em duas etapas da sua conta foi cadastrada em um aplicativo autenticador",
     ),
     "factor_disabled": (
-        "Verificação em duas etapas desativada no Bling AI",
+        "Verificação em duas etapas desativada no Teseu",
         "A verificação em duas etapas da sua conta foi desativada",
     ),
     "codes_renewed": (
-        "Novos códigos de emergência no Bling AI",
+        "Novos códigos de emergência no Teseu",
         "Os códigos de emergência da sua conta foram trocados, e os anteriores deixaram de valer",
     ),
-    "password_changed": ("Senha trocada no Bling AI", "A senha da sua conta foi trocada"),
+    "password_changed": ("Senha trocada no Teseu", "A senha da sua conta foi trocada"),
     "password_locked": (
-        "Senha suspensa no Bling AI",
+        "Senha suspensa no Teseu",
         "A senha da sua conta foi suspensa depois de muitas tentativas erradas. Para voltar a entrar, abra a página "
-        "do Bling AI e use “Esqueci minha senha”",
+        "do Teseu e use “Esqueci minha senha”",
     ),
     "factor_locked": (
-        "Aplicativo autenticador suspenso no Bling AI",
+        "Aplicativo autenticador suspenso no Teseu",
         "O aplicativo autenticador da sua conta foi suspenso depois de muitos códigos errados. Entre com um código de "
         "emergência e cadastre-o de novo; se não tiver mais nenhum, fale com quem administra a empresa. Alguém pode "
         "saber a sua senha ou ler o seu e-mail: troque as duas senhas",
     ),
     "reset_locked": (
-        "Recuperação de senha suspensa no Bling AI",
+        "Recuperação de senha suspensa no Teseu",
         "Alguém abriu um link de recuperação da sua conta e errou o código do aplicativo muitas vezes. A recuperação "
         "por e-mail foi suspensa, e a sua senha continua valendo. Entre com ela e com o aplicativo para a recuperação "
         "voltar a funcionar, e troque a senha do seu e-mail",
     ),
     "email_changed": (
-        "E-mail da conta trocado no Bling AI",
+        "E-mail da conta trocado no Teseu",
         "Sua conta passou a usar outro e-mail. Este endereço não entra mais nela nem recupera a senha",
     ),
     "recovery_used": (
-        "Código de emergência usado no Bling AI",
+        "Código de emergência usado no Teseu",
         "Alguém entrou na sua conta com um código de emergência",
     ),
 }
@@ -105,9 +105,9 @@ def compose(
     if kind == "invitation":
         return Mail(
             to,
-            "Convite para acessar o Bling AI",
+            "Convite para acessar o Teseu",
             (
-                f"Você foi convidado para acessar o Bling AI na empresa {company}.",
+                f"Você foi convidado para acessar o Teseu na empresa {company}.",
                 f"O convite vale até {_until(expires_at)} e só pode ser usado uma vez.",
                 "Se você não esperava este convite, ignore esta mensagem. Não encaminhe o link para ninguém.",
             ),
@@ -117,7 +117,7 @@ def compose(
     if kind == "verify":
         return Mail(
             to,
-            "Confirme seu e-mail no Bling AI",
+            "Confirme seu e-mail no Teseu",
             (
                 "Use o link para confirmar que este e-mail é seu. Depois, entre com a sua senha.",
                 f"O link vale até {_until(expires_at)} e só pode ser usado uma vez.",
@@ -129,9 +129,9 @@ def compose(
     if kind == "change_email":
         return Mail(
             to,
-            "Confirme seu novo e-mail no Bling AI",
+            "Confirme seu novo e-mail no Teseu",
             (
-                "Alguém pediu para usar este endereço em uma conta do Bling AI. Se foi você, entre nela e confirme.",
+                "Alguém pediu para usar este endereço em uma conta do Teseu. Se foi você, entre nela e confirme.",
                 f"O link vale até {_until(expires_at)} e só pode ser usado uma vez.",
                 "Se você não fez este pedido, ignore esta mensagem: sem a sua confirmação, nada muda.",
             ),
@@ -141,7 +141,7 @@ def compose(
     if kind == "reset":
         return Mail(
             to,
-            "Redefina sua senha do Bling AI",
+            "Redefina sua senha do Teseu",
             (
                 "Use o link para escolher uma senha nova. A atual continua valendo até você concluir.",
                 f"O link vale até {_until(expires_at)} e só pode ser usado uma vez.",
