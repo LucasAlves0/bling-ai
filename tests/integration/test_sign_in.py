@@ -6,7 +6,7 @@ import uuid
 from unittest.mock import patch
 
 import psycopg
-from access_support import BRUNO, DAVI
+from access_support import BRUNO, DAVI, HUGO
 from invitation_support import NEW_PASSWORD, PASSWORD, WRONG, sign_in
 from session_support import ANA, FABIO, SETTINGS, A, B, SessionTestCase
 from support import eventually
@@ -14,10 +14,12 @@ from test_session_concurrency import DISMISS, ConcurrencyTestCase
 
 from app.access import passwords, sessions
 from app.access.accounts import SignInRefused, TooManyAttempts
+from app.access.permissions import Permission
 from app.access.sessions import CurrentSession, OpenedSession, SessionIncomplete, Step
 from app.access.tokens import hash_token
 from app.config import AdminDatabase, ApiDatabase
 from app.database.errors import DatabaseFailure, DatabaseUnavailable
+from app.routers.guard import still_allowed
 
 NOBODY = "ninguem@demo.example"
 ROW = (
@@ -328,9 +330,10 @@ class OwnerTests(SignInTestCase):
         return token, await self.read(token)
 
     async def still(self, current: CurrentSession, database=None) -> bool:
-        return await sessions.still_owner(database or self.database, SETTINGS, current)
+        settings = SETTINGS.model_copy(update={"bling_company": A})
+        return await still_allowed(database or self.database, settings, current, Permission.MANAGE_BLING)
 
-    async def test_only_the_same_owner_in_the_same_company(self):
+    async def test_only_the_same_person_in_the_same_company(self):
         _, ana = await self.owner()
         self.assertTrue(await self.still(ana))
         self.assertTrue(await self.still(ana, self.open(ApiDatabase)))  # como em outro processo da API
@@ -343,6 +346,8 @@ class OwnerTests(SignInTestCase):
             CurrentSession(Step.READY),
         ):
             self.assertIs(await self.still(wrong), False)
+        self.assertTrue(await self.still((await self.owner(HUGO))[1]))  # um administrador também conecta
+        self.assertIs(await self.still(davi), False)  # proprietário, mas de uma empresa sem o Bling
         for person in (FABIO, BRUNO):
             self.assertIs(await self.still((await self.owner(person, A))[1]), False)
 

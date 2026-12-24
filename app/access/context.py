@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
-from sqlalchemy import Row, func, select
+from sqlalchemy import ColumnElement, Row, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.permissions import Access, AccessDenied, Permission, Role
@@ -80,6 +80,12 @@ async def _load_access(session: AsyncSession, identity: Identity) -> Access:
         units=frozenset(units),
         extras=frozenset(permission for permission, enabled in extras.items() if enabled),
     )
+
+
+def within_reach(access: Access, permission: Permission, unit: ColumnElement[uuid.UUID]) -> ColumnElement[bool]:
+    """A condição para uma consulta de recursos ligados a unidades. Uma lista vazia de unidades não traz nada."""
+    units = access.units_for(permission)
+    return true() if units is None else unit.in_(units)
 
 
 @asynccontextmanager

@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from isolation import block_external_access
 from starlette.responses import PlainTextResponse
 
+from app.access.permissions import Permission
 from app.access.sessions import Step
 from app.application import create_app
 from app.route_rules import MOUNTS, RULES, RouteAccess, RoutesNotClassified, Rule, check_routes
@@ -23,15 +24,15 @@ block_external_access()
 
 ROOT = Path(__file__).parents[1]
 # Repetido por extenso de propósito: mudar a classe de uma rota precisa ser uma decisão, e não um descuido.
-COMMERCIAL = {
-    "POST /auth/bling/connect",
-    "GET /auth/bling/status",
-    "GET /auth/bling/tools",
-    "GET /pedidos/vendas",
-    "GET /pedidos/vendas/situacoes",
-    "GET /pedidos/vendas/total",
-    "GET /pedidos/vendas/{id_pedido}",
-    "POST /chat",
+COMPANY = {
+    "POST /auth/bling/connect": Permission.MANAGE_BLING,
+    "GET /auth/bling/status": Permission.MANAGE_BLING,
+    "GET /auth/bling/tools": Permission.MANAGE_BLING,
+    "GET /pedidos/vendas": Permission.VIEW_ORDERS,
+    "GET /pedidos/vendas/situacoes": Permission.VIEW_ORDERS,
+    "GET /pedidos/vendas/total": Permission.VIEW_REVENUE,
+    "GET /pedidos/vendas/{id_pedido}": Permission.VIEW_ORDERS,
+    "POST /chat": Permission.USE_CHAT,
 }
 PUBLIC = {
     "GET /",
@@ -101,7 +102,7 @@ class TableTests(unittest.TestCase):
             found,
             {
                 RouteAccess.PUBLIC: PUBLIC,
-                RouteAccess.COMMERCIAL: COMMERCIAL,
+                RouteAccess.COMPANY: set(COMPANY),
                 RouteAccess.DEVELOPMENT: DEVELOPMENT,
                 RouteAccess.LEAVING: LEAVING,
                 RouteAccess.ANY_SESSION: ENTRANCE.keys(),

@@ -107,6 +107,17 @@ class Access:
         reach = self.reach(permission)
         return reach is Reach.COMPANY or (reach is Reach.UNITS and unit_id in self.units)
 
+    def units_for(self, permission: Permission) -> frozenset[uuid.UUID] | None:
+        """As unidades que uma consulta pode alcançar; None é a empresa toda. Sem a permissão, recusa.
+
+        O filtro entra na consulta, antes de ler, contar, somar ou paginar. Buscar tudo e esconder depois deixaria
+        a quantidade, o total e o número de páginas contarem o que a pessoa não pode ver.
+        """
+        reach = self.reach(permission)
+        if reach is None:
+            raise AccessDenied()
+        return None if reach is Reach.COMPANY else self.units
+
     def require(self, permission: Permission, unit_id: uuid.UUID | None = None) -> None:
         if not self.allows(permission, unit_id):
             raise AccessDenied()

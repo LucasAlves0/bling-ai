@@ -204,7 +204,7 @@ class PermissionTests(DatabaseTestCase):
                 ("revoke_sessions", True, safe_path, []),
                 ("rotate_session", False, safe_path, []),
                 ("session_is_idle", False, safe_path, []),
-                ("session_is_owner", True, safe_path, api),
+                ("session_access", True, safe_path, api),
                 ("session_step", False, safe_path, []),
                 ("session_to_leave", False, safe_path, []),
                 ("settle_origin", True, safe_path, api),
