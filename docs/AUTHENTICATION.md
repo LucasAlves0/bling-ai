@@ -11,7 +11,7 @@ O ciclo de vida da sessão, os prazos e as travas do banco estão em [SESSIONS.m
 | E-mail comprovado antes de alcançar qualquer empresa | — |
 | [Segundo fator](ACCOUNT_SECURITY.md), obrigatório para proprietário, administrador e gerente | — |
 | Todas as rotas exigem o que a [tabela](SESSIONS.md#classificação-das-rotas) diz | — |
-| Pedidos, totais, chat e Bling só para o proprietário da empresa configurada | Acesso por perfil e por unidade (4.3) |
+| Pedidos, totais, chat e Bling [conforme o perfil](ACCESS.md#como-uma-operação-é-autorizada) (4.3) | Pedidos por unidade, para gerentes e vendedores (6) |
 | Conexão com o Bling presa à sessão que a começou | Uma conexão por empresa, guardada no banco (6) |
 
 ## O endereço
@@ -49,7 +49,7 @@ sequenceDiagram
         A->>P: open_session: confere tudo de novo, encerra a sessão anterior deste navegador e abre outra
         A-->>N: cookie novo, e só a etapa no corpo
         N->>A: GET /sessao
-        A-->>N: nome, empresa, empresas possíveis e impedimento
+        A-->>N: nome, empresa, empresas possíveis e o que pode usar
     end
 ```
 
@@ -227,16 +227,16 @@ flowchart TD
     S -- não --> E5[401]
     S -- falta comprovar o e-mail --> E8[403 confirmar_email]
     S -- falta a empresa --> E6[403 escolher_empresa]
-    S -- pronta --> C{Rota comercial?}
+    S -- pronta --> C{Rota da empresa?}
     C -- não --> OK
-    C -- sim --> P{Proprietário da empresa configurada?}
+    C -- sim --> P{O perfil tem a permissão da rota?}
     P -- não --> E7[403 sem_permissao]
     P -- sim --> OK
 ```
 
 O `SessionGuard` é uma dependência global: uma rota nova já nasce protegida. Sem uma linha em `app/route_rules.py`, a API nem inicia.
 
-| Rotas | Sem sessão | Vendedor, gerente e administrador | Proprietário de outra empresa | Proprietário da empresa configurada |
+| Rotas | Sem sessão | Vendedor e gerente | Proprietário de outra empresa | Proprietário e administrador da empresa ligada ao Bling |
 | --- | --- | --- | --- | --- |
 | Página, convite, `/confirmar-email`, `/health`, `/ready`, `POST /sessao`, callback do Bling | sim | sim | sim | sim |
 | `GET /sessao`, escolher empresa e confirmar a senha | 401 | sim | sim | sim |
@@ -244,10 +244,11 @@ O `SessionGuard` é uma dependência global: uma rota nova já nasce protegida. 
 | Sair | sim, e responde que não havia sessão | sim | sim | sim |
 | Sair de todos os aparelhos | 401 | sim | sim | sim |
 | Conectar ao Bling, estado e ferramentas | 401 | 403 | 403 | sim |
-| Pedidos, detalhe, situações, total e chat | 401 | 403 | 403 | sim |
+| Pedidos, detalhe, situações e total | 401 | 403 | 403 | sim |
+| Chat | 401 | responde que não há dados a consultar | igual | sim |
 | `/docs`, `/redoc` e `/openapi.json` | só fora de produção | igual | igual | igual |
 
-**A última coluna é uma trava temporária**, da 4.2.2 até a 4.3. A empresa é indicada em `ACCESS_BLING_COMPANY`; sem ela, ninguém usa as rotas comerciais. Os botões também somem da página, mas quem recusa é o servidor.
+**A empresa ligada ao Bling** é indicada em `ACCESS_BLING_COMPANY`; sem ela, ninguém consulta pedidos. Os botões também somem da página, mas quem recusa é o servidor. As permissões de cada perfil estão em [ACCESS.md](ACCESS.md#como-uma-operação-é-autorizada).
 
 ### Respostas
 
@@ -290,18 +291,18 @@ sequenceDiagram
     participant P as PostgreSQL
     participant B as Bling
     U->>A: POST /auth/bling/connect, com o cookie
-    A->>P: sessão pronta, proprietário e empresa configurada?
+    A->>P: sessão pronta, empresa ligada e permissão de conectar?
     A->>A: guarda sessão, pessoa, empresa e state
     A->>B: abre a autorização, com PKCE
     B-->>A: callback em 127.0.0.1: code e state, sem cookie
     A->>A: o state é o desta tentativa?
     A-->>U: volta para a página
-    A->>P: session_is_owner: a mesma sessão ainda vale?
+    A->>P: a mesma sessão ainda vale e ainda pode conectar?
     alt não, ou o banco não responde
         A->>A: abandona, sem trocar o code
     else sim
         A->>B: troca o code pelos tokens e lê as ferramentas
-        A->>P: session_is_owner, outra vez
+        A->>P: a mesma pergunta, outra vez
         A->>A: só agora a conexão pode ser usada
     end
 ```
@@ -330,7 +331,7 @@ sequenceDiagram
 | Saindo | Sem dados, com a opção de repetir se não houver confirmação |
 | Sem resposta | O motivo e um botão para tentar de novo |
 
-- **Os dados comerciais somem** quando a pessoa sai, a sessão vence, o perfil muda, a empresa muda, a página vai para o histórico do navegador ou o servidor fica 5 minutos sem confirmar a sessão.
+- **Os dados de vendas somem** quando a pessoa sai, a sessão vence, o perfil muda, a empresa muda, a página vai para o histórico do navegador ou o servidor fica 5 minutos sem confirmar a sessão.
 - **A página pergunta sozinha a cada minuto** quem está ali. Isso não conta como atividade: uma aba esquecida vence por inatividade.
 - **A senha sai do campo depois de cada resposta**, certa ou errada. Um segundo clique não envia de novo.
 - **Teclado:** o foco vai para o que mudou, e o menu fecha com Escape. Todos os campos têm rótulo, e as mensagens são marcadas para leitores de tela, que não foram testados.

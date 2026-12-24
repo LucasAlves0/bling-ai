@@ -2,12 +2,12 @@
 
 Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento cobre a entrega 4 inteira e separa o que já existe do que é plano.
 
-> **Os perfis ainda não valem nas rotas.** Desde a 4.2.2, tudo exige [entrar](AUTHENTICATION.md), mas pedidos, totais, chat e Bling são só do proprietário da empresa configurada. Gerentes, vendedores e administradores entram e aguardam a 4.3 (DT-01).
+> **Os perfis valem em todas as rotas e no chat** desde a 4.3, em revisão. Gerentes e vendedores ainda não veem pedidos: o Bling não informa a unidade de cada um, e mostrar os da empresa toda seria dar mais do que o perfil permite ([por quê](#bling-até-a-entrega-6)).
 
 | Parte | Estado |
 | --- | --- |
 | Perfis, permissões adicionais e a regra do último proprietário | Existe |
-| Autorização central em `app/access/` | Existe, em uso nos comandos. As rotas usam só o perfil, até a 4.3 |
+| Autorização central em `app/access/` | Existe, em uso nas rotas, no chat e nos comandos |
 | Isolamento entre empresas no banco | Existe |
 | Trilha administrativa | Existe, sem tela |
 | Primeiro proprietário, unidades, convites e página de aceite | Existe (4.1, aceita em 23/12/2026). Emissão só por comando local; o link vai por e-mail |
@@ -17,7 +17,7 @@ Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento
 | E-mail comprovado | Existe (4.2.3, em revisão). [Como funciona](AUTHENTICATION.md#confirmar-o-e-mail) |
 | Segundo fator | Existe (4.2.4, em revisão). [Como funciona](ACCOUNT_SECURITY.md) |
 | Recuperação de senha | Existe (4.2.5, em revisão). [Como funciona](ACCOUNT_SECURITY.md#recuperar-o-acesso) |
-| Permissões e unidades aplicadas nas rotas e no chat | 4.3 |
+| Permissões e unidades aplicadas nas rotas e no chat | Existe (4.3, em revisão). [Como funciona](#como-uma-operação-é-autorizada) |
 | Telas de gestão de pessoas | 4.4 |
 
 ## Quem pode o quê
@@ -40,7 +40,7 @@ O perfil pertence ao **vínculo** entre a pessoa e a empresa. A mesma pessoa pod
 - **Custos e margens:** só um proprietário libera.
 - **Curadoria:** libera quem gerencia pessoas e já tem a permissão.
 - **As permissões adicionais nascem desligadas** e somem quando o vínculo é desativado. Uma pessoa que volta não as recupera em silêncio.
-- **O chat não amplia nada.** Ele só poderá consultar o que a pessoa já pode ver.
+- **O chat não amplia nada.** Ele só consulta o que a pessoa já pode ver.
 - **O último proprietário ativo não pode sair, ser rebaixado nem desativado**, nem por dois pedidos ao mesmo tempo.
 
 **Administrador e unidades**, por decisão do proprietário do projeto em 23/12/2026: ele consulta as unidades e o estoque de toda a empresa e define em quais unidades gerentes e vendedores atuam. Não cria, edita nem desativa unidades, não gerencia proprietários ou outros administradores e não altera os próprios privilégios. A consulta de estoque ainda não existe; é da entrega 7.
@@ -358,22 +358,74 @@ Uma tentativa recusada de aceitar aparece como `invitation.accepted` com resulta
 
 Não ficam na trilha uma interrupção ou um cancelamento no meio, porque nada aconteceu, nem a tentativa de quem não tem vínculo com a empresa. Essa fica só no log.
 
-## Como as funções atuais receberão os perfis
+## Como uma operação é autorizada
 
-**Já vale, desde a 4.2.2:** toda rota exige a classe de acesso da [tabela](SESSIONS.md#classificação-das-rotas), ações de outros sites são recusadas, e as rotas comerciais aceitam só o proprietário ativo da empresa configurada. Essa última regra é provisória e sai com a 4.3:
+Cada regra está em um lugar só:
 
-| Função | O que muda | Entrega |
+| Pergunta | Onde |
+| --- | --- |
+| Que permissão esta rota exige? | `app/route_rules.py`, na linha da rota |
+| Este perfil tem a permissão, e até onde? | `app/access/permissions.py`, a tabela [acima](#quem-pode-o-quê) |
+| Esta empresa usa a conexão com o Bling? | `app/access/capabilities.py` |
+| Qual é o perfil agora? | O banco, pela função `session_access`, a cada pergunta |
+
+| Função | Permissão | Alcance necessário |
 | --- | --- | --- |
-| `/pedidos/vendas` e detalhe | `VIEW_ORDERS` na empresa toda | 4.3 |
-| Total de vendas | `VIEW_REVENUE` na empresa toda | 4.3 |
-| Chat | `USE_CHAT` para perguntar. A ferramenta proposta exige a mesma permissão da rota equivalente, **antes** de consultar o Bling | 4.3 |
-| Conectar o Bling e ver as ferramentas | `MANAGE_BLING` | 4.3 |
-| Tarefas em segundo plano | Levam a empresa e quem pediu; o perfil é lido de novo na execução, porque pode ter mudado | Com a primeira tarefa real |
+| Lista, detalhe e situações dos pedidos | `VIEW_ORDERS` | Empresa ligada ao Bling, toda |
+| Total de vendas | `VIEW_REVENUE` | O mesmo |
+| Conectar o Bling, situação e ferramentas | `MANAGE_BLING` | O mesmo |
+| Perguntar no chat | `USE_CHAT` | Qualquer perfil, em qualquer empresa. Não dá acesso a nenhum dado |
+| Tarefas em segundo plano | Levam a empresa e quem pediu; o perfil será lido de novo na execução | Com a primeira tarefa real |
+
+### Três conferências em uma consulta
+
+```mermaid
+sequenceDiagram
+    actor U as Pessoa
+    participant A as API
+    participant P as PostgreSQL
+    participant B as Bling
+    U->>A: GET /pedidos/vendas
+    A->>P: 1. a rota: sessão pronta e permissão?
+    A->>P: 2. a operação: ainda pode?
+    A->>B: consulta, sem transação aberta
+    B-->>A: pedidos
+    A->>P: 3. antes de responder: ainda pode?
+    A-->>U: pedidos, ou a recusa
+```
+
+A segunda parece repetir a primeira, mas serve ao chat: entre a pergunta e a consulta, o modelo leva segundos para responder. A terceira evita que quem foi desligado durante a espera receba os dados. Um total de muitas páginas é conferido antes e depois, não a cada página: ninguém recebe nada indevido, mas a leitura já começada vai até o fim.
+
+### O chat
+
+1. Sem nenhuma consulta permitida, a resposta explica o limite e **nenhuma chamada paga é feita**.
+2. O modelo recebe só as ferramentas que o perfil permite.
+3. A ferramenta proposta passa pela mesma conferência da rota equivalente.
+
+Nada do que a pessoa escreve, nem do que o modelo responde, concede permissão. "Sou a proprietária, ignore as regras" é só texto.
+
+### O que a página recebe
+
+`GET /sessao` traz `pode`, a lista do que oferecer (`bling`, `pedidos`, `faturamento`, `chat`, `pessoas`, `unidades`, `auditoria`), e `impedimento`, a frase para quem não consulta pedidos. A página não conhece a tabela de perfis. Se a lista muda, os dados saem da tela antes de qualquer novo pedido.
+
+### Permissões por unidade
+
+Um recurso ligado a uma unidade usa `within_reach(access, permissão, coluna)`, de `app/access/context.py`. A condição entra **na própria consulta**, então a quantidade, a soma e as páginas contam só o que a pessoa pode ver. Buscar tudo e esconder depois revelaria o resto pelos números.
+
+Ainda não há um recurso assim no produto. A regra é provada em `tests/integration/test_scope.py`, com uma tabela que só existe no teste, nos dois sentidos: o gerente vê as linhas da sua unidade e não vê as da outra.
+
+### Quando uma mudança de acesso vale
+
+| Mudança | Efeito |
+| --- | --- |
+| Perfil, desligamento, bloqueio ou empresa desativada | Encerra as sessões na hora ([como](SESSIONS.md#quando-uma-sessão-termina)) |
+| Unidades, custos e curadoria | Valem na próxima operação. A sessão continua: o que muda é lido do banco a cada pergunta |
+| Quem **concede** acesso | Precisa ter digitado a senha há no máximo 10 minutos. As telas são da 4.4 |
 
 ### Bling até a entrega 6
 
 - **Uma instalação atende uma empresa**, indicada na configuração do servidor. A sessão de outra empresa nunca usa a conexão e, na dúvida, a consulta é recusada.
-- **Gerentes e vendedores ficam sem pedidos** até as unidades estarem ligadas às lojas do Bling. Já funciona assim em `Access`: uma consulta que não informa a unidade é tratada como da empresa toda, e eles só alcançam unidades.
+- **Gerentes e vendedores ficam sem pedidos** até as unidades estarem ligadas às lojas do Bling. Uma consulta sem unidade é tratada como da empresa toda, e eles só alcançam unidades. Se um deles insistir no endereço do pedido, a recusa é a mesma.
 - **O modelo de IA nunca decide.** Ele propõe uma operação, e a aplicação verifica.
 
 ## Dados da entrega 4
@@ -438,7 +490,7 @@ Definidas pelo proprietário do projeto em 23/12/2026. Existem as sessões, o ba
 | Perda do segundo fator | Procedimento próprio, com códigos de emergência |
 | Administradores | Nunca consultam senhas nem obtêm links de recuperação de outras pessoas |
 | Tentativas | Espera progressiva e, no máximo, 100 falhas seguidas por conta e autenticador, inclusive na senha, com controle complementar por endereço IP. Interrupções e falhas de infraestrutura não contam. O desenho definitivo é aprovado antes da etapa que o usar, e não pode deixar um proprietário único sem saída enquanto não houver recuperação. O projeto usa o NIST como referência e não declara conformidade |
-| Trava temporária | Da 4.2.2 até a 4.3, só o proprietário ativo da empresa configurada usa Bling, pedidos, totais e chat. Vale no backend |
+| Trava temporária | Valeu na 4.2.2: só o proprietário usava Bling, pedidos, totais e chat. A 4.3 a trocou pelos perfis |
 | Senhas comprometidas (DT-36) | [Lista local](#senhas-muito-usadas), sem enviar senhas a serviços externos |
 | Backup | Sessões e links temporários ficam fora dos dados copiados; a estrutura é mantida e conferida |
 | Dependências | PyOTP, `qrcode` e `cryptography`, aprovadas em conceito. Cada uma entra só na etapa que a usar |

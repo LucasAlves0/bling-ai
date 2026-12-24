@@ -60,7 +60,7 @@ Os quatro primeiros foram reproduzidos antes da correção, e os testes novos fa
 | O que a OpenAI recebe | A mensagem digitada e o esquema das ferramentas, com `store=False` |
 | Ferramentas pedidas pelo modelo | Só as duas previstas; qualquer outra é recusada antes do Bling |
 | Dependências | Nenhuma vulnerabilidade conhecida, por `pip-audit` e `npm audit`, em 22/12/2026 |
-| Riscos aceitos no uso local | Sem login (DT-01), sem limite de uso do modelo (DT-04) e escopo de escrita no token (DT-07) |
+| Riscos aceitos no uso local | Sem login (resolvido na entrega 4), sem limite de uso do modelo (DT-04) e escopo de escrita no token (DT-07) |
 
 O usuário ainda pode digitar dados de clientes na pergunta, e eles iriam para a OpenAI. A interface avisa para não fazer isso.
 
