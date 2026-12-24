@@ -1,0 +1,49 @@
+# Gestão de tarefas no GitHub
+
+Este documento define a configuração proposta, ainda não aplicada à conta/repositório. Ativar labels e quadro após aceite da reorganização. O [roadmap](ROADMAP.md) continua fonte estratégica; não fazer migração retroativa de todas as tarefas.
+
+## Labels propostas
+
+Reaproveitar labels genéricas (bug, documentation, enhancement etc.). Os papéis são labels, não usuários GitHub. Aplicar uma label de responsável e uma de estado por Issue; trocar estado, não acumular. Usar áreas conforme necessário; o ID da entrega/subentrega fica no título e no corpo.
+
+| Label | Cor (hex) | Propósito |
+| --- | --- | --- |
+| agent:gpt | 8250df | Planejamento e revisão |
+| agent:claude | d97706 | Desenvolvimento |
+| agent:gemini | 0969da | Conhecimento |
+| owner:lucas | 57606a | Decisão do proprietário |
+| status:backlog | bfc7d5 | Ainda não priorizado |
+| status:ready | 2da44e | Requisitos e autorização conferidos |
+| status:in-progress | 0969da | Em execução |
+| status:review | bf8700 | Aguarda revisão |
+| status:blocked | cf222e | Dependência impede avanço |
+| status:needs-decision | 8250df | Decisão do proprietário |
+| status:acceptance | 1a7f37 | Aguarda aceite |
+| area:frontend | c5def5 | Interface |
+| area:backend | c5def5 | API |
+| area:security | c5def5 | Segurança |
+| area:database | c5def5 | Persistência |
+| area:ai | c5def5 | Modelos |
+| area:rag | c5def5 | Busca e evidências |
+| area:knowledge | c5def5 | Base de conhecimento |
+| area:infrastructure | c5def5 | Infraestrutura |
+| area:documentation | c5def5 | Documentação |
+
+## Quadro Teseu — Desenvolvimento
+
+Uma visão de Issues/PRs vinculados, preferencialmente em GitHub Projects. Colunas: Backlog, Pronto, Em andamento, Em revisão, Bloqueado/Aguarda decisão, Aguarda aceite, Concluído. Até configurar automação, atualizar labels manualmente; não manter dois estados independentes: o quadro deve refletir as labels/Issue, e o fechamento/aceite depende do proprietário. Se Projects não estiver disponível, filtros por label nas Issues bastam.
+
+## Fluxo de estados
+
+Backlog → Ready (autorização explícita e dependências atendidas) → In progress → Review → Acceptance → Closed (aceite registrado). Revisão com correções volta a In progress. Bloqueios e decisões pendentes retornam ao estado apropriado quando resolvidos. Não usar fechamento automático de Issue ao merge quando o aceite da entrega ainda estiver pendente; vincular com `Refs #N`. Se merge autorizado for parte do aceite, fechar após registrar evidência.
+
+## Primeiras tarefas candidatas — não criadas nem autorizadas por este documento
+
+| Tarefa | Papel | Dependência/condição | Resultado |
+| --- | --- | --- | --- |
+| [5] Acompanhar a interface | Claude | Confirmar autorização, guia visual e trabalho local em curso; não criar tarefa duplicada | PR(s) existentes/novos vinculados e evidências |
+| [6.1] Especificar conectores | GPT | Conferir entregas 4/5, limites do MCP e evidência do PDV; planejamento não autoriza implementação | Contratos e critérios de aceite para 6.1 |
+| [13.1-pesquisa] Inventário de fontes e estrutura | Gemini | Autorizar pesquisa, armazenamento e publicação; não antecipar ingestão/RAG | Inventário com fontes, licença, escopo, lacunas e amostra permitida |
+| [DT-13] Proteção da main | Lucas | Avaliar revisões com conta compartilhada e checks atuais, autorização administrativa | Configuração verificada em etapa separada |
+
+Não criar Issues retroativas dos 21 PRs já integrados. A próxima sessão valida estado remoto e local, cria apenas tarefas que não dupliquem trabalho e registra autorização. Modelos: [.github/ISSUE_TEMPLATE](../.github/ISSUE_TEMPLATE) e [PR](../.github/pull_request_template.md).

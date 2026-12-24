@@ -182,6 +182,11 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 
 ## Documentação
 
+- [Visão do produto](docs/PRODUCT.md) e [regras de negócio](docs/BUSINESS_RULES.md)
+- [Colaboração](docs/COLLABORATION.md), [gestão de tarefas](docs/TASK_MANAGEMENT.md) e [instruções dos agentes](AGENTS.md)
+- [Ambiente de desenvolvimento](docs/DEVELOPMENT.md) e [proteções de implementação](docs/IMPLEMENTATION_GUARDS.md)
+- [Contrato preliminar da base de conhecimento](docs/KNOWLEDGE_BASE.md)
+
 - [Roadmap](docs/ROADMAP.md): as 17 entregas e o progresso
 - [Arquitetura](docs/ARCHITECTURE.md)
 - [Acesso, convites, perfis, isolamento e auditoria](docs/ACCESS.md)

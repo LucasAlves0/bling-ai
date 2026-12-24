@@ -9,6 +9,13 @@
 - **Nunca** commitar `.env`, tokens ou dados reais. O repositório é público.
 - Sem `push --force` e sem reescrever histórico já publicado.
 
+## Colaboração
+
+- Antes de iniciar, confirme a autorização e o escopo na Issue (ou tópico do roadmap), a branch atual e eventuais alterações locais de outra sessão.
+- Uma autorização explícita de entrega pode abranger commits, pushes e PRs naquele escopo; não abrange merge, ampliação do escopo ou ações sensíveis. Veja [COLLABORATION.md](COLLABORATION.md).
+- Identifique o papel e vincule a Issue com `Refs #N` ou o ID do roadmap. Não atribua revisão independente a si mesmo; registre o SHA revisado e os resultados. Quando mudar o SHA, revalide antes de integrar.
+- Use o [modelo de PR](../.github/pull_request_template.md). Não feche automaticamente uma Issue antes do aceite. Lucas pode autorizar integrações em lote, respeitando dependências e verificações por PR.
+
 ## Pull requests
 
 O PR descreve o que muda para quem usa, como foi verificado e o que falta validar. O merge exige:

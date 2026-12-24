@@ -22,8 +22,9 @@ Atualizado em 24/12/2026. "Adiantado" indica código que já existe, mas ainda n
 
 As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
-## Como usar com o Claude Code
+## Como usar com os agentes
 
+- GPT especifica Issues vinculadas aos IDs permanentes; Claude ou Gemini executam apenas tarefas autorizadas. Consulte [COLLABORATION.md](COLLABORATION.md) e [TASK_MANAGEMENT.md](TASK_MANAGEMENT.md). O roadmap permanece a fonte dos aceites.
 - **“Prompt do tópico 4”** inclui 4.1 a 4.4 e o teste integrado da entrega. **“Prompt do tópico 4.2”** solicita apenas o fluxo de autenticação daquele item. Um tópico principal é a integração dos filhos, sem repetir o que já foi concluído.
 - Os números são permanentes. Acrescentar itens ao fim da seção correspondente e manter referências a itens concluídos ou substituídos. Não ordenar os códigos como números decimais.
 - As caixas representam aceite nesta versão do plano. Um item aberto pode já ter código pronto. Na primeira revisão, assinalar o que estiver comprovado e registrar a evidência. Usar **parcial**, **bloqueado** ou **aguarda validação real** quando apropriado.
@@ -43,7 +44,7 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 - Conferir AGENTS.md, README, estado do Git, implementação atual e testes relevantes antes de alterar código. Aproveitar o que funcionar.
 - Manter segurança, autorização no servidor, métricas de custo, testes de falhas e documentação em cada entrega desde o início. Aplicar limites antes de habilitar chamadas pagas. Usar dados sintéticos em testes e demonstrações.
 - Manter o Bling em modo de consulta. Recomendações são informativas. A venda continua no Frente de Caixa mesmo se o assistente estiver indisponível.
-- Cada resposta do Claude deve indicar itens abordados, alterações, testes executados e resultados, evidências, pendências e como validar no Windows. Diferenciar simulação de validação real.
+- Cada handoff de implementação (PR ou Issue) deve indicar itens abordados, alterações, testes executados e resultados, evidências, pendências e como validar no Windows. Diferenciar simulação de validação real.
 - Para cada tópico, registrar data, versão ou commit, verificações e decisão de aceite. Considerá-lo concluído quando os subitens aplicáveis e o teste integrado forem validados.
 
 ---

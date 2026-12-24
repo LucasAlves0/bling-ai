@@ -1,6 +1,6 @@
 # Prontidão da entrega 5
 
-Análise feita em 24/12/2026, depois do aceite da entrega 4. **Nada da entrega 5 foi implementado, e ela só começa com a autorização do proprietário do projeto.** O escopo é o do [ROADMAP.md](ROADMAP.md#5-interface-moderna-e-perfil-pessoal).
+Análise feita em 24/12/2026, depois do aceite da entrega 4. **Na data desta análise, nada da entrega 5 estava integrado.** Consulte o estado remoto e local e a autorização do proprietário antes de começar ou retomar. O escopo é o do [ROADMAP.md](ROADMAP.md#5-interface-moderna-e-perfil-pessoal).
 
 ## Falta antes de começar
 
@@ -77,7 +77,7 @@ A lista de sessões, o encerramento de cada uma, a troca de senha e a troca de e
 
 ## Estratégia recomendada
 
-Um PR por etapa, a partir da `main`, cada um com aceite antes do próximo. Sem framework: as telas atuais não pedem um, e adotá-lo obrigaria a refazer regras já testadas.
+Um PR por etapa, a partir da `main` ou com dependência explícita. Se o proprietário autorizar a entrega inteira, implementar e testar as etapas sem pedir aprovações intermediárias; preservar a revisão e o aceite consolidado antes do merge conforme [COLLABORATION.md](COLLABORATION.md). Sem framework: as telas atuais não pedem um, e adotá-lo obrigaria a refazer regras já testadas.
 
 1. **5.1 · Sistema visual.** Guardar o guia em `docs/`, trocar as variáveis do `style.css` e criar as peças comuns. Aplicar às três páginas sem mudar textos, regras nem `id`. Prova: os mesmos testes passam, contraste medido nos dois temas, foco visível e capturas de 320 a 1920 px.
 2. **5.2 · Navegação.** Barra lateral no computador e menu no celular, montados a partir de `pode`. Começa com as áreas que existem. Uma área nova é acrescentada em um só lugar.

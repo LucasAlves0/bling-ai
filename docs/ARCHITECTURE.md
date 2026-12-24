@@ -152,9 +152,9 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 
 ## Arquitetura planejada
 
-Nada desta seção existe hoje. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
+Esta seção descreve o que ainda é planejado; o roadmap distingue o que já existe parcialmente. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
 
-- **Entrega 4:** perfis, isolamento, convites, sessões, login, segundo fator e recuperação de senha já existem; faltam as permissões aplicadas nas rotas e as telas de gestão. [Plano](ACCESS.md#como-uma-operação-é-autorizada).
+- **Entrega 4 (aceita em 24/12/2026):** perfis, isolamento, convites, sessões, login, segundo fator, recuperação, permissões nas rotas e gestão de acesso implementados e validados com dados fictícios. [Acesso](ACCESS.md) e [gestão](TEAM.md). Os riscos antes de dados reais continuam em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 - **Entrega 6:** autorização por empresa, protegida e persistente, no lugar das variáveis globais.
 - **Entregas 10 e 11:** histórico, memória e um contrato comum para vários provedores de IA.
 - **Entrega 16:** empacotamento, ambientes separados e hospedagem. A Azure é o destino pretendido.
