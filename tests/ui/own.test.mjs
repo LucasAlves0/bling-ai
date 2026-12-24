@@ -26,7 +26,7 @@ const calls = [];
 window.fetch = async (path, { method = "GET", body } = {}) => {
   const route = `${method} ${path}`;
   calls.push({ route, body: body && JSON.parse(body), address: window.location.href });
-  const reply = routes.get(route);
+  const reply = await routes.get(route);
   if (reply === undefined) throw new TypeError(`sem resposta: ${route}`);
   const { httpStatus = 200, ...data } = reply;
   return { ok: httpStatus < 400, status: httpStatus, json: async () => (Array.isArray(reply) ? reply : data) };
@@ -79,9 +79,14 @@ test("sem resposta o link continua, e um clique troca o e-mail", async () => {
 });
 
 test("pedir a troca, com a senha confirmada, e desistir", async () => {
-  routes.set("GET /sessao/novo-email", { email: null, valido_ate: null });
+  let answer;
+  routes.set("GET /sessao/novo-email", new Promise((resolve) => { answer = resolve; }));
   await click("open-security");
   await click("security-email");
+  assert.deepEqual([$("own-email-send").disabled, $("own-email-send").textContent], [true, "Carregando…"]);
+  answer({ email: null, valido_ate: null });
+  await settle();
+  assert.equal($("own-email-send").disabled, false);
   assert.deepEqual([$("own-email").hidden, $("own-email-pending").hidden], [false, true]);
   $("own-email-new").value = "outra@demo.example";
   routes.set("POST /sessao/novo-email", refused(403, "confirmar_senha", "Confirme sua senha."));

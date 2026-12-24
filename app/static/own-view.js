@@ -47,7 +47,9 @@ export function installOwnView(auth, renderButton) {
     $("own-email-pending").hidden = !pendingEmail;
     $("own-email-address").textContent = pendingEmail ?? "";
     $("own-email-error").textContent = shown("own-email");
-    renderButton($("own-email-send"), busy === "requesting_email", "Pedindo…", state);
+    // Enquanto a tela carrega, um clique seria ignorado sem explicação: o botão espera junto.
+    const loading = busy === "loading_email";
+    renderButton($("own-email-send"), loading || busy === "requesting_email", loading ? "Carregando…" : "Pedindo…", state);
     renderButton($("own-email-cancel"), busy === "cancelling_email", "Cancelando…", { wait: 0 });
     if (panel !== "own-email") $("own-email-new").value = "";
 
