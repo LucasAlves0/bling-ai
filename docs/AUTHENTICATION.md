@@ -1,13 +1,14 @@
 # Entrada, saída e proteção das rotas
 
-Como uma pessoa entra no Bling AI, o que ela alcança depois e como sai. São as entregas 4.2.2 e 4.2.3, validadas só com dados fictícios, com o Bling, a OpenAI e o e-mail simulados.
+Como uma pessoa entra no Bling AI, o que ela alcança depois e como sai. São as entregas 4.2.2 a 4.2.4, validadas só com dados fictícios, com o Bling, a OpenAI e o e-mail simulados.
 
 O ciclo de vida da sessão, os prazos e as travas do banco estão em [SESSIONS.md](SESSIONS.md). Perfis, convites e isolamento, em [ACCESS.md](ACCESS.md).
 
 | Existe | Ainda não |
 | --- | --- |
 | Entrar com e-mail e senha, escolher e trocar de empresa, confirmar a senha de novo, sair e sair de todos os aparelhos | Recuperar ou trocar a senha (4.2.5) |
-| E-mail comprovado antes de alcançar qualquer empresa | Segundo fator (4.2.4) |
+| E-mail comprovado antes de alcançar qualquer empresa | — |
+| [Segundo fator](ACCOUNT_SECURITY.md), obrigatório para proprietário, administrador e gerente | — |
 | Todas as rotas exigem o que a [tabela](SESSIONS.md#classificação-das-rotas) diz | — |
 | Pedidos, totais, chat e Bling só para o proprietário da empresa configurada | Acesso por perfil e por unidade (4.3) |
 | Conexão com o Bling presa à sessão que a começou | Uma conexão por empresa, guardada no banco (6) |
@@ -367,7 +368,7 @@ Tomadas durante a implementação, em pontos que o desenho aprovado deixava em a
 - **Quem sabe o e-mail de alguém pode mantê-lo em espera**, errando de propósito (DT-40). Quem já entrou não é afetado, nem ao confirmar a senha.
 - **A recusa de uma conta existente grava uma linha a mais na trilha**, então pode demorar um pouco mais. A espera a partir da terceira tentativa limita quantas medições alguém consegue fazer.
 - **Voltar pelo histórico perde o resultado da consulta**, porque a página é guardada sem dados.
-- **Não há segundo fator nem recuperação.** Por isso, só pessoas fictícias.
+- **Não há recuperação de senha.** Por isso, só pessoas fictícias.
 - **Quem sabe a senha de uma conta antiga vê o e-mail dela**, que já conhecia, e pode pedir o link, que vai para o verdadeiro endereço.
 - **Foi testado só no Chrome**, sem leitor de tela nem gerenciador de senhas.
 

@@ -20,7 +20,7 @@ A aplicação nunca cria nem altera registros no Bling.
 
 O modelo de IA só interpreta a pergunta e propõe datas e limites. A aplicação valida a proposta, consulta o Bling, calcula e escreve a resposta. Os pedidos não são enviados à OpenAI. Detalhes em [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-**Tecnologias:** Python 3.12, FastAPI, Pydantic Settings, PostgreSQL 18, SQLAlchemy, Alembic, Procrastinate, Argon2id (`argon2-cffi`), SDK MCP (`mcp` 2.3.0), SDK da OpenAI (`openai` 3.74.1) e HTML, CSS e JavaScript sem framework.
+**Tecnologias:** Python 3.12, FastAPI, Pydantic Settings, PostgreSQL 18, SQLAlchemy, Alembic, Procrastinate, Argon2id (`argon2-cffi`), PyOTP, SDK MCP (`mcp` 2.3.0), SDK da OpenAI (`openai` 3.74.1) e HTML, CSS e JavaScript sem framework.
 
 ## Instalar e executar
 
@@ -42,7 +42,7 @@ O nome `bling-ai.localhost` já aponta para este computador, sem configurar nada
 
 O `--loop` é necessário no Windows: sem ele, a API não alcança o banco, e ninguém entra. Para usar a página, siga também os três próximos passos: banco, equipe e, se quiser o chat, o modelo.
 
-Não exponha a aplicação na rede: ela ainda não tem HTTPS, segundo fator nem limite por endereço.
+Não exponha a aplicação na rede: ela ainda não tem HTTPS nem limite por endereço.
 
 ## Configurar o modelo de IA
 
@@ -83,6 +83,12 @@ Com a API em execução, <http://127.0.0.1:8000/ready> responde `OK` quando o ba
 
 Use só pessoas fictícias por enquanto: faltam recuperação de senha e backup cifrado. Os e-mails vão para um simulador deste computador, que só aceita endereços terminados em `.example`.
 
+Proprietários, administradores e gerentes usam um segundo fator: um aplicativo autenticador no celular. O segredo dele é cifrado com uma chave sua. Gere a linha, coloque-a em `ACCESS_FACTOR_KEYS`, no `.env`, guarde uma cópia em outro lugar e reinicie a API:
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.factors new-key
+```
+
 Com o banco preparado e a API em execução, abra outro PowerShell na raiz do projeto e deixe nele o worker, que envia as mensagens:
 
 ```powershell
@@ -97,9 +103,9 @@ Em um terceiro PowerShell:
    .\.venv\Scripts\python.exe -m ops.access create-company "Loja Modelo" --owner dona@demo.example
    ```
 
-2. Abra a caixa do simulador, em <http://127.0.0.1:8025>, e o link da mensagem. Preencha o nome e crie uma senha com pelo menos 15 caracteres. Uma frase funciona bem.
+2. Abra a caixa do simulador, em <http://127.0.0.1:8025>, e o link da mensagem. Preencha o nome e crie uma senha com pelo menos 15 caracteres. Uma frase funciona bem. Depois, entre na [página](http://bling-ai.localhost:8000/), cadastre o segundo fator e guarde os códigos de emergência.
 
-3. Como proprietário, crie uma unidade e convide alguém. Os comandos pedem a senha sem mostrá-la:
+3. Como proprietário, crie uma unidade e convide alguém. Os comandos pedem a senha e o código do aplicativo, sem mostrá-los. Cada código serve uma vez; entre um comando e outro, espere o próximo:
 
    ```powershell
    .\.venv\Scripts\python.exe -m app.access --login dona@demo.example create-unit "Centro"

@@ -34,30 +34,7 @@ A escolha do provedor real continua em aberto e não impede a etapa.
 
 ## 4.2.4 — Segundo fator
 
-**Decidido:** aplicativo autenticador (TOTP), obrigatório para proprietário, administrador e gerente, opcional para vendedores; segredo cifrado com a chave fora do banco; códigos de emergência, só com o hash; quem tem segundo fator também o informa ao aceitar convites; PyOTP, `qrcode` e `cryptography` aprovadas em conceito.
-
-**Impacto no que existe:**
-
-| Parte | O que muda |
-| --- | --- |
-| `session_step` | Duas etapas: `second_factor`, para informar o código, e `enrollment`, para quem precisa cadastrar |
-| `sessions` | A hora em que o segundo fator foi conferido, comparada com `access_since`, como a da senha |
-| Tentativas | Mais um uso em `password_attempts`, com reserva e recusa. O nome da tabela ficará estreito |
-| Promoção | Um vendedor promovido a gerente passa pela etapa `enrollment` no login que a mudança já exige |
-| Confirmar a senha | Decidir se pede também o código. Recomendado: sim, para quem o tem |
-| Comandos de `app.access` | Também precisam pedir o código, ou virariam um desvio |
-| Aceite do convite | `finish_acceptance` ganha a conferência, na mesma transação |
-| Backup | O segredo volta cifrado. Sem a chave, ninguém com segundo fator entra: a chave precisa de uma cópia própria, separada do backup |
-
-**Recomendado:** recusar um código já usado, guardando o último intervalo aceito; tolerar um intervalo de 30 segundos para cada lado; dez códigos de emergência; não oferecer "confiar neste aparelho" agora; segundo fator **antes** da escolha da empresa, porque a conta é uma só.
-
-**Em aberto:**
-
-1. **Onde fica a chave.** Recomendado: `.env` no desenvolvimento e o cofre da Azure na hospedagem. Quem guarda a cópia de segurança dela?
-2. **Um vendedor em uma empresa e gerente em outra** precisa do segundo fator sempre? Recomendado: sim, ao entrar, porque a sessão alcança as duas.
-3. **Chaves de acesso (*passkeys*)** resistem a páginas falsas, e o TOTP não. Recomendado: avaliar depois da entrega 5, sem substituir a decisão atual.
-
-Versões vistas em 23/12/2026: PyOTP 2.12.5 (MIT), `qrcode` 8.3.1 (BSD) e `cryptography` 51.0.1 (Apache 2.0 ou BSD), todas publicadas neste mês e compatíveis com o Python 3.12.
+Implementada em 23/12/2026 e em revisão. Funcionamento, decisões e limites em [ACCOUNT_SECURITY.md](ACCOUNT_SECURITY.md). **Falta decidir:** quem guarda a cópia da chave da cifra quando houver hospedagem.
 
 ## 4.2.5 — Recuperação e troca de senha
 

@@ -9,6 +9,7 @@ Estado de referência: 23 de dezembro de 2026. Os arquivos locais e as decisões
 | Como o sistema funciona e por quê | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Quem pode o quê e como as empresas são isoladas | [docs/ACCESS.md](docs/ACCESS.md) |
 | Entrar, sair e o que cada rota exige | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) |
+| Segundo fator e a chave que o cifra | [docs/ACCOUNT_SECURITY.md](docs/ACCOUNT_SECURITY.md) |
 | Sessões, cookie e classificação das rotas | [docs/SESSIONS.md](docs/SESSIONS.md) |
 | Banco, tarefas em segundo plano e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
 | O que está pronto e com qual evidência | [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md) |
@@ -83,6 +84,7 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 | SDK da OpenAI `openai` | Versão 3.74.1, usada no `POST /chat`; validada com o modelo e o Bling reais |
 | PostgreSQL 18 | Em contêiner, só em `127.0.0.1:5433`; validado com dados fictícios. Sem ele, ninguém entra |
 | SQLAlchemy 2.1, Psycopg 3, Alembic | Acesso assíncrono e migrações; versões em `requirements.txt` |
+| PyOTP 2.12, `cryptography` 51 e `qrcode` 8.3 | Segundo fator: código, cifra do segredo e desenho do QR |
 | argon2-cffi 25.1 | Cálculo das senhas (Argon2id); parâmetros em `app/access/passwords.py` |
 | Procrastinate 3.12 | Fila no PostgreSQL, com worker em processo separado; só tarefas fictícias |
 | Azure | Destino de hospedagem escolhido; deploy ainda não realizado |
@@ -297,6 +299,16 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Uma mensagem nova** entra em `outgoing_emails.kind`, em `compose` e nas condições de `prepare_email`, para uma tarefa atrasada não reviver um pedido fechado.
 - **Fora de produção, só endereços `.example`.** Não afrouxe `SmtpMailer` nem `MailSettings` para testar com um e-mail real.
 
+### Segundo fator (entrega 4.2.4, em revisão)
+
+- **Implementado em 23/12/2026 e validado só com dados fictícios.** Funcionamento e decisões em [docs/ACCOUNT_SECURITY.md](docs/ACCOUNT_SECURITY.md).
+- **A obrigação é da pessoa** (`needs_factor`): basta um vínculo ativo de proprietário, administrador ou gerente. Uma sessão aberta em outra empresa continua, mas não alcança a que exige sem o fator.
+- **A chave da cifra vem de `ACCESS_FACTOR_KEYS`** e nunca vai para o banco, o backup, os logs ou o Git. Sem ela, o acesso é recusado; nunca aceite só a senha no lugar.
+- **Um código serve uma vez.** Quem decide é `use_factor`, no banco, com a linha travada. Não confira o código só no Python.
+- A chave do aplicativo e os códigos de emergência aparecem uma vez, só na página. Nunca no terminal, nos logs ou em capturas.
+- **Um caminho novo que confere a senha também confere o fator**, inclusive comandos. Sem isso, ele vira um desvio.
+- Os testes comuns usam `factor_required = False`; os do segundo fator herdam de `FactorTestCase`, com a regra real e o relógio controlado.
+
 ### Ainda não confirmado
 
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
@@ -317,7 +329,7 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 
 1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
 2. 4.1, ativação do proprietário e convites: aceita pelo usuário em 23 de dezembro de 2026, no PR 11.
-3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; a 4.2.3 está em revisão. A análise das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
+3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; a 4.2.3 e a 4.2.4 estão em revisão. A análise das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
 4. 4.3, perfis e unidades nas rotas.
 5. 4.4, gestão de acesso.
 6. Validação integrada.
@@ -332,7 +344,7 @@ Decisões do usuário para a entrega, de 23 de dezembro de 2026:
 - **Até a entrega 6**, uma instalação atende uma empresa do Bling, indicada no servidor. Pedidos ficam bloqueados para gerentes e vendedores até existir o vínculo entre unidade e loja.
 - **Administrador:** consulta unidades e estoque de toda a empresa e define onde gerentes e vendedores atuam. Criar, editar e desativar unidades é só do proprietário.
 - **Convites:** as nove regras da 4.1 estão em [docs/ACCESS.md](docs/ACCESS.md#regras-da-entrega-41). Prazos de 24 h para o primeiro proprietário e 72 h para os demais. Permissões adicionais não vêm no convite. Quem volta à empresa precisa de um convite novo.
-- **Para as próximas etapas da 4.2, sem implementar antes:** segundo fator respeitado no aceite e na recuperação. A lista completa está em [docs/ACCESS.md](docs/ACCESS.md#decisões-para-a-42).
+- **Para as próximas etapas da 4.2, sem implementar antes:** segundo fator respeitado na recuperação. A lista completa está em [docs/ACCESS.md](docs/ACCESS.md#decisões-para-a-42).
 - **Só pessoas fictícias** até haver segurança, recuperação e backup externo cifrado.
 
 Dados de referência do Bling, para a entrega 6:

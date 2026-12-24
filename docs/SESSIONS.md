@@ -50,6 +50,9 @@ stateDiagram-v2
     [*] --> Email: senha certa, e-mail não comprovado
     Email --> Pendente: comprova, código novo
     Email --> Pronta: comprova, uma empresa
+    Email --> Fator: comprova, e tem ou precisa do segundo fator
+    Fator --> Pendente: código certo, código novo
+    Fator --> Pronta: código certo, uma empresa
     Email --> Encerrada
     [*] --> Pendente: senha certa, várias empresas
     [*] --> Pronta: senha certa, uma empresa
@@ -99,7 +102,8 @@ stateDiagram-v2
 - **Conferir o vínculo a cada leitura também é feito, mas não basta.** Sem encerrar, desligar e recontratar alguém no mesmo dia ressuscitaria a sessão antiga.
 - **As sessões sem empresa também caem**, porque são de antes da mudança e poderiam escolher aquela empresa depois.
 - **Outra empresa não é afetada.** Uma sessão aberta em B continua em B, mas precisa de um [novo login](#entrar-em-uma-empresa-depois-de-uma-mudança) para ir a A.
-- **Trocar ou recuperar a senha** (4.2.4 e 4.2.5) usará a mesma função interna, `end_sessions`, que já encerra todas as sessões de alguém.
+- **Ativar, trocar ou desativar o segundo fator** encerra as outras sessões da pessoa e mantém a que fez a mudança.
+- **Trocar ou recuperar a senha** (4.2.5) usará a mesma função interna, `end_sessions`.
 
 ## Sair
 
@@ -221,7 +225,7 @@ sequenceDiagram
 - **Só aparece para quem tem um vínculo ativo** na empresa pedida. Desligado, empresa alheia, desativada ou inexistente continuam com a mesma recusa de antes.
 - **`session_step` repete a comparação** a cada leitura, para o dia em que o gatilho de revogação falhar.
 - **Senha digitada no aceite do convite:** não atualiza nenhuma sessão, porque a página do convite não recebe nenhuma. No futuro, poderá abrir uma **nova**, depois do e-mail comprovado e do segundo fator, quando exigidos.
-- **Segundo fator (4.2.4):** a mesma comparação valerá para o horário em que ele foi conferido.
+- **Segundo fator:** a mesma comparação vale para `factor_confirmed_at`, se a empresa de destino exigir o fator. [Exemplos](ACCOUNT_SECURITY.md#obrigação-da-conta-e-sessões-já-abertas).
 - **Para a 4.3:** avaliar a mesma exigência ao conceder custos, margens e administração. Hoje, essas permissões são lidas a cada operação e valem na hora.
 
 ### Vínculos que já existiam
@@ -399,7 +403,7 @@ A tabela diz quem pode usar cada rota, e o `SessionGuard` a aplica a cada requis
 | --- | --- |
 | Pública | `/`, `/convite`, `/confirmar-email`, `/static`, `/health`, `/ready`, `/convites/consulta`, `/convites/aceite`, `/auth/bling/callback`, `POST /sessao` |
 | Comercial | `/auth/bling/connect`, `/auth/bling/status`\*, `/auth/bling/tools`, `/pedidos/vendas`, `/pedidos/vendas/situacoes`\*, `/pedidos/vendas/total`, `/pedidos/vendas/{id_pedido}`, `/chat` |
-| Entrada: só nas etapas que a regra lista | `GET /sessao`\* (`email`, `company`, `ready`); `/sessao/email/envio` e `/sessao/email/confirmacao` (`email`); `/sessao/empresa` e `/sessao/confirmacao`\*\* (`company`, `ready`) |
+| Entrada: só nas etapas que a regra lista | `GET /sessao`\* (todas); `/sessao/fator` (`second_factor`); `/sessao/fator/cadastro` e `/ativacao` (`enrollment`, `ready`); `/sessao/fator/codigos` e `/remocao` (`ready`); `/sessao/fator/codigos/guardados` (`company`, `ready`); `/sessao/email/envio` e `/sessao/email/confirmacao` (`email`); `/sessao/empresa` e `/sessao/confirmacao`\*\* (`company`, `ready`) |
 | Saída | `/sessao/saida`, `/sessao/saida-geral` |
 | Desenvolvimento | `/docs`, `/docs/oauth2-redirect`, `/redoc`, `/openapi.json`. Não existem em produção |
 | Sessão pronta | Nenhuma ainda |

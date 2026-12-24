@@ -99,6 +99,8 @@ npm audit
 | `integration/test_sessions.py` | Abertura, prazos no limite exato, troca de código, revogação, isolamento, trilha e banco fora do ar |
 | `integration/test_sign_in.py` | Tentativas, esperas, interrupções, contas iguais por fora, confirmação da senha, travas e limpeza |
 | `integration/test_email_proof.py` | Comprovar o e-mail, limites, códigos trocados e o que acontece quando o envio falha |
+| `integration/test_factors.py` | Segundo fator: quem precisa, uso único entre conexões, troca, códigos de emergência, chave ausente e convites, com o relógio controlado |
+| `integration/test_factor_routes.py` | O segundo fator pelas rotas e o comando que confere a chave |
 | `integration/test_session_routes.py` | Rotas, guard, cookie, troca de código e banco juntos; conexão com o Bling quando a sessão muda no meio |
 | `integration/test_session_concurrency.py` | Operações simultâneas com a ordem controlada, impasses e dois processos |
 | `integration/test_server_identity.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
@@ -113,6 +115,7 @@ npm audit
 | `ui/sales.test.mjs` | Estado das vendas e chamadas à API |
 | `ui/auth.test.mjs` | Estado de quem entrou: respostas fora de ordem, várias abas, espera e falta de confirmação |
 | `ui/entry.test.mjs` | Página real de entrada: cada etapa, foco, teclado, erros e o que some ao sair |
+| `ui/factor.test.mjs` | Página real do segundo fator: código, cadastro, códigos de emergência, troca e o que some ao perder a sessão |
 | `ui/email-link.test.mjs` | O link de confirmação aberto na página real |
 | `ui/invitation.test.mjs` | Página real do convite: código fora do endereço, os dois caminhos, nova tentativa, espera, foco, erros e HTML hostil |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
