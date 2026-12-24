@@ -123,7 +123,9 @@ Em um terceiro PowerShell:
    .\.venv\Scripts\python.exe -m ops.access companies
    ```
 
-O mesmo pode ser feito pelo terminal, com `python -m app.access`. Os comandos, e quem pode convidar quem, estão em [docs/ACCESS.md](docs/ACCESS.md#cadastrar-a-equipe).
+Nome, tema, Enviar com Enter e sessões abertas ficam em **Configurações**, no menu da conta, e acompanham a pessoa em qualquer aparelho.
+
+O mesmo cadastro da equipe pode ser feito pelo terminal, com `python -m app.access`. Os comandos, e quem pode convidar quem, estão em [docs/ACCESS.md](docs/ACCESS.md#cadastrar-a-equipe).
 
 ## Usar
 
@@ -199,6 +201,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)
 - [Testes](docs/TESTING.md)
 - [Fluxo de Git](docs/GIT_WORKFLOW.md)
+- [Perfil, preferências e apelido da sessão](docs/PROFILE.md)
 - [Interface](docs/INTERFACE.md) e [sistema visual](docs/design/README.md)
 - [Dívida técnica](docs/TECHNICAL_DEBT.md)
 - [Auditoria da entrega 1](docs/PROJECT_AUDIT.md)

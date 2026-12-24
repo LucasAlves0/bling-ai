@@ -162,7 +162,7 @@ sequenceDiagram
 
 ### Trocar a senha já dentro
 
-Em "Segurança da conta". Pede a senha atual e, de quem o tem, o segundo fator, mesmo digitados há pouco: um computador esquecido aberto não pode trocar a senha do dono. As outras sessões terminam, e esta continua com um código novo.
+Em Configurações, Segurança. Pede a senha atual e, de quem o tem, o segundo fator, mesmo digitados há pouco: um computador esquecido aberto não pode trocar a senha do dono. As outras sessões terminam, e esta continua com um código novo.
 
 Trocar é diferente de recalcular. Quando o custo do Argon2id aumenta, o hash é refeito na entrada, com a mesma senha: só `updated_at` muda, sem aviso nem trilha. `changed_at` guarda a última troca de verdade.
 
@@ -180,7 +180,7 @@ Para não chegar lá: guarde os códigos longe do celular e tenha **duas pessoas
 
 ### Ver as sessões e trocar o e-mail
 
-Também em "Segurança da conta". A pessoa vê onde está conectada, encerra o que não reconhece e troca o próprio endereço, que só muda depois de comprovado. [Como funciona](TEAM.md#trocar-o-próprio-e-mail).
+Também em Configurações, Segurança. A pessoa vê onde está conectada, encerra o que não reconhece e troca o próprio endereço, que só muda depois de comprovado. [Como funciona](TEAM.md#trocar-o-próprio-e-mail).
 
 ## Tentativas demais
 

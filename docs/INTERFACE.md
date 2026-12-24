@@ -16,6 +16,7 @@ HTML, CSS e JavaScript sem framework e sem etapa de compilação. As telas não 
 | --- | --- | --- |
 | Entrada, empresa e saída | `auth.js` | `auth-view.js` |
 | Segundo fator | `factor.js` | `factor-view.js` |
+| Nome e preferências | `profile.js` | `settings-view.js`, que também abre a janela de configurações |
 | Próprias sessões e e-mail | `own.js` | `own-view.js` |
 | Pedidos, total e chat | `sales.js` | `sales-view.js` |
 | Equipe | `team.js` | `team-view.js` |
@@ -39,9 +40,18 @@ A lateral só existe para quem terminou de entrar. Antes disso, o menu da conta 
 - **Acima de 1000 px**, a lateral é fixa e pode ser recolhida. **Até 1000 px**, ela abre por cima: a página atrás fica inerte, e Escape, o botão, um clique fora ou a escolha de um destino a fecham. O foco volta ao botão que a abriu, ou vai ao título do destino.
 - **Empresa e unidades** aparecem no topo, como informação. A troca de empresa continua no menu da conta. Um seletor de unidade depende da entrega 6: sem o vínculo entre unidade e loja do Bling, ele prometeria um filtro que não existe.
 
-**O chat não guarda conversa.** Cada pergunta é independente e toma o lugar da anterior. A pergunta só sai do campo quando a resposta chega; em uma falha, ela continua ali, e quem tenta de novo é a pessoa. Enter envia, Shift + Enter pula linha, e o Enter que aceita um caractere em composição não envia.
+**O chat não guarda conversa.** Cada pergunta é independente e toma o lugar da anterior. A pergunta só sai do campo quando a resposta chega; em uma falha, ela continua ali, e quem tenta de novo é a pessoa. Enter envia, a menos que a pessoa tenha [preferido o contrário](PROFILE.md). Shift + Enter pula linha, e o Enter que aceita um caractere em composição não envia.
 
 **Chat e Vendas têm resultados separados** (`results` e `listing`, em `sales.js`), mas uma consulta por vez, porque o limite de requisições do Bling é da conta inteira.
+
+## Configurações
+
+Uma janela sobre a página, com as categorias à esquerda. Até 700 px, ela ocupa a tela toda e as categorias viram um seletor. O que cada parte guarda está em [PROFILE.md](PROFILE.md).
+
+- `state.securing` diz a parte aberta, e `PARTS`, em `settings-view.js`, liga cada uma ao painel e à categoria.
+- **Três telas ficam na página, e não na janela:** o cadastro do segundo fator, os códigos de emergência e o link do e-mail novo. Uma tecla Escape não pode descartá-las.
+- Com a janela aberta, os avisos aparecem dentro dela: o resto da página está inerte, e o leitor de tela não o alcança.
+- Uma mudança a caminho segura a janela aberta, para a resposta ter onde aparecer.
 
 ## O que uma mudança precisa preservar
 
@@ -49,7 +59,7 @@ A lateral só existe para quem terminou de entrar. Antes disso, o menu da conta 
 
 | Contrato | Por que importa |
 | --- | --- |
-| `GET /sessao`: `etapa`, `pode`, `impedimento`, `unidades`, `empresas`, `fator` | A página desenha o que ele diz, sem deduzir pelo perfil |
+| `GET /sessao`: `etapa`, `pode`, `impedimento`, `unidades`, `empresas`, `fator`, `preferencias` | A página desenha o que ele diz, sem deduzir pelo perfil |
 | `motivo` e `espera` nas recusas | Decidem entre pedir a senha, esperar ou voltar à entrada |
 | `versao` nas mudanças de equipe | Vem da tela e volta como veio; um 409 mostra os dados novos |
 | Rotas em `app/route_rules.py` | Uma página ou rota nova sem classificação impede a API de iniciar |
@@ -73,4 +83,4 @@ Só arquivos desta aplicação: `script-src`, `style-src`, `img-src`, `connect-s
 
 **O que fica no navegador**
 
-Nada sobre a pessoa. `theme.js` grava uma de três palavras, o tema, e um teste impede os outros arquivos de gravar.
+Nada sobre a pessoa. `theme.js` grava uma de três palavras, o tema, em duas chaves: a deste navegador e, enquanto alguém está conectado, a da conta. Um teste impede os outros arquivos de gravar.

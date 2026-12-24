@@ -80,7 +80,7 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `invitations` | ler, menos as tentativas e quem aceitou; inserir; encerrar | — | ler | dona |
 | `invitation_units` | ler, inserir | — | ler | dona |
 | `user_credentials`, `password_attempts`, `totp_factors`, `recovery_codes`, `origin_attempts` | — | — | ler | dona |
-| `sessions`, `account_events`, `outgoing_emails` | — | — | ler | dona |
+| `sessions`, `account_events`, `outgoing_emails`, `user_preferences` | — | — | ler | dona |
 | `audit_events` | ler, inserir sem escolher data nem autor do registro | — | ler | dona |
 | `task_results` | — | ler, inserir | ler | dona |
 | `fila.procrastinate_jobs` | inserir e ler só a coluna `id` | ler, alterar | ler | dona |
@@ -146,6 +146,7 @@ erDiagram
     company_memberships ||--o{ unit_memberships : permite
     units ||--o{ unit_memberships : recebe
     users ||--o| user_credentials : "tem senha"
+    users ||--o| user_preferences : prefere
     companies ||--o{ invitations : convida
     company_memberships |o--o{ invitations : "emite, se não for ativação"
     invitations |o--o| invitations : substitui
@@ -192,6 +193,12 @@ erDiagram
         uuid user_id PK, FK
         varchar password_hash "Argon2id"
         int consecutive_refusals "zera com a senha certa"
+    }
+    user_preferences {
+        uuid user_id PK, FK
+        varchar theme "light, dark, auto"
+        boolean enter_sends
+        timestamptz updated_at
     }
     invitations {
         uuid id PK
@@ -264,6 +271,7 @@ erDiagram
 | UUIDv7 como identificador | Não revela quantos registros existem e, por ser ordenado no tempo, não fragmenta o índice | Um número sequencial é menor, mas permite adivinhar os vizinhos |
 | `deactivated_at` em vez de apagar | Preserva o histórico e diz quando a pessoa saiu. `ON DELETE RESTRICT` recusa apagar o que está em uso | Consultas precisam filtrar os ativos |
 | Senha fora de `users` | Uma listagem de pessoas nunca carrega o hash, e a permissão é outra | Uma junção a mais, só no login |
+| Preferências fora de `users` | Quem administra a empresa lê `users`, e o tema de alguém não lhe diz respeito | Uma leitura a mais em `GET /sessao` |
 | Convite com perfil e unidades próprios, sem criar a pessoa | Nada existe até o aceite, e quem convida não descobre se a pessoa tem conta | O perfil é copiado do convite no aceite |
 | Só o hash do código de cada link | Um banco vazado não permite aceitar convites | O link não pode ser mostrado de novo. SHA-256 basta, porque o código é sorteado com 256 bits; senhas precisam de Argon2id |
 | `outgoing_emails` separada dos convites, com dois hashes | A mensagem serve a convites e contas; uma repetição do envio não anula a que já chegou | Uma junção a mais para achar o convite pelo código |
@@ -297,7 +305,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0020 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0022 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.
@@ -305,7 +313,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 - Duas pessoas migrando ao mesmo tempo não conflitam: a segunda espera a primeira por até 10 s.
 - Uma alteração que não consegue o bloqueio da tabela em 10 s desiste, em vez de parar a aplicação.
 - Uma coluna obrigatória em tabela com dados tem três passos: criar vazia, preencher e só então exigir.
-- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Reverter a `0015` é recusado se alguém já ativou o segundo fator; reverter a `0014` é recusado se alguém já comprovou o e-mail, e cancela os convites pendentes; reverter a `0013` descarta só as contagens de senhas erradas. O mesmo vale para a `0016` enquanto houver uma senha ou um aplicativo suspenso. Reverter a `0017` ou a `0019` é recusado se a trilha administrativa já tiver uma das ações que elas criaram, porque a trilha não se apaga; a `0018` não guarda dados e sempre volta. Reverter a `0020` é recusado enquanto houver uma recuperação por link suspensa. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
+- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Reverter a `0015` é recusado se alguém já ativou o segundo fator; reverter a `0014` é recusado se alguém já comprovou o e-mail, e cancela os convites pendentes; reverter a `0013` descarta só as contagens de senhas erradas. O mesmo vale para a `0016` enquanto houver uma senha ou um aplicativo suspenso. Reverter a `0017` ou a `0019` é recusado se a trilha administrativa já tiver uma das ações que elas criaram, porque a trilha não se apaga; a `0018` não guarda dados e sempre volta. Reverter a `0020` é recusado enquanto houver uma recuperação por link suspensa. Reverter a `0021` apaga preferências e apelidos, que a pessoa escolhe de novo, e o registro das trocas de nome; os nomes ficam. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
 
 ## Problemas comuns
 

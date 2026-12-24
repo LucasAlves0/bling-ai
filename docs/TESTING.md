@@ -106,6 +106,7 @@ npm audit
 | `integration/test_quarantine.py` | Um banco restaurado: fechado em todos os momentos, revisão, liberação, recusa e retorno das pessoas |
 | `integration/test_team.py` | Gestão da equipe: quem muda quem, versões antigas, pedidos simultâneos, última unidade, registro e as rotas chamadas direto |
 | `integration/test_own_account.py` | As próprias sessões e a troca do e-mail: prazos, endereço já usado, pedidos simultâneos e links antigos |
+| `integration/test_profile.py` | Nome, preferências e apelido: só da própria pessoa, telas desatualizadas, mudanças simultâneas e sessões que acabam no meio |
 | `integration/test_scope.py` | Perfis nas consultas, filtro por unidade e mudança de acesso no meio de uma operação |
 | `integration/test_journey.py` | A conta inteira, do convite à nova entrada depois da recuperação, pelas rotas |
 | `test_common_passwords.py` | A lista de senhas muito usadas só nasce do arquivo conferido |
@@ -126,6 +127,7 @@ npm audit
 | `ui/entry.test.mjs` | Página real de entrada: cada etapa, foco, teclado, erros e o que some ao sair |
 | `ui/factor.test.mjs` | Página real do segundo fator: código, cadastro, códigos de emergência, troca e o que some ao perder a sessão |
 | `ui/team.test.mjs` | Página real da equipe: filtros, consequências antes de salvar, resposta perdida, clique duplo e o que some ao sair |
+| `ui/settings.test.mjs` | Página real das configurações: foco, falhas que restauram o valor confirmado e duas pessoas no mesmo navegador |
 | `ui/own.test.mjs` | Sessões abertas e troca do e-mail, pela página aberta com o link |
 | `ui/email-link.test.mjs` | O link de confirmação aberto na página real |
 | `ui/invitation.test.mjs` | Página real do convite: código fora do endereço, os dois caminhos, nova tentativa, espera, foco, erros e HTML hostil |
