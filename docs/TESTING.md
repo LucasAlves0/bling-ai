@@ -210,3 +210,7 @@ Na entrega 4.2.2, em 23/12/2026, além dos testes:
 Os 206 testes do experimento do PDV e os 19 da interface dele não mudaram.
 
 **Não foi testado:** outros navegadores, leitor de tela, gerenciadores de senha, e o login junto com o Bling e a OpenAI reais.
+
+### E-mail comprovado
+
+Na entrega 4.2.3, em 23/12/2026: 250 testes da API sem banco, 448 de integração e 108 da interface, sem falhas. Cobertura de 99% sem banco, 98% no total e 99% na interface. O caminho inteiro, do pedido à mensagem no Mailpit, passa pela fila, pelo worker e pelo SMTP de verdade, neste computador. Nenhum e-mail real foi enviado.
