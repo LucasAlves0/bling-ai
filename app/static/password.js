@@ -1,6 +1,7 @@
 // Redefinir a senha: sem um código no endereço, pede o link; com ele, escolhe a senha nova.
 
 import { OFFLINE, UNSTABLE, isTemporary, passwordMistake, send, takeCode } from "./link.js";
+import { installThemeControl } from "./theme-control.js";
 import { $, busy, hold, release } from "./ui.js";
 
 const SECTIONS = ["status", "request", "asked", "unavailable", "closed", "reset", "done"];
@@ -141,4 +142,5 @@ window.addEventListener("pagehide", clear);
 // Outro link aberto na mesma aba muda só o que vem depois do "#", e a página não recarrega sozinha.
 window.addEventListener("hashchange", () => window.location.hash && open());
 
+installThemeControl();
 open();

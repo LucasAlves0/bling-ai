@@ -12,7 +12,7 @@ STATIC_DIR = Path(__file__).parent / "static"
 # Só recursos desta aplicação: nada de scripts externos, e a página não abre em outro site.
 CONTENT_SECURITY_POLICY = (
     "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; "
-    "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    "font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 
@@ -40,6 +40,7 @@ def _page(name: str) -> FileResponse:
 def install_web_interface(app: FastAPI) -> None:
     # O registro do Windows pode associar .js a text/plain, e o navegador recusaria os módulos.
     mimetypes.add_type("text/javascript", ".js")
+    mimetypes.add_type("font/woff", ".woff")
     app.mount("/static", _FreshStaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)

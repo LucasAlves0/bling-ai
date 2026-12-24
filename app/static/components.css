@@ -1,0 +1,161 @@
+/* Peças usadas em todas as telas. A disposição de cada tela fica em layout.css. */
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 1rem/1.45 var(--font); }
+h1, h2, h3 { margin: 0; color: var(--ink); font-weight: 700; line-height: 1.2; letter-spacing: var(--tight); }
+h2 { font-size: var(--title); }
+h3 { font-size: 1.0625rem; letter-spacing: -.01em; }
+p { margin: 0; }
+strong { color: var(--ink); }
+a { color: var(--accent-text); font-weight: 700; text-underline-offset: .2em; }
+a:not(:hover) { text-decoration-color: transparent; }
+code { font: 600 1rem/1.6 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+/* Os títulos recebem o foco só para o leitor de tela anunciar a tela nova. */
+[tabindex="-1"]:focus { outline: none; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* --- marca e ícones --- */
+
+.icon { flex: none; width: 1.1875rem; height: 1.1875rem; }
+.brand { display: inline-flex; align-items: center; gap: .625rem; color: var(--ink); font-size: 1.3125rem; font-weight: 700; line-height: 1; letter-spacing: -.045em; }
+.fio { flex: none; color: var(--accent); }
+.brand .fio { width: 3.375rem; height: 1.25rem; }
+
+/* --- botões --- */
+
+button, a.button {
+  display: inline-flex; align-items: center; justify-content: center; gap: .5rem;
+  min-height: 2.5rem; padding: .5rem 1.125rem;
+  border: 1px solid transparent; border-radius: var(--radius-field);
+  background: var(--accent); color: var(--on-accent);
+  font: 700 1rem/1.25 var(--font); text-align: center; text-decoration: none; cursor: pointer;
+  transition: background-color var(--quick), border-color var(--quick), color var(--quick);
+}
+:is(button, a.button):hover:not(:disabled) { background: var(--accent-press); }
+button.secondary { border-color: var(--field); background: transparent; color: var(--ink); }
+button:is(.secondary, .quiet):hover:not(:disabled) { background: var(--hover); }
+button.danger { border-color: var(--alert); background: transparent; color: var(--alert); }
+button.danger:hover:not(:disabled) { background: var(--hover); }
+button.quiet { background: transparent; color: var(--text); font-weight: 400; }
+button.link { min-height: 1.75rem; padding: .125rem 0; border: 0; background: none; color: var(--accent-text); text-underline-offset: .2em; }
+button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+.icon-button { display: grid; place-items: center; width: var(--touch); min-height: var(--touch); padding: 0; border: 0; border-radius: var(--radius-small); background: transparent; color: var(--text); }
+.icon-button:hover:not(:disabled) { background: var(--hover); }
+
+/* --- campos --- */
+
+form { display: grid; gap: var(--gap); }
+label, legend { color: var(--ink); font-weight: 700; }
+input, select, textarea {
+  min-width: 0; min-height: var(--control); padding: .625rem .875rem;
+  border: 1px solid var(--field); border-radius: var(--radius-field);
+  background: var(--paper); color: var(--ink); font: 1rem/1.45 var(--font);
+}
+select { cursor: pointer; }
+::placeholder { color: var(--muted); opacity: 1; }
+:is(input, select, textarea):focus-visible { border-color: var(--accent-text); outline-offset: 1px; }
+input[readonly] { border-color: var(--border); background: var(--nav); color: var(--text); }
+[aria-invalid="true"] { border-color: var(--alert); box-shadow: 0 0 0 1px var(--alert); }
+.field { display: grid; gap: .5rem; min-width: 0; }
+.help, .hint { color: var(--muted); font-size: var(--small); }
+:is(.hint, .warning, .notice):empty { display: none; }
+
+.password { position: relative; display: grid; }
+.password > input { padding-right: 3.25rem; }
+/* O campo de marcar continua ali, só que com o desenho de um olho: teclado e leitor de tela não perdem nada. */
+.reveal { position: absolute; top: 0; right: .125rem; display: grid; place-items: center; width: var(--touch); height: 100%; border-radius: var(--radius-small); color: var(--muted); cursor: pointer; }
+.reveal input { position: absolute; inset: 0; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
+.reveal:has(:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: -4px; }
+.reveal:has(:checked) { color: var(--accent-text); }
+.reveal:has(:checked)::after { content: ""; position: absolute; width: 1.5rem; height: 1.75px; border-radius: 1px; background: currentColor; transform: rotate(-45deg); }
+
+fieldset { display: grid; gap: .25rem; min-width: 0; margin: 0; padding: 0; border: 0; }
+legend { margin-bottom: .375rem; padding: 0; }
+.choice { display: flex; align-items: center; gap: .625rem; min-height: 2.25rem; color: var(--text); font-weight: 400; cursor: pointer; }
+:is(.choice, .theme) input { accent-color: var(--accent); }
+.choice input { flex: none; width: 1.125rem; height: 1.125rem; min-height: 0; margin: 0; }
+
+/* --- estados: sempre um texto; a cor e o desenho só reforçam --- */
+
+.warning { color: var(--alert); }
+.notice { padding: .75rem 1rem; border-radius: var(--radius-field); background: var(--tint); color: var(--ink); }
+.empty { padding: 1.5rem 0; color: var(--muted); }
+.loading { display: flex; align-items: center; gap: .625rem; color: var(--muted); }
+.loading:empty { display: none; }
+.loading::before { content: ""; flex: none; width: 1rem; height: 1rem; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: turn .9s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+.status { display: inline-flex; align-items: center; gap: .5rem; }
+.status::before { content: ""; flex: none; width: .5rem; height: .5rem; border: 2px solid var(--muted); border-radius: 50%; }
+
+/* --- blocos --- */
+
+.card { display: grid; gap: var(--gap); min-width: 0; }
+.panel { padding: 1.25rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); }
+.avatar { flex: none; display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; background: var(--indicate); color: var(--accent-text); font-weight: 700; line-height: 1; }
+.avatar.off { background: var(--hover); color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); gap: .75rem 1.5rem; margin: 0; }
+dt { color: var(--muted); font-size: var(--small); }
+dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+
+.table { border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+th, td { padding: .75rem 1rem; text-align: left; }
+th { color: var(--muted); font-size: var(--small); }
+tbody tr { border-top: 1px solid var(--edge); }
+.numeric { text-align: right; white-space: nowrap; }
+
+.rows { margin: 0; padding: 0; list-style: none; }
+.rows > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .875rem 0; border-bottom: 1px solid var(--edge); }
+.rows > li > div:first-child { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
+.rows p { color: var(--muted); font-size: var(--small); }
+
+.tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--edge); overflow-x: auto; }
+.tabs button { flex: none; min-height: var(--touch); padding: .5rem .875rem; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--muted); font-weight: 400; }
+.tabs button:hover:not(:disabled) { background: none; color: var(--ink); }
+.tabs button:focus-visible { outline-offset: -4px; }
+.tabs [aria-current] { border-color: var(--accent); color: var(--accent-text); font-weight: 700; }
+
+/* --- menus e janelas --- */
+
+.menu-holder { position: relative; }
+.menu-holder > summary { list-style: none; cursor: pointer; }
+.menu-holder > summary::-webkit-details-marker { display: none; }
+.menu { position: absolute; z-index: 5; right: 0; display: grid; gap: .125rem; width: max-content; min-width: 13rem; max-width: min(20rem, calc(100vw - 2rem)); margin-top: .375rem; padding: .375rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); box-shadow: var(--shadow); overflow-wrap: anywhere; }
+.menu button { justify-content: flex-start; width: 100%; min-height: var(--touch); padding: .5rem .75rem; border: 0; border-radius: var(--radius-small); background: none; color: var(--text); font-weight: 400; text-align: left; }
+.menu button:hover:not(:disabled) { background: var(--hover); text-decoration: none; }
+.menu button.danger { color: var(--alert); }
+
+dialog { width: min(48rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: 1.5rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); color: var(--text); box-shadow: var(--shadow); }
+dialog::backdrop { background: var(--veil); }
+dialog h2 { font-size: 1.375rem; overflow-wrap: anywhere; }
+.form-dialog { width: min(28rem, calc(100vw - 2rem)); }
+.form-dialog ul { margin: .25rem 0 0; padding-left: 1.25rem; }
+.dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+
+/* --- tema --- */
+
+.theme { display: inline-flex; gap: .125rem; width: max-content; padding: .1875rem; border: 1px solid var(--border); border-radius: var(--radius-pill); }
+.theme label { position: relative; display: grid; place-items: center; width: 2.25rem; height: 2rem; border-radius: var(--radius-pill); color: var(--muted); cursor: pointer; }
+.theme label:hover { color: var(--ink); }
+.theme input { position: absolute; inset: 0; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
+.theme label:has(:checked) { background: var(--tint); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-text); }
+.theme label:has(:focus-visible) { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .loading::before { animation: none; border-color: var(--accent); }
+}
+
+/* Com as cores do sistema, o que era só fundo ganha um contorno. */
+@media (forced-colors: active) {
+  :is(button, .menu button, .notice, .avatar) { border: 1px solid; }
+  :is(.theme label, .reveal):has(:checked), [aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
+  .status::before, .loading::before { forced-color-adjust: none; }
+}

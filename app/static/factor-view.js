@@ -159,10 +159,7 @@ export function installFactorView(auth, renderButton) {
       $("codes-copied").textContent = "O navegador não deixou copiar. Anote os códigos.";
     }
   });
-  $("open-security").addEventListener("click", () => {
-    $("account").open = false;
-    factor.secure(true);
-  });
+  $("open-security").addEventListener("click", () => factor.secure(true));
   $("security-back").addEventListener("click", () => factor.secure(false));
   $("security-password").addEventListener("click", () => factor.secure("password"));
   $("new-password").addEventListener("submit", changePassword);

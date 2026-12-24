@@ -1,4 +1,4 @@
-# Bling AI • Roteiro de entregas
+# Teseu • Roteiro de entregas
 
 **Versão 1 · 22/12/2026 · 17 entregas principais · 74 subentregas**
 
@@ -12,7 +12,7 @@ Atualizado em 24/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 2 | **Concluída**, aceita em 23/12/2026 | [Viável com restrições, validação parcial](experiments/POS_MONITORING_RESULTS.md): pedidos observados no Bling real antes do pagamento. O que não foi testado passou para 8.5 e 9.6 |
 | 3 | **Concluída**, aceita em 23/12/2026 | [Banco, migrações e papéis](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios |
 | 4 | **Concluída**, aceita em 24/12/2026 | [Perfis, isolamento, trilha e convites](ACCESS.md), [entrada, saída e proteção das rotas](AUTHENTICATION.md), [segundo fator e recuperação](ACCOUNT_SECURITY.md) e [gestão da equipe](TEAM.md), validados com dados fictícios |
-| 5 | Adiantada em parte | Telas da entrega 4, com estados de carregamento e erro, sem a identidade visual. [Prontidão](NEXT_STEPS_5.md) |
+| 5 | Em revisão | Identidade do Teseu, em quatro etapas. [Estado](#5-interface-moderna-e-perfil-pessoal) |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
 | 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
 | 8 e 9 | Não iniciadas | — |
@@ -135,6 +135,13 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 **Dependências** — 4 • protótipos podem começar depois de 1
 
 **Aceite do tópico** — O funcionário acessa o aplicativo no computador ou celular, configura seu perfil e encontra as funções permitidas.
+
+As quatro etapas foram autorizadas juntas em 24/12/2026 e saem em PRs empilhados. O aceite é do proprietário do projeto.
+
+| Etapa | Estado |
+| --- | --- |
+| 5.1 | Implementada, em revisão. [Sistema visual](design/README.md) |
+| 5.2 a 5.4 | A fazer |
 
 - [ ] **5.1 · Sistema visual** — Aplicar tipografia, cores, componentes e temas claro, escuro e automático às telas existentes. Conferir contraste e foco por teclado.
 - [ ] **5.2 · Navegação responsiva** — Entregar barra lateral, seletor de unidade e navegação para chat, vendas, biblioteca, alertas e administração. Ocultar seções indisponíveis, sem botões fictícios.
