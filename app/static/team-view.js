@@ -1,0 +1,365 @@
+// Desenha a equipe: pessoas, convites, unidades e o registro do que foi feito.
+
+import { $, ROLES, el, moment, release, busy as wait } from "./ui.js";
+
+const SECTIONS = ["people", "invitations", "units", "trail"];
+const NEEDS_UNIT = new Set(["manager", "seller"]);
+const PROTECTED = new Set(["owner", "admin", "manager"]); // perfis que exigem a verificação em duas etapas
+const EXTRAS = { custos: new Set(["admin", "manager"]), curadoria: new Set(["admin", "manager", "seller"]) };
+const EXTRA_NAMES = { custos: "ver custos e margens", curadoria: "fazer a curadoria de conteúdos" };
+
+const INVITATIONS = {
+  pending: "Aguardando a pessoa",
+  expired: "Venceu. Reenvie para gerar outro link",
+  withdrawn: "Não vale mais, porque algo mudou na empresa. Reenvie ou cancele",
+};
+const DELIVERIES = {
+  waiting: "e-mail na fila de envio",
+  sent: "e-mail enviado",
+  failed: "o e-mail não pôde ser enviado",
+  unknown: "não sabemos se o e-mail foi enviado",
+};
+export const ACTIONS = {
+  "company.created": "Empresa criada",
+  "activation.issued": "Ativação do proprietário emitida",
+  "activation.cancelled": "Ativação do proprietário cancelada",
+  "activation.accepted": "Ativação do proprietário aceita",
+  "unit.created": "Unidade criada",
+  "unit.renamed": "Unidade renomeada",
+  "unit.deactivated": "Unidade desativada",
+  "invitation.issued": "Convite emitido",
+  "invitation.cancelled": "Convite cancelado",
+  "invitation.reissued": "Convite reenviado",
+  "invitation.accepted": "Convite aceito",
+  "membership.created": "Entrada na empresa",
+  "membership.reactivated": "Volta à empresa",
+  "membership.changed": "Acesso alterado",
+  "membership.deactivated": "Acesso encerrado",
+  "membership.units_changed": "Unidades da pessoa alteradas",
+  "membership.permissions_changed": "Permissões adicionais alteradas",
+  "membership.sessions_closed": "Sessões da pessoa encerradas",
+};
+const OUTCOMES = { succeeded: "Feito", denied: "Recusado por falta de permissão", failed: "Não foi concluído" };
+
+const list = (names) => new Intl.ListFormat("pt-BR").format(names);
+
+// O que vai acontecer se a pessoa salvar. Vazio: nada muda.
+export function consequences(person, wanted, units) {
+  const names = (ids) => units.filter(({ id }) => ids.includes(id)).map(({ nome }) => nome);
+  const before = person.unidades.map(({ id }) => id);
+  const found = [];
+  if (wanted.perfil !== person.perfil) {
+    found.push(`O perfil muda de ${ROLES[person.perfil]} para ${ROLES[wanted.perfil]}. As sessões abertas desta pessoa nesta empresa serão encerradas.`);
+    if (PROTECTED.has(wanted.perfil) && !PROTECTED.has(person.perfil)) {
+      found.push("O novo perfil exige a verificação em duas etapas. Quem ainda não a usa vai cadastrá-la ao entrar.");
+    }
+  }
+  const joined = names(wanted.unidades.filter((id) => !before.includes(id)));
+  const left = names(before.filter((id) => !wanted.unidades.includes(id)));
+  if (joined.length) found.push(`Passa a atuar em: ${list(joined)}.`);
+  if (left.length) found.push(`Deixa de atuar em: ${list(left)}.`);
+  for (const [extra, name] of Object.entries(EXTRA_NAMES)) {
+    if (wanted[extra] !== person[extra]) found.push(`${wanted[extra] ? "Passa a" : "Deixa de"} ${name}.`);
+  }
+  return found;
+}
+
+export function installTeamView(team) {
+  const drawn = {};
+  let opened = null; // o diálogo que está na tela
+  let can = [];
+
+  const button = (label, about, onclick, className = "secondary") => {
+    const node = el("button", { type: "button", className, textContent: label, onclick });
+    node.setAttribute("aria-label", `${label}: ${about}`);
+    return node;
+  };
+  const line = (title, details, ...actions) =>
+    el("li", {},
+      el("div", {}, el("strong", { textContent: title }), ...details.filter(Boolean).map((text) => el("p", { textContent: text }))),
+      actions.length ? el("div", { className: "actions" }, ...actions) : null);
+
+  function ask(title, paragraphs, label, act) {
+    team.open({ kind: "confirm", title, paragraphs, label, act });
+  }
+
+  // --- listas ---
+
+  function personLine(person) {
+    const extras = Object.keys(EXTRA_NAMES).filter((extra) => person[extra]).map((extra) => EXTRA_NAMES[extra]);
+    const places = person.unidades.length ? list(person.unidades.map(({ nome }) => nome)) : null;
+    const details = [
+      person.email,
+      `${ROLES[person.perfil]}${person.ativa ? "" : " · sem acesso"}${places ? ` · ${places}` : ""}`,
+      extras.length ? `Também pode ${list(extras)}` : null,
+    ];
+    if (!person.pode_alterar) return line(person.nome, details);
+    if (!person.ativa) {
+      return line(person.nome, details, button("Convidar de novo", person.nome, () => team.open({ kind: "invite", person })));
+    }
+    return line(person.nome, details,
+      button("Alterar acesso", person.nome, () => team.open({ kind: "access", person })),
+      button("Encerrar sessões", person.nome, () => ask(
+        `Encerrar as sessões de ${person.nome}?`,
+        ["A pessoa sai desta empresa em todos os aparelhos, e pode entrar de novo com a senha dela.", "As sessões dela em outras empresas não mudam."],
+        "Encerrar sessões", () => team.endSessions(person))),
+      button("Remover acesso", person.nome, () => ask(
+        `Remover o acesso de ${person.nome}?`,
+        ["As sessões desta pessoa nesta empresa terminam agora, e ela perde as unidades e as permissões adicionais.",
+          "Para voltar, ela vai precisar de um convite novo. A conta dela e o acesso a outras empresas não mudam."],
+        "Remover acesso", () => team.dismiss(person))));
+  }
+
+  function drawPeople({ people, units, page }) {
+    $("people-list").replaceChildren(...people.pessoas.map(personLine));
+    $("people-empty").hidden = people.pessoas.length > 0;
+    $("people-total").textContent = people.total === 1 ? "1 pessoa" : `${people.total} pessoas`;
+    $("people-pages").hidden = people.paginas < 2;
+    $("people-page").textContent = `Página ${people.pagina} de ${people.paginas}`;
+    $("people-previous").disabled = page <= 1;
+    $("people-next").disabled = page >= people.paginas;
+    const chosen = $("people-unit").value;
+    $("people-unit").replaceChildren(el("option", { value: "", textContent: "Todas" }), ...units.filter(({ ativa }) => ativa).map(({ id, nome }) => el("option", { value: id, textContent: nome })));
+    $("people-unit").value = units.some(({ id, ativa }) => ativa && id === chosen) ? chosen : "";
+  }
+
+  function drawInvitations({ invitations }) {
+    $("invitations-empty").hidden = invitations.length > 0;
+    $("invitations-list").replaceChildren(...invitations.map((item) => line(item.email, [
+      `${ROLES[item.perfil]}${item.unidades ? ` · ${item.unidades}` : ""}`,
+      `${INVITATIONS[item.situacao] ?? "Encerrado"}${item.situacao === "pending" && item.envio ? ` · ${DELIVERIES[item.envio]}` : ""}`,
+      item.situacao === "pending" ? `Vale até ${moment(item.valido_ate)}` : null,
+    ],
+      button("Reenviar", item.email, () => team.resend(item)),
+      button("Cancelar convite", item.email, () => ask(
+        `Cancelar o convite para ${item.email}?`, ["O link já enviado deixa de funcionar."], "Cancelar convite", () => team.withdraw(item))))));
+  }
+
+  function closeUnit(unit) {
+    if (unit.so_aqui.length) {
+      return team.open({
+        kind: "confirm",
+        title: `${unit.nome} ainda não pode ser desativada`,
+        paragraphs: [`É a única unidade de ${list(unit.so_aqui)}.`, "Em Pessoas, escolha outra unidade para cada uma ou remova o acesso dela. Depois, volte aqui."],
+      });
+    }
+    return ask(`Desativar a unidade ${unit.nome}?`, [
+      unit.pessoas ? `Pessoas que atuam nela: ${unit.pessoas}. Todas continuam em outra unidade.` : "Ninguém atua nela hoje.",
+      "Convites que só tinham esta unidade deixam de valer. O histórico é mantido, e o nome não pode ser usado de novo.",
+    ], "Desativar", () => team.closeUnit(unit));
+  }
+
+  function drawUnits({ units }) {
+    const mine = can.includes("unidades");
+    $("units-empty").hidden = units.length > 0;
+    $("unit-form").hidden = !mine;
+    $("units-only-owner").hidden = mine;
+    $("units-list").replaceChildren(...units.map((unit) => line(
+      unit.nome,
+      [unit.ativa ? `${unit.pessoas === 1 ? "1 pessoa" : `${unit.pessoas} pessoas`}` : "Desativada"],
+      ...(mine && unit.ativa ? [
+        button("Renomear", unit.nome, () => team.open({ kind: "rename", unit })),
+        button("Desativar", unit.nome, () => closeUnit(unit)),
+      ] : []))));
+  }
+
+  function drawTrail({ trail }) {
+    $("trail-empty").hidden = trail.registros.length > 0;
+    $("trail-more").hidden = !trail.continua;
+    $("trail-list").replaceChildren(...trail.registros.map((item) => line(
+      `${ACTIONS[item.acao] ?? item.acao}${item.alvo ? `: ${item.alvo}` : ""}`,
+      [`${moment(item.quando)} · ${item.pessoa ?? "Comando local"} · ${OUTCOMES[item.resultado]}`, `Código do registro: ${item.correlacao}`])));
+  }
+
+  const DRAW = { people: drawPeople, invitations: drawInvitations, units: drawUnits, trail: drawTrail };
+
+  // Só refaz a lista quando chegam dados novos: redesenhar sempre tiraria o foco de quem usa o teclado.
+  function drawSection(state) {
+    const data = state[state.section];
+    for (const name of SECTIONS) {
+      const current = name === state.section;
+      $(`team-${name}`).hidden = !current;
+      if (current) $(`show-${name}`).setAttribute("aria-current", "page");
+      else $(`show-${name}`).removeAttribute("aria-current");
+    }
+    $("team-loading").textContent = state.loading ? "Carregando…" : "";
+    $("team-failed").hidden = !state.failed;
+    $("team-failed-text").textContent = state.failed ?? "";
+    $(`${state.section}-results`).hidden = !data;
+    if (!data) {
+      drawn[state.section] = null;
+      return;
+    }
+    const known = drawn[state.section];
+    if (known && known.data === data && known.units === state.units && known.can === can) return;
+    drawn[state.section] = { data, units: state.units, can };
+    DRAW[state.section](state);
+  }
+
+  // --- formulários ---
+
+  const checked = () => [...$("access-units").querySelectorAll("input:checked")].map(({ value }) => value);
+
+  function wantedAccess() {
+    const perfil = $("access-role").value;
+    const extra = (name) => EXTRAS[name].has(perfil) && $(`access-${name}`).checked;
+    // Proprietários e administradores alcançam a empresa toda: as unidades marcadas não valem nada para eles.
+    return { perfil, unidades: NEEDS_UNIT.has(perfil) ? checked() : [], custos: extra("custos"), curadoria: extra("curadoria") };
+  }
+
+  function followAccess() {
+    const { kind, person } = team.state.dialog;
+    const { concede } = team.state.people;
+    const wanted = wantedAccess();
+    $("access-units-row").hidden = !NEEDS_UNIT.has(wanted.perfil);
+    const editing = kind === "access";
+    let some = false;
+    for (const name of Object.keys(EXTRAS)) {
+      // Quem não concede ainda pode retirar o que já estava ligado, no mesmo perfil.
+      const kept = editing && person[name] && person.perfil === wanted.perfil;
+      const available = editing && EXTRAS[name].has(wanted.perfil) && (concede[name] || kept);
+      $(`access-${name}-row`).hidden = !available;
+      if (!available) $(`access-${name}`).checked = false;
+      some ||= available;
+    }
+    $("access-extras").hidden = !some;
+    if (!editing) return;
+    const changes = consequences(person, wantedAccess(), team.state.units);
+    $("access-changes").replaceChildren(...changes.map((text) => el("li", { textContent: text })));
+    $("access-same").hidden = changes.length > 0;
+  }
+
+  function openAccess({ kind, person }) {
+    const inviting = kind === "invite";
+    const { people, units } = team.state;
+    $("access-form").reset();
+    $("access-title").textContent = inviting ? "Convidar uma pessoa" : `Acesso de ${person.nome}`;
+    $("access-email-row").hidden = !inviting;
+    $("access-email").disabled = !inviting; // um campo escondido e obrigatório travaria o envio
+    $("access-email").value = inviting ? (person?.email ?? "") : "";
+    $("access-help").hidden = !inviting;
+    $("access-summary").hidden = inviting;
+    $("access-send").dataset.label = inviting ? "Enviar o convite" : "Salvar";
+    $("access-role").replaceChildren(...people.concede.perfis.map((role) => el("option", { value: role, textContent: ROLES[role] })));
+    $("access-role").value = person?.perfil ?? "seller";
+    const current = inviting ? [] : person.unidades.map(({ id }) => id);
+    const active = units.filter(({ ativa }) => ativa);
+    $("access-units").replaceChildren(...active.map(({ id, nome }) =>
+      el("label", { className: "choice" }, el("input", { type: "checkbox", value: id, checked: current.includes(id) }), ` ${nome}`)));
+    $("access-no-units").hidden = active.length > 0;
+    if (!inviting) for (const name of Object.keys(EXTRAS)) $(`access-${name}`).checked = person[name];
+    followAccess();
+  }
+
+  function openConfirm({ title, paragraphs, label }) {
+    $("team-confirm-title").textContent = title;
+    $("team-confirm-text").replaceChildren(...paragraphs.map((text) => el("p", { textContent: text })));
+    $("team-confirm-send").hidden = !label;
+    $("team-confirm-send").dataset.label = label ?? "";
+    $("team-confirm-cancel").textContent = label ? "Voltar" : "Entendi";
+  }
+
+  const DIALOGS = {
+    access: { id: "access", fill: openAccess, first: "access-role" },
+    invite: { id: "access", fill: openAccess, first: "access-email" },
+    confirm: { id: "team-confirm", fill: openConfirm, first: "team-confirm-cancel" },
+    rename: {
+      id: "rename",
+      first: "rename-name",
+      fill({ unit }) {
+        $("rename-title").textContent = `Renomear ${unit.nome}`;
+        $("rename-name").value = unit.nome;
+      },
+    },
+  };
+
+  function drawDialog({ dialog, busy, error }) {
+    if (dialog !== opened) {
+      const previous = opened && DIALOGS[opened.kind].id;
+      opened = dialog;
+      if (previous && $(previous).open) $(previous).close();
+      if (dialog) {
+        const { id, fill, first } = DIALOGS[dialog.kind];
+        fill(dialog);
+        $(id).showModal();
+        $(first).focus();
+      } else if (!document.activeElement || document.activeElement === document.body) $("team-title").focus();
+    }
+    const current = dialog && DIALOGS[dialog.kind].id;
+    for (const id of ["access", "rename", "team-confirm"]) {
+      $(`${id}-error`).textContent = current === id && !busy ? (error ?? "") : "";
+      const send = $(`${id}-send`);
+      if (current === id && busy) wait(send, "Enviando…");
+      else release(send);
+    }
+  }
+
+  function render(state) {
+    if (!state.open) {
+      if (opened) drawDialog({ dialog: null });
+      return;
+    }
+    drawSection(state);
+    drawDialog(state);
+    $("team-notice").textContent = state.notice ?? "";
+    $("team-error").textContent = state.dialog ? "" : (state.error ?? "");
+    $("team").setAttribute("aria-busy", String(Boolean(state.busy)));
+  }
+
+  const submit = (id, action) => $(id).addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!team.state.busy) void action(event.target);
+  });
+
+  for (const name of SECTIONS) $(`show-${name}`).addEventListener("click", () => team.show(name));
+  $("team-retry").addEventListener("click", team.load);
+  $("invitations-refresh").addEventListener("click", team.load);
+  submit("people-form", ({ elements }) => team.search({
+    busca: elements.busca.value.trim(), perfil: elements.perfil.value, situacao: elements.situacao.value, unidade: elements.unidade.value,
+  }));
+  $("people-previous").addEventListener("click", () => team.goTo(team.state.page - 1));
+  $("people-next").addEventListener("click", () => team.goTo(team.state.page + 1));
+  for (const id of ["people-invite", "invitations-invite"]) {
+    $(id).addEventListener("click", () => team.state.people && team.state.units && team.open({ kind: "invite" }));
+  }
+  submit("unit-form", async ({ elements }) => {
+    const name = elements.nome.value.trim();
+    if (!name) return;
+    await team.addUnit(name);
+    if (team.state.notice) elements.nome.value = "";
+  });
+  submit("trail-form", ({ elements }) => team.filterTrail({
+    de: elements.de.value, ate: elements.ate.value, acao: elements.acao.value, resultado: elements.resultado.value,
+  }));
+  $("trail-more").addEventListener("click", team.moreTrail);
+  $("trail-action").append(...Object.entries(ACTIONS).map(([value, textContent]) => el("option", { value, textContent })));
+
+  $("access-form").addEventListener("change", followAccess);
+  submit("access-form", () => {
+    const { kind, person } = team.state.dialog;
+    const wanted = wantedAccess();
+    if (kind === "access") return team.changeAccess(person, wanted);
+    return team.invite({ email: $("access-email").value.trim(), perfil: wanted.perfil, unidades: wanted.unidades });
+  });
+  submit("rename-form", () => team.renameUnit(team.state.dialog.unit, $("rename-name").value.trim()));
+  $("team-confirm-send").addEventListener("click", () => team.state.busy || team.state.dialog.act());
+  for (const id of ["access", "rename", "team-confirm"]) {
+    $(`${id}-cancel`).addEventListener("click", team.close);
+    $(id).addEventListener("cancel", (event) => team.state.busy && event.preventDefault());
+    $(id).addEventListener("close", () => team.state.dialog && DIALOGS[team.state.dialog.kind].id === id && team.close());
+  }
+
+  return {
+    render,
+    allow(next) {
+      can = next;
+    },
+    forget() {
+      for (const id of ["people-form", "unit-form", "trail-form", "access-form", "rename-form"]) $(id).reset();
+      for (const name of SECTIONS) {
+        $(`${name}-list`).replaceChildren();
+        drawn[name] = null;
+      }
+    },
+  };
+}

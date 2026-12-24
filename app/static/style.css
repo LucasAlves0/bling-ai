@@ -54,7 +54,7 @@ a.button { display: inline-block; text-decoration: none; }
 form { display: grid; gap: .5rem; padding: 1.25rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 label { font-weight: 600; }
 .ask-row { display: flex; gap: .5rem; }
-input { flex: 1; min-width: 0; padding: .6rem .75rem; border: 1px solid var(--muted); border-radius: 6px; background: var(--page); color: inherit; font: inherit; }
+input, select { flex: 1; min-width: 0; padding: .6rem .75rem; border: 1px solid var(--muted); border-radius: 6px; background: var(--page); color: inherit; font: inherit; }
 form p, .examples { color: var(--muted); font-size: .875rem; }
 .examples { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; }
 
@@ -107,8 +107,8 @@ main > .card [tabindex="-1"]:focus, #sales-title:focus { outline: none; }
 .choice-button { display: grid; width: 100%; text-align: left; overflow-wrap: anywhere; }
 .choice-button span { color: var(--muted); font-size: .875rem; }
 .options { display: grid; gap: .75rem; }
-#confirm { width: min(28rem, calc(100vw - 2rem)); padding: 0; }
-#confirm form { border: 0; }
+#confirm, .form-dialog { width: min(28rem, calc(100vw - 2rem)); padding: 0; }
+:is(#confirm, .form-dialog) > * { border: 0; }
 
 .narrow :is(header, main) { max-width: 34rem; }
 .card { display: grid; gap: .75rem; margin: 0; padding: 1.25rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
@@ -129,3 +129,24 @@ input[readonly] { border-color: var(--line); color: var(--muted); }
 #enrollment-qr path { fill: #000; }
 code { font: 600 1rem/1.6 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
 #codes-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: .25rem 1.5rem; margin: 1rem 0; padding: 0; list-style: none; }
+
+.tabs { gap: .25rem; margin: 0 0 1rem; border-bottom: 1px solid var(--line); }
+.tabs button { padding: .5rem .75rem; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--muted); }
+.tabs [aria-current] { border-color: var(--accent); color: var(--text); font-weight: 600; }
+#team { margin-top: 0; }
+#team h2 { margin-bottom: .5rem; }
+#team h2:focus { outline: none; }
+#team .message:not(:empty) { margin: .75rem 0; }
+.hint { color: var(--muted); }
+.hint:empty { display: none; }
+.filters { grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); align-items: end; margin-bottom: 1rem; }
+.filters label { display: grid; gap: .25rem; font-size: .875rem; }
+.filters :is(input, select) { width: 100%; font-size: 1rem; }
+.rows { margin: .5rem 0 0; padding: 0; list-style: none; }
+.rows li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .75rem 0; border-bottom: 1px solid var(--line); }
+.rows li > div:first-child { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
+.rows p { color: var(--muted); font-size: .875rem; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.actions button { padding: .35rem .75rem; font-size: .875rem; }
+.form-dialog ul { margin: 0; padding-left: 1.25rem; }
+.form-dialog .card > button, .form-dialog form > button { justify-self: stretch; }

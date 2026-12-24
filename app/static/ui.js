@@ -2,6 +2,9 @@
 
 export const ROLES = { owner: "Proprietário", admin: "Administrador", manager: "Gerente", seller: "Vendedor" };
 
+const MOMENT = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+export const moment = (value) => MOMENT.format(new Date(value));
+
 export const $ = (id) => document.getElementById(id);
 
 // Os textos do servidor e do Bling entram sempre como texto, nunca como HTML.

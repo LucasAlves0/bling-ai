@@ -4,7 +4,7 @@
 
 const SECONDS = 15;
 const PASSWORD_SECONDS = 60; // dois cálculos de senha, com a fila
-const NOTHING = { securing: false, enrollment: null, codes: null };
+const NOTHING = { securing: false, enrollment: null, codes: null, sessions: null, pendingEmail: null };
 
 export function createFactor({ request, update, change, look, lookAgain, explain, askProof }) {
   // Uma recusa que pede a senha abre a confirmação e, depois dela, repete o que a pessoa pediu.
@@ -125,7 +125,7 @@ export function createFactor({ request, update, change, look, lookAgain, explain
     });
   }
 
-  // `securing`: false, true ou "password", a troca da senha.
+  // `securing`: false, true ou a parte aberta: "password", "email" ou "sessions".
   const secure = (securing) => update({ ...NOTHING, securing, error: null, notice: null, wait: 0 });
   const cancelEnrollment = () => update({ enrollment: null, error: null });
 

@@ -1,6 +1,7 @@
 // Desenha a entrada, a confirmação do e-mail, a escolha da empresa, a confirmação da senha e o menu da conta.
 
 import { factorPanel, installFactorView } from "./factor-view.js";
+import { installOwnView, ownPanel } from "./own-view.js";
 import { $, ROLES, busy, el, hold, release } from "./ui.js";
 
 const DELIVERIES = {
@@ -14,16 +15,24 @@ const LINK_OPEN = "Você abriu o link recebido. Falta só confirmar que este end
 
 const PANELS = [
   "checking", "unavailable", "sign-in", "email-proof", "second-factor", "enrollment", "recovery-codes", "company",
-  "security", "new-password", "leaving", "blocked", "sales",
+  "security", "new-password", "own-sessions", "own-email", "use-email", "leaving", "blocked", "sales", "team",
 ];
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);
+
+// Quem não consulta pedidos aqui, mas administra, começa pela equipe.
+function areaOf({ step, can, area }) {
+  if (step !== "ready") return null;
+  if (!can.includes("pessoas")) return "sales";
+  return can.includes("pedidos") ? area : "team";
+}
 
 function panelFor(state) {
   if (state.step === "signed_out") return "sign-in";
   if (state.step === "email") return "email-proof";
-  const protection = factorPanel(state);
+  const protection = ownPanel(state) ?? factorPanel(state);
   if (protection) return protection;
   if (state.step === "company" || (state.step === "ready" && state.switching)) return "company";
+  if (areaOf(state) === "team") return "team";
   if (state.step === "ready") return state.can.includes("pedidos") ? "sales" : "blocked";
   return state.step;
 }
@@ -44,6 +53,11 @@ export function installAuthView(auth) {
   function show(state) {
     const panel = panelFor(state);
     for (const id of PANELS) $(id).hidden = id !== panel;
+    $("areas").hidden = !["sales", "team"].includes(panel) || !state.can.includes("pessoas") || !state.can.includes("pedidos");
+    for (const area of ["sales", "team"]) {
+      if (area === panel) $(`area-${area}`).setAttribute("aria-current", "page");
+      else $(`area-${area}`).removeAttribute("aria-current");
+    }
     $("connection").hidden = panel !== "sales" || !state.can.includes("bling");
     if (panel === shown) return;
     if (shown === "sign-in") clearPassword($("sign-in"));
@@ -147,6 +161,7 @@ export function installAuthView(auth) {
     renderConfirming(state);
     renderEmail(state);
     renderFactor(state);
+    renderOwn(state);
     $("notice").textContent = state.unconfirmed
       ? "Não foi possível confirmar sua sessão agora. Se continuar assim, os dados sairão da tela."
       : (state.notice ?? "");
@@ -173,6 +188,7 @@ export function installAuthView(auth) {
   }
 
   const renderFactor = installFactorView(auth, renderButton);
+  const renderOwn = installOwnView(auth, renderButton);
 
   $("sign-in").addEventListener("submit", (event) => {
     event.preventDefault();
@@ -193,6 +209,7 @@ export function installAuthView(auth) {
   $("confirm").addEventListener("cancel", (event) => auth.state.busy && event.preventDefault());
   $("confirm").addEventListener("close", () => auth.state.confirming && auth.cancelConfirming());
   $("retry-session").addEventListener("click", auth.recheck);
+  for (const area of ["sales", "team"]) $(`area-${area}`).addEventListener("click", () => auth.openArea(area));
   $("switch-company").addEventListener("click", () => {
     $("account").open = false;
     auth.switchCompany(true);

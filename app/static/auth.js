@@ -4,6 +4,7 @@
 // pergunta ao servidor em vez de supor.
 
 import { createFactor } from "./factor.js";
+import { createOwn } from "./own.js";
 
 const LOCK = "bling-ai-sessao";
 const CHECK_EVERY_MS = 60_000;
@@ -34,6 +35,7 @@ const STEPS = {
 };
 const STARTING = new Set(["enrollment", "ready"]); // onde uma chave nova pode estar na tela
 const LINK_HELD = "Entre na sua conta para confirmar o e-mail com o link que você abriu.";
+const NEW_EMAIL_HELD = "Entre na sua conta, com o e-mail atual, para trocar o e-mail com o link que você abriu.";
 const ALREADY_PROVEN = "O e-mail desta conta já está confirmado. Não é preciso usar o link.";
 
 const OUT = {
@@ -46,7 +48,10 @@ const OUT = {
   switching: false, // escolhendo outra empresa sem ter saído da atual
   delivery: null, // o último link de confirmação pedido: waiting | sent | failed | unknown
   factor: null, // a verificação em duas etapas da pessoa, como o servidor a descreve
-  securing: false, // true, com a tela de segurança da conta aberta; "password", trocando a senha
+  securing: false, // true, com a tela de segurança aberta; "password", "email" ou "sessions", em uma parte dela
+  sessions: null, // as sessões abertas da pessoa, enquanto a tela delas está aberta
+  pendingEmail: null, // o endereço novo que ainda não foi confirmado
+  area: "sales", // sales | team
   enrollment: null, // a chave nova, enquanto ela não é confirmada
   codes: null, // os códigos de emergência, até a pessoa dizer que os guardou
   confirming: null, // { company, message, again }: falta digitar a senha de novo
@@ -55,8 +60,8 @@ const OUT = {
 
 export function createAuth({ request, onChange = () => {}, locks, channel, now = () => Date.now() }) {
   // `hasLink`: a pessoa abriu um link de confirmação. O código fica só em `link`, fora do que é desenhado.
-  const state = { ...OUT, step: "checking", busy: null, notice: null, error: null, wait: 0, hasLink: false };
-  let link = "";
+  const state = { ...OUT, step: "checking", busy: null, notice: null, error: null, wait: 0, hasLink: false, hasNewEmail: false };
+  let link = ""; // de um dos dois tipos
   let confirmedAt = 0;
   let asking = null;
 
@@ -80,7 +85,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
 
   function forgetLink() {
     link = "";
-    return { hasLink: false };
+    return { hasLink: false, hasNewEmail: false };
   }
 
   async function look() {
@@ -104,6 +109,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
         delivery: view.envio ?? null,
         factor: view.fator ?? null,
         securing: step === "ready" && !moved ? state.securing : false,
+        area: moved ? "sales" : state.area,
         ...(!STARTING.has(step) && { enrollment: null }),
         ...(!identified && { codes: null }),
         switching: state.switching && step === "ready" && !moved,
@@ -280,9 +286,11 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
     });
   }
 
-  function start(code = "") {
+  // `kind`: "verify" comprova o e-mail da conta, e "change" troca por um novo.
+  function start(code = "", kind = "verify") {
     link = code;
-    if (code) update({ hasLink: true, notice: LINK_HELD });
+    if (code && kind === "change") update({ hasNewEmail: true, notice: NEW_EMAIL_HELD });
+    else if (code) update({ hasLink: true, notice: LINK_HELD });
     channel?.addEventListener("message", () => void check());
     const worthAsking = () => (entered() || state.step === "unavailable") && !state.busy;
     setInterval(() => worthAsking() && void check(), CHECK_EVERY_MS);
@@ -298,11 +306,15 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
     return check();
   }
 
-  const factor = createFactor({ request, update, change, look, lookAgain, explain, askProof });
+  const tools = { request, update, change, look, lookAgain, explain, askProof };
+  const factor = createFactor(tools);
+  const own = createOwn({ ...tools, secure: factor.secure });
 
   return {
     state,
     factor,
+    own,
+    askProof,
     start,
     check,
     suspend,
@@ -314,6 +326,9 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
     confirmPassword,
     leave,
     leaveEverywhere,
+    openArea: (area) => update({ area, securing: false, notice: null, error: null }),
+    useEmail: () => own.useEmail(() => link, forgetLink),
+    dropNewEmail: () => update({ ...forgetLink(), notice: "O seu e-mail continua o mesmo.", error: null }),
     switchCompany: (switching) => update({ switching, error: null }),
     cancelConfirming: () => update({ confirming: null, error: null, wait: 0 }),
   };

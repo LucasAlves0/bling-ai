@@ -24,7 +24,7 @@ export function factorPanel({ step, codes, securing, enrollment }) {
   if (step === "enrollment") return "enrollment";
   if (codes && (step === "company" || step === "ready")) return "recovery-codes";
   if (step === "ready" && securing === "password") return "new-password";
-  if (step === "ready" && securing) return enrollment ? "enrollment" : "security";
+  if (step === "ready" && securing === true) return enrollment ? "enrollment" : "security";
   return null;
 }
 
