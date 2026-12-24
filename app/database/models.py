@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -270,7 +271,12 @@ class OutgoingEmail(Base):
 
     __tablename__ = "outgoing_emails"
     __table_args__ = (
-        CheckConstraint("kind::text IN ('invitation', 'verify')", name="kind_known"),
+        # As duas primeiras levam um link; as outras só avisam.
+        CheckConstraint(
+            "kind::text IN ('invitation', 'verify', 'factor_enabled', 'factor_disabled', 'codes_renewed', "
+            "'recovery_used')",
+            name="kind_known",
+        ),
         CheckConstraint(
             "(kind = 'invitation') = (invitation_id IS NOT NULL) AND (kind = 'invitation') = (user_id IS NULL)",
             name="one_subject",
@@ -330,7 +336,9 @@ class PasswordAttempt(Base):
 
     __tablename__ = "password_attempts"
     __table_args__ = (
-        CheckConstraint("purpose::text IN ('invitation', 'sign_in', 'reauthentication')", name="purpose_known"),
+        CheckConstraint(
+            "purpose::text IN ('invitation', 'sign_in', 'reauthentication', 'second_factor')", name="purpose_known"
+        ),
     )
 
     # Separado por uso: errar em um convite não atrasa o login.
@@ -396,6 +404,8 @@ class Session(Base):
             "last_activity_at >= created_at AND last_activity_at <= expires_at", name="activity_within_lifetime"
         ),
         CheckConstraint("password_confirmed_at >= created_at", name="confirmed_after_opening"),
+        # Toda sessão nova pede o fator de novo. Por isso, comparar `access_since` com a hora da senha já basta.
+        CheckConstraint("factor_confirmed_at >= password_confirmed_at", name="factor_after_password"),
         CheckConstraint("(ended_at IS NULL) = (end_reason IS NULL)", name="ended_with_reason"),
         CheckConstraint(
             "end_reason::text IN ('signed_out', 'all_signed_out', 'access_changed', 'idle')", name="end_reason_known"
@@ -424,6 +434,7 @@ class Session(Base):
     last_activity_at: Mapped[datetime]
     # Quando a conferência da senha começou, e não quando a sessão foi gravada.
     password_confirmed_at: Mapped[datetime]
+    factor_confirmed_at: Mapped[datetime | None]  # quando a pessoa apresentou o segundo fator, se o fez
     ended_at: Mapped[datetime | None]
     end_reason: Mapped[str | None] = mapped_column(String(20))
     # Os códigos anteriores e a hora em que cada um foi trocado, na mesma ordem. Por dois minutos, servem
@@ -434,6 +445,46 @@ class Session(Base):
     )
     # O limite do perfil ao entrar na empresa, para os gatilhos distinguirem uma sessão que já tinha vencido.
     idle_minutes: Mapped[int] = mapped_column(SmallInteger)
+
+
+class TotpFactor(Base):
+    """O segundo fator de uma pessoa: a chave que ela guardou no aplicativo autenticador, cifrada.
+
+    Sem `activated_at`, é um cadastro que ainda não foi confirmado, e não protege nem exige nada. A chave que
+    abre `secret` fica fora do banco (app/access/factor_keys.py). Só as funções da 0015 usam esta tabela.
+    """
+
+    __tablename__ = "totp_factors"
+    __table_args__ = (
+        CheckConstraint("(activated_at IS NULL) = (last_counter IS NULL)", name="active_with_counter"),
+        CheckConstraint("octet_length(secret) >= 100", name="secret_is_sealed"),
+        CheckConstraint("key_version >= 1", name="key_version_positive"),
+        CheckConstraint("consecutive_refusals >= 0", name="refusals_counted"),
+        Index("uq_totp_factors_one_active", "user_id", unique=True, postgresql_where=text("activated_at IS NOT NULL")),
+        Index("uq_totp_factors_one_pending", "user_id", unique=True, postgresql_where=text("activated_at IS NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    secret: Mapped[bytes] = mapped_column(LargeBinary)
+    key_version: Mapped[int] = mapped_column(SmallInteger)
+    created_at: Mapped[datetime] = mapped_column(server_default=text("clock_timestamp()"))
+    activated_at: Mapped[datetime | None]
+    last_counter: Mapped[int | None] = mapped_column(BigInteger)  # o último intervalo aceito: não vale outra vez
+    consecutive_refusals: Mapped[int] = mapped_column(server_default="0")
+    codes_saved_at: Mapped[datetime | None]  # a pessoa disse que guardou os códigos de emergência
+
+
+class RecoveryCode(Base):
+    """Um dos dez códigos de emergência, de uso único. Só o hash: a pessoa os vê uma vez."""
+
+    __tablename__ = "recovery_codes"
+    __table_args__ = (CheckConstraint("octet_length(code_hash) = 32", name="code_is_hashed"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True)
+    code_hash: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=text("clock_timestamp()"))
+    used_at: Mapped[datetime | None]
 
 
 class AccountEvent(Base):

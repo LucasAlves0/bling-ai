@@ -28,6 +28,8 @@ class Reason(StrEnum):
     ENDED = "sessao_encerrada"
     COMPANY = "escolher_empresa"
     EMAIL = "confirmar_email"
+    FACTOR = "segundo_fator"
+    ENROLLMENT = "cadastrar_fator"
     DONE = "etapa_concluida"
     INCOMPLETE = "entrada_incompleta"
     PASSWORD = "confirmar_senha"  # noqa: S105 (não é uma senha)
@@ -35,6 +37,9 @@ class Reason(StrEnum):
     CHANGED = "sessao_mudou"
     REFUSED = "senha_recusada"
     LINK = "link_recusado"
+    CODE = "codigo_recusado"
+    CONFLICT = "nao_se_aplica"
+    UNAVAILABLE = "indisponivel"
     WAIT = "aguardar"
     BUSY = "ocupado"
 
@@ -55,7 +60,12 @@ async def explain_refusal(_: Request, exc: AccessRefused) -> JSONResponse:
 
 
 _WITHOUT_SESSION = {Step.EXPIRED: Reason.EXPIRED, Step.ENDED: Reason.ENDED}
-_UNFINISHED = {Step.COMPANY: Reason.COMPANY, Step.EMAIL: Reason.EMAIL}
+_UNFINISHED = {
+    Step.EMAIL: Reason.EMAIL,
+    Step.SECOND_FACTOR: Reason.FACTOR,
+    Step.ENROLLMENT: Reason.ENROLLMENT,
+    Step.COMPANY: Reason.COMPANY,
+}
 
 
 def refuse_step(step: Step) -> AccessRefused:

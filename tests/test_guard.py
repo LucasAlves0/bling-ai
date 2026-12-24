@@ -147,7 +147,8 @@ class GuardTests(GuardTestCase):
             ("GET /conta", session(Step.EXPIRED), 401, Reason.EXPIRED),
             ("GET /conta", session(Step.ENDED), 401, Reason.ENDED),
             ("GET /conta", session(Step.COMPANY), 403, Reason.COMPANY),
-            ("GET /conta", session(Step.SECOND_FACTOR), 403, Reason.INCOMPLETE),
+            ("GET /conta", session(Step.SECOND_FACTOR), 403, Reason.FACTOR),
+            ("GET /conta", session(Step.ENROLLMENT), 403, Reason.ENROLLMENT),
             ("POST /senha", session(minutes=11), 403, Reason.PASSWORD),
             ("GET /loja/pedidos/{numero}", session(role=Role.SELLER), 403, Reason.NOT_ALLOWED),
         )
@@ -273,8 +274,8 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_nothing_private_answers_without_a_session(self):
         reading = sign_in(self, session(Step.NONE))
-        private = self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION)
-        self.assertEqual(len(private), 13)
+        private = self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION, RouteAccess.READY)
+        self.assertEqual(len(private), 19)
         for step, reason in (
             (Step.NONE, "sem_sessao"),
             (Step.EXPIRED, "sessao_vencida"),
@@ -302,16 +303,26 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
             reading.return_value = current
             await self.refused(business, 403, "sem_permissao")
 
-    async def test_unproven_email_only_reaches_its_own_step(self):
-        sign_in(self, session(Step.EMAIL))
-        own = {("GET", "/sessao"), ("POST", "/sessao/email/envio"), ("POST", "/sessao/email/confirmacao")}
-        others = {tuple(route) for route in self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION)} - own
-        self.assertEqual(len(others), 10)
-        await self.refused(others, 403, "confirmar_email")
+    async def test_an_unfinished_entrance_only_reaches_its_own_step(self):
+        reading = sign_in(self)
+        everything = self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION, RouteAccess.READY)
+        for step, reason, own in (
+            (Step.EMAIL, "confirmar_email", {"/email/envio", "/email/confirmacao"}),
+            (Step.SECOND_FACTOR, "segundo_fator", {"/fator"}),
+            (Step.ENROLLMENT, "cadastrar_fator", {"/fator/cadastro", "/fator/ativacao", "/confirmacao"}),
+        ):
+            with self.subTest(step=step):
+                reading.return_value = session(step)
+                allowed = {"/sessao", *(f"/sessao{path}" for path in own)}
+                others = {tuple(route) for route in everything if route[1] not in allowed}
+                self.assertEqual(len(others), 19 - len(allowed))
+                await self.refused(others, 403, reason)
 
     async def test_nothing_answers_when_the_sessions_cannot_be_read(self):
         self.assertIsNone(real_app.state.database)
-        for method, path in self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION, RouteAccess.LEAVING):
+        for method, path in self.routes(
+            RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION, RouteAccess.READY, RouteAccess.LEAVING
+        ):
             self.assertEqual((await self.http.request(method, path)).status_code, 503, path)
 
 

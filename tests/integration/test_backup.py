@@ -13,7 +13,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import psycopg
-from access_support import ANA, DAVI, A, B
+from access_support import ANA, DAVI, ELISA, A, B
 from invitation_support import CHEAP, PASSWORD, sign_in
 from mail_support import code_for
 from psycopg import sql
@@ -263,12 +263,15 @@ class IsolationTests(BackupTestCase):
         self.assertEqual(list(self.folder.iterdir()), [])
 
     async def test_sessions_do_not_come_back(self):
-        """Quem estava dentro entra de novo. A trilha da conta e a estrutura da tabela voltam inteiras."""
+        """Quem estava dentro entra de novo. A trilha da conta e a estrutura da tabela voltam inteiras.
+
+        Elisa é vendedora: a senha basta para ela.
+        """
         with patch.object(passwords, "_HASHER", CHEAP):
             stored = passwords.compute_hash(PASSWORD)
-            self.query("INSERT INTO user_credentials (user_id, password_hash) VALUES (%s, %s)", ANA, stored)
-            self.query("UPDATE users SET email_verified_at = now() WHERE id = %s", ANA)
-            opened = await sessions.open_session(self.open(), SETTINGS, "ana@demo.example", PASSWORD)
+            self.query("INSERT INTO user_credentials (user_id, password_hash) VALUES (%s, %s)", ELISA, stored)
+            self.query("UPDATE users SET email_verified_at = now() WHERE id = %s", ELISA)
+            opened = await sessions.open_session(self.open(), SETTINGS, "elisa@demo.example", PASSWORD)
             path = self.create()
             manifest = json.loads((path / backup.MANIFEST).read_text(encoding="utf-8"))
             self.assertEqual(manifest["sem_dados"], ["public.outgoing_emails", "public.sessions"])
@@ -280,7 +283,7 @@ class IsolationTests(BackupTestCase):
 
             restored = self.open(ApiDatabase, db=self.target)
             self.assertIs((await sessions.read_session(restored, SETTINGS, opened.token)).step, sessions.Step.NONE)
-            again = await sessions.open_session(restored, SETTINGS, "ana@demo.example", PASSWORD)
+            again = await sessions.open_session(restored, SETTINGS, "elisa@demo.example", PASSWORD)
             self.assertTrue((await sessions.read_session(restored, SETTINGS, again.token)).identity())
         # Uma sessão aberta no restaurado é uso de verdade: ele não pode mais ser apagado como cópia.
         with self.assertRaises(OpsError):

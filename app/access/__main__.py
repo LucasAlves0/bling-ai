@@ -13,6 +13,8 @@ from datetime import datetime, timedelta
 from app.access import invitations
 from app.access.accounts import InvalidEmail, SignInRefused, TooManyAttempts
 from app.access.context import Identity, available_companies
+from app.access.factor_keys import FactorUnavailable
+from app.access.factors import FactorRefused, present
 from app.access.invitations import Delivery, InvitationRefused, Issued, State
 from app.access.passwords import PasswordsBusy
 from app.access.permissions import AccessDenied, Role
@@ -55,6 +57,13 @@ _DELIVERIES = {
 }
 
 
+# O que mostra um segredo ou um link fica só na página.
+_ON_THE_PAGE = {
+    Step.EMAIL: "Confirme o e-mail desta conta pela página antes de usar este comando.",
+    Step.ENROLLMENT: "Cadastre a verificação em duas etapas pela página antes de usar este comando.",
+}
+
+
 class CommandRefused(Exception):
     """Falta escolher a empresa."""
 
@@ -76,8 +85,11 @@ async def _signed_in(
     token = (await open_session(database, settings, options.login, ask_password(f"Senha de {options.login}"))).token
     try:
         current = await read_session(database, settings, token)
-        if current.step is Step.EMAIL:
-            raise CommandRefused("Confirme o e-mail desta conta pela página antes de usar este comando.")
+        if current.step in _ON_THE_PAGE:
+            raise CommandRefused(_ON_THE_PAGE[current.step])
+        if current.step is Step.SECOND_FACTOR:
+            token = (await present(database, settings, token, ask_password("Código do aplicativo"))).token
+            current = await read_session(database, settings, token)
         company = await _choose(database, current, options.company)
         if company != current.company_id:
             opened = await choose_company(database, settings, token, company)
@@ -174,6 +186,8 @@ def main(arguments: list[str] | None = None) -> None:
         AccessDenied,
         CommandRefused,
         DatabaseError,
+        FactorRefused,
+        FactorUnavailable,
         InvalidEmail,
         InvitationRefused,
         PasswordsBusy,

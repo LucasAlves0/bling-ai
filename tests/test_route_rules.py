@@ -47,12 +47,17 @@ PUBLIC = {
 INSIDE = {Step.COMPANY, Step.READY}
 # Em quais etapas da entrada cada rota serve. Uma etapa nova não ganha nenhuma sem passar por aqui.
 ENTRANCE = {
-    "GET /sessao": {Step.EMAIL, *INSIDE},
+    "GET /sessao": {Step.EMAIL, Step.SECOND_FACTOR, Step.ENROLLMENT, *INSIDE},
     "POST /sessao/email/envio": {Step.EMAIL},
     "POST /sessao/email/confirmacao": {Step.EMAIL},
     "POST /sessao/empresa": INSIDE,
-    "POST /sessao/confirmacao": INSIDE,
+    "POST /sessao/confirmacao": {Step.ENROLLMENT, *INSIDE},
+    "POST /sessao/fator": {Step.SECOND_FACTOR},
+    "POST /sessao/fator/cadastro": {Step.ENROLLMENT, Step.READY},
+    "POST /sessao/fator/ativacao": {Step.ENROLLMENT, Step.READY},
+    "POST /sessao/fator/codigos/guardados": INSIDE,
 }
+OWN_ACCOUNT = {"POST /sessao/fator/codigos", "POST /sessao/fator/remocao"}
 LEAVING = {"POST /sessao/saida", "POST /sessao/saida-geral"}
 DEVELOPMENT = {"GET /docs", "GET /docs/oauth2-redirect", "GET /redoc", "GET /openapi.json"}
 OPEN = Rule(RouteAccess.PUBLIC, "Teste")
@@ -73,9 +78,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (28, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (34, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 28 + 4)
+        self.assertEqual(len(check_routes(app)), 34 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         production = create_app(SETTINGS.model_copy(update={"environment": "production"}))
@@ -95,7 +100,7 @@ class TableTests(unittest.TestCase):
                 RouteAccess.DEVELOPMENT: DEVELOPMENT,
                 RouteAccess.LEAVING: LEAVING,
                 RouteAccess.ANY_SESSION: ENTRANCE.keys(),
-                RouteAccess.READY: set(),
+                RouteAccess.READY: OWN_ACCOUNT,
             },
         )
 
@@ -108,6 +113,10 @@ class TableTests(unittest.TestCase):
         ):
             with self.subTest(steps=steps), self.assertRaisesRegex(ValueError, "etapa"):
                 Rule(access, "Teste", steps=frozenset(steps))
+
+    def test_changing_the_protection_of_the_account_needs_a_recent_password(self):
+        recent = {name for name, rule in RULES.items() if rule.recent_password}
+        self.assertEqual(recent, OWN_ACCOUNT | {"POST /sessao/fator/cadastro"})
 
     def test_what_the_page_calls_alone_does_not_count_as_activity(self):
         automatic = {name for name, rule in RULES.items() if not rule.activity}

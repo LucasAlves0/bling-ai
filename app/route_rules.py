@@ -68,8 +68,8 @@ def _commercial(reason: str, *, activity: bool = True) -> Rule:
     return Rule(RouteAccess.COMMERCIAL, reason, activity)
 
 
-def _entrance(reason: str, *steps: Step, activity: bool = True) -> Rule:
-    return Rule(RouteAccess.ANY_SESSION, reason, activity, steps=frozenset(steps))
+def _entrance(reason: str, *steps: Step, activity: bool = True, recent_password: bool = False) -> Rule:
+    return Rule(RouteAccess.ANY_SESSION, reason, activity, recent_password, frozenset(steps))
 
 
 _DOCS = Rule(RouteAccess.DEVELOPMENT, "Descreve a API, sem dados")
@@ -85,14 +85,29 @@ RULES: Mapping[str, Rule] = {
     "GET /auth/bling/callback": _public("Volta do Bling, protegida pelo state de uso único"),
     "POST /sessao": _public("Ainda não há sessão; as tentativas são limitadas por conta"),
     "GET /sessao": _entrance(
-        "Diz à página quem entrou e o que falta", Step.EMAIL, Step.COMPANY, Step.READY, activity=False
+        "Diz à página quem entrou e o que falta", *(step for step in Step if step.alive), activity=False
     ),
     "POST /sessao/email/envio": _entrance("Pede o link que comprova o e-mail da própria conta", Step.EMAIL),
     "POST /sessao/email/confirmacao": _entrance("Usa o link na sessão da própria pessoa", Step.EMAIL),
+    "POST /sessao/fator": _entrance("Apresenta o segundo fator para continuar a entrada", Step.SECOND_FACTOR),
+    # Cadastrar serve a quem é obrigado, no meio da entrada, e a quem já entrou e quer aderir ou trocar.
+    "POST /sessao/fator/cadastro": _entrance(
+        "Mostra uma chave nova à própria pessoa, uma vez", Step.ENROLLMENT, Step.READY, recent_password=True
+    ),
+    "POST /sessao/fator/ativacao": _entrance(
+        "O código prova que o aplicativo guardou a chave", Step.ENROLLMENT, Step.READY
+    ),
+    "POST /sessao/fator/codigos": Rule(
+        RouteAccess.READY, "Troca os códigos de emergência da própria conta", recent_password=True
+    ),
+    "POST /sessao/fator/codigos/guardados": _entrance("A pessoa diz que guardou os códigos", Step.COMPANY, Step.READY),
+    "POST /sessao/fator/remocao": Rule(
+        RouteAccess.READY, "Remove o segundo fator de quem não é obrigado a ter", recent_password=True
+    ),
     "POST /sessao/empresa": _entrance("Escolher a empresa conclui a entrada", Step.COMPANY, Step.READY),
     # Sem contar como atividade: se a senha estiver errada, a sessão não ganha tempo.
     "POST /sessao/confirmacao": _entrance(
-        "A pessoa já identificada confirma", Step.COMPANY, Step.READY, activity=False
+        "A pessoa já identificada confirma", Step.ENROLLMENT, Step.COMPANY, Step.READY, activity=False
     ),
     "POST /sessao/saida": Rule(RouteAccess.LEAVING, "Encerra esta sessão"),
     "POST /sessao/saida-geral": Rule(RouteAccess.LEAVING, "Encerra todas as da pessoa, com o código atual"),

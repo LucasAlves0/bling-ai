@@ -458,10 +458,11 @@ class RestrictedFunctionTests(InvitationTestCase):
                 text("SELECT * FROM begin_acceptance(:t, gen_random_uuid())"), {"t": b"0" * 32}
             )
             finish = await session.scalar(
-                text("SELECT finish_acceptance(:t, 'x', '$argon2id$x', NULL, gen_random_uuid())"), {"t": b"0" * 32}
+                text("SELECT finish_acceptance(:t, 'x', '$argon2id$x', NULL, gen_random_uuid(), NULL, NULL)"),
+                {"t": b"0" * 32},
             )
         self.assertEqual(tuple(view), ("invalid", None, None, None, None, None))
-        self.assertEqual(tuple(begin.one()), ("invalid", 0, None))
+        self.assertEqual(tuple(begin.one()), ("invalid", 0, *[None] * 6))
         self.assertEqual(finish, "invalid")
 
     async def test_plain_text_is_never_stored_as_a_password(self):
@@ -469,7 +470,7 @@ class RestrictedFunctionTests(InvitationTestCase):
         with self.assertRaises(DatabaseFailure) as caught:
             async with self.database.transaction() as session:
                 await session.execute(
-                    text("SELECT finish_acceptance(:t, 'Iara', 'texto puro', NULL, gen_random_uuid())"),
+                    text("SELECT finish_acceptance(:t, 'Iara', 'texto puro', NULL, gen_random_uuid(), NULL, NULL)"),
                     {"t": invitations.hash_token(issued.token)},
                 )
         self.assertEqual(caught.exception.constraint, "ck_user_credentials_argon2id_only")

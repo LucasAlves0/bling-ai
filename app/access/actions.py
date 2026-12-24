@@ -59,6 +59,12 @@ class AccountAction(StrEnum):
     ALL_SESSIONS_CLOSED = "session.all_closed"
     SESSION_REVOKED = "session.revoked"  # o banco encerrou: perfil, vínculo, conta ou empresa mudou
     EMAIL_VERIFIED = "email.verified"
+    FACTOR_ENABLED = "factor.enabled"
+    FACTOR_REPLACED = "factor.replaced"  # outro aparelho
+    FACTOR_DISABLED = "factor.disabled"
+    FACTOR_CONFIRMED = "factor.confirmed"  # apresentado em uma entrada, com sucesso ou não
+    CODES_RENEWED = "factor.codes_renewed"
+    RECOVERY_CODE_USED = "factor.recovery_used"
 
 
 def require_known(action: Action) -> None:
