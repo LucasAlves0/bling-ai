@@ -216,7 +216,7 @@ A política recusa a senha que seja só uma palavra muito usada, mesmo repetida 
 
 - **Por que o zxcvbn.** É mantido, tem licença clara e traz só as senhas, sem e-mails nem a origem de cada uma. Listas maiores de vazamentos foram descartadas: são coleções de credenciais de pessoas, sem licença para redistribuir.
 - **O que sobra depois de 15 caracteres.** Das 30 mil senhas da fonte, só 31 têm esse tamanho. Por isso, o que se guarda é a palavra sem enfeites, que é o que a regra compara.
-- **Custo.** 172 KB no projeto, menos de 2 MB na memória e centésimos de milissegundo por senha, contra 150 ms do Argon2id.
+- **Custo.** 172 KB no projeto, cerca de 3 MB na memória e centésimos de milissegundo por senha, contra 150 ms do Argon2id.
 - **Nenhuma consulta à rede.** Um teste falha se a política tentar abrir uma conexão.
 - **Quem já tem uma senha fraca continua entrando.** Recusar no login deixaria a pessoa de fora sem aviso. A regra vale na próxima troca ou redefinição.
 - **Atualizar:** `ops/common_passwords.py` confere o arquivo pelo SHA-256 e refaz a lista, sem executar nada dele.

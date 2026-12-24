@@ -348,7 +348,7 @@ O visual definitivo é da entrega 5. Aqui só há o necessário para funcionar.
 | Banco cai durante a saída | A página não diz que saiu, e o cookie fica para uma nova tentativa |
 | API reiniciada | As sessões continuam, porque estão no banco. A conexão com o Bling se perde |
 | Dois processos da API | As sessões funcionam. A conexão com o Bling é de um processo só (DT-03) |
-| Backup restaurado | Ninguém continua logado: as sessões não são copiadas. Vínculos e senhas antigos exigem a [quarentena](BACKUP.md#depois-de-restaurar) (DT-38) |
+| Backup restaurado | Ninguém continua logado: as sessões não são copiadas. Vínculos e senhas antigos ficam em [quarentena](BACKUP.md#depois-de-restaurar): o banco recusa a aplicação até a revisão terminar |
 
 ## Decisões desta etapa
 
