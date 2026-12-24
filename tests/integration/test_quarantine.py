@@ -209,16 +209,16 @@ class ReleaseTests(QuarantineTestCase):
         self.assertEqual(self.state(self.origin), origin)
 
     async def test_addresses_changed_after_the_backup(self):
-        """Davi passou a usar o antigo endereço de Elisa, e ela, outro. O pedido de troca de antes não vale mais."""
+        """Davi e Elisa trocaram de endereço entre si. Um pedido de troca feito antes do backup não vale mais."""
         ana = (await self.open_session(ANA)).token
         await own_account.request_change(self.database, SETTINGS, ana, "ana.nova@demo.example")
         asked = self.value("SELECT id FROM outgoing_emails WHERE kind = 'change_email'")
         code = await code_for(self.worker, asked)
         path = self.back_up()
-        for person, email in ((ELISA, "elisa.nova@demo.example"), (DAVI, "elisa@demo.example")):
-            self.query(
-                "UPDATE users SET email = %s, email_verified_at = clock_timestamp() WHERE id = %s", email, person
-            )
+        change = "UPDATE users SET email = %s, email_verified_at = clock_timestamp() WHERE id = %s"
+        elisa, davi = self.email(ELISA), self.email(DAVI)
+        for person, email in ((ELISA, "provisorio@demo.example"), (DAVI, elisa), (ELISA, davi)):
+            self.query(change, email, person)
         today = self.query("SELECT id, email, email_verified_at FROM users ORDER BY id")
 
         self.restore(path)
