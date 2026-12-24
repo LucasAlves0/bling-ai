@@ -37,6 +37,10 @@ PUBLIC = {
     "GET /",
     "GET /convite",
     "GET /confirmar-email",
+    "GET /redefinir-senha",
+    "POST /senha/recuperacao",
+    "POST /senha/consulta",
+    "POST /senha/redefinicao",
     "GET /health",
     "GET /ready",
     "POST /convites/consulta",
@@ -52,6 +56,7 @@ ENTRANCE = {
     "POST /sessao/email/confirmacao": {Step.EMAIL},
     "POST /sessao/empresa": INSIDE,
     "POST /sessao/confirmacao": {Step.ENROLLMENT, *INSIDE},
+    "POST /sessao/senha": INSIDE,
     "POST /sessao/fator": {Step.SECOND_FACTOR},
     "POST /sessao/fator/cadastro": {Step.ENROLLMENT, Step.READY},
     "POST /sessao/fator/ativacao": {Step.ENROLLMENT, Step.READY},
@@ -78,9 +83,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (34, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (39, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 34 + 4)
+        self.assertEqual(len(check_routes(app)), 39 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         production = create_app(SETTINGS.model_copy(update={"environment": "production"}))
@@ -120,13 +125,13 @@ class TableTests(unittest.TestCase):
 
     def test_what_the_page_calls_alone_does_not_count_as_activity(self):
         automatic = {name for name, rule in RULES.items() if not rule.activity}
-        # Confirmar a senha não é automático: abre outra sessão, e um erro não pode dar mais tempo a esta.
-        confirming = "POST /sessao/confirmacao"
+        # Digitar a senha não é automático: abre outra sessão, e um erro não pode dar mais tempo a esta.
+        confirming = {"POST /sessao/confirmacao", "POST /sessao/senha"}
         self.assertEqual(
-            automatic, {"GET /auth/bling/status", "GET /pedidos/vendas/situacoes", "GET /sessao", confirming}
+            automatic, {"GET /auth/bling/status", "GET /pedidos/vendas/situacoes", "GET /sessao"} | confirming
         )
         page = "".join(path.read_text(encoding="utf-8") for path in STATIC_DIR.glob("*.js"))
-        for name in automatic - {confirming}:  # se a página mudar de rota, a lista acima precisa ser revista
+        for name in automatic - confirming:  # se a página mudar de rota, a lista acima precisa ser revista
             self.assertIn(name.removeprefix("GET "), page)
 
     def test_rules_need_a_reason_and_a_meaning(self):

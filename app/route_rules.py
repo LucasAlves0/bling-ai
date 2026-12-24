@@ -78,12 +78,16 @@ RULES: Mapping[str, Rule] = {
     "GET /": _public("Só HTML, sem dados"),
     "GET /convite": _public("Quem recebe o link ainda não tem conta"),
     "GET /confirmar-email": _public("Só HTML; o link pode ser aberto antes de entrar"),
+    "GET /redefinir-senha": _public("Só HTML; quem esqueceu a senha não tem sessão"),
     "GET /health": _public("Só diz que o processo está vivo"),
     "GET /ready": _public("Só diz se o banco responde"),
     "POST /convites/consulta": _public("O código do link é a credencial"),
     "POST /convites/aceite": _public("O código do link é a credencial"),
     "GET /auth/bling/callback": _public("Volta do Bling, protegida pelo state de uso único"),
     "POST /sessao": _public("Ainda não há sessão; as tentativas são limitadas por conta"),
+    "POST /senha/recuperacao": _public("A resposta é a mesma para qualquer endereço"),
+    "POST /senha/consulta": _public("O código do link é a credencial"),
+    "POST /senha/redefinicao": _public("O código do link é a credencial, com o segundo fator de quem o tem"),
     "GET /sessao": _entrance(
         "Diz à página quem entrou e o que falta", *(step for step in Step if step.alive), activity=False
     ),
@@ -108,6 +112,10 @@ RULES: Mapping[str, Rule] = {
     # Sem contar como atividade: se a senha estiver errada, a sessão não ganha tempo.
     "POST /sessao/confirmacao": _entrance(
         "A pessoa já identificada confirma", Step.ENROLLMENT, Step.COMPANY, Step.READY, activity=False
+    ),
+    # Também sem contar como atividade, pelo mesmo motivo.
+    "POST /sessao/senha": _entrance(
+        "Troca a própria senha, com a atual e o segundo fator", Step.COMPANY, Step.READY, activity=False
     ),
     "POST /sessao/saida": Rule(RouteAccess.LEAVING, "Encerra esta sessão"),
     "POST /sessao/saida-geral": Rule(RouteAccess.LEAVING, "Encerra todas as da pessoa, com o código atual"),

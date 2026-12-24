@@ -36,6 +36,7 @@ class Reason(StrEnum):
     NOT_ALLOWED = "sem_permissao"
     CHANGED = "sessao_mudou"
     REFUSED = "senha_recusada"
+    WEAK = "senha_fraca"
     LINK = "link_recusado"
     CODE = "codigo_recusado"
     CONFLICT = "nao_se_aplica"

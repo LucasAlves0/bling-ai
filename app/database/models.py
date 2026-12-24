@@ -166,9 +166,12 @@ class UserCredential(Base):
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    # Recusas desde a última senha certa. Não vence com o tempo, como `password_attempts`, e por enquanto só
-    # avisa ao chegar a 100: sem recuperação de senha, desativar trancaria um proprietário único para fora.
+    # Recusas desde a última senha certa. Ao contrário de `password_attempts`, não vence com o tempo: ao chegar
+    # a 100, a senha é suspensa, e só redefini-la pelo e-mail a devolve.
     consecutive_refusals: Mapped[int] = mapped_column(server_default="0")
+    suspended_at: Mapped[datetime | None]
+    # Só uma troca de verdade o muda. `updated_at` também muda quando o custo do cálculo aumenta.
+    changed_at: Mapped[datetime] = mapped_column(server_default=text("clock_timestamp()"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
@@ -271,10 +274,10 @@ class OutgoingEmail(Base):
 
     __tablename__ = "outgoing_emails"
     __table_args__ = (
-        # As duas primeiras levam um link; as outras só avisam.
+        # As três primeiras levam um link; as outras só avisam.
         CheckConstraint(
-            "kind::text IN ('invitation', 'verify', 'factor_enabled', 'factor_disabled', 'codes_renewed', "
-            "'recovery_used')",
+            "kind::text IN ('invitation', 'verify', 'reset', 'factor_enabled', 'factor_disabled', 'codes_renewed', "
+            "'recovery_used', 'password_changed', 'password_locked', 'factor_locked')",
             name="kind_known",
         ),
         CheckConstraint(
@@ -352,6 +355,21 @@ class PasswordAttempt(Base):
     )
     last_attempt_at: Mapped[datetime]
     blocked_until: Mapped[datetime | None]
+
+
+class OriginAttempt(Base):
+    """Contas recusadas a partir de uma mesma origem, para o limite opcional. Só as funções da 0016 a usam."""
+
+    __tablename__ = "origin_attempts"
+    __table_args__ = (
+        CheckConstraint("octet_length(origin_hash) = 32", name="origin_is_hashed"),
+        CheckConstraint("octet_length(subject_hash) = 32", name="subject_is_hashed"),
+    )
+
+    origin_hash: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    subject_hash: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    last_at: Mapped[datetime] = mapped_column(index=True)
+    refused: Mapped[bool]
 
 
 class AuditEvent(Base):
@@ -460,6 +478,7 @@ class TotpFactor(Base):
         CheckConstraint("octet_length(secret) >= 100", name="secret_is_sealed"),
         CheckConstraint("key_version >= 1", name="key_version_positive"),
         CheckConstraint("consecutive_refusals >= 0", name="refusals_counted"),
+        CheckConstraint("suspended_at IS NULL OR activated_at IS NOT NULL", name="only_active_suspended"),
         Index("uq_totp_factors_one_active", "user_id", unique=True, postgresql_where=text("activated_at IS NOT NULL")),
         Index("uq_totp_factors_one_pending", "user_id", unique=True, postgresql_where=text("activated_at IS NULL")),
     )
@@ -473,6 +492,7 @@ class TotpFactor(Base):
     last_counter: Mapped[int | None] = mapped_column(BigInteger)  # o último intervalo aceito: não vale outra vez
     consecutive_refusals: Mapped[int] = mapped_column(server_default="0")
     codes_saved_at: Mapped[datetime | None]  # a pessoa disse que guardou os códigos de emergência
+    suspended_at: Mapped[datetime | None]  # não prova mais nada: só um código de emergência e um novo cadastro
 
 
 class RecoveryCode(Base):

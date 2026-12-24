@@ -12,6 +12,7 @@ from sqlalchemy import Row, text
 
 from app.access import passwords
 from app.database.engine import Database
+from app.jobs.mail import queue_mail
 
 logger = logging.getLogger("app.access")
 
@@ -77,6 +78,8 @@ async def check_attempt(
             statement = text("SELECT * FROM refuse_password(:purpose, :email, :started, :correlation)")
             values = {"purpose": purpose, "email": email, "started": attempt.started_at, "correlation": correlation}
             refused = (await session.execute(statement, values)).one()
+            if refused.message is not None:
+                await queue_mail(session, refused.message)
         logger.warning("Senha recusada: uso=%s correlacao=%s", purpose, correlation)
         if refused.limit_reached:
             logger.error("Conta com 100 recusas seguidas ou mais: correlacao=%s", correlation)

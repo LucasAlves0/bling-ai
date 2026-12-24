@@ -62,6 +62,17 @@ _NOTICES = {
         "Novos códigos de emergência no Bling AI",
         "Os códigos de emergência da sua conta foram trocados, e os anteriores deixaram de valer",
     ),
+    "password_changed": ("Senha trocada no Bling AI", "A senha da sua conta foi trocada"),
+    "password_locked": (
+        "Senha suspensa no Bling AI",
+        "A senha da sua conta foi suspensa depois de muitas tentativas erradas. Para voltar a entrar, abra a página "
+        "do Bling AI e use “Esqueci minha senha”",
+    ),
+    "factor_locked": (
+        "Aplicativo autenticador suspenso no Bling AI",
+        "O aplicativo autenticador da sua conta foi suspenso depois de muitos códigos errados. Entre com um código de "
+        "emergência e cadastre-o de novo. Alguém pode saber a sua senha: troque-a também",
+    ),
     "recovery_used": (
         "Código de emergência usado no Bling AI",
         "Alguém entrou na sua conta com um código de emergência",
@@ -103,6 +114,18 @@ def compose(
             ),
             f"{public_url}/confirmar-email#{token}",
             "Confirmar meu e-mail",
+        )
+    if kind == "reset":
+        return Mail(
+            to,
+            "Redefina sua senha do Bling AI",
+            (
+                "Use o link para escolher uma senha nova. A atual continua valendo até você concluir.",
+                f"O link vale até {_until(expires_at)} e só pode ser usado uma vez.",
+                "Se você não fez este pedido, ignore esta mensagem e não encaminhe o link para ninguém.",
+            ),
+            f"{public_url}/redefinir-senha#{token}",
+            "Escolher uma senha nova",
         )
     if kind in _NOTICES and requested_at:
         subject, happened = _NOTICES[kind]

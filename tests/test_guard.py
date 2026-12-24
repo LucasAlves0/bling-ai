@@ -275,7 +275,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
     async def test_nothing_private_answers_without_a_session(self):
         reading = sign_in(self, session(Step.NONE))
         private = self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION, RouteAccess.READY)
-        self.assertEqual(len(private), 19)
+        self.assertEqual(len(private), 20)
         for step, reason in (
             (Step.NONE, "sem_sessao"),
             (Step.EXPIRED, "sessao_vencida"),
@@ -315,7 +315,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
                 reading.return_value = session(step)
                 allowed = {"/sessao", *(f"/sessao{path}" for path in own)}
                 others = {tuple(route) for route in everything if route[1] not in allowed}
-                self.assertEqual(len(others), 19 - len(allowed))
+                self.assertEqual(len(others), 20 - len(allowed))
                 await self.refused(others, 403, reason)
 
     async def test_nothing_answers_when_the_sessions_cannot_be_read(self):

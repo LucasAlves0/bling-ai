@@ -13,7 +13,7 @@ from uuid import UUID
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
-from app.access.accounts import InvalidEmail, SignInRefused, TooManyAttempts
+from app.access.accounts import InvalidEmail, SignInRefused, TooManyAttempts, normalize_email
 from app.access.context import load_profile
 from app.access.email_proof import ProofLimit, ProofRefused, delivery, prove, request_proof
 from app.access.factor_keys import FactorUnavailable
@@ -30,8 +30,10 @@ from app.access.factors import (
     start,
 )
 from app.access.invitations import Delivery
-from app.access.passwords import PasswordsBusy
+from app.access.origins import watched
+from app.access.passwords import PasswordRejected, PasswordsBusy
 from app.access.permissions import AccessDenied, Role
+from app.access.recovery import FactorRequired, ResetRefused, change_password
 from app.access.sessions import (
     CodeReplaced,
     CurrentSession,
@@ -76,6 +78,12 @@ class SignIn(BaseModel):
     senha: Password
 
 
+class NewPassword(BaseModel):
+    senha: Password = Field(description="A atual.")
+    nova_senha: Password
+    codigo: FactorCode | None = Field(None, description="O segundo fator, de quem o tem.")
+
+
 class CompanyChoice(BaseModel):
     empresa: UUID
 
@@ -88,6 +96,10 @@ class PasswordAgain(BaseModel):
 
 class Entered(BaseModel):
     etapa: StepName
+
+
+class PasswordChange(Entered):
+    trocada: bool = Field(description="Falso se faltou confirmar o segundo fator: a senha continua a mesma.")
 
 
 class CompanyLink(BaseModel):
@@ -106,6 +118,10 @@ class ProofRequested(BaseModel):
 
 class FactorAnswer(BaseModel):
     codigo: FactorCode = Field(description="Seis números do aplicativo ou, ao entrar, um código de emergência.")
+
+
+class FactorPresented(FactorAnswer):
+    perdi_o_aparelho: bool = Field(False, description="Com um código de emergência, exige cadastrar outro aparelho.")
 
 
 class FactorView(BaseModel):
@@ -170,7 +186,7 @@ _LEFT = {
 
 
 @contextmanager
-def _explained(refused_status: int) -> Iterator[None]:
+def explained(refused_status: int) -> Iterator[None]:
     """As recusas de senha e de sessão, com a espera quando houver uma."""
     try:
         yield
@@ -184,6 +200,12 @@ def _explained(refused_status: int) -> Iterator[None]:
         raise AccessRefused(429, Reason.WAIT, str(exc)) from None
     except ProofRefused as exc:
         raise AccessRefused(410 if exc.expired else 403, Reason.LINK, str(exc)) from None
+    except ResetRefused as exc:
+        raise AccessRefused(410 if exc.expired else 404, Reason.LINK, str(exc)) from None
+    except PasswordRejected as exc:
+        raise AccessRefused(422, Reason.WEAK, str(exc)) from None
+    except FactorRequired as exc:
+        raise AccessRefused(403, Reason.FACTOR, str(exc)) from None
     except FactorRefused as exc:
         raise AccessRefused(403, Reason.CODE, str(exc), wait=exc.seconds) from None
     except FactorChange as exc:
@@ -222,14 +244,12 @@ def _token(request: Request) -> str:
 @router.post("")
 async def sign_in(answer: SignIn, request: Request, response: Response) -> Entered:
     """Abre uma sessão e encerra a que este navegador já tinha."""
-    with _explained(refused_status=401):
-        opened = await open_session(
-            database_of(request),
-            request.app.state.access,
-            answer.email,
-            answer.senha.get_secret_value(),
-            previous=_token(request),
-        )
+    with explained(refused_status=401):
+        database, settings = database_of(request), request.app.state.access
+        async with watched(database, settings, request, f"email:{normalize_email(answer.email)}"):
+            opened = await open_session(
+                database, settings, answer.email, answer.senha.get_secret_value(), previous=_token(request)
+            )
     return _enter(response, opened)
 
 
@@ -272,7 +292,7 @@ async def current(request: Request) -> SessionView:
 @router.post("/email/envio", status_code=202)
 async def request_link(request: Request) -> ProofRequested:
     """Pede o link ao endereço da conta desta sessão. A resposta nunca traz o link."""
-    with _explained(refused_status=403):
+    with explained(refused_status=403):
         await request_proof(database_of(request), request.app.state.access, _token(request))
     return ProofRequested()
 
@@ -280,7 +300,7 @@ async def request_link(request: Request) -> ProofRequested:
 @router.post("/email/confirmacao")
 async def confirm_email(answer: EmailCode, request: Request, response: Response) -> Entered:
     """O código vem no corpo, depois de um clique: abrir o link, sozinho, não confirma nada."""
-    with _explained(refused_status=403):
+    with explained(refused_status=403):
         opened = await prove(
             database_of(request),
             request.app.state.access,
@@ -291,12 +311,15 @@ async def confirm_email(answer: EmailCode, request: Request, response: Response)
 
 
 @router.post("/fator")
-async def present_factor(answer: FactorAnswer, request: Request, response: Response) -> Entered:
+async def present_factor(answer: FactorPresented, request: Request, response: Response) -> Entered:
     """O código do aplicativo, ou um de emergência."""
-    with _explained(refused_status=403):
-        opened = await present(
-            database_of(request), request.app.state.access, _token(request), answer.codigo.get_secret_value()
-        )
+    with explained(refused_status=403):
+        session: CurrentSession = request.state.session
+        database, settings = database_of(request), request.app.state.access
+        async with watched(database, settings, request, f"fator:{session.user_id}"):
+            opened = await present(
+                database, settings, _token(request), answer.codigo.get_secret_value(), lost=answer.perdi_o_aparelho
+            )
     return _enter(response, opened)
 
 
@@ -304,7 +327,7 @@ async def present_factor(answer: FactorAnswer, request: Request, response: Respo
 async def start_factor(request: Request) -> FactorKey:
     """Uma chave nova, que só vale depois de confirmada. Recarregar a página pede outra."""
     session: CurrentSession = request.state.session
-    with _explained(refused_status=403):
+    with explained(refused_status=403):
         key = await start(database_of(request), request.app.state.access, _token(request), session.user_id)
     return FactorKey(chave=key.key, qr=QrCode(lado=key.qr_size, tracado=key.qr_path))
 
@@ -312,7 +335,7 @@ async def start_factor(request: Request) -> FactorKey:
 @router.post("/fator/ativacao")
 async def activate_factor(answer: FactorAnswer, request: Request, response: Response) -> FactorEnabled:
     """Encerra as outras sessões da pessoa e devolve os códigos de emergência, uma única vez."""
-    with _explained(refused_status=403):
+    with explained(refused_status=403):
         done = await activate(
             database_of(request), request.app.state.access, _token(request), answer.codigo.get_secret_value()
         )
@@ -322,20 +345,20 @@ async def activate_factor(answer: FactorAnswer, request: Request, response: Resp
 
 @router.post("/fator/codigos")
 async def new_codes(request: Request) -> RecoveryCodes:
-    with _explained(refused_status=403):
+    with explained(refused_status=403):
         return RecoveryCodes(codigos=await renew_codes(database_of(request), request.app.state.access, _token(request)))
 
 
 @router.post("/fator/codigos/guardados")
 async def codes_saved(request: Request) -> CodesSaved:
-    with _explained(refused_status=403):
+    with explained(refused_status=403):
         await confirm_saved(database_of(request), request.app.state.access, _token(request))
     return CodesSaved()
 
 
 @router.post("/fator/remocao")
 async def remove_factor(request: Request, response: Response) -> Entered:
-    with _explained(refused_status=403):
+    with explained(refused_status=403):
         opened = await remove(database_of(request), request.app.state.access, _token(request))
     return _enter(response, opened)
 
@@ -344,7 +367,7 @@ async def remove_factor(request: Request, response: Response) -> Entered:
 async def choose(choice: CompanyChoice, request: Request, response: Response) -> Entered:
     """Entra em uma empresa ou troca de empresa. O código da sessão muda; o prazo total, não."""
     token = _token(request)
-    with _explained(refused_status=403):
+    with explained(refused_status=403):
         opened = await choose_company(database_of(request), request.app.state.access, token, choice.empresa)
     if opened is None:
         # A mesma resposta para uma empresa que não existe.
@@ -360,7 +383,7 @@ async def confirm(answer: PasswordAgain, request: Request, response: Response) -
     """
     session: CurrentSession = request.state.session
     database, settings = database_of(request), request.app.state.access
-    with _explained(refused_status=403):
+    with explained(refused_status=403):
         opened = await confirm_identity(
             database,
             settings,
@@ -375,6 +398,22 @@ async def confirm(answer: PasswordAgain, request: Request, response: Response) -
     return _enter(response, opened)
 
 
+@router.post("/senha")
+async def new_password(answer: NewPassword, request: Request, response: Response) -> PasswordChange:
+    """Encerra as outras sessões da pessoa. Com o código errado, a senha não muda, e a sessão espera por ele."""
+    with explained(refused_status=403):
+        opened, changed = await change_password(
+            database_of(request),
+            request.app.state.access,
+            _token(request),
+            request.state.session,
+            answer.senha.get_secret_value(),
+            answer.nova_senha.get_secret_value(),
+            answer.codigo.get_secret_value() if answer.codigo else "",
+        )
+    return PasswordChange(etapa=_enter(response, opened).etapa, trocada=changed)
+
+
 @router.post("/saida")
 async def leave(request: Request, response: Response) -> Left:
     """Só apaga o cookie depois de o banco responder: sem isso, a página não poderia tentar de novo."""
@@ -386,7 +425,7 @@ async def leave(request: Request, response: Response) -> Left:
 @router.post("/saida-geral")
 async def leave_everywhere(request: Request, response: Response) -> LeftEverywhere:
     """Encerra as sessões da pessoa em todos os aparelhos. Sem o código atual, nada muda e a resposta diz."""
-    with _explained(refused_status=403):
+    with explained(refused_status=403):
         total = await close_all_sessions(database_of(request), request.app.state.access, _token(request))
     clear_session_cookie(response)
     return LeftEverywhere(encerradas=total)

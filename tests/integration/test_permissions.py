@@ -101,7 +101,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 21)
+        self.assertEqual(len(tables), 22)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -144,9 +144,11 @@ class PermissionTests(DatabaseTestCase):
                 ("already_participates", True, safe_path, api),
                 ("begin_acceptance", True, safe_path, api),
                 ("begin_factor_check", True, safe_path, api),
+                ("begin_password_reset", True, safe_path, api),
                 ("begin_reauthentication", True, safe_path, api),
                 ("begin_sign_in", True, safe_path, api),
                 ("carries_link", False, safe_path, []),
+                ("change_password", True, safe_path, api),
                 ("choose_company", True, safe_path, api),
                 ("clear_attempts", False, safe_path, []),
                 ("clear_password_refusals", False, safe_path, []),
@@ -162,11 +164,13 @@ class PermissionTests(DatabaseTestCase):
                 ("factor_state", True, safe_path, api),
                 ("finish_acceptance", True, safe_path, api),
                 ("finish_factor_check", True, safe_path, api),
+                ("finish_password_reset", True, safe_path, api),
                 ("forget_email_proof", False, safe_path, []),
                 ("guard_extra_permissions", False, safe_path, []),
                 ("invitation_of_code", False, safe_path, []),
                 ("invitation_state", False, safe_path, []),
                 ("keep_an_owner", True, safe_path, []),
+                ("limit_factor", False, safe_path, []),
                 ("mark_access_change", False, safe_path, []),
                 ("needs_factor", False, safe_path, []),
                 ("open_session", True, safe_path, api),
@@ -186,22 +190,30 @@ class PermissionTests(DatabaseTestCase):
                 ("record_withdrawn", False, safe_path, []),
                 ("refuse_change", False, safe_path, []),
                 ("refuse_password", True, safe_path, api),
+                ("release_attempt", False, safe_path, []),
                 ("remove_factor", True, safe_path, api),
                 ("renew_recovery_codes", True, safe_path, api),
                 ("replace_recovery_codes", False, safe_path, []),
                 ("request_email_proof", True, safe_path, api),
                 ("request_invitation_email", True, safe_path, api),
+                ("request_password_reset", True, safe_path, api),
                 ("reserve_attempt", False, safe_path, []),
+                ("reserve_origin", True, safe_path, api),
                 ("reserve_password", False, safe_path, []),
+                ("reset_state", False, safe_path, []),
                 ("revoke_sessions", True, safe_path, []),
                 ("rotate_session", False, safe_path, []),
                 ("session_is_idle", False, safe_path, []),
                 ("session_is_owner", True, safe_path, api),
                 ("session_step", False, safe_path, []),
                 ("session_to_leave", False, safe_path, []),
+                ("settle_origin", True, safe_path, api),
                 ("start_factor", True, safe_path, api),
+                ("store_password", False, safe_path, []),
+                ("suspend_password", False, safe_path, []),
                 ("use_factor", False, safe_path, []),
                 ("view_invitation", True, safe_path, api),
+                ("view_password_reset", True, safe_path, api),
             ],
         )
 

@@ -59,6 +59,9 @@ class AccessSettings(BaseSettings):
     email_link_hours: int = Field(24, ge=1, le=24)
     # As chaves que cifram os segredos do segundo fator, como versão:chave. Sem elas, ninguém o cadastra nem o usa.
     factor_keys: SecretStr = SecretStr("")
+    # Quantas contas diferentes podem ser recusadas a partir de uma origem em 15 minutos. 0 desliga, e é o certo
+    # neste computador e atrás de um proxy (docs/ACCOUNT_SECURITY.md).
+    origin_limit: int = Field(0, ge=0, le=1000)
     environment: Literal["development", "test", "production"] = Field("development", validation_alias="APP_ENV")
 
     model_config = SettingsConfigDict(
