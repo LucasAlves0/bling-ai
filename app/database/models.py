@@ -2,7 +2,7 @@
 
 As regras de integridade ficam no banco, porque valem também para scripts, migrações e
 correções manuais, e não só para o código que passa por aqui. O filtro por empresa, os gatilhos
-e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 0007 a 0009.
+e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 0007 a 0012.
 """
 
 import uuid
@@ -24,10 +24,10 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from app.access.actions import Action
+from app.access.actions import AccountAction, Action
 from app.access.permissions import Role
 
 
@@ -120,6 +120,9 @@ class CompanyMembership(_Record, Base):
     role: Mapped[str] = mapped_column(String(16))  # sem valor padrão: quem cria o vínculo escolhe
     can_view_costs: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     can_curate: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Última mudança de perfil ou de situação. Só o gatilho da 0012 escreve aqui, e qualquer outro valor
+    # é desfeito. Não é updated_at, que muda em qualquer edição e é preenchido por quem edita.
+    access_since: Mapped[datetime] = mapped_column(server_default=text("clock_timestamp()"))
 
 
 class UnitMembership(_Record, Base):
@@ -295,6 +298,87 @@ class AuditEvent(Base):
     outcome: Mapped[str] = mapped_column(String(16))
     correlation_id: Mapped[uuid.UUID]
     # Preenchidos pelo banco; a API não tem permissão para escolher estes valores.
+    recorded_by: Mapped[str] = mapped_column(String(63), server_default=text("session_user"))
+    occurred_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Session(Base):
+    """Uma sessão, desde a senha certa. Só fatos: a etapa é calculada por `session_step`, na 0012.
+
+    A API não tem permissão nesta tabela, só nas funções das migrações 0010 a 0012. Os dados ficam fora do backup.
+    """
+
+    __tablename__ = "sessions"
+    __table_args__ = (
+        CheckConstraint("octet_length(token_hash) = 32", name="token_is_hashed"),
+        CheckConstraint(
+            "expires_at > created_at AND expires_at <= created_at + interval '12 hours'", name="expires_soon"
+        ),
+        CheckConstraint(
+            "last_activity_at >= created_at AND last_activity_at <= expires_at", name="activity_within_lifetime"
+        ),
+        CheckConstraint("password_confirmed_at >= created_at", name="confirmed_after_opening"),
+        CheckConstraint("(ended_at IS NULL) = (end_reason IS NULL)", name="ended_with_reason"),
+        CheckConstraint(
+            "end_reason::text IN ('signed_out', 'all_signed_out', 'access_changed', 'idle')", name="end_reason_known"
+        ),
+        CheckConstraint("cardinality(retired_token_hashes) <= 5", name="few_retired_tokens"),
+        CheckConstraint("cardinality(retired_at) = cardinality(retired_token_hashes)", name="retired_with_time"),
+        CheckConstraint("idle_minutes >= 1 AND idle_minutes <= 60", name="idle_limit_allowed"),
+        # Com a pessoa na chave, uma sessão não existe em uma empresa sem vínculo.
+        ForeignKeyConstraint(
+            ["company_id", "user_id"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("token_hash"),
+        Index("ix_sessions_open_by_user", "user_id", postgresql_where=text("ended_at IS NULL")),
+        Index("ix_sessions_retired_tokens", "retired_token_hashes", postgresql_using="gin"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    token_hash: Mapped[bytes] = mapped_column(LargeBinary)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    company_id: Mapped[uuid.UUID | None]  # vazio até a pessoa escolher
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime] = mapped_column(index=True)
+    # Sem índice: muda com frequência, e cada índice encareceria a gravação.
+    last_activity_at: Mapped[datetime]
+    # Quando a conferência da senha começou, e não quando a sessão foi gravada.
+    password_confirmed_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    end_reason: Mapped[str | None] = mapped_column(String(20))
+    # Os códigos anteriores e a hora em que cada um foi trocado, na mesma ordem. Por dois minutos, servem
+    # só para encerrar esta sessão.
+    retired_token_hashes: Mapped[list[bytes]] = mapped_column(ARRAY(LargeBinary), server_default=text("'{}'::bytea[]"))
+    retired_at: Mapped[list[datetime]] = mapped_column(
+        ARRAY(DateTime(timezone=True)), server_default=text("'{}'::timestamptz[]")
+    )
+    # O limite do perfil ao entrar na empresa, para os gatilhos distinguirem uma sessão que já tinha vencido.
+    idle_minutes: Mapped[int] = mapped_column(SmallInteger)
+
+
+class AccountEvent(Base):
+    """O que aconteceu com a conta de uma pessoa, em qualquer empresa ou em nenhuma. Só acréscimos.
+
+    Separada de `audit_events`, que exige uma empresa: uma delas veria a atividade da pessoa em outra.
+    """
+
+    __tablename__ = "account_events"
+    __table_args__ = (
+        CheckConstraint(
+            f"action::text IN ({', '.join(repr(action.value) for action in AccountAction)})", name="action_known"
+        ),
+        CheckConstraint("outcome::text IN ('succeeded', 'denied', 'failed')", name="outcome_known"),
+        Index(None, "user_id", "occurred_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    action: Mapped[str] = mapped_column(String(40))
+    outcome: Mapped[str] = mapped_column(String(16))
+    session_id: Mapped[uuid.UUID | None]  # sem chave estrangeira: a sessão é apagada, e a trilha fica
+    correlation_id: Mapped[uuid.UUID]
     recorded_by: Mapped[str] = mapped_column(String(63), server_default=text("session_user"))
     occurred_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

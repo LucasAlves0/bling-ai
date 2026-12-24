@@ -8,6 +8,7 @@ Estado de referência: 23 de dezembro de 2026. Os arquivos locais e as decisões
 | O que fazer a seguir e em que ordem | [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Como o sistema funciona e por quê | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Quem pode o quê e como as empresas são isoladas | [docs/ACCESS.md](docs/ACCESS.md) |
+| Sessões, cookie e classificação das rotas | [docs/SESSIONS.md](docs/SESSIONS.md) |
 | Banco, tarefas em segundo plano e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
 | O que está pronto e com qual evidência | [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md) |
 | O que precisa melhorar | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) |
@@ -244,7 +245,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Senhas passam por `app/access/passwords.py`: `check_policy` ao criar, `slot()` antes de contar a tentativa. Nunca em argumentos, logs, `repr` ou respostas, e nunca a serviços externos.
 - O código do convite aparece uma vez e vai depois do `#`. Não o coloque em parâmetros de consulta, no log ou na trilha.
 - `ops.access` é só para o primeiro proprietário e a primeira senha de cadastros antigos. Não o transforme em recuperação de senha.
-- Dados de empresa são lidos e gravados só dentro de `company_transaction`. A `Identity` vem da sessão no servidor, nunca do navegador; até a 4.2, só os comandos de `app.access` criam uma, depois de conferir a senha, e nenhuma rota cria.
+- Dados de empresa são lidos e gravados só dentro de `company_transaction`. A `Identity` vem da sessão no servidor, nunca do navegador. Até a 4.2.2, nenhuma rota cria uma: só os comandos de `app.access`, depois de conferir a senha.
 - Uma tabela nova com `company_id` recebe *Row-Level Security*, regras e permissões na mesma migração. Nunca dê `BYPASSRLS` nem o papel da dona à API ou ao worker para contornar uma recusa.
 - Perfis e permissões mudam em `app/access/permissions.py`, na migração, em `docs/ACCESS.md` e em `tests/test_access.py`, juntos. Um teste compara o banco com o código.
 - `Access` vale para uma transação; não o guarde. Sem unidade informada, a pergunta é sobre a empresa toda, e gerentes e vendedores recebem não.
@@ -252,12 +253,29 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Em regras `CHECK` com lista de textos, use `coluna::text IN (…)`. Sem isso, o `pg_dump` devolve a regra escrita de outro modo, e a conferência da restauração acusa uma diferença.
 - A pessoa é global e a senha será uma só: um administrador não pode redefinir a de quem é proprietário ou administrador em qualquer empresa.
 
+### Sessões e rotas (entrega 4.2.1, em revisão)
+
+- **Implementadas, mas não ligadas.** `SessionGuard` e o cookie só entram na aplicação na 4.2.2. Classificar uma rota não a protege: não descreva as rotas como protegidas. Desenho, critérios e OAuth da 4.2.2 em [docs/SESSIONS.md](docs/SESSIONS.md).
+- **Uma rota nova entra em `app/route_rules.py`**, com classe e motivo, ou a API não inicia. Não contorne a verificação. Rota que a página chama sozinha leva `activity=False`.
+- **A etapa de uma sessão é calculada** em `session_step`, nunca guardada. Só `ready` vira `Identity`. Uma etapa nova entra no banco e em `Step`, juntas.
+- **Mudanças de perfil, vínculo, empresa ou bloqueio encerram as sessões por gatilho**, na mesma transação. Não troque isso por uma conferência só na leitura: uma recontratação reviveria a sessão antiga.
+- **Ordem das travas em qualquer função nova:** pessoa, vínculos, empresas e, por último, sessões. `read_session` e `choose_company` rodam em transações separadas.
+- O código da sessão só vai para o cookie. Nunca em logs, `repr`, endereços, trilha ou respostas. O banco guarda o SHA-256.
+- **Um código já trocado só encerra a própria sessão**, por dois minutos contados da troca dele, e só `session_to_leave` o aceita. Sair de todas exige o código atual.
+- Sair distingue `closed`, `expired`, `ended` e `none`. Uma sessão vencida nunca é contada nem registrada como encerrada pela pessoa.
+- `HEAD` nunca é convertido em `GET` ao procurar a regra de uma rota: vale o método verificado ao iniciar.
+- **Entrar em uma empresa exige uma senha conferida depois de `access_since`**, a data da última mudança do vínculo. Só o gatilho a escreve, com `clock_timestamp()`. Horários iguais pedem nova autenticação. `password_confirmed_at` é o começo da conferência, nunca a gravação.
+- **Sair usa a classe `leaving`**, que não lê a sessão antes. Não a troque por uma classe pública nem por `any_session`, que recusaria o código recém-trocado.
+- Prazos usam só o relógio do banco. A atividade nunca muda `expires_at`.
+- `account_events` guarda o que é da pessoa; `audit_events`, o que é da empresa. Os dois catálogos são fechados no código e no banco.
+- Uma tabela temporária nova entra em `TRANSIENT`, em `ops/backup.py`, só se puder voltar vazia. A quarentena depois de restaurar (DT-38) é obrigatória antes de dados reais.
+
 ### Ainda não confirmado
 
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
-- No acesso: o cookie `Secure` em `127.0.0.1` no Chrome.
+- No acesso: o cookie da sessão em outros navegadores e nas rotas reais. No Chrome 159, foi conferido com servidores de teste.
 - Totais em períodos longos e respostas do modelo a perguntas variadas.
 - Banco com volume real, backup fora deste computador e Azure.
 
@@ -271,12 +289,13 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 
 1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
 2. 4.1, ativação do proprietário e convites: aceita pelo usuário em 23 de dezembro de 2026, no PR 11.
-3. 4.2, autenticação e sessões: próxima, só depois da aprovação do plano e da modelagem. 4. 4.3, perfis e unidades nas rotas. 5. 4.4, gestão de acesso. 6. Validação integrada.
+3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 está implementada e em revisão, sem aceite. A 4.2.2 só começa com a autorização do usuário. 4. 4.3, perfis e unidades nas rotas. 5. 4.4, gestão de acesso. 6. Validação integrada.
 
 Decisões do usuário para a entrega, de 23 de dezembro de 2026:
 
 - **Login próprio no FastAPI**, com bibliotecas consolidadas e módulo substituível. Senhas com Argon2id, no mínimo 15 caracteres e recusa das comuns. Sessões no PostgreSQL, com identificador opaco e só o hash guardado. Nenhuma primitiva criptográfica própria.
-- **Convites e recuperação** por link individual, entregue à mão, de uso único e consumido só ao confirmar. O proprietário tem procedimento próprio.
+- **Convites** por link individual, de uso único e consumido só ao confirmar. A entrega é manual até a 4.2.3, que passa a enviá-los só ao e-mail convidado.
+- **Recuperação de senha** só pelo e-mail comprovado da própria pessoa, sem contornar o segundo fator. Ninguém entrega nem vê o link de outra pessoa.
 - **Sessões** de até 12 h; inatividade de 30 min, ou 60 min para vendedores, configuráveis. Consultas automáticas não prolongam. Operações sensíveis pedem nova autenticação.
 - **Segundo fator** obrigatório para proprietário, administrador e gerente; opcional para vendedores.
 - **Até a entrega 6**, uma instalação atende uma empresa do Bling, indicada no servidor. Pedidos ficam bloqueados para gerentes e vendedores até existir o vínculo entre unidade e loja.
@@ -361,7 +380,7 @@ A sequência de trabalho é a do [docs/ROADMAP.md](docs/ROADMAP.md). Execute só
 - Não reutilize automaticamente no projeto tokens de outro cliente, do Codex ou dos testes REST. A conexão MCP deve seguir sua própria autorização.
 - Exemplos e dados de avaliação públicos devem ser sintéticos ou anonimizados. Evite identificadores e dados reais de clientes e pedidos quando não forem necessários.
 - O controle de acesso à nossa aplicação será implementado separadamente da autorização que permite consultar o Bling. Até lá, a aplicação só pode escutar em `127.0.0.1`.
-- Uma ferramenta nova do Bling só entra em `READ_TOOLS` se for de leitura e necessária. Uma rota nova precisa ser incluída em `PUBLIC_API`, em `tests/test_app.py`.
+- Uma ferramenta nova do Bling só entra em `READ_TOOLS` se for de leitura e necessária. Uma rota nova precisa ser incluída em `app/route_rules.py` e em `PUBLIC_API`, em `tests/test_app.py`.
 - Peça e devolva só os campos necessários. Descarte dados pessoais antes de a resposta sair da camada de vendas.
 
 ### Tokens e custos

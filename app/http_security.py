@@ -3,8 +3,6 @@
 Outro site aberto no mesmo navegador não pode ler dados da API nem disparar ações nela.
 """
 
-from urllib.parse import urlsplit
-
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from starlette.datastructures import Headers
@@ -14,26 +12,43 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 # Um domínio externo que aponte para 127.0.0.1 (DNS rebinding) chega com outro Host.
 ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
+# O prefixo faz o próprio navegador recusar o cookie sem Secure, com Domain ou com outro Path.
+# Nenhuma rota o cria antes da entrega 4.2.2.
+SESSION_COOKIE = "__Host-sessao"
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # A maior mensagem aceita, a do chat, tem 1000 caracteres: em JSON, no máximo 12 KB.
 MAX_BODY_BYTES = 16 * 1024
 
 
 class SameOriginMiddleware:
-    """Recusa ações com Origin de outro site. Clientes sem Origin, como o PowerShell, seguem."""
+    """Recusa ações vindas de outra origem: esquema, endereço e porta precisam ser os desta página.
+
+    Sem sessão, clientes que não informam a origem, como o PowerShell, seguem. Com o cookie da sessão,
+    a requisição precisa provar de onde veio: o navegador envia esse cookie também a partir de outra
+    porta do mesmo endereço.
+    """
 
     def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["method"] not in _SAFE_METHODS:
-            headers = Headers(scope=scope)
-            origin = headers.get("origin")
-            if origin is not None and urlsplit(origin).netloc != headers.get("host"):
-                response = JSONResponse({"detail": "Origem não permitida."}, status_code=403)
-                await response(scope, receive, send)
-                return
+        action = scope["type"] == "http" and scope["method"] not in _SAFE_METHODS
+        if action and self._comes_from_elsewhere(scope):
+            await JSONResponse({"detail": "Origem não permitida."}, status_code=403)(scope, receive, send)
+            return
         await self.app(scope, receive, send)
+
+    @staticmethod
+    def _comes_from_elsewhere(scope: Scope) -> bool:
+        headers = Headers(scope=scope)
+        origin, site = headers.get("origin"), headers.get("sec-fetch-site")
+        if origin is not None and origin != f"{scope['scheme']}://{headers.get('host')}":
+            return True
+        if not any(SESSION_COOKIE in value for value in headers.getlist("cookie")):
+            return False
+        # O navegador preenche Sec-Fetch-Site, e a página não consegue mudá-lo. "same-site" inclui
+        # outras portas, então não basta.
+        return origin is None if site is None else site != "same-origin"
 
 
 class BodyLimitMiddleware:

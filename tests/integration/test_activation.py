@@ -178,9 +178,10 @@ class ActivationTests(CommandTestCase):
         self.without_owner()
         await self.ops("activate", str(A), "--owner", IARA)
         await self.as_person("davi@demo.example", "invite", LIA, "--role", "vendedor", "--unit", "Sul")
+        # Pelo perfil: o identificador vem do relógio, e entre duas conexões a ordem dele não é garantida.
         self.assertEqual(
-            self.query("SELECT expires_at - created_at FROM invitations ORDER BY id"),
-            [(timedelta(hours=24),), (timedelta(hours=72),)],
+            self.query("SELECT role, expires_at - created_at FROM invitations ORDER BY role"),
+            [("owner", timedelta(hours=24)), ("seller", timedelta(hours=72))],
         )
 
     async def test_two_commands_at_once_issue_one_activation(self):

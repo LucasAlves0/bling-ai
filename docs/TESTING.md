@@ -20,7 +20,7 @@ As mesmas verificações do GitHub Actions:
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/invitations.py,app/access/units.py,app/routers/invitations.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/invitations.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/database/*,app/jobs/*,ops/*"
 
 # Interface
 npm run lint
@@ -82,6 +82,8 @@ npm audit
 | `test_database_config.py` | Configuração, loop de eventos e a API sem banco |
 | `test_jobs.py`, `test_backup_protection.py`, `test_provision.py` | Novas tentativas, comandos e proteções que não precisam do banco |
 | `test_passwords.py` | Regras, custo e limite das senhas; prazos, link e senha pedida só no terminal |
+| `test_route_rules.py` | Toda rota classificada, cada forma de criar uma rota e a recusa ao iniciar |
+| `test_guard.py` | Cada etapa da sessão contra cada classe de rota, cookie e origem, em uma aplicação só do teste |
 | `test_access.py` | A matriz de perfis e permissões e o catálogo da trilha, sem banco |
 | `integration/test_connection.py` | Transações, limite de conexões, quedas e encerramento |
 | `integration/test_organization.py` | Regras de integridade e dados fictícios |
@@ -93,6 +95,8 @@ npm audit
 | `integration/test_acceptance.py` | Aceite: identidade, mudanças depois da emissão, recontratação, tentativas, concorrência e DT-34 |
 | `integration/test_interruption.py` | Aceite interrompido: queda da API e do banco, cancelamento, resposta perdida e confirmações perto do limite |
 | `integration/test_invitation_routes.py` | As rotas do convite e a ausência de segredos em logs, respostas e trilha |
+| `integration/test_sessions.py` | Abertura, prazos no limite exato, troca de código, revogação, isolamento, trilha e banco fora do ar |
+| `integration/test_session_concurrency.py` | Operações simultâneas com a ordem controlada, impasses e dois processos |
 | `integration/test_server_identity.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
 | `integration/test_migrations.py` | Do zero, sobre dados existentes, reversão, falha no meio e execução simultânea |
 | `integration/test_permissions.py` | O que cada papel pode e não pode, e um banco criado antes dos papéis |
@@ -131,6 +135,8 @@ A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de
 - O código testado entra no banco com o papel que teria em uso. O administrador só prepara e confere.
 - Quem testa acesso usa `access_support.py`: duas empresas, com todos os perfis. O método `raw` pula as conferências do código, para provar que o banco protege sozinho.
 - Quem testa convites usa `invitation_support.py`, que calcula senhas com um custo mínimo. O custo real é conferido em `test_passwords.py`.
+- Quem testa sessões usa `session_support.py`. O método `age` recua as datas gravadas, com o papel dono das tabelas: nenhum teste espera um prazo.
+- O HTTPX não reenvia um cookie `Secure` por `http`. Testes com o cookie usam um endereço `https` simulado.
 - Um arquivo em `tests/integration/` não pode ter o nome de outro em `tests/`: o `unittest` carrega os dois no mesmo processo e para com erro.
 - Não use *mocks* onde o objetivo é comprovar o PostgreSQL.
 - Use só dados fictícios. Nunca copie uma resposta real do Bling para um teste.
@@ -163,3 +169,15 @@ Na última revisão da 4.1, no mesmo dia, os testes de `test_interruption.py` fo
 A cobertura inicial já era alta e mesmo assim havia quatro defeitos: a porcentagem mostra o que foi executado, não o que foi conferido. Por isso o CI usa **pisos**, e não metas: 95% na API e 90% das linhas na interface. Suba um piso quando a cobertura real ficar estável acima dele; não o reduza para fazer um PR passar.
 
 Sem cobertura automática: login real no Bling, contrato real das ferramentas MCP, escolhas do modelo real e aparência da página.
+
+### Sessões
+
+Na entrega 4.2.1, em 23/12/2026: 99% sem banco e 97% no total, como antes. 47 proteções foram retiradas uma por vez, em cópias descartáveis: 30 no banco e 17 na restauração, no código da sessão, nas rotas, no cookie e na origem. Uma passou na primeira rodada, a trava que impede duas trocas do mesmo código: o teste dependia de sorte. Agora ele controla a ordem, e todas são acusadas.
+
+Na revisão, no mesmo dia, os testes novos foram executados primeiro no código anterior, onde acusaram cada defeito: sair durante a troca de código, sessões vencidas contadas como abertas, prazo vencido durante uma espera, atividade gravada duas vezes e regras de `HEAD`. Depois, 69 proteções foram retiradas uma por vez, incluindo as anteriores e 22 novas, e todas foram acusadas. A cobertura continuou em 99% sem banco e 97% no total.
+
+Na segunda revisão, no mesmo dia, um roteiro confirmou no código anterior que a sessão de uma empresa entrava em outra logo depois de uma promoção, que um código trocado havia mais de dois minutos ainda encerrava a sessão e que uma sessão parada era registrada como revogada. Os testes novos cobrem também horários iguais, uma senha digitada durante a mudança, uma alteração desfeita e bancos com sessões vindos das migrações `0010` e `0011`. Foram retiradas 82 proteções. Uma não era acusada: com um gatilho parado, a data do vínculo já recusava a sessão, e ninguém conferia sozinha a situação do vínculo e da empresa. O teste foi refeito, e agora todas são. A cobertura continuou em 99% sem banco e 97% no total, com 216 testes sem banco e 354 de integração.
+
+Dois testes antigos eram instáveis e foram corrigidos. O do reinício do contêiner religava o banco antes de o worker perceber a queda. O da validade dos links, que falhou uma vez no GitHub Actions, ordenava convites feitos em conexões diferentes por um identificador que vem do relógio.
+
+O tempo de conferir uma sessão está em [SESSIONS.md](SESSIONS.md#desempenho).

@@ -28,7 +28,8 @@ flowchart LR
 | --- | --- |
 | `app/main.py` | Cria o FastAPI, instala as proteções e registra os routers |
 | `app/config.py` | Configurações lidas do `.env` |
-| `app/http_security.py` | Recusa Host externo, ações vindas de outro site e corpos acima de 16 KB; tira das respostas 422 o valor recusado |
+| `app/route_rules.py` | Quem poderá usar cada rota. A API não inicia se uma delas não estiver classificada. [Detalhes](SESSIONS.md#classificação-das-rotas) |
+| `app/http_security.py` | Recusa Host externo, ações vindas de outra origem e corpos acima de 16 KB; tira das respostas 422 o valor recusado |
 | `app/log_safety.py` | Logs das bibliotecas sem mensagens brutas; log de acesso sem query string |
 | `app/mcp_auth.py` | Tokens em memória e ligação entre o callback HTTP e o OAuth do SDK |
 | `app/bling_mcp.py` | Sessão MCP, lista de ferramentas permitidas e mensagens de falha fixas |
@@ -36,12 +37,12 @@ flowchart LR
 | `app/sales_orders.py` | Listagem, detalhe e situações: parâmetros e seleção de campos |
 | `app/sales_totals.py` | Critérios e soma do total, com `Decimal` |
 | `app/chat_model.py` | Esquema das ferramentas oferecidas ao modelo e chamada à OpenAI |
-| `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP |
+| `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP. `guard.py` confere a sessão, mas só é ligado na 4.2.2 |
 | `app/runtime.py` | Loop de eventos compatível com o banco no Windows |
-| `app/access/` | Perfis, permissões, empresa atual, trilha administrativa, senhas e convites. Só as rotas do convite e os comandos usam. [Detalhes](ACCESS.md) |
+| `app/access/` | Perfis, permissões, empresa atual, trilha administrativa, senhas, convites e [sessões](SESSIONS.md). Só as rotas do convite e os comandos usam. [Detalhes](ACCESS.md) |
 | `app/database/engine.py` | Conexões, transações, `/ready` e resposta HTTP para falhas do banco |
 | `app/database/errors.py` | Erros do banco sem os valores que os causaram |
-| `app/database/models.py` | Empresas, unidades, pessoas, senhas, vínculos, convites, trilha administrativa e resultados de tarefas |
+| `app/database/models.py` | Empresas, unidades, pessoas, senhas, vínculos, convites, sessões, trilhas e resultados de tarefas |
 | `app/database/migrations/` | Mudanças de estrutura, aplicadas à parte da API |
 | `app/database/seed.py` | Dados fictícios de demonstração |
 | `app/jobs/` | Fila, worker e linha de comando |
@@ -122,6 +123,8 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 | Um papel do PostgreSQL por processo | Um defeito na API não alcança a estrutura, a fila nem outros bancos | Cinco senhas e um passo de preparação. [Matriz](DATABASE.md#papéis-e-permissões) |
 | Empresa filtrada no banco e no código | Um filtro esquecido em uma consulta não mostra dados de outra empresa | Toda consulta precisa de contexto e custa a conferência do vínculo. [Limites](ACCESS.md#limites-desta-proteção) |
 | Um vínculo só nasce em uma função do banco, com o código do convite | Uma rota com defeito não consegue pôr alguém em uma empresa | Parte da regra fica em PL/pgSQL, mais difícil de depurar; os testes rodam no PostgreSQL real. [Funções](ACCESS.md#como-um-vínculo-nasce) |
+| Sessão opaca no banco, e não um JWT | Encerrar uma sessão vale na requisição seguinte, em qualquer processo | Uma consulta a mais por requisição. [Desenho](SESSIONS.md) |
+| Rotas classificadas em uma tabela, conferida ao iniciar | Uma rota esquecida impede o início, em vez de ficar aberta sem ninguém ver | Uma rota nova pede uma linha a mais, e a verificação depende de um nome interno do FastAPI |
 | Argon2id com `argon2-cffi` | Biblioteca consolidada, com a implementação de referência do algoritmo; formato que guarda os próprios parâmetros | Quatro pacotes a mais. A `hashlib.scrypt` do Python evitaria a dependência, mas a OWASP prefere Argon2id |
 | Convites emitidos no terminal, com senha a cada comando | Entrega o cadastro sem antecipar uma sessão improvisada | Menos prático; as telas são da 4.4 |
 | A API inicia sem o banco | O que já funcionava não ganha um novo ponto de falha | `/ready` precisa ser consultado para saber do banco |
@@ -138,7 +141,7 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 
 Nada desta seção existe hoje. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
 
-- **Entrega 4:** perfis, isolamento e convites já existem; faltam o login na página, as permissões aplicadas nas rotas e as telas de gestão. [Plano](ACCESS.md#como-as-funções-atuais-receberão-a-proteção).
+- **Entrega 4:** perfis, isolamento, convites e a infraestrutura das sessões já existem; faltam o login na página, as permissões aplicadas nas rotas e as telas de gestão. [Plano](ACCESS.md#como-as-funções-atuais-receberão-a-proteção).
 - **Entrega 6:** autorização por empresa, protegida e persistente, no lugar das variáveis globais.
 - **Entregas 10 e 11:** histórico, memória e um contrato comum para vários provedores de IA.
 - **Entrega 16:** empacotamento, ambientes separados e hospedagem. A Azure é o destino pretendido.

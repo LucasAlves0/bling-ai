@@ -14,9 +14,10 @@ from psycopg.errors import UniqueViolation
 from app.access.__main__ import show_link
 from app.access.accounts import InvalidEmail, normalize_email
 from app.access.actions import Action
-from app.access.invitations import Issued, new_token
+from app.access.invitations import Issued
 from app.access.passwords import PasswordRejected, check_policy, compute_hash
 from app.access.prompt import PromptRefused, ask_new_password
+from app.access.tokens import new_token
 from app.config import (
     AccessConfigurationError,
     DatabaseConfigurationError,

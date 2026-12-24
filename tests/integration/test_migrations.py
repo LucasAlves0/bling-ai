@@ -17,13 +17,25 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0009"
+HEAD = "0012"
 # Em SQL, porque os modelos já são os da versão atual.
 PREVIOUS_RECORDS = """
 WITH c AS (INSERT INTO companies (name) VALUES ('Empresa da versão anterior') RETURNING id),
      u AS (INSERT INTO users (name, email, deactivated_at) VALUES
            ('Ana', 'ana@demo.example', NULL), ('Carla', 'carla@demo.example', now()) RETURNING id, deactivated_at)
 INSERT INTO company_memberships (company_id, user_id, deactivated_at) SELECT c.id, u.id, u.deactivated_at FROM c, u
+"""
+
+
+# Ana, Bruno e Davi com senha, em uma empresa, e Carla já desligada. Serve para versões sem access_since.
+FORMER_RECORDS = """
+WITH c AS (INSERT INTO companies (name) VALUES ('Empresa fictícia') RETURNING id),
+     u AS (INSERT INTO users (name, email) SELECT n, lower(n) || '@demo.example'
+           FROM unnest(ARRAY['Ana', 'Bruno', 'Carla', 'Davi']) AS n RETURNING id, name),
+     k AS (INSERT INTO user_credentials SELECT id, '$argon2id$ficticio' FROM u WHERE name <> 'Carla')
+INSERT INTO company_memberships (company_id, user_id, role, deactivated_at)
+SELECT c.id, u.id, CASE u.name WHEN 'Ana' THEN 'owner' ELSE 'manager' END, CASE u.name WHEN 'Carla' THEN now() END
+FROM c, u
 """
 
 
@@ -51,7 +63,7 @@ class MigrationTests(DatabaseTestCase):
         command.check(alembic_config(self.settings(MigrationDatabase)))
         tables = "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'fila')"
         functions = "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
-        self.assertEqual(self.value(tables), 16)
+        self.assertEqual(self.value(tables), 18)
         command.downgrade(self.config, "base")
         # Sobra só a tabela de controle, vazia.
         self.assertEqual((self.value(tables), self.value(functions)), (1, 0))
@@ -223,6 +235,90 @@ class MigrationTests(DatabaseTestCase):
             allowed = "SELECT has_table_privilege('bling_ai_api', 'company_memberships', 'INSERT')"
             self.assertFalse(self.value(allowed))
             self.query(undo)
+
+    async def test_sessions_arrive_and_leave_without_touching_the_rest(self):
+        """A partir de um banco da 4.1, com cadastros, senhas e trilha."""
+        command.upgrade(self.config, "0009")
+        await self.fill()
+        self.query("INSERT INTO user_credentials SELECT id, '$argon2id$ficticio' FROM users")
+        self.query(
+            "INSERT INTO audit_events (company_id, action, resource_type, outcome, correlation_id) "
+            "SELECT id, 'unit.created', 'unit', 'succeeded', gen_random_uuid() FROM companies"
+        )
+        before = self.snapshot()
+        command.upgrade(self.config, HEAD)
+        after = self.snapshot()["tabelas"]
+        # Os vínculos ganham uma coluna, então só a quantidade deles se compara aqui. A volta confere o resto.
+        changed = {"public.alembic_version", "public.company_memberships"}
+        self.assertEqual(
+            {name: after[name] for name in before["tabelas"].keys() - changed},
+            {name: before["tabelas"][name] for name in before["tabelas"].keys() - changed},
+        )
+        self.assertEqual(self.value("SELECT count(*) FROM company_memberships WHERE access_since IS NULL"), 0)
+        self.assertEqual((after["public.sessions"]["linhas"], after["public.account_events"]["linhas"]), (0, 0))
+        command.downgrade(self.config, "0009")
+        self.assertEqual(differences(before, self.snapshot()), [])  # inclui funções, gatilhos e permissões
+
+        command.upgrade(self.config, HEAD)
+        opened = "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256('x'), 12, 30, 60, "
+        self.query(opened + "gen_random_uuid()) FROM users WHERE name LIKE 'Ana%%' AND %s", True)
+        with self.assertRaisesRegex(RuntimeError, "trilha da conta"):
+            command.downgrade(self.config, "0009")
+        self.assertEqual((self.version(), self.value("SELECT count(*) FROM sessions")), (HEAD, 1))
+
+    async def test_sessions_from_0010_are_ended(self):
+        await self.upgrade_with_sessions("0010")
+
+    async def test_sessions_from_0011_are_ended(self):
+        await self.upgrade_with_sessions("0011")
+
+    async def upgrade_with_sessions(self, start: str) -> None:
+        """O banco não sabe quando os vínculos antigos mudaram: ninguém continua dentro sem uma senha nova."""
+        command.upgrade(self.config, start)
+        self.query(FORMER_RECORDS)
+        login = (
+            "SELECT open_session(email, '$argon2id$ficticio', NULL, sha256(email::bytea), 12, gen_random_uuid()) "
+            "FROM users WHERE name LIKE %s"
+        )
+        self.query(login, "%")
+        # Bruno está parado há duas horas, e o prazo total de Davi já passou.
+        for name, hours in (("Bruno", 2), ("Davi", 13)):
+            self.query(
+                "UPDATE sessions SET created_at = created_at - h, password_confirmed_at = password_confirmed_at - h, "
+                "last_activity_at = last_activity_at - h, expires_at = expires_at - h FROM (SELECT %s * interval "
+                "'1 hour' AS h) AS t WHERE user_id = (SELECT id FROM users WHERE name = %s)",
+                hours,
+                name,
+            )
+        choice = (
+            "SELECT choose_company(token_hash, sha256('novo'), company_id, 30, 60, gen_random_uuid()) FROM sessions "
+            "WHERE user_id = (SELECT id FROM users WHERE name = %s)"
+        )
+        self.assertEqual(self.query(choice, "Ana"), [("ready",)])
+        before, people = self.snapshot(), self.value("SELECT count(*) FROM company_memberships")
+
+        command.upgrade(self.config, HEAD)
+        reasons = "SELECT u.name, s.end_reason FROM sessions s JOIN users u ON u.id = s.user_id ORDER BY 1"
+        self.assertEqual(self.query(reasons), [("Ana", "access_changed"), ("Bruno", "idle"), ("Davi", None)])
+        self.assertEqual(self.value("SELECT count(*) FROM account_events WHERE action = 'session.revoked'"), 1)
+        # Todos os vínculos, inclusive o desativado, são mais novos que qualquer senha já conferida.
+        newer = (
+            "SELECT count(*) FROM company_memberships "
+            "WHERE access_since > (SELECT max(password_confirmed_at) FROM sessions)"
+        )
+        self.assertEqual((self.value(newer), people), (4, 4))
+        command.downgrade(self.config, start)
+        # Estrutura, funções, regras, gatilhos e permissões voltam iguais. Só o que aconteceu com as sessões fica.
+        changed = ["tabelas: public.account_events", "tabelas: public.sessions"]
+        self.assertEqual(differences(before, self.snapshot()), changed)
+
+        command.upgrade(self.config, HEAD)
+        self.query("DELETE FROM sessions WHERE %s", True)
+        again = (
+            "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), 12, 30, "
+            "60, gen_random_uuid()) FROM users WHERE name = %s"
+        )
+        self.assertEqual(self.query(again, "Ana"), [("ready",)])
 
     async def test_reversal_waits_for_whoever_is_writing(self):
         """Sem o bloqueio antes da pergunta, a reversão não veria o registro e o apagaria."""

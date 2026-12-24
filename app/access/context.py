@@ -22,13 +22,13 @@ from app.database.models import Company, CompanyMembership, Unit, UnitMembership
 class Identity:
     """Quem entrou e qual empresa escolheu, segundo a sessão guardada no servidor.
 
-    Nunca monte a partir de um campo, cabeçalho ou endereço enviado pelo navegador. A sessão chega
-    na entrega 4.2; até lá, nenhuma rota cria uma identidade.
+    Nunca monte a partir de um campo, cabeçalho ou endereço enviado pelo navegador: use
+    `CurrentSession.identity`, em app/access/sessions.py. Nenhuma rota a usa antes da entrega 4.2.2.
     """
 
     user_id: uuid.UUID
     company_id: uuid.UUID
-    # Liga a requisição, o log e a auditoria.
+    # Liga a requisição, o log, a auditoria e as sessões que a operação encerrar.
     correlation_id: uuid.UUID = field(default_factory=uuid.uuid4)
 
 
@@ -41,12 +41,12 @@ class Operation:
     correlation_id: uuid.UUID
 
 
-async def _enter(session: AsyncSession, user_id: uuid.UUID, company_id: uuid.UUID | None) -> None:
+async def _enter(
+    session: AsyncSession, user_id: uuid.UUID, company_id: uuid.UUID | None, correlation_id: uuid.UUID | None = None
+) -> None:
+    context = {"app.user_id": user_id, "app.company_id": company_id, "app.correlation_id": correlation_id}
     # O terceiro argumento limita o valor a esta transação.
-    company = "" if company_id is None else str(company_id)
-    await session.execute(
-        select(func.set_config("app.user_id", str(user_id), True), func.set_config("app.company_id", company, True))
-    )
+    await session.execute(select(*(func.set_config(name, str(value or ""), True) for name, value in context.items())))
 
 
 async def _load_access(session: AsyncSession, identity: Identity) -> Access:
@@ -86,7 +86,7 @@ async def _load_access(session: AsyncSession, identity: Identity) -> Access:
 async def company_transaction(database: Database, identity: Identity) -> AsyncIterator[Operation]:
     """AccessDenied se a pessoa não tiver um vínculo ativo com a empresa."""
     async with database.transaction() as session:
-        await _enter(session, identity.user_id, identity.company_id)
+        await _enter(session, identity.user_id, identity.company_id, identity.correlation_id)
         yield Operation(session, await _load_access(session, identity), identity.correlation_id)
 
 

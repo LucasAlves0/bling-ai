@@ -35,10 +35,14 @@ from ops.server import OpsError, Server, add_project_option, connect
 
 DEFAULT_FOLDER = Path("backups")
 DUMP, MANIFEST = "banco.dump", "manifesto.json"
-_FORMAT = 3  # muda quando a conferência passa a cobrir mais coisas
+_FORMAT = 4  # muda quando a conferência passa a cobrir mais coisas
 # O nome avisa quem lê que o banco é uma cópia. Ele não prova nada: a prova é a marca de procedência.
 _RESTORED = re.compile(r"[a-z][a-z0-9_]{0,30}_restore_[a-z0-9_]{1,20}")
 _SCHEMAS = ["public", "fila"]
+# Tabelas copiadas sem os dados: uma sessão antiga não pode voltar a valer em um banco restaurado. A
+# lista é fechada. Outro nome no manifesto é recusado, porque esconderia a falta de dados de verdade.
+TRANSIENT = frozenset({"public.sessions"})
+_EMPTY = {"linhas": 0, "resumo": "0"}
 _MIGRATION_LOCK = 7_303_001  # o mesmo de app/database/migrations/env.py
 
 
@@ -139,6 +143,13 @@ def differences(expected: dict[str, Any], found: dict[str, Any]) -> list[str]:
     ]
 
 
+def _not_empty(found: dict[str, Any]) -> list[str]:
+    """Olha só o banco restaurado: não depende do que o manifesto diz nem da comparação."""
+    tables = found["tabelas"]
+    filled = [name for name in sorted(TRANSIENT & tables.keys()) if tables[name]["linhas"]]
+    return [f"dados temporários: {name} deveria voltar vazia" for name in filled]
+
+
 # --- sequências -----------------------------------------------------------------------
 
 
@@ -226,20 +237,27 @@ def create(server: Server, folder: Path) -> Path:
         # O pg_dump e o retrato leem a mesma fotografia, mesmo que alguém grave enquanto isso.
         snapshot = frozen.execute("SELECT pg_export_snapshot()").fetchone()[0]
         before = _sequence_positions(live)
+        # Só as que existem: o pg_dump ignora em silêncio um nome errado e copiaria tudo.
+        exists = "SELECT to_regclass(%s) IS NOT NULL"
+        empty = [name for name in sorted(TRANSIENT) if frozen.execute(exists, (name,)).fetchone()[0]]
         dump = staging / DUMP
+        without = [f"--exclude-table-data={name}" for name in empty]
         with dump.open("xb") as file:
-            server.tool("pg_dump", "-d", settings.db, "-Fc", f"--snapshot={snapshot}", stdout=file)
+            server.tool("pg_dump", "-d", settings.db, "-Fc", f"--snapshot={snapshot}", *without, stdout=file)
             os.fsync(file.fileno())
         after = _sequence_positions(live)
         if any(after.get(name, position) < position for name, position in before.items()):
             raise OpsError("Uma sequência foi reiniciada durante o backup. Repita a operação.")
+        content = describe(frozen)
+        content["tabelas"] |= {name: dict(_EMPTY) for name in empty}
         manifest = {
             "formato": _FORMAT,
             "criado_em": now.isoformat(timespec="seconds"),
             "banco": settings.db,
             "versao_do_servidor": frozen.info.server_version,
             "sha256": _sha256(dump),
-            "conteudo": describe(frozen),
+            "sem_dados": empty,
+            "conteudo": content,
             "sequencias": {name: [position, after.get(name, position)] for name, position in before.items()},
         }
         _write_durably(staging / MANIFEST, json.dumps(manifest, indent=2))
@@ -252,11 +270,15 @@ def create(server: Server, folder: Path) -> Path:
 def _read_manifest(path: Path) -> dict[str, Any]:
     try:
         manifest = json.loads((path / MANIFEST).read_text(encoding="utf-8"))
-        intact = manifest["formato"] == _FORMAT and manifest["sha256"] == _sha256(path / DUMP)
-    except (OSError, ValueError, KeyError, TypeError):
+        if manifest["formato"] != _FORMAT or manifest["sha256"] != _sha256(path / DUMP):
+            raise OpsError("O backup foi alterado, está incompleto ou é de outra versão desta ferramenta.")
+        tables = manifest["conteudo"]["tabelas"]
+        transient = sorted(TRANSIENT & tables.keys())
+        honest = manifest["sem_dados"] == transient and all(tables[name] == _EMPTY for name in transient)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise OpsError(f"Informe a pasta de um backup, com {DUMP} e {MANIFEST}.") from None
-    if not intact:
-        raise OpsError("O backup foi alterado, está incompleto ou é de outra versão desta ferramenta.")
+    if not honest:
+        raise OpsError("O manifesto não declara corretamente quais tabelas foram copiadas sem dados.")
     return manifest
 
 
@@ -342,7 +364,8 @@ def _fill(server: Server, path: Path, target: str, manifest: dict[str, Any]) -> 
         server.tool("pg_restore", "-d", target, "--single-transaction", "--exit-on-error", stdin=file)
     with connect(server.settings, target) as connection:
         connection.execute("ANALYZE")
-        changed = differences(manifest["conteudo"], describe(connection))
+        found = describe(connection)
+        changed = differences(manifest["conteudo"], found) + _not_empty(found)
         return changed + _sequence_problems(manifest["sequencias"], connection)
 
 
@@ -401,6 +424,8 @@ def main(arguments: list[str] | None = None) -> None:
     if changed:
         raise SystemExit(f"O banco {target} foi restaurado, mas difere do original em:\n  " + "\n  ".join(changed))
     print(f"Restaurado em {target}. Registros, relacionamentos e estrutura são iguais aos do backup.")
+    print("As sessões não são copiadas: a tabela voltou vazia, e todos precisam entrar de novo.")
+    print("Antes de usar este banco, reveja vínculos e senhas mudados depois do backup (docs/BACKUP.md).")
 
 
 if __name__ == "__main__":

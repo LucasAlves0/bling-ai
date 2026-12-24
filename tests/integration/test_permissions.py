@@ -102,7 +102,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 16)
+        self.assertEqual(len(tables), 18)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -144,18 +144,30 @@ class PermissionTests(DatabaseTestCase):
                 ("already_participates", True, safe_path, api),
                 ("begin_acceptance", True, safe_path, api),
                 ("begin_sign_in", True, safe_path, api),
+                ("choose_company", True, safe_path, api),
                 ("clear_attempts", False, safe_path, []),
+                ("close_all_sessions", True, safe_path, api),
+                ("close_session", True, safe_path, api),
+                ("end_sessions", False, safe_path, []),
                 ("finish_acceptance", True, safe_path, api),
                 ("finish_sign_in", True, safe_path, api),
                 ("guard_extra_permissions", False, safe_path, []),
                 ("invitation_state", False, safe_path, []),
                 ("keep_an_owner", True, safe_path, []),
+                ("mark_access_change", False, safe_path, []),
+                ("open_session", True, safe_path, api),
                 ("pending_states", True, safe_path, api),
                 ("person_choosing", True, safe_path, api),
+                ("read_session", True, safe_path, api),
+                ("record_account_event", False, safe_path, []),
                 ("record_event", False, safe_path, []),
                 ("record_withdrawn", False, safe_path, []),
                 ("refuse_change", False, safe_path, []),
                 ("reserve_attempt", False, safe_path, []),
+                ("revoke_sessions", True, safe_path, []),
+                ("session_is_idle", False, safe_path, []),
+                ("session_step", False, safe_path, []),
+                ("session_to_leave", False, safe_path, []),
                 ("view_invitation", True, safe_path, api),
             ],
         )
@@ -223,8 +235,20 @@ class PermissionTests(DatabaseTestCase):
             "UPDATE invitations SET accepted_by = gen_random_uuid()",
             "SELECT clear_attempts('invitation', 'x@demo.example')",
             "UPDATE company_memberships SET company_id = gen_random_uuid()",
+            "UPDATE company_memberships SET access_since = now()",
             "UPDATE audit_events SET outcome = 'succeeded'",
             "DELETE FROM audit_events",
+            "SELECT * FROM sessions",
+            "INSERT INTO sessions DEFAULT VALUES",
+            "UPDATE sessions SET ended_at = NULL",
+            "DELETE FROM sessions",
+            "SELECT * FROM account_events",
+            "INSERT INTO account_events DEFAULT VALUES",
+            "UPDATE account_events SET outcome = 'succeeded'",
+            "DELETE FROM account_events",
+            "SELECT end_sessions(gen_random_uuid(), NULL, 'idle', 30, 60, gen_random_uuid())",
+            "SELECT session_to_leave(sha256('x'))",
+            "SELECT record_account_event(gen_random_uuid(), 'x', 'x', NULL, gen_random_uuid())",
             "ALTER TABLE units DISABLE ROW LEVEL SECURITY",
             "DROP POLICY current_company ON units",
         )
@@ -233,6 +257,9 @@ class PermissionTests(DatabaseTestCase):
         self.refused(
             WorkerDatabase,
             "SELECT * FROM users",
+            "SELECT * FROM sessions",
+            "SELECT * FROM account_events",
+            "SELECT * FROM read_session(sha256('x'), false, 30, 60)",
             "INSERT INTO companies (name) VALUES ('x')",
             "DELETE FROM task_results",
             "UPDATE task_results SET key = 'x'",

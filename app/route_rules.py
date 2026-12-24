@@ -1,0 +1,191 @@
+"""Quem poderá usar cada rota. A API não inicia se uma delas não estiver escrita aqui.
+
+ISTO AINDA NÃO PROTEGE NADA. A conferência da sessão está pronta em app/routers/guard.py, mas só é
+ligada na entrega 4.2.2. Até lá, quem alcança a porta usa todas as rotas (DT-01).
+
+Uma tabela só, e não uma marca em cada rota, porque a documentação automática, os arquivos estáticos
+e as aplicações montadas não passam pelos decoradores nem pelas dependências do FastAPI.
+"""
+
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI
+from fastapi.routing import APIRoute, iter_route_contexts
+from fastapi.staticfiles import StaticFiles
+from starlette.routing import Mount, Route
+
+from app.web import STATIC_DIR
+
+
+class RouteAccess(StrEnum):
+    PUBLIC = "public"
+    # Sair. Não lê a sessão antes: um código que outra aba acabou de trocar não passaria, e a função de
+    # encerrar o aceita. Quem confere o código é ela, no banco. Só POST, com a origem comprovada.
+    LEAVING = "leaving"
+    ANY_SESSION = "any_session"  # mesmo incompleta: concluir a entrada
+    READY = "ready"  # a própria conta, com a entrada concluída
+    # Até a entrega 4.3: só o proprietário ativo da empresa configurada no servidor.
+    COMMERCIAL = "commercial"
+    DEVELOPMENT = "development"  # deixará de existir em produção
+
+
+_WITHOUT_SESSION = frozenset({RouteAccess.PUBLIC, RouteAccess.DEVELOPMENT})
+
+
+@dataclass(frozen=True)
+class Rule:
+    access: RouteAccess
+    reason: str
+    activity: bool = True  # False se a página a chama sozinha: não pode prolongar a sessão
+    recent_password: bool = False
+
+    def __post_init__(self) -> None:
+        if not self.reason.strip():
+            raise ValueError("Toda rota precisa de um motivo escrito.")
+        if self.recent_password and (not self.needs_session or self.access is RouteAccess.LEAVING):
+            raise ValueError("Só uma rota com sessão pode pedir a senha de novo.")
+
+    @property
+    def needs_session(self) -> bool:
+        """Se a rota precisa passar por SessionGuard. Vale também para sair, que tem um tratamento próprio."""
+        return self.access not in _WITHOUT_SESSION
+
+
+def _public(reason: str) -> Rule:
+    return Rule(RouteAccess.PUBLIC, reason)
+
+
+def _commercial(reason: str, *, activity: bool = True) -> Rule:
+    return Rule(RouteAccess.COMMERCIAL, reason, activity)
+
+
+_DOCS = Rule(RouteAccess.DEVELOPMENT, "Descreve a API, sem dados")
+
+RULES: Mapping[str, Rule] = {
+    "GET /": _public("Só HTML, sem dados"),
+    "GET /convite": _public("Quem recebe o link ainda não tem conta"),
+    "GET /health": _public("Só diz que o processo está vivo"),
+    "GET /ready": _public("Só diz se o banco responde"),
+    "POST /convites/consulta": _public("O código do link é a credencial"),
+    "POST /convites/aceite": _public("O código do link é a credencial"),
+    "GET /auth/bling/callback": _public("Volta do Bling, protegida pelo state de uso único"),
+    "POST /auth/bling/connect": _commercial("Inicia a conexão da empresa"),
+    "GET /auth/bling/status": _commercial("Situação da conexão", activity=False),
+    "GET /auth/bling/tools": _commercial("Ferramentas do Bling"),
+    "GET /pedidos/vendas": _commercial("Pedidos"),
+    "GET /pedidos/vendas/situacoes": _commercial("Nomes das situações", activity=False),
+    "GET /pedidos/vendas/total": _commercial("Totais"),
+    "GET /pedidos/vendas/{id_pedido}": _commercial("Detalhe de um pedido"),
+    "POST /chat": _commercial("Consulta dados e gasta com o modelo"),
+    "GET /docs": _DOCS,
+    "GET /docs/oauth2-redirect": _DOCS,
+    "GET /redoc": _DOCS,
+    "GET /openapi.json": _DOCS,
+}
+
+# Uma aplicação montada responde sozinha por tudo o que está abaixo dela. Só arquivos públicos.
+MOUNTS: Mapping[str, Path] = {"/static": STATIC_DIR}
+
+
+class RoutesNotClassified(RuntimeError):
+    def __init__(self, problems: list[str]) -> None:
+        self.problems = problems
+        super().__init__("A API não pode iniciar (app/route_rules.py):\n  " + "\n  ".join(problems))
+
+
+class RouteMap:
+    """A regra de cada rota, encontrada pelo próprio objeto da rota.
+
+    Não pelo caminho: em routers aninhados, o FastAPI mostra a uma dependência o caminho sem o prefixo.
+    """
+
+    def __init__(self) -> None:
+        # Guardar a rota impede que o Python reaproveite o id dela para outro objeto.
+        self._rules: dict[tuple[int, str], tuple[object, Rule]] = {}
+
+    def add(self, route: object, method: str, rule: Rule) -> bool:
+        key = id(route), method
+        if key in self._rules:
+            return False
+        self._rules[key] = route, rule
+        return True
+
+    def find(self, route: object, method: str) -> Rule | None:
+        """None para uma rota criada depois da verificação: quem confere deve recusar.
+
+        Sem nenhuma conversão: vale exatamente o que a verificação aprovou para este método.
+        """
+        found = self._rules.get((id(route), method))
+        return found[1] if found else None
+
+    def __len__(self) -> int:
+        return len(self._rules)
+
+
+def _hidden_routes(app: FastAPI) -> Iterator[Any]:
+    """As páginas de `app.frontend()`, que o FastAPI 0.165 não põe em `app.routes`.
+
+    Único ponto do projeto que usa um nome interno do FastAPI: não há forma pública de listá-las. Se ele
+    mudar, a API deixa de iniciar, em vez de ignorar uma página sem classificação.
+    """
+    listing = getattr(app.router, "_iter_low_priority_routes", None)
+    if listing is None:
+        raise RoutesNotClassified(
+            ["esta versão do FastAPI guarda as rotas de outro modo: reveja _hidden_routes antes de atualizar"]
+        )
+    return iter(listing())
+
+
+def _mount_problem(path: str, mount: Mount, mounts: Mapping[str, Path]) -> str | None:
+    if path not in mounts:
+        return f"{path}: aplicação montada sem classificação"
+    directory = getattr(mount.app, "directory", None)
+    if not isinstance(mount.app, StaticFiles) or directory is None or Path(directory) != mounts[path]:
+        return f"{path}: só a pasta {mounts[path].name} pode ser montada aqui"
+    return None
+
+
+def check_routes(app: FastAPI, rules: Mapping[str, Rule] = RULES, mounts: Mapping[str, Path] = MOUNTS) -> RouteMap:
+    """Compara a tabela com a aplicação, nos dois sentidos. Chame depois de registrar todas as rotas."""
+    problems, seen, routes = [], set(), RouteMap()
+    for context in iter_route_contexts(app.routes):
+        route, path = context.original_route, context.path
+        if isinstance(route, Mount):
+            seen.add(path)
+            problems.append(_mount_problem(path, route, mounts))
+            continue
+        if not isinstance(route, Route) or not context.methods or path is None:
+            # WebSocket, domínio próprio ou algo que ainda não existe: sem tratamento, não entra.
+            problems.append(f"{path or '(sem caminho)'}: rota do tipo {type(route).__name__}, sem tratamento")
+            continue
+        for method in sorted(context.methods):
+            name = f"{method} {path}"
+            # HEAD na mesma rota de GET é a mesma função, sem o corpo; o Starlette o acrescenta sozinho.
+            follows_get = method == "HEAD" and "GET" in context.methods
+            rule = rules.get(f"GET {path}" if follows_get else name)
+            if name in seen:
+                problems.append(f"{name}: registrada duas vezes, e a primeira esconde a outra")
+            elif follows_get and name in rules:
+                problems.append(f"{name}: é a mesma rota de GET, e não pode ter outra classificação")
+            elif follows_get and rule is None:
+                pass  # o problema já aparece no GET
+            elif rule is None:
+                problems.append(f"{name}: sem classificação")
+            elif rule.access is RouteAccess.LEAVING and method != "POST":
+                # A origem só é conferida em ações: um link ou uma imagem de outro site encerraria a sessão.
+                problems.append(f"{name}: sair só pode ser POST")
+            elif not isinstance(route, APIRoute) and rule.needs_session:
+                problems.append(f"{name}: fora dos routers do FastAPI, não teria a sessão conferida")
+            elif not routes.add(route, method, rule):
+                problems.append(f"{name}: a mesma rota aparece com outro caminho")
+            seen.add(name)
+    problems += [f"{type(route).__name__}: página de app.frontend(), sem tratamento" for route in _hidden_routes(app)]
+    problems += [f"{name}: classificada, mas não existe" for name in sorted({*rules, *mounts} - seen)]
+    found = [problem for problem in problems if problem]
+    if found:
+        raise RoutesNotClassified(found)
+    return routes

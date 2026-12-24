@@ -5,10 +5,7 @@ dela, porque a pessoa ainda não participa: só o link a identifica, e o banco c
 funções das migrações 0008 e 0009.
 """
 
-import hashlib
 import logging
-import re
-import secrets
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -24,6 +21,7 @@ from app.access.actions import Action
 from app.access.audit import audited
 from app.access.context import Identity, Operation, company_transaction
 from app.access.permissions import AccessDenied, Permission, Role
+from app.access.tokens import hash_token, is_token, new_token
 from app.database.engine import Database
 from app.database.errors import DatabaseFailure
 from app.database.models import CompanyMembership, Invitation, InvitationUnit, Unit, User
@@ -32,7 +30,6 @@ logger = logging.getLogger("app.access")
 
 NEEDS_UNIT = frozenset({Role.MANAGER, Role.SELLER})
 PENDING = "pending"
-_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 class InvitationRefused(Exception):
@@ -49,16 +46,6 @@ class Issued:
     def link(self, public_url: str) -> str:
         """Depois do "#", o navegador não envia o código ao servidor, então nenhum log o recebe."""
         return f"{public_url}/convite#{self.token}"
-
-
-def new_token() -> tuple[str, bytes]:
-    """O código do link e o hash que fica no banco. Com 256 bits aleatórios, SHA-256 basta."""
-    token = secrets.token_urlsafe(32)
-    return token, hash_token(token)
-
-
-def hash_token(token: str) -> bytes:
-    return hashlib.sha256(token.encode()).digest()
 
 
 # --- quem convida ---------------------------------------------------------------------
@@ -267,7 +254,7 @@ class Preview:
 
 async def preview(database: Database, token: str) -> Preview:
     """Só leitura: abrir o link não gasta o convite."""
-    if not _TOKEN.fullmatch(token):
+    if not is_token(token):
         return Preview(State.INVALID)
     async with database.transaction() as session:
         row = (await session.execute(text("SELECT * FROM view_invitation(:token)"), {"token": hash_token(token)})).one()
