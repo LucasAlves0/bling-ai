@@ -417,6 +417,8 @@ class DeadlockTests(FactorTestCase):
                 asyncio.gather(self.present(token, self.code(FABIO)), change, return_exceptions=True), 20
             )
             self.counter += 1
+            # Quando a mudança chega no meio, a reserva do código só vence em 30 segundos.
+            self.query("DELETE FROM password_attempts")
             self.assertIsNone(answers[1] if isinstance(answers[1], Exception) else None)
             self.assertIsInstance(answers[0], (SessionIncomplete, sessions.OpenedSession))
         await eventually(lambda: True)

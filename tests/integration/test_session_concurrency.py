@@ -430,7 +430,9 @@ class LockOrderTests(ConcurrencyTestCase):
                 self.leave_all(tokens[2], database),
                 return_exceptions=True,
             )
-            unexpected = [r for r in results if isinstance(r, Exception) and not isinstance(r, SessionIncomplete)]
+            # Recusas possíveis, conforme quem chega primeiro: a sessão acabou, ou o acesso acabou de mudar.
+            refusals = (SessionIncomplete, ReauthenticationRequired)
+            unexpected = [r for r in results if isinstance(r, Exception) and not isinstance(r, refusals)]
             self.assertEqual(unexpected, [])
             self.query("UPDATE companies SET deactivated_at = NULL")
             self.query(LINK.format("role = 'seller'"), FABIO, A)
