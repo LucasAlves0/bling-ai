@@ -166,6 +166,9 @@ RULES: Mapping[str, Rule] = {
     "GET /equipe/auditoria": _company(Permission.VIEW_AUDIT, "Trilha administrativa da empresa"),
     "POST /auth/bling/connect": _company(Permission.MANAGE_BLING, "Inicia a conexão da empresa"),
     "POST /auth/bling/cancel": _company(Permission.MANAGE_BLING, "Desiste da conexão em andamento da empresa"),
+    "POST /auth/bling/disconnect": _company(
+        Permission.MANAGE_BLING, "Desliga a empresa do Bling", recent_password=True
+    ),
     "GET /auth/bling/status": _company(Permission.MANAGE_BLING, "Situação da conexão", activity=False),
     "GET /auth/bling/tools": _company(Permission.MANAGE_BLING, "Ferramentas do Bling"),
     "GET /pedidos/vendas": _company(Permission.VIEW_ORDERS, "Pedidos"),

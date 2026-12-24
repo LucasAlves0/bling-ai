@@ -9,9 +9,10 @@ from typing import Annotated, Any
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, BeforeValidator, Field
 
-from app.access.permissions import Permission
+from app.access.permissions import AccessDenied, Permission
 from app.bling_failures import describe_failure
 from app.bling_mcp import BlingReader
+from app.database.errors import DatabaseError
 from app.mcp_auth import AuthorizationInProgress, AuthorizationRequired
 from app.routers.guard import company_use
 from app.sales_orders import (
@@ -45,6 +46,8 @@ def _bling_errors(operation: str) -> Iterator[None]:
     """Traduz falhas da consulta em respostas HTTP e logs com mensagens controladas."""
     try:
         yield
+    except (AccessDenied, DatabaseError):  # não são falhas do Bling, e cada uma já tem a própria resposta
+        raise
     except (AuthorizationRequired, AuthorizationInProgress) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except ResourceNotFound:
@@ -72,7 +75,7 @@ def _bling_errors(operation: str) -> Iterator[None]:
     except Exception as exc:
         failure = describe_failure(exc)
         logger.error("%s falhou na etapa %s: %s", operation, failure.stage, failure.message)
-        status_code = 504 if failure.stage == "timeout" else 502
+        status_code = {"timeout": 504, "storage": 503}.get(failure.stage, 502)
         raise HTTPException(status_code=status_code, detail=failure.shown) from None
 
 

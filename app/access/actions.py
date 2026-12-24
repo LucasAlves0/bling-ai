@@ -18,6 +18,7 @@ class Resource(StrEnum):
     INVITATION = "invitation"
     MEMBERSHIP = "membership"
     ACCOUNT = "account"
+    CONNECTION = "connection"  # com um sistema de fora, como o Bling
 
 
 class Action(StrEnum):
@@ -44,6 +45,8 @@ class Action(StrEnum):
     MEMBERSHIP_PERMISSIONS_CHANGED = "membership.permissions_changed"  # custos ou curadoria
     MEMBERSHIP_SESSIONS_CLOSED = "membership.sessions_closed"  # por quem administra, só nesta empresa
     ACCOUNT_ACTIVATED = "account.activated"  # primeira senha definida pelo procedimento local
+    CONNECTION_ESTABLISHED = "connection.established"
+    CONNECTION_REVOKED = "connection.revoked"
 
     @property
     def resource(self) -> Resource:

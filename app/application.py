@@ -1,15 +1,28 @@
 """Monta a API. Separado de app/main.py para os testes montarem a deles sem ler o .env."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI
 
 from app.bling_mcp import BlingConnections
 from app.config import AccessSettings, BlingSettings
 from app.database.engine import database_lifespan, install_database
 from app.http_security import install_http_security
+from app.integrations.storage import DatabaseConnections
 from app.route_rules import RULES, RouteAccess, check_routes
 from app.routers import bling_auth, chat, invitations, own_account, passwords, sales_orders, sessions, team
 from app.routers.guard import AccessRefused, SessionGuard, explain_refusal, guard_every_route
 from app.web import install_web_interface
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async with database_lifespan(app):
+        try:
+            yield
+        finally:  # antes de fechar o banco: uma renovação em andamento ainda precisa gravar o acesso novo
+            await app.state.bling.close()
 
 
 def create_app(settings: AccessSettings, bling: BlingSettings) -> FastAPI:
@@ -17,13 +30,15 @@ def create_app(settings: AccessSettings, bling: BlingSettings) -> FastAPI:
     production = settings.environment == "production"
     app = FastAPI(
         title="Teseu API",
-        lifespan=database_lifespan,
+        lifespan=_lifespan,
         dependencies=[Depends(guard_every_route)],
         # A documentação descreve toda a API para quem ainda não entrou: só fora de produção.
         **({"docs_url": None, "redoc_url": None, "openapi_url": None} if production else {}),
     )
     app.state.access = settings
-    app.state.bling = BlingConnections(bling)
+    # O banco só existe depois de iniciar; por isso a função, e não o valor.
+    connections = DatabaseConnections(lambda: app.state.database, settings, bling.keys())
+    app.state.bling = BlingConnections(bling, connections)
     app.add_exception_handler(AccessRefused, explain_refusal)
     install_http_security(app, settings.public_url)
     install_database(app)

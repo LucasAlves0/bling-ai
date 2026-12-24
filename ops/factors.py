@@ -7,7 +7,6 @@ consegue entrar. `check` prova que uma cópia guardada ainda serve, sem mostrar 
 import argparse
 
 import psycopg
-from cryptography.fernet import Fernet
 
 from app.access.factor_keys import FactorKeys, FactorUnavailable
 from app.config import (
@@ -18,12 +17,8 @@ from app.config import (
     require_database_settings,
 )
 from app.database.errors import translate
+from app.keyring import new_key
 from ops.server import OpsError, Server, add_project_option, connect
-
-
-def new_key(keys: FactorKeys) -> str:
-    """A linha para o arquivo de configuração, com a versão seguinte à maior que já existe."""
-    return f"{keys.newest + 1}:{Fernet.generate_key().decode()}"
 
 
 def check(connection: psycopg.Connection, keys: FactorKeys) -> dict[int, tuple[int, int]]:
@@ -52,7 +47,7 @@ def main(arguments: list[str] | None = None) -> None:
     try:
         keys = load_access_settings().keys()
         if options.command == "new-key":
-            print(new_key(keys))
+            print(new_key(keys.newest))
             return
         settings = require_database_settings(MigrationDatabase)
         Server(settings, options.project)

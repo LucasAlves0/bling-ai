@@ -21,6 +21,7 @@ from sqlalchemy import (
     MetaData,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     func,
     text,
@@ -31,6 +32,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.access.actions import AccountAction, Action
 from app.access.permissions import Role
+from app.integrations.codes import Connector, FailureCode
 
 
 class Base(DeclarativeBase):
@@ -566,3 +568,113 @@ class TaskResult(Base):
     key: Mapped[str] = mapped_column(String(200), primary_key=True)
     result: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     completed_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+_CONNECTORS = f"connector::text IN ({', '.join(repr(item.value) for item in Connector)})"
+
+
+class BlingConnection(Base):
+    """A conexão de uma empresa com o Bling, sem nenhum segredo. A API só lê; quem muda são as funções da 0022."""
+
+    __tablename__ = "bling_connections"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connected_by"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(_CONNECTORS, name="connector_known"),
+        CheckConstraint("status::text IN ('active', 'reconnect', 'disconnected')", name="status_known"),
+        CheckConstraint("generation > 0 AND version >= 0", name="counts_forward"),
+        CheckConstraint("(status::text = 'active') = (ended_at IS NULL)", name="ended_has_date"),
+        CheckConstraint(
+            "CASE WHEN status::text = 'disconnected' THEN remote_revocation::text IN ('pending', 'done') "
+            "ELSE remote_revocation IS NULL END",
+            name="revocation_known",
+        ),
+        CheckConstraint(
+            "(renewal_id IS NULL) = (renewal_until IS NULL) AND (renewal_id IS NULL OR status::text = 'active')",
+            name="renewal_whole",
+        ),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
+    connector: Mapped[str] = mapped_column(String(20), primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        server_default=text("uuidv7()"), unique=True
+    )  # para a trilha, que não guarda o nome do conector
+    status: Mapped[str] = mapped_column(String(20))
+    generation: Mapped[int]
+    version: Mapped[int] = mapped_column(server_default="0")
+    account_id: Mapped[str | None] = mapped_column(String(200))  # só se o próprio conector a informar
+    scopes: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    token_endpoint: Mapped[str] = mapped_column(String(500))
+    revocation_endpoint: Mapped[str | None] = mapped_column(String(500))
+    resource: Mapped[str] = mapped_column(String(500))
+    expires_at: Mapped[datetime | None]
+    connected_by: Mapped[uuid.UUID]
+    connected_at: Mapped[datetime]
+    renewed_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+    remote_revocation: Mapped[str | None] = mapped_column(String(10))
+    # Quem está renovando, e até quando os outros esperam por ele.
+    renewal_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
+    renewal_until: Mapped[datetime | None]
+
+
+class BlingCredential(Base):
+    """Os segredos de uma conexão, cifrados pela aplicação (app/integrations/secrets.py). Ficam fora do backup."""
+
+    __tablename__ = "bling_credentials"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    connector: Mapped[str] = mapped_column(String(20), primary_key=True)
+    key_version: Mapped[int] = mapped_column(SmallInteger)
+    access: Mapped[bytes]
+    refresh: Mapped[bytes | None]
+    client: Mapped[bytes]
+
+
+class BlingAttempt(Base):
+    """A última tentativa de conectar. A API só a alcança pelas funções da 0022. Fica fora do backup."""
+
+    __tablename__ = "bling_attempts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "user_id"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(_CONNECTORS, name="connector_known"),
+        CheckConstraint(
+            f"failure::text IN ({', '.join(repr(code.value) for code in FailureCode)})", name="failure_known"
+        ),
+        CheckConstraint("octet_length(state_hash) = 32", name="state_is_hashed"),
+        CheckConstraint(
+            "ended_at IS NULL OR num_nonnulls(state_hash, key_version, url, answer) = 0", name="ended_keeps_nothing"
+        ),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    connector: Mapped[str] = mapped_column(String(20), primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(unique=True)
+    user_id: Mapped[uuid.UUID]
+    session_id: Mapped[uuid.UUID]  # sem chave estrangeira: as sessões são temporárias
+    base_generation: Mapped[int]
+    started_at: Mapped[datetime]
+    seen_at: Mapped[datetime]  # o último sinal do processo que a conduz
+    expires_at: Mapped[datetime]
+    answered_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+    failure: Mapped[str | None] = mapped_column(String(40))
+    state_hash: Mapped[bytes | None] = mapped_column(unique=True)
+    key_version: Mapped[int | None] = mapped_column(SmallInteger)
+    url: Mapped[bytes | None]
+    answer: Mapped[bytes | None]

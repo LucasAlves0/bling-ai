@@ -6,7 +6,9 @@ from pydantic import Field, SecretStr, ValidationError, field_validator, model_v
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
-from app.access.factor_keys import FactorKeys, parse_keys
+from app.access.factor_keys import FactorKeys
+from app.integrations.secrets import ConnectionKeys
+from app.keyring import parse_keys, read_keys
 
 
 class ModelSettings(BaseSettings):
@@ -46,6 +48,8 @@ class BlingSettings(BaseSettings):
     # "read_write" aceita também a permissão de escrita, se o Bling não separar as duas (DT-07). READ_TOOLS continua
     # impedindo a escrita, mas o acesso guardado passa a permiti-la: é uma decisão, não um padrão.
     scope: Literal["read", "read_write"] = "read"
+    # As chaves que cifram o acesso de cada empresa, como versão:chave. Sem elas, nenhuma empresa conecta.
+    token_keys: SecretStr = SecretStr("")
 
     model_config = SettingsConfigDict(
         env_prefix="BLING_",
@@ -56,8 +60,20 @@ class BlingSettings(BaseSettings):
         hide_input_in_errors=True,
     )
 
+    @field_validator("token_keys")
+    @classmethod
+    def _readable_keys(cls, value: SecretStr) -> SecretStr:
+        parse_keys(value.get_secret_value())
+        return value
+
+    def keys(self) -> ConnectionKeys:
+        return ConnectionKeys(parse_keys(self.token_keys.get_secret_value()))
+
     def check(self, access: "AccessSettings") -> None:
-        """O retorno é deste computador ou da própria página, e em produção só da página."""
+        """O retorno é deste computador ou da própria página, e em produção só da página. E cada chave tem um uso."""
+        mine, others = (read_keys(text.get_secret_value()) for text in (self.token_keys, access.factor_keys))
+        if set(mine.values()) & set(others.values()):
+            raise BlingConfigurationError("BLING_TOKEN_KEYS não pode repetir uma chave de ACCESS_FACTOR_KEYS.")
         local = self.callback_url.startswith("http://")
         if local and access.environment != "production":
             return
