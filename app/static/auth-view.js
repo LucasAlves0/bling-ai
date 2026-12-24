@@ -24,7 +24,7 @@ function panelFor(state) {
   const protection = factorPanel(state);
   if (protection) return protection;
   if (state.step === "company" || (state.step === "ready" && state.switching)) return "company";
-  if (state.step === "ready") return state.obstacle ? "blocked" : "sales";
+  if (state.step === "ready") return state.can.includes("pedidos") ? "sales" : "blocked";
   return state.step;
 }
 
@@ -44,7 +44,7 @@ export function installAuthView(auth) {
   function show(state) {
     const panel = panelFor(state);
     for (const id of PANELS) $(id).hidden = id !== panel;
-    $("connection").hidden = panel !== "sales";
+    $("connection").hidden = panel !== "sales" || !state.can.includes("bling");
     if (panel === shown) return;
     if (shown === "sign-in") clearPassword($("sign-in"));
     const first = shown === null || shown === "checking";

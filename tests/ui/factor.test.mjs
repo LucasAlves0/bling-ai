@@ -9,7 +9,7 @@ const KEY = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const CODES = ["AAAA-BBBB-CCCC-DDDD-EEEE-FFFF", "GGGG-HHHH-IIII-JJJJ-KKKK-LLLL"];
 const A = { id: "a", nome: "Loja A", perfil: "owner" };
 const ON = { ativo: true, obrigatorio: true, codigos_restantes: 10, codigos_guardados: true };
-const ANA = { etapa: "pronta", nome: "Ana", email: "ana@demo.example", empresa: A, empresas: [A], impedimento: null, fator: ON };
+const ANA = { etapa: "pronta", nome: "Ana", email: "ana@demo.example", empresa: A, empresas: [A], pode: ["bling", "pedidos", "faturamento", "chat"], impedimento: null, fator: ON };
 const at = (etapa, fator = ON) => ({ ...ANA, etapa, empresa: null, empresas: [], fator });
 const refused = (httpStatus, motivo, detail = motivo, espera = undefined) => ({ httpStatus, motivo, detail, espera });
 const NOBODY = refused(401, "sem_sessao");

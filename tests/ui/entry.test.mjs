@@ -9,7 +9,7 @@ const HOSTILE = "<img src=x onerror=alert(1)>";
 const SECRET = "uma frase de teste";
 const A = { id: "a", nome: HOSTILE, perfil: "owner" };
 const B = { id: "b", nome: "Loja B", perfil: "seller" };
-const ANA = { etapa: "pronta", nome: "Ana", email: "ana@demo.example", empresa: A, empresas: [A, B], impedimento: null };
+const ANA = { etapa: "pronta", nome: "Ana", email: "ana@demo.example", empresa: A, empresas: [A, B], pode: ["bling", "pedidos", "faturamento", "chat"], impedimento: null };
 const CHOOSING = { ...ANA, etapa: "empresa", empresa: null };
 const refused = (httpStatus, motivo, detail = motivo, espera = undefined) => ({ httpStatus, motivo, detail, espera });
 const NOBODY = refused(401, "sem_sessao");
@@ -219,7 +219,7 @@ test.describe("a cada vez", () => {
     await click("company-back");
     assert.equal(visible(), "sales");
     await click("switch-company");
-    routes.set("GET /sessao", { ...ANA, empresa: B, impedimento: "Só o proprietário consulta os pedidos." });
+    routes.set("GET /sessao", { ...ANA, empresa: B, pode: ["chat"], impedimento: "Só o proprietário consulta os pedidos." });
     options()[1].click();
     await settle();
     assert.equal(visible(), "blocked");
@@ -270,9 +270,27 @@ test.describe("a cada vez", () => {
   });
 
   test("quem não pode consultar pedidos nem chega a pedi-los", async () => {
-    await enter({ ...ANA, impedimento: "Só o proprietário consulta os pedidos." });
+    await enter({ ...ANA, pode: ["chat"], impedimento: "Só o proprietário consulta os pedidos." });
     assert.equal(visible(), "blocked");
     assert.deepEqual(calls.map(({ route }) => route), ["POST /sessao", "GET /sessao"]);
+  });
+
+  test("a tela oferece só o que o servidor diz que a pessoa pode", async () => {
+    await enter({ ...ANA, pode: ["bling", "pedidos", "chat"] });
+    await ask();
+    assert.deepEqual([visible(), $("connection").hidden, $("example-total").hidden], ["sales", false, true]);
+    assert.match($("results").textContent, /Pedidos de/);
+    assert.doesNotMatch($("results").textContent, /Calcular total/);
+
+    // O perfil mudou com os pedidos na tela: eles saem, e o que passou a ser permitido aparece.
+    routes.set("GET /sessao", ANA);
+    document.dispatchEvent(new window.Event("visibilitychange"));
+    await settle();
+    assert.deepEqual([$("results").textContent, $("example-total").hidden], ["", false]);
+    routes.set("GET /sessao", { ...ANA, pode: ["chat"], impedimento: "Seu perfil consulta só as suas unidades." });
+    document.dispatchEvent(new window.Event("visibilitychange"));
+    await settle();
+    assert.deepEqual([visible(), $("connection").hidden], ["blocked", true]);
   });
 
   test("quem não está em nenhuma empresa sabe o que fazer e consegue sair", async () => {
@@ -398,7 +416,7 @@ test.describe("a cada vez", () => {
     await enter();
     await ask();
     routes.set("POST /chat", refused(403, "sem_permissao"));
-    routes.set("GET /sessao", { ...ANA, empresa: { ...A, perfil: "manager" }, impedimento: "Só o proprietário." });
+    routes.set("GET /sessao", { ...ANA, empresa: { ...A, perfil: "manager" }, pode: ["chat"], impedimento: "Só o proprietário." });
     $("question").value = "outra";
     await submit("question-form");
     assert.equal(visible(), "blocked");

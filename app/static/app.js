@@ -35,12 +35,15 @@ function takeLink() {
   return hash.slice(1);
 }
 
-// As vendas pertencem a uma pessoa em uma empresa. Mudou um dos dois, a tela é limpa antes de qualquer pedido.
+// As vendas pertencem a uma pessoa, em uma empresa, com um perfil. Mudou um deles, a tela é limpa antes de qualquer pedido.
 function follow(state) {
-  const next = state.step === "ready" && !state.obstacle ? `${state.person.email} ${state.company.id}` : null;
+  // As capacidades entram na comparação: quem perdeu uma delas não continua vendo o que ela mostrou.
+  const { step, person, company, can } = state;
+  const next = step === "ready" && can.includes("pedidos") ? [person.email, company.id, company.perfil, ...can].join(" ") : null;
   const changed = next !== owner;
   if (changed) {
     owner = next;
+    sales.allow(can);
     sales.reset(); // antes de desenhar: com o detalhe de um pedido aberto, a tela nova não receberia o foco
     $("question").value = "";
   }

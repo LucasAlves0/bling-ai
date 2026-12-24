@@ -10,7 +10,7 @@ mock.timers.enable({ apis: ["setInterval"] });
 
 const A = { id: "a", nome: "Loja A", perfil: "owner" };
 const B = { id: "b", nome: "Loja B", perfil: "seller" };
-const ANA = { etapa: "pronta", nome: "Ana", email: "ana@demo.example", empresa: A, empresas: [A], impedimento: null };
+const ANA = { etapa: "pronta", nome: "Ana", email: "ana@demo.example", empresa: A, empresas: [A], pode: ["bling", "pedidos", "faturamento", "chat"], impedimento: null };
 const FABIO = { ...ANA, nome: "Fábio", email: "fabio@demo.example", empresas: [A, B] };
 const CHOOSING = { ...FABIO, etapa: "empresa", empresa: null };
 const refused = (httpStatus, motivo, detail = `recusa: ${motivo}`, espera = undefined) => ({ httpStatus, motivo, detail, espera });
@@ -55,7 +55,7 @@ test("ao abrir, a etapa vem do servidor", async () => {
     await auth.check();
     assert.equal(state.step, step);
   }
-  const { state } = await inside({ ...FABIO, impedimento: "Só o proprietário." });
+  const { state } = await inside({ ...FABIO, pode: ["chat"], impedimento: "Só o proprietário." });
   assert.deepEqual([state.person, state.company, state.obstacle], [{ name: "Fábio", email: "fabio@demo.example" }, A, "Só o proprietário."]);
 });
 
