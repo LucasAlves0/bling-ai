@@ -241,7 +241,9 @@ Na entrega 4.2.6, em 24/12/2026: 268 testes da API sem banco, 555 de integraçã
 
 Na entrega 4.3, em 24/12/2026: 275 testes da API sem banco, 562 de integração e 141 da interface, sem falhas na execução completa. Cobertura de 99% sem banco, 97% no total e 99% na interface. O Bling e o modelo foram simulados, com contagem das chamadas.
 
-Na entrega 4.4, em 24/12/2026: 276 testes da API sem banco, 618 de integração e 165 da interface. Cobertura de 99% sem banco, 97% no total e 99% na interface. Na execução completa, dois testes antigos falharam porque descreviam a regra anterior: a unidade gravada em uma recusa e o texto de um cancelamento repetido. Atualizados, passaram.
+Na entrega 4.4, em 24/12/2026: 276 testes da API sem banco, 620 de integração e 165 da interface. Cobertura de 99% sem banco, 97% no total e 99% na interface. Na execução completa, dois testes antigos falharam porque descreviam a regra anterior: a unidade gravada em uma recusa e o texto de um cancelamento repetido. Atualizados, passaram.
+
+**Os testes foram testados.** Em cópias descartáveis, 33 controles da entrega foram retirados, um por vez: uso único, segundo fator, revogação, quarentena, alcance, trava e outros. Em 30, algum teste falhou, como deveria. Nos outros três o controle existia, mas nada o protegia de uma mudança futura: a conferência antes e a depois de cada consulta ao Bling, e o link vencido que sairia atrasado da fila. Os três ganharam teste.
 
 **A entrega 4 inteira no Chrome**, em 24/12/2026, com um perfil descartável, a API, o PostgreSQL, o worker e o Mailpit deste computador, e o Bling e o modelo simulados: 22 etapas, do banco vazio à restauração em quarentena. Entre elas, duas pessoas de unidades diferentes, a revogação durante o uso, a saída no meio de uma troca de empresa, a queda do banco, do worker e do e-mail, e as larguras de 320 a 1920 px. O critério da entrega também é automático, em `tests/integration/test_journey.py`.
 
