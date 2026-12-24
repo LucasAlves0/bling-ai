@@ -174,7 +174,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 | 6.1 | Implementada e em revisão, só com o Bling simulado. [Conexões](BLING.md) e [decisão 0001](decisions/0001-conectores-do-bling.md), que aguarda aceite |
 | 6.2 | Implementada e em revisão, só com o Bling simulado. [Onde o acesso fica](BLING.md#onde-o-acesso-fica) |
 | 6.3 | Implementada e em revisão, só com dados fictícios. [Vínculos e computadores](LINKS.md). Os pedidos por unidade continuam bloqueados: o MCP não tem filtro de loja |
-| 6.4 | Autorizada, em sequência |
+| 6.4 | Implementada e em revisão, só com o Bling simulado. [Situação, falhas e ritmo](INTEGRATIONS.md) e [roteiro de validação](INTEGRATIONS.md#roteiro-de-validação-da-entrega-6) da entrega inteira. O limite real de consultas não foi medido (DT-19) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

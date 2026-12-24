@@ -185,8 +185,8 @@ Um programa separado, desligado por padrão, verifica se é possível avisar o v
 
 ## Limitações
 
-- Só o proprietário e os administradores da empresa configurada consultam pedidos. Gerentes e vendedores dependem de ligar cada unidade à loja do Bling.
-- Uma conta do Bling por vez.
+- Só proprietários e administradores consultam pedidos. Gerentes e vendedores dependem de um filtro de loja que o Bling não oferece por este caminho.
+- Uma conta do Bling por empresa.
 - Quem perder o celular e todos os códigos de emergência não tem como recuperar a conta.
 - Cada pergunta é independente; "hoje" e "esta semana" ainda não funcionam.
 - Pedidos são filtrados só por data. Não há consulta de produtos nem de estoque.
@@ -205,6 +205,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - [Arquitetura](docs/ARCHITECTURE.md)
 - [Conexão com o Bling](docs/BLING.md)
 - [Vínculos com o Bling e computadores](docs/LINKS.md)
+- [Situação das integrações, falhas e ritmo](docs/INTEGRATIONS.md)
 - [Acesso, convites, perfis, isolamento e auditoria](docs/ACCESS.md)
 - [Gestão da equipe, das próprias sessões e do próprio e-mail](docs/TEAM.md)
 - [Entrada, saída e proteção das rotas](docs/AUTHENTICATION.md)
