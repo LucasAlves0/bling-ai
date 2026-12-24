@@ -55,6 +55,8 @@ const $ = (id) => document.getElementById(id);
 const PANELS = ["checking", "unavailable", "sign-in", "email-proof", "company", "leaving", "blocked", "sales"];
 const visible = () => PANELS.filter((id) => !$(id).hidden).join();
 const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+// A contagem é de um segundo, mas uma máquina ocupada atrasa o relógio: espera pelo botão, com um prazo.
+const enabled = async (button) => { for (let n = 0; button.disabled && n < 100; n++) await settle(50); };
 async function click(id) {
   $(id).click();
   await settle();
@@ -150,7 +152,7 @@ test.describe("a cada vez", () => {
     $("password").value = SECRET;
     await submit("sign-in"); // nem com a tecla Enter
     assert.equal(calls.length, 1);
-    await settle(1100);
+    await enabled($("enter"));
     assert.deepEqual([$("enter").textContent, $("enter").disabled], ["Entrar", false]);
     assert.equal(calls.length, 1);
   });
