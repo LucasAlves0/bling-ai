@@ -4,7 +4,7 @@ Como o Teseu funciona hoje e por que foi feito assim. O que ainda é plano está
 
 ## Visão geral
 
-Um processo Python (FastAPI) serve a página, a API e as integrações. Outro, o worker, executa tarefas em segundo plano. Os dois usam o mesmo código e o mesmo PostgreSQL. O banco guarda empresas, pessoas, senhas e convites. Nada do Bling fica nele: a autorização continua em memória. Pedidos, totais e chat dependem do banco só para saber quem está pedindo.
+Um processo Python (FastAPI) serve a página, a API e as integrações. Outro, o worker, executa tarefas em segundo plano. Os dois usam o mesmo código e o mesmo PostgreSQL. O banco guarda empresas, pessoas, senhas e convites. Do Bling, guarda só o acesso de cada empresa, cifrado; pedidos nunca. Pedidos, totais e chat dependem do banco só para saber quem está pedindo.
 
 ```mermaid
 flowchart LR
@@ -36,7 +36,8 @@ flowchart LR
 | `app/bling_mcp.py` | As conexões MCP, uma por empresa, e a lista de ferramentas permitidas. [Detalhes](BLING.md) |
 | `app/mcp_auth.py` | Uma tentativa de autorização: o endereço, o `state` e a volta |
 | `app/bling_failures.py` | Falhas do Bling com dois textos fixos: o do log e o da pessoa |
-| `app/integrations/` | O que uma conexão guarda e informa, e onde ficam as autorizações |
+| `app/integrations/` | O que uma conexão guarda e informa (`contracts.py`), a cifra (`secrets.py`) e o armazenamento no banco (`storage.py`). [Detalhes](BLING.md#onde-o-acesso-fica) |
+| `app/keyring.py` | Chaves com versão, fora do banco. Usado pelo segundo fator e pelo Bling, cada um com a sua |
 | `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP |
 | `app/sales_orders.py` | Listagem, detalhe e situações: parâmetros e seleção de campos |
 | `app/sales_totals.py` | Critérios e soma do total, com `Decimal` |
@@ -54,6 +55,7 @@ flowchart LR
 | `ops/server.py` | Prova de que o servidor é o deste projeto, exigida antes de qualquer operação administrativa |
 | `ops/provision.py` | Papéis do PostgreSQL e o acesso de cada um |
 | `ops/access.py` | Primeiro proprietário de uma empresa e primeira senha de cadastros antigos |
+| `ops/bling.py`, `ops/factors.py` | Gerar, conferir e trocar as chaves |
 | `ops/backup.py` | Backup, restauração, conferência e exclusão com prova de origem |
 | `ops/quarantine.py` | Revisão e liberação de um banco restaurado |
 | `ops/common_passwords.py` | Refaz a lista de senhas muito usadas. A aplicação não importa nada de `ops/` |
@@ -162,8 +164,8 @@ As mensagens são escritas pela aplicação, sem códigos nem nomes de protocolo
 Esta seção relaciona as entregas concluídas que fundamentam a evolução e o que ainda é planejado; o roadmap distingue o que já existe parcialmente. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
 
 - **Entregas 4 e 5 (aceitas em 24/12/2026):** perfis, isolamento, convites, sessões, login, segundo fator, recuperação, permissões e gestão de acesso, interface responsiva e preferências pessoais implementados e validados com dados fictícios. [Acesso](ACCESS.md), [gestão](TEAM.md), [interface](INTERFACE.md) e [perfil](PROFILE.md). As validações físicas e os riscos antes de dados reais continuam no [roadmap](ROADMAP.md#5-interface-moderna-e-perfil-pessoal) e em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
-- **Entrega 6 (em desenvolvimento):** a conexão por empresa já substituiu as variáveis globais, sem aceite ainda. Faltam a autorização persistente, os vínculos e a tela de integrações.
+- **Entrega 6 (em desenvolvimento):** a conexão por empresa e a autorização cifrada no banco estão implementadas, sem aceite ainda. Faltam os vínculos e a tela de integrações.
 - **Entregas 10 e 11:** histórico, memória e um contrato comum para vários provedores de IA.
 - **Entrega 16:** empacotamento, ambientes separados e hospedagem. A Azure é o destino pretendido.
 
-A estrutura atual favorece essa evolução em três pontos: regras de negócio separadas do HTTP e do modelo, `AuthorizationStore`, com uma implementação em memória que pode ser trocada e transporte HTTP substituível nos testes.
+A estrutura atual favorece essa evolução em três pontos: regras de negócio separadas do HTTP e do modelo, `ConnectionStore`, que separa a conexão de onde ela é guardada, e transporte HTTP substituível nos testes.

@@ -7,8 +7,9 @@ sem conexão não usa a de outra: a resposta é que falta autorizar.
 import asyncio
 import logging
 import uuid
+from collections import defaultdict
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -27,26 +28,37 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAu
 from mcp_types import CallToolResult, Tool
 from pydantic import PrivateAttr, ValidationError
 
-from app.bling_failures import Failure, RenewalFailed, describe_failure
+from app.access.context import Identity
+from app.bling_failures import (
+    Failure,
+    RenewalFailed,
+    RevocationFailed,
+    describe_failure,
+    recall_failure,
+)
 from app.config import BlingSettings
+from app.database.errors import DatabaseError
+from app.integrations.codes import FailureCode, SecretsUnavailable
 from app.integrations.contracts import (
+    AccessState,
+    AccountMismatch,
     Authorization,
-    AuthorizationStore,
     ConnectionState,
+    ConnectionStore,
+    Link,
+    RemoteRevocation,
+    RenewalUnresolved,
+    StarterLost,
     Superseded,
 )
-from app.integrations.memory import MemoryAuthorizations
 from app.mcp_auth import (
     Attempt,
     AuthorizationInProgress,
     AuthorizationRequired,
     ConnectionChanged,
     ConnectionNotAllowed,
-    ConnectionNotConfirmed,
-    Delivery,
     InvalidAuthorizationUrl,
     OtherAccount,
-    PendingAuthorizations,
     ScopeNotAccepted,
     StagedTokens,
     Starter,
@@ -58,6 +70,8 @@ logger = logging.getLogger("uvicorn.error")
 BLING_MCP_URL = "https://mcp.bling.com.br/mcp"
 QUERY_TIMEOUT_SECONDS = 60
 RENEWAL_TIMEOUT_SECONDS = 30
+REVOCATION_TIMEOUT_SECONDS = 10
+FOLLOW_SECONDS = 1.0  # de quanto em quanto tempo uma tentativa dá sinal e procura o retorno
 
 # Únicas ferramentas que a aplicação pode executar. O acesso concedido pode permitir escrita,
 # então este controle é o que restringe a aplicação a consultas.
@@ -135,39 +149,34 @@ class _Bearer(httpx2.Auth):
 
 @dataclass(frozen=True)
 class ConnectionView:
-    """A conexão de uma empresa, para quem a administra. Sem segredos, exceto o endereço de `authorization_url`."""
+    """O que se pode mostrar de uma conexão, sem segredos."""
 
     state: ConnectionState
+    access: AccessState = AccessState.NONE
     generation: int = 0
     tools: list[str] = field(default_factory=list)
     error: Failure | None = None
     account_proven: bool = False
+    remote_revocation: RemoteRevocation | None = None
     # Só para a sessão que começou a conexão, e só enquanto ela precisa abri-lo.
     authorization_url: str | None = field(default=None, repr=False)
 
 
-class BlingConnection:
-    """A conexão de uma empresa. Nada daqui é compartilhado com outra, exceto a lista de retornos esperados."""
+@dataclass
+class _Local:
+    """O que este processo sabe a mais sobre uma empresa. Pode sumir sem que a conexão se perca."""
 
-    def __init__(
-        self,
-        company_id: uuid.UUID,
-        settings: BlingSettings,
-        store: AuthorizationStore,
-        pending: PendingAuthorizations,
-        *,
-        transport: httpx2.AsyncBaseTransport | None = None,
-        probe: AccountProbe | None = None,
-    ) -> None:
-        self.company_id = company_id
-        self._settings, self._store, self._pending = settings, store, pending
-        self._transport, self._probe = transport, probe
-        self._attempt: Attempt | None = None
-        self._task: asyncio.Task[None] | None = None
-        self._failure: Failure | None = None  # da última tentativa
-        self._catalog: tuple[int, list[Tool]] = (0, [])  # lido ao conectar, com a geração a que pertence
-        self._client: OAuthClientInformationFull | None = None  # registro que pode ser reaproveitado
-        self._account_id: str | None = None  # a última conta provada
+    task: asyncio.Task[None] | None = None
+    attempt: Attempt | None = None
+    catalog: tuple[int, list[Tool]] = (0, [])  # lido ao conectar, com a geração a que pertence
+
+
+class BlingConnection:
+    """A conexão de uma empresa, do ponto de vista de uma pessoa dela. Nada daqui é compartilhado com outra."""
+
+    def __init__(self, hub: "BlingConnections", who: Identity, local: _Local) -> None:
+        self.who, self._hub, self._local = who, hub, local
+        self._store = hub.store
 
     # --- Consultas ----------------------------------------------------------------
 
@@ -175,14 +184,14 @@ class BlingConnection:
         return BlingReading(self)
 
     async def usable(self) -> Authorization:
-        authorization = await self._store.load(self.company_id)
+        authorization = await self._store.load(self.who)
         if authorization is None:
-            raise AuthorizationInProgress() if self._running() else AuthorizationRequired()
+            raise AuthorizationInProgress() if self.running else AuthorizationRequired()
         return authorization
 
-    async def generation(self) -> int | None:
-        current = await self._store.load(self.company_id)
-        return current.generation if current else None
+    async def generation(self) -> int:
+        link = await self._store.link(self.who)
+        return link.generation if link else 0
 
     async def use[T](
         self,
@@ -205,7 +214,7 @@ class BlingConnection:
     async def _session(self, auth: httpx2.Auth, read_timeout: float | None = None) -> AsyncIterator[Client]:
         # Mesmos limites de tempo recomendados pelo SDK: 30 s, e 300 s para leitura do stream.
         timeout = httpx2.Timeout(30.0, read=read_timeout or 300.0)
-        async with httpx2.AsyncClient(auth=auth, timeout=timeout, transport=self._transport) as http_client:
+        async with httpx2.AsyncClient(auth=auth, timeout=timeout, transport=self._hub.transport) as http_client:
             transport = streamable_http_client(BLING_MCP_URL, http_client=http_client)
             async with Client(transport, read_timeout_seconds=read_timeout) as client:
                 yield client
@@ -214,15 +223,14 @@ class BlingConnection:
 
     async def renewed(self, used: Authorization) -> Authorization:
         try:
-            return await self._store.renew(self.company_id, used, self._request_renewal)
+            return await self._store.renew(self.who, used, self._request_renewal)
         except Superseded:
             raise ConnectionChanged() from None
-        except AuthorizationRequired:
-            await self.refused(used)
-            raise
+        except RenewalUnresolved:
+            raise RenewalFailed() from None
 
     async def refused(self, used: Authorization) -> None:
-        await self._store.drop(self.company_id, used)
+        await self._store.refuse(self.who, used)
 
     async def _request_renewal(self, current: Authorization) -> Authorization:
         """Uma tentativa só: repetir um pedido cuja resposta se perdeu poderia invalidar o acesso já trocado."""
@@ -236,9 +244,10 @@ class BlingConnection:
             "resource": current.resource,
         }
         try:
-            async with httpx2.AsyncClient(timeout=RENEWAL_TIMEOUT_SECONDS, transport=self._transport) as http_client:
-                response = await http_client.post(current.token_endpoint, data=form)
-        except httpx2.HTTPError:
+            async with asyncio.timeout(RENEWAL_TIMEOUT_SECONDS):
+                async with httpx2.AsyncClient(timeout=None, transport=self._hub.transport) as http_client:  # noqa: S113
+                    response = await http_client.post(current.token_endpoint, data=form)
+        except (httpx2.HTTPError, TimeoutError):
             raise RenewalFailed() from None
         if response.status_code in (400, 401):
             raise AuthorizationRequired()
@@ -254,135 +263,215 @@ class BlingConnection:
             refresh_token=tokens.refresh_token or current.refresh_token,
             client=current.client,
             token_endpoint=current.token_endpoint,
+            revocation_endpoint=current.revocation_endpoint,
             resource=current.resource,
             scopes=self._granted(tokens) if tokens.scope else current.scopes,
             expires_at=_deadline(tokens),
             account_id=current.account_id,
         )
 
+    # --- Desconectar --------------------------------------------------------------
+
+    async def disconnect(self) -> RemoteRevocation | None:
+        """Desliga aqui na hora e tenta desligar também no Bling. None se não havia uma conexão."""
+        withdrawn = await self._store.withdraw(self.who)
+        if withdrawn is None:
+            return None
+        await self._stop()
+        self._local.catalog = (0, [])
+        try:
+            await self._revoke(withdrawn.authorization)
+            await self._store.settle(withdrawn)
+        except (RevocationFailed, DatabaseError):
+            logger.warning("Conexão com o Bling desligada aqui, sem confirmação do Bling")
+            return RemoteRevocation.PENDING
+        return RemoteRevocation.DONE
+
+    async def _revoke(self, authorization: Authorization | None) -> None:
+        """RFC 7009: revogar o código de renovação encerra também os acessos que saíram dele."""
+        if authorization is None or authorization.revocation_endpoint is None:
+            raise RevocationFailed()
+        client = OAuthClientInformationFull.model_validate_json(authorization.client)
+        refresh = authorization.refresh_token
+        form = {
+            "token": refresh or authorization.access_token,
+            "token_type_hint": "refresh_token" if refresh else "access_token",
+            "client_id": client.client_id,
+        }
+        try:
+            async with asyncio.timeout(REVOCATION_TIMEOUT_SECONDS):
+                async with httpx2.AsyncClient(timeout=None, transport=self._hub.transport) as http_client:  # noqa: S113
+                    response = await http_client.post(authorization.revocation_endpoint, data=form)
+        except (httpx2.HTTPError, TimeoutError):
+            raise RevocationFailed() from None
+        if response.status_code != 200:
+            raise RevocationFailed()
+
     # --- Conectar -----------------------------------------------------------------
 
-    def _running(self) -> bool:
-        return self._task is not None and not self._task.done()
-
-    async def _still_running(self) -> bool:
-        """Uma tentativa só segura a vez enquanto quem a começou ainda puder concluí-la."""
-        task, attempt = self._task, self._attempt
-        if task is None or task.done() or attempt is None:
-            return False
-        try:
-            await attempt.starter.confirm()
-        except ConnectionNotAllowed as exc:
-            # `task`, e não `self._task`: durante a espera, outra tentativa pode ter começado, e ela continua.
-            await self._stop(task, describe_failure(exc))
-        except ConnectionNotConfirmed:
-            pass
-        return self._running()
-
-    async def _stop(self, task: asyncio.Task[None], failure: Failure | None) -> None:
-        if task.done():
-            return
-        task.cancel()
-        await asyncio.wait([task])
-        if self._task is task and task.cancelled():
-            self._failure = failure
+    @property
+    def running(self) -> bool:
+        """Se este processo conduz uma tentativa. Quem sabe de todos é o banco."""
+        return self._local.task is not None and not self._local.task.done()
 
     async def start(self, starter: Starter) -> bool:
         """Começa a conexão em segundo plano. False se já houver uma em andamento nesta empresa."""
-        # Depois da espera, outra requisição pode ter começado a dela: por isso a segunda pergunta, sem espera.
-        if await self._still_running() or self._running():
+        attempt = Attempt(starter, lambda state, url: self._store.show(self.who, attempt.id, state, url))
+        if not await self._store.begin(self.who, starter.session_id, attempt.id):
             return False
-        self._failure = None
-        self._catalog = (0, [])  # se a tentativa falhar, o catálogo anterior não é apresentado como atual
-        self._attempt = Attempt(starter, self._pending)
-        self._task = asyncio.create_task(self._run(self._attempt))
+        await self._stop()  # a anterior deste processo já não vale: o banco deu a vez a esta
+        self._local.catalog = (0, [])  # se a tentativa falhar, o catálogo anterior não é apresentado como atual
+        self._local.attempt = attempt
+        self._local.task = asyncio.create_task(self._run(attempt))
         return True
 
     async def cancel(self) -> bool:
-        """Desiste da tentativa em andamento. Um acesso que já existia continua valendo."""
-        task = self._task
-        if task is None or task.done():
-            return False
-        await self._stop(task, None)
-        return task.cancelled()
+        """Desiste da tentativa em andamento, em qualquer processo. Um acesso que já existia continua valendo."""
+        ended = await self._store.cancel(self.who)
+        if ended:
+            await self._stop()
+        return ended
+
+    async def _stop(self) -> None:
+        task = self._local.task
+        if task is not None and not task.done():
+            task.cancel()
+            await asyncio.wait([task])
 
     async def view(self, session_id: uuid.UUID | None = None) -> ConnectionView:
-        # Sem conferir quem começou, quem saiu e voltou esperaria uma autorização que já não vale.
-        await self._still_running()
-        attempt = self._attempt
-        if self._running() and attempt is not None:
-            own = attempt.starter.session_id == session_id
-            return ConnectionView(ConnectionState.RUNNING, authorization_url=attempt.url if own else None)
-        current = await self._store.load(self.company_id)
-        generation = current.generation if current else 0
-        if self._failure is not None:
-            return ConnectionView(ConnectionState.FAILED, generation, error=self._failure)
-        if current is None:
-            return ConnectionView(ConnectionState.IDLE)
-        tools = [tool.name for tool in await self.catalog()]
+        link, attempt = await self._store.link(self.who), await self._store.attempt(self.who, session_id)
+        access = await self._access_state(link)
+        generation = link.generation if link else 0
+        failed = attempt.failure is not None and (link is None or attempt.ended_at > link.changed_at)
+        state, error = ConnectionState.IDLE, None
+        if attempt.running:
+            state = ConnectionState.RUNNING
+        elif failed:
+            state, error = ConnectionState.FAILED, recall_failure(attempt.failure)
+        elif access is AccessState.UNAVAILABLE:
+            state, error = ConnectionState.FAILED, describe_failure(SecretsUnavailable())
+        elif access in (AccessState.VALID, AccessState.EXPIRED):
+            state = ConnectionState.SUCCEEDED
         return ConnectionView(
-            ConnectionState.SUCCEEDED, generation, tools, account_proven=current.account_id is not None
+            state,
+            access,
+            generation,
+            self._tools(generation) if state is ConnectionState.SUCCEEDED else [],
+            error,
+            link is not None and link.active and link.account_id is not None,
+            link.remote_revocation if link else None,
+            attempt.url,
         )
 
+    async def _access_state(self, link: Link | None) -> AccessState:
+        if link is None:
+            return AccessState.NONE
+        if link.remote_revocation is not None:
+            return AccessState.DISCONNECTED
+        try:
+            current = await self._store.load(self.who)
+        except SecretsUnavailable:
+            return AccessState.UNAVAILABLE
+        if current is None:
+            return AccessState.RECONNECT
+        return AccessState.EXPIRED if current.expired else AccessState.VALID
+
+    def _tools(self, generation: int) -> list[str]:
+        known, tools = self._local.catalog
+        return [tool.name for tool in tools] if known == generation else []
+
     async def catalog(self) -> list[Tool]:
-        """Contratos lidos ao conectar, se a autorização daquela leitura ainda for a atual."""
-        generation, tools = self._catalog
-        current = await self._store.load(self.company_id)
-        return tools if current is not None and current.generation == generation else []
+        """Contratos lidos ao conectar, neste processo, se a autorização daquela leitura ainda for a atual."""
+        known, tools = self._local.catalog
+        link = await self._store.link(self.who)
+        return tools if link is not None and link.active and link.generation == known else []
 
     async def _run(self, attempt: Attempt) -> None:
         this = asyncio.current_task()
         assert this is not None  # noqa: S101 (sempre dentro de uma tarefa)
+        attempt.watch = asyncio.create_task(self._follow(attempt, this))
+        failure: FailureCode | None = None
         try:
-            authorization, tools = await self._connect(attempt)
-        except Exception as exc:
-            if this.cancelling():  # o SDK pode trocar o cancelamento por outro erro: desistir não é uma falha
+            generation, tools = await self._connect(attempt)
+        except BaseException as exc:
+            # O SDK pode trocar o cancelamento por outro erro: desistir não é uma falha.
+            if this.cancelling() or not isinstance(exc, Exception):
+                failure = FailureCode.INTERRUPTED  # sem efeito se a tentativa já tiver sido encerrada por alguém
                 raise asyncio.CancelledError() from None
-            self._failure = failure = describe_failure(exc)
-            logger.error("Conexão MCP falhou na etapa %s: %s", failure.stage, failure.message)
+            found = describe_failure(exc)
+            failure = found.code
+            logger.error("Conexão MCP falhou na etapa %s: %s", found.stage, found.message)
         else:
-            self._catalog = (authorization.generation, tools)
+            self._local.catalog = (generation, tools)
             logger.info("Conexão MCP concluída: %d ferramentas listadas.", len(tools))
         finally:
-            attempt.close()
+            attempt.watch.cancel()
+            if failure is not None:
+                with suppress(DatabaseError):  # sem banco, a tentativa acaba sozinha por falta de sinal
+                    await self._store.end(attempt.id, failure)
 
-    async def _connect(self, attempt: Attempt) -> tuple[Authorization, list[Tool]]:
-        current = await self._store.load(self.company_id)
+    async def _follow(self, attempt: Attempt, task: asyncio.Task[None]) -> None:
+        """Mostra aos outros processos que esta tentativa está de pé e traz o que eles receberam."""
+        while True:
+            attempt.woken.clear()
+            try:
+                signal = await self._store.follow(self.who, attempt.id)
+            except SecretsUnavailable as exc:
+                attempt.settle(exc)
+            except DatabaseError:
+                pass  # uma oscilação não derruba quem está autorizando; a conclusão confere tudo de novo
+            else:
+                if not signal.alive:
+                    task.cancel()
+                    return
+                if signal.answer is not None:
+                    attempt.settle(signal.answer)
+            with suppress(TimeoutError):
+                await asyncio.wait_for(attempt.woken.wait(), FOLLOW_SECONDS)
+
+    async def _connect(self, attempt: Attempt) -> tuple[int, list[Tool]]:
+        try:
+            current = await self._store.load(self.who)
+        except SecretsUnavailable:
+            current = None  # a chave daquele acesso se perdeu: conectar de novo é a saída
         if current is not None:
             try:
                 tools = await self.use(current, list_tools)
                 await attempt.starter.confirm()
-                return current, tools  # o acesso ainda vale: não há por que pedir outro login
+                await attempt.stop_watching()
+                await self._store.end(attempt.id)
+                return current.generation, tools  # o acesso ainda vale: não há por que pedir outro login
             except AuthorizationRequired:
-                current = await self._store.load(self.company_id)
+                pass
         fresh, tools = await self._authorize(attempt)
-        if self._account_id is not None and self._account_id != fresh.account_id:
-            raise OtherAccount()
         # De novo: a pessoa pode ter saído enquanto o Bling respondia. Até aqui, nada do acesso novo foi guardado.
         await attempt.starter.confirm()
+        await attempt.stop_watching()  # daqui em diante quem encerra a tentativa é a própria gravação
         try:
-            stored = await self._store.replace(self.company_id, fresh, current)
+            stored = await self._store.save(self.who, attempt.id, fresh)
         except Superseded:
             raise ConnectionChanged() from None
-        self._account_id = stored.account_id
-        return stored, tools
+        except StarterLost:
+            raise ConnectionNotAllowed() from None
+        except AccountMismatch:
+            raise OtherAccount() from None
+        return stored.generation, tools
 
     async def _authorize(self, attempt: Attempt) -> tuple[Authorization, list[Tool]]:
         """O login no Bling, em um provedor só desta tentativa: se ela falhar, os tokens somem com ele."""
-        reused, self._client = self._client, None  # um registro que falhar não é apresentado de novo
-        staged = StagedTokens(reused)
+        staged = StagedTokens()  # um registro novo a cada vez: o de antes pode ter sido de outra conta
         metadata = _ClientMetadata(
             client_name="Teseu",
-            redirect_uris=[self._settings.callback_url],
+            redirect_uris=[self._hub.settings.callback_url],
             grant_types=["authorization_code", "refresh_token"],
             response_types=["code"],
             token_endpoint_auth_method="none",  # noqa: S106 (cliente público, sem segredo)
         )
-        metadata._accepted = _ACCEPTED[self._settings.scope]
+        metadata._accepted = _ACCEPTED[self._hub.settings.scope]
 
         async def show(authorization_url: str) -> None:
             # Outro pedido na mesma tentativa seria o Bling exigindo mais do que foi aceito.
-            if not metadata.scope or attempt.state is not None:
+            if not metadata.scope or attempt.shown:
                 raise ScopeNotAccepted()
             if not from_bling(provider._get_token_endpoint()):
                 raise InvalidAuthorizationUrl()
@@ -397,17 +486,17 @@ class BlingConnection:
         )
         async with self._session(provider) as client:
             tools = await list_tools(client)
-            account_id = await self._probe(client) if self._probe else None
+            account_id = await self._hub.probe(client) if self._hub.probe else None
         if staged.tokens is None or staged.client_info is None:
             raise OAuthFlowError("O servidor não pediu autorização.")
         if staged.client_info.token_endpoint_auth_method not in (None, "none"):
             raise OAuthRegistrationError("Registro com um método de autenticação que não foi pedido.")
-        self._client = staged.client_info
         return Authorization(
             access_token=staged.tokens.access_token,
             refresh_token=staged.tokens.refresh_token,
             client=staged.client_info.model_dump_json(exclude_none=True),
             token_endpoint=provider._get_token_endpoint(),
+            revocation_endpoint=_revocation_endpoint(provider),
             resource=provider.context.get_resource_url(),
             scopes=self._granted(staged.tokens),
             expires_at=_deadline(staged.tokens),
@@ -416,9 +505,16 @@ class BlingConnection:
 
     def _granted(self, tokens: OAuthToken) -> frozenset[str]:
         scopes = frozenset((tokens.scope or "").split())
-        if not scopes <= _ACCEPTED[self._settings.scope]:
+        if not scopes <= _ACCEPTED[self._hub.settings.scope]:
             raise ScopeNotAccepted()  # o Bling deu mais do que foi pedido: aceitar é uma decisão, não um padrão
         return scopes
+
+
+def _revocation_endpoint(provider: OAuthClientProvider) -> str | None:
+    """Onde desligar o acesso, se o servidor publicar um endereço para isso. Leva um segredo: só ao Bling."""
+    metadata = provider.context.oauth_metadata
+    url = str(metadata.revocation_endpoint) if metadata and metadata.revocation_endpoint else None
+    return url if url and from_bling(url) else None
 
 
 def _deadline(tokens: OAuthToken) -> datetime | None:
@@ -453,8 +549,11 @@ class BlingReading:
         return result
 
     async def is_current(self) -> bool:
-        """False se outra autorização entrou no lugar. Uma que só acabou não invalida o que já foi lido."""
-        return self._generation is None or await self._connection.generation() in (None, self._generation)
+        """False se a empresa desconectou ou outra autorização entrou no lugar.
+
+        Uma que o Bling só deixou de aceitar não invalida o que já foi lido com ela.
+        """
+        return self._generation is None or await self._connection.generation() == self._generation
 
 
 async def list_tools(client: Client) -> list[Tool]:
@@ -470,28 +569,38 @@ async def list_tools(client: Client) -> list[Tool]:
 
 
 class BlingConnections:
-    """As conexões deste processo, por empresa."""
+    """As conexões de todas as empresas, vistas deste processo."""
 
     def __init__(
         self,
         settings: BlingSettings,
+        store: ConnectionStore,
         *,
-        store: AuthorizationStore | None = None,
         transport: httpx2.AsyncBaseTransport | None = None,
         probe: AccountProbe | None = None,
     ) -> None:
-        self.settings, self.transport, self.probe = settings, transport, probe
-        self.store = store or MemoryAuthorizations()
-        self._pending = PendingAuthorizations()
-        self._connections: dict[uuid.UUID, BlingConnection] = {}
+        self.settings, self.store, self.transport, self.probe = settings, store, transport, probe
+        self._local: defaultdict[uuid.UUID, _Local] = defaultdict(_Local)
 
-    def of(self, company_id: uuid.UUID) -> BlingConnection:
-        """`company_id` vem de uma sessão conferida, nunca de um valor enviado pelo navegador."""
-        if company_id not in self._connections:
-            self._connections[company_id] = BlingConnection(
-                company_id, self.settings, self.store, self._pending, transport=self.transport, probe=self.probe
-            )
-        return self._connections[company_id]
+    def of(self, who: Identity) -> BlingConnection:
+        """`who` vem de uma sessão conferida, nunca de um valor enviado pelo navegador."""
+        return BlingConnection(self, who, self._local[who.company_id])
 
-    def deliver(self, state: str | None, outcome: AuthorizationCodeResult | Exception) -> Delivery:
-        return self._pending.deliver(state, outcome)
+    async def deliver(self, state: str | None, outcome: AuthorizationCodeResult | Exception) -> bool:
+        """Entrega o retorno uma única vez, e só à tentativa cujo state confere, mesmo que outro processo a conduza."""
+        attempt_id = await self.store.answer(state, outcome) if state else None
+        for local in self._local.values():
+            if local.attempt is not None and local.attempt.id == attempt_id:
+                local.attempt.woken.set()
+        return attempt_id is not None
+
+    async def close(self) -> None:
+        """Ao parar: encerra as tentativas daqui, para a pessoa saber que precisa recomeçar."""
+        stopped = [local for local in self._local.values() if local.task is not None and not local.task.done()]
+        for local in stopped:
+            local.task.cancel()
+        await asyncio.gather(*(local.task for local in stopped), return_exceptions=True)
+        for local in stopped:
+            with suppress(DatabaseError):  # uma tarefa cancelada antes de começar não chegou a contar que acabou
+                await self.store.end(local.attempt.id, FailureCode.INTERRUPTED)
+        await self.store.close()

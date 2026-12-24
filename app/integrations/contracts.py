@@ -11,22 +11,40 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
 
+from mcp.client.auth import AuthorizationCodeResult
+
+from app.access.context import Identity
+from app.integrations.codes import SecretsUnavailable as SecretsUnavailable
+
 # Antes de vencer de fato: um acesso que vence no meio da consulta seria recusado.
 _MARGIN = timedelta(seconds=30)
 
 
-class Connector(StrEnum):
-    """Cada conector tem a própria autorização. Uma nunca serve à outra."""
-
-    BLING_MCP = "bling_mcp"
-    BLING_REST = "bling_rest"  # aplicativo próprio e webhooks: previsto para a entrega 8, sem uso ainda
-
-
 class ConnectionState(StrEnum):
+    """O que a página mostra em primeiro lugar. `AccessState` diz o que há guardado."""
+
     IDLE = "idle"  # sem autorização
     RUNNING = "running"  # alguém está conectando
     SUCCEEDED = "succeeded"  # há uma autorização em uso
     FAILED = "failed"  # a última tentativa não deu certo
+
+
+class AccessState(StrEnum):
+    """A situação do acesso guardado, com ou sem uma tentativa em andamento."""
+
+    NONE = "none"  # nunca conectada
+    VALID = "valid"
+    EXPIRED = "expired"  # venceu, e a próxima consulta o renova
+    RECONNECT = "reconnect"  # o Bling não o aceita mais
+    DISCONNECTED = "disconnected"  # desligado por quem administra a empresa
+    UNAVAILABLE = "unavailable"  # existe, e este servidor não consegue abri-lo
+
+
+class RemoteRevocation(StrEnum):
+    """O que se sabe do outro lado depois de desconectar aqui."""
+
+    PENDING = "pending"  # não confirmada: alguém precisa remover o acesso no Bling
+    DONE = "done"
 
 
 @dataclass(frozen=True)
@@ -40,6 +58,7 @@ class Authorization:
     resource: str
     scopes: frozenset[str]
     expires_at: datetime | None
+    revocation_endpoint: str | None = None
     # A conta do Bling, se o próprio conector a informar. None é "não provada", e nunca "a mesma de antes".
     account_id: str | None = None
     # Muda a cada autorização nova e nunca se repete na empresa: uma resposta de outra geração não serve.
@@ -52,26 +71,113 @@ class Authorization:
         return self.expires_at is not None and datetime.now(UTC) + _MARGIN >= self.expires_at
 
 
+@dataclass(frozen=True)
+class Link:
+    """O que se pode dizer da conexão sem abrir nenhum segredo."""
+
+    generation: int
+    active: bool
+    account_id: str | None
+    expires_at: datetime | None
+    connected_at: datetime
+    changed_at: datetime  # quando começou ou, se já acabou, quando acabou
+    remote_revocation: RemoteRevocation | None = None  # só depois de desconectar
+
+
+@dataclass(frozen=True)
+class AttemptView:
+    running: bool = False
+    url: str | None = field(default=None, repr=False)  # só para a sessão que começou
+    failure: str | None = None  # FailureCode, em app/bling_failures.py
+    ended_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class Signal:
+    """O que aconteceu com uma tentativa enquanto quem a conduz esperava."""
+
+    alive: bool
+    answer: AuthorizationCodeResult | Exception | None = field(default=None, repr=False)
+
+
+@dataclass(frozen=True)
+class Withdrawn:
+    """Uma conexão já desligada aqui, com o que falta para desligá-la também no Bling."""
+
+    connection_id: uuid.UUID
+    generation: int
+    authorization: Authorization | None  # None se os segredos não abriram
+
+
 class Superseded(Exception):
     """A conexão mudou enquanto esta operação acontecia. Quem chegou depois não a desfaz."""
+
+
+class AccountMismatch(Exception):
+    """A autorização nova não é, comprovadamente, da mesma conta de antes."""
+
+
+class StarterLost(Exception):
+    """Quem começou a tentativa saiu ou perdeu o acesso."""
+
+
+class RenewalUnresolved(Exception):
+    """Outro processo está renovando há mais tempo do que uma renovação leva."""
 
 
 Renewal = Callable[[Authorization], Awaitable[Authorization]]
 
 
-class AuthorizationStore(Protocol):
-    """Onde ficam as autorizações. A empresa vem sempre da sessão conferida no servidor."""
+class ConnectionStore(Protocol):
+    """Onde ficam as conexões de um conector. A `Identity` vem sempre da sessão conferida no servidor."""
 
-    async def load(self, company_id: uuid.UUID) -> Authorization | None: ...
+    async def link(self, who: Identity) -> Link | None: ...
 
-    async def replace(self, company_id: uuid.UUID, fresh: Authorization, over: Authorization | None) -> Authorization:
-        """Guarda uma autorização nova no lugar de `over`. `Superseded` se a atual já for outra."""
+    async def load(self, who: Identity) -> Authorization | None:
+        """A autorização em uso. `SecretsUnavailable` se ela existir e não puder ser aberta."""
         ...
 
-    async def renew(self, company_id: uuid.UUID, used: Authorization, renewal: Renewal) -> Authorization:
-        """Uma renovação por vez: quem espera recebe o resultado da que já estava em andamento."""
+    async def renew(self, who: Identity, used: Authorization, renewal: Renewal) -> Authorization:
+        """Uma renovação por vez: quem espera recebe o resultado da que já estava em andamento.
+
+        `renewal` lança `AuthorizationRequired` se o Bling recusar; a autorização então deixa de existir.
+        """
         ...
 
-    async def drop(self, company_id: uuid.UUID, used: Authorization) -> None:
+    async def refuse(self, who: Identity, used: Authorization) -> None:
         """O Bling recusou esta autorização. Sem efeito se a atual já for outra."""
+        ...
+
+    async def withdraw(self, who: Identity) -> Withdrawn | None:
+        """Desliga na hora e apaga os segredos. None se não havia o que desligar."""
+        ...
+
+    async def settle(self, withdrawn: Withdrawn) -> None:
+        """O Bling confirmou que também desligou."""
+        ...
+
+    # Uma tentativa por vez em cada empresa. Quem a conduz é um processo; os outros a veem e podem encerrá-la.
+
+    async def begin(self, who: Identity, session_id: uuid.UUID, attempt: uuid.UUID) -> bool: ...
+
+    async def show(self, who: Identity, attempt: uuid.UUID, state: str, url: str) -> bool: ...
+
+    async def answer(self, state: str, answer: AuthorizationCodeResult | Exception) -> uuid.UUID | None:
+        """Guarda o retorno do Bling, uma única vez. Devolve a tentativa, ou None se ele não for de nenhuma."""
+        ...
+
+    async def follow(self, who: Identity, attempt: uuid.UUID) -> Signal:
+        """Diz que a tentativa continua de pé e recolhe o retorno, se houver."""
+        ...
+
+    async def end(self, attempt: uuid.UUID, failure: str | None = None) -> None: ...
+
+    async def close(self) -> None: ...
+
+    async def cancel(self, who: Identity) -> bool: ...
+
+    async def attempt(self, who: Identity, session_id: uuid.UUID | None) -> AttemptView: ...
+
+    async def save(self, who: Identity, attempt: uuid.UUID, fresh: Authorization) -> Authorization:
+        """Conclui a tentativa. `Superseded`, `StarterLost` ou `AccountMismatch`, sem guardar nada."""
         ...

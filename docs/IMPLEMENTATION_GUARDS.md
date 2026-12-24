@@ -26,6 +26,12 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - Há uma tentativa por vez em cada empresa, presa à sessão que a iniciou. Só essa sessão recebe o endereço de autorização, que precisa ser HTTPS e do Bling.
 - **O provedor OAuth do SDK só existe durante uma tentativa.** As consultas usam o acesso guardado e a renovação própria, em `_Bearer`: com o provedor, uma recusa começaria um login.
 - **Toda autorização tem uma geração.** Um resultado que começou em uma e terminou em outra é descartado, inclusive um total parcial.
+- **O acesso fica cifrado no banco** (6.2), com `BLING_TOKEN_KEYS`, que nunca é a chave do segundo fator nem vai para o banco, os logs ou o Git. Todo segredo passa por `ConnectionKeys`, com o dono e o tipo. Sem a chave, recuse; nunca guarde legível.
+- **A API só grava nas tabelas `bling_*` pelas funções da migração.** Não conceda `INSERT` ou `UPDATE` para simplificar: elas conferem perfil, sessão, tentativa e geração com as linhas travadas, nesta ordem.
+- **Uma renovação é um arrendamento com prazo.** Nunca repita a troca do código nem a renovação, e nunca segure uma transação enquanto o Bling responde.
+- **Desconectar vale aqui na hora.** A revogação no Bling é outra informação: sem confirmação, é `pending`, e nunca um sucesso.
+- Uma falha nova entra em `FailureCode`, em `_FAILURES` de uma migração e na mensagem de `bling_failures.py`, juntas.
+- Uma tabela com acesso ao Bling entra em `TRANSIENT`, e a quarentena fecha as conexões restauradas.
 - **A conta do Bling é "não provada"** até o próprio conector informá-la. Não a deduza de nome, e-mail, loja ou pedidos.
 - Peça só `bling:read` e recuse o que vier a mais. `BLING_SCOPE=read_write` é uma decisão do proprietário.
 - Status e logs usam mensagens fixas por etapa. Não registre textos de exceções, corpos de resposta ou URLs de autorização.
@@ -187,7 +193,7 @@ Decisões do usuário para a entrega 5 (aceita em 24/12/2026):
 
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
 - Renovação do acesso com o Bling real; o sucesso de uma consulta REST anterior não comprova esse requisito.
-- Persistência segura de tokens e dados do cliente.
+- Persistência, renovação e revogação do acesso com o Bling real: só foram testadas com o simulado.
 - No acesso: outros navegadores além do Chrome, leitor de tela e gerenciadores de senha.
 - O login junto com o Bling e a OpenAI reais: só foi validado com os dois simulados.
 - Totais em períodos longos e respostas do modelo a perguntas variadas.

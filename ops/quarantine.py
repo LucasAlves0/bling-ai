@@ -356,6 +356,7 @@ def release(
             [list(confirmed)],
         )
         without_password = _close_old_proofs(connection, group)
+        _close_connections(connection)
         active = connection.execute("SELECT id FROM companies WHERE deactivated_at IS NULL").fetchall()
         for (company,) in active:
             _record(connection, company, Action.COMPANY_RESTORED, company, group)
@@ -363,6 +364,17 @@ def release(
         # Sem o resumo do conteúdo, `discard` nunca mais o toma por uma cópia intacta.
         write_mark(connection, server, name, origem=mark["origem"], sha256=mark["sha256"], situacao="liberado")
         return len(kept), len(dropped), without_password
+
+
+def _close_connections(connection: psycopg.Connection) -> None:
+    """Os segredos não vêm no backup. Cada empresa conecta de novo, e nada de antes serve à autorização nova."""
+    for table in ("bling_credentials", "bling_attempts"):
+        connection.execute(f"DELETE FROM {table}")  # noqa: S608 (lista fixa)
+    connection.execute(
+        "UPDATE bling_connections SET generation = generation + 1, version = 0, renewal_id = NULL, "
+        "renewal_until = NULL, status = CASE status WHEN 'active' THEN 'reconnect' ELSE status END, "
+        "ended_at = coalesce(ended_at, clock_timestamp())"
+    )
 
 
 def _close_old_proofs(connection: psycopg.Connection, group: str) -> list[str]:

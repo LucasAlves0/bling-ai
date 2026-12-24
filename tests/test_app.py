@@ -25,6 +25,7 @@ PUBLIC_API = {
     ("GET", "/ready"),
     ("POST", "/auth/bling/connect"),
     ("POST", "/auth/bling/cancel"),
+    ("POST", "/auth/bling/disconnect"),
     ("GET", "/auth/bling/status"),
     ("GET", "/auth/bling/tools"),
     ("GET", "/auth/bling/callback"),
@@ -129,7 +130,7 @@ class HttpSecurityTests(AppTestCase):
                 with self.subTest(origin=origin, path=path):
                     response = await self.http.post(path, headers={"origin": origin}, json={"mensagem": "oi"})
                     self.assertEqual(response.status_code, 403)
-        self.assertEqual(app.state.bling._connections, {})
+        self.assertEqual(app.state.bling._local, {})
 
     async def test_own_page_and_clients_without_origin_are_accepted(self):
         sign_in(self)

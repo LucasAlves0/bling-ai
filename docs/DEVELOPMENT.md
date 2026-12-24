@@ -124,7 +124,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 ### Limites dessas validações
 
 - A validação da autenticação executou apenas `list_tools()`. Depois dela, foram invocadas somente as ferramentas de leitura de `READ_TOOLS`.
-- Os tokens e o registro do cliente ficam em memória. Reiniciar o processo exige nova autorização e novo registro dinâmico.
+- Naquele momento, os tokens e o registro do cliente ficavam em memória. A autorização cifrada no banco (6.2) só foi testada com o Bling simulado.
 - O consentimento inclui escrita (`bling:read bling:write`), porque o SDK adota o escopo exigido pelo servidor. A restrição a consultas é responsabilidade da aplicação.
 
 ## 11. Conceitos já abordados

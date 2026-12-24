@@ -14,7 +14,8 @@ from fastapi.responses import JSONResponse
 from starlette.responses import Response
 
 from app.access.capabilities import refusal
-from app.access.permissions import Access, Permission
+from app.access.context import Identity
+from app.access.permissions import Access, AccessDenied, Permission
 from app.access.sessions import CurrentSession, SessionIncomplete, Step, current_access, read_session
 from app.bling_mcp import BlingConnection, BlingConnections, BlingReading
 from app.config import AccessSettings
@@ -105,7 +106,8 @@ class CompanyUse:
 
     async def connection(self, permission: Permission) -> BlingConnection:
         """A conexão da empresa desta sessão. É o único caminho até uma: ninguém a pede por identificador."""
-        return self.connections.of((await self.require(permission)).company_id)
+        access = await self.require(permission)
+        return self.connections.of(Identity(access.user_id, access.company_id))
 
     async def run[T](self, permission: Permission, call: Callable[[BlingReading], Awaitable[T]]) -> T:
         """Confere, consulta e confere de novo, sem transação aberta durante a espera.
@@ -114,7 +116,10 @@ class CompanyUse:
         total que começou em uma autorização e terminou em outra misturaria duas contas.
         """
         reading = (await self.connection(permission)).reading()
-        result = await call(reading)
+        try:
+            result = await call(reading)
+        except AccessDenied:  # o vínculo acabou entre a conferência e a leitura da conexão
+            raise refuse_step(Step.ENDED) from None
         await self.require(permission)
         if not await reading.is_current():
             raise AccessRefused(503, Reason.UNAVAILABLE, str(ConnectionChanged()))

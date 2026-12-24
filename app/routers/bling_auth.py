@@ -7,8 +7,9 @@ from mcp.client.auth import AuthorizationCodeResult
 
 from app.access.permissions import Permission
 from app.bling_mcp import ConnectionView
-from app.integrations.contracts import ConnectionState
-from app.mcp_auth import AuthorizationDenied, Delivery, Starter
+from app.integrations.codes import SecretsUnavailable
+from app.integrations.contracts import AccessState, ConnectionState, RemoteRevocation
+from app.mcp_auth import AuthorizationDenied, Starter
 from app.routers.guard import company_use, database_of, still_allowed
 
 router = APIRouter()
@@ -29,11 +30,28 @@ class ConnectionAnswer:
     authorization_url: str | None
     # False enquanto o Bling não disser, pela própria conexão, de que conta ela é.
     account_proven: bool
+    # O que há guardado, mesmo durante uma tentativa nova.
+    access: AccessState
+    # Depois de desconectar: se o Bling confirmou que também desligou.
+    remote_revocation: RemoteRevocation | None
+
+
+@dataclass(frozen=True)
+class DisconnectAnswer:
+    remote_revocation: RemoteRevocation
 
 
 def _answer(view: ConnectionView) -> ConnectionAnswer:
     error = view.error and ConnectionProblem(view.error.stage, view.error.shown)
-    return ConnectionAnswer(view.state, view.tools, error, view.authorization_url, view.account_proven)
+    return ConnectionAnswer(
+        view.state,
+        view.tools,
+        error,
+        view.authorization_url,
+        view.account_proven,
+        view.access,
+        view.remote_revocation,
+    )
 
 
 @router.post("/auth/bling/connect", status_code=202)
@@ -42,7 +60,11 @@ async def bling_connect(request: Request) -> dict[str, str]:
     settings, session = request.app.state.access, request.state.session
     allowed = partial(still_allowed, database_of(request), settings, session, Permission.MANAGE_BLING)
     connection = await company_use(request).connection(Permission.MANAGE_BLING)
-    if not await connection.start(Starter(session.session_id, allowed)):
+    try:
+        started = await connection.start(Starter(session.session_id, allowed))
+    except SecretsUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    if not started:
         raise HTTPException(status_code=409, detail="Já existe uma conexão em andamento.")
     return {"status": ConnectionState.RUNNING}
 
@@ -53,6 +75,16 @@ async def bling_cancel(request: Request) -> None:
     connection = await company_use(request).connection(Permission.MANAGE_BLING)
     if not await connection.cancel():
         raise HTTPException(status_code=409, detail="Não há uma conexão em andamento.")
+
+
+@router.post("/auth/bling/disconnect")
+async def bling_disconnect(request: Request) -> DisconnectAnswer:
+    """Aqui vale na hora, mesmo que o Bling não responda. A resposta diz se falta desligar também no Bling."""
+    connection = await company_use(request).connection(Permission.MANAGE_BLING)
+    revocation = await connection.disconnect()
+    if revocation is None:
+        raise HTTPException(status_code=409, detail="A empresa não está conectada ao Bling.")
+    return DisconnectAnswer(revocation)
 
 
 @router.get("/auth/bling/status")
@@ -103,10 +135,11 @@ async def bling_callback(
     else:
         # O state só escolhe a tentativa; o SDK confere state e iss novamente.
         outcome = AuthorizationCodeResult(code=code, state=state, iss=iss)
-    delivery = request.app.state.bling.deliver(state, outcome)
-    if delivery is Delivery.NO_ATTEMPT:
-        raise HTTPException(status_code=409, detail="Nenhuma autorização em andamento.")
-    if delivery is Delivery.STATE_MISMATCH:
-        raise HTTPException(status_code=400, detail="Retorno não corresponde à autorização em andamento.")
+    try:
+        delivered = await request.app.state.bling.deliver(state, outcome)
+    except SecretsUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from None
+    if not delivered:  # desconhecido, repetido ou de uma tentativa que acabou: a resposta não diz qual
+        raise HTTPException(status_code=400, detail="Este retorno não corresponde a uma conexão em andamento.")
     # A página mostra o resultado. O código do Bling não fica no histórico desta aba.
     return RedirectResponse(f"{request.app.state.access.public_url}/", 303)

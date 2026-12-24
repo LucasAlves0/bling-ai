@@ -20,7 +20,7 @@ As mesmas verificações do GitHub Actions:
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/routers/invitations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/database/*,app/integrations/storage.py,app/jobs/*,app/routers/invitations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,ops/*"
 
 # Interface
 npm run lint
@@ -75,7 +75,8 @@ npm audit
 | `test_app.py` | Lista de rotas públicas, somente leitura, Host, origem e troca de endereço, tamanho do corpo, erros sem o valor enviado, log de acesso, barreira de rede |
 | `test_bling_auth.py` | Callback, `state`, `iss`, endereço de autorização, cancelamento e tempo esgotado |
 | `test_bling_isolation.py` | Duas empresas ao mesmo tempo, geração, renovação simultânea, conta não provada, permissões pedidas ao Bling e configuração |
-| `bling_support.py`, `chat_support.py` | O Bling e o modelo simulados, usados por vários arquivos. Não têm testes próprios |
+| `integration/test_bling_storage.py` | O acesso no banco: cifra, isolamento, renovação única, tentativa entre processos, desconexão e troca da chave |
+| `bling_support.py`, `connection_store.py`, `chat_support.py` | O Bling, o armazenamento e o modelo simulados, usados por vários arquivos. Não têm testes próprios |
 | `test_mcp_flow.py` | OAuth e sessão MCP de ponta a ponta contra o Bling simulado; conexão presa a quem a começou; logs sem segredos |
 | `test_sales_orders.py` | Listagem, detalhe, situações, privacidade, renovação e revogação do acesso |
 | `test_bling_failures.py` | Erros HTTP 4xx e 5xx, reconexão, consultas simultâneas, dados malformados |

@@ -42,7 +42,7 @@ Backups feitos por uma versão anterior da ferramenta não são aceitos: gere um
 | Cópia só de uma parte das empresas | O papel de backup lê todas. Se deixar de ler, o PostgreSQL recusa a cópia com erro, em vez de entregar menos linhas |
 | Restauração sem o isolamento | A conferência compara o filtro de cada tabela, cada regra e cada gatilho, inclusive se está ligado |
 | Acessos antigos que voltariam a valer | O banco nasce [em quarentena](#depois-de-restaurar) e só abre depois da revisão |
-| Sessões na cópia | O manifesto declara que a tabela foi copiada vazia, e a restauração confere isso no banco novo. Uma sessão encontrada é um erro |
+| Sessões e acessos ao Bling na cópia | O manifesto declara que essas tabelas foram copiadas vazias, e a restauração confere isso no banco novo. Uma linha encontrada é um erro |
 | Manifesto que esconde a falta de outros dados | Só as tabelas escritas no programa podem vir vazias. Qualquer outra declarada é recusada |
 | Dados mudando durante a cópia | Cópia e conferência leem a mesma fotografia do banco |
 | Ferramenta de outra versão | Usa `pg_dump` e `pg_restore` do próprio contêiner |
@@ -155,6 +155,7 @@ Tudo acontece em uma transação. Se algo falhar, nada muda e o banco continua f
 | E-mail de quem não foi confirmado, sem a origem | Deixa de estar comprovado, e não recupera mais a conta. Com a origem, vale o endereço de hoje |
 | Segundo fator | Com a origem aberta, vale o aparelho de hoje. Sem ela, o do backup, que precisa ser confirmado. Nunca é removido nem reativado pela ferramenta |
 | Sessões e links | Apagados. Já voltam vazios |
+| Conexões com o Bling | Fechadas: os acessos não vão para o backup, e a geração avança. Cada empresa conecta de novo |
 | Convites pendentes | Cancelados |
 | E-mails na fila | Cancelados. As outras tarefas continuam: veja o passo 6 [acima](#atualização-malsucedida) |
 | Trilhas | Preservadas, com um registro da restauração em cada empresa |
@@ -170,7 +171,7 @@ Só existe este comando. Nenhuma rota, perfil ou tarefa libera um banco.
 5. `ops.quarantine review`. **Aqui uma pessoa decide**, e a ferramenta não decide por ela.
 6. `ops.quarantine release`.
 7. Defina `POSTGRES_DB` com o nome do banco liberado e inicie a API e o worker. O worker precisa estar ativo, porque os links de redefinição saem por ele.
-8. Avise as pessoas de que todas precisam redefinir a senha.
+8. Avise as pessoas de que todas precisam redefinir a senha, e quem administra cada empresa de que precisa conectar ao Bling de novo.
 
 ### Quando não há saída pela ferramenta
 

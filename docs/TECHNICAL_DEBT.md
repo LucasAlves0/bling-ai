@@ -6,8 +6,6 @@ Ao resolver um item, retire-o daqui; o histórico fica no Git. Os números não 
 
 | ID | Descrição | Impacto | Prioridade | Próxima ação | Entrega |
 | --- | --- | --- | --- | --- | --- |
-| DT-02 | Tokens e registro do cliente ficam só em memória | Reiniciar exige novo login no Bling | Alta | Persistir com proteção, renovação e revogação | 6.2 |
-| DT-03 | A conexão com o Bling é de cada empresa, mas a autorização e a tentativa ficam na memória de um processo | Outro processo da API responde "não conectado", e o retorno do Bling só vale no processo que começou | Alta | Guardar no banco e coordenar os processos | 6.2 |
 | DT-04 | Consumo do modelo não é medido, `POST /chat` não tem limite de uso e a chamada não define `max_output_tokens` | Gasto sem visibilidade nem teto | Alta | Registrar tokens por chamada e aplicar limites antes de abrir a outras pessoas. Definir também um limite no painel da OpenAI | 11.3 |
 | DT-05 | Cada chamada ao Bling abre uma sessão MCP nova. Na simulação foram 7 requisições HTTP por consulta e 35 para um total de 3 páginas | Totais lentos e mais perto de um limite de requisições | Média | Reaproveitar a sessão durante um total e medir com o Bling real | 7.3 |
 | DT-06 | Não há nova tentativa nem espera após 429 ou 5xx, e o SDK MCP esconde o status HTTP: os dois viram a mesma mensagem | Uma oscilação interrompe o total, e a causa não aparece | Média | Capturar o status por um gancho do cliente HTTP e repetir leituras com espera e limite | 6.4 |

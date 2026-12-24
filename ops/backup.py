@@ -41,7 +41,15 @@ _RESTORED = re.compile(r"[a-z][a-z0-9_]{0,30}_restore_[a-z0-9_]{1,20}")
 _SCHEMAS = ["public", "fila"]
 # Tabelas copiadas sem os dados: uma sessão ou um link antigo não pode voltar a valer em um banco restaurado. A
 # lista é fechada. Outro nome no manifesto é recusado, porque esconderia a falta de dados de verdade.
-TRANSIENT = frozenset({"public.sessions", "public.outgoing_emails", "public.origin_attempts"})
+TRANSIENT = frozenset(
+    {
+        "public.sessions",
+        "public.outgoing_emails",
+        "public.origin_attempts",
+        "public.bling_credentials",  # um acesso ao Bling já desligado voltaria com a cópia
+        "public.bling_attempts",
+    }
+)
 _EMPTY = {"linhas": 0, "resumo": "0"}
 MIGRATION_LOCK = 7_303_001  # o mesmo de app/database/migrations/env.py
 

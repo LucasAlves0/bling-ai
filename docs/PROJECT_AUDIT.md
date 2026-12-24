@@ -31,7 +31,7 @@ A arquitetura é adequada para continuar. O monólito tem responsabilidades sepa
 | Logs sem segredos | interna | `log_safety.py` | Auto | Implementado e validado | Sem métricas (DT-17) |
 | Proteção de Host e origem | todas as rotas | `http_security.py` | Auto, Navegador | Implementado e validado | Não substitui login |
 | Integração REST com o Bling | — | `config.py` | — | Não implementado | Restaram só variáveis sem uso (DT-15). O teste no Postman foi externo à aplicação |
-| Persistência de tokens | — | — | — | Não implementado | DT-02 |
+| Persistência de tokens | `/auth/bling/disconnect` | `integrations/`, migração `0022` | Auto | Implementado, em revisão (6.2) | Só com o Bling simulado |
 
 Nenhuma funcionalidade ficou com defeito confirmado em aberto.
 

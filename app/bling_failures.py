@@ -12,6 +12,8 @@ from mcp.client.auth import OAuthFlowError, OAuthRegistrationError, OAuthTokenEr
 from mcp.shared.exceptions import MCPError
 from mcp_types import REQUEST_TIMEOUT
 
+from app.access.permissions import AccessDenied
+from app.integrations.codes import FailureCode, SecretsUnavailable
 from app.mcp_auth import (
     AuthorizationDenied,
     AuthorizationInProgress,
@@ -34,6 +36,10 @@ class RenewalFailed(Exception):
         super().__init__("A renovação do acesso não teve resposta utilizável.")
 
 
+class RevocationFailed(Exception):
+    """O Bling não confirmou que desligou o acesso."""
+
+
 _HTTP_STATUS = re.compile(r"^(?:Token exchange failed \(|Token refresh failed: |Registration failed: )(\d{3})")
 
 
@@ -42,6 +48,11 @@ class Failure:
     stage: str
     message: str  # para o log e para quem investiga: pode citar o protocolo e códigos
     plain: str = ""
+    kind: FailureCode | None = None  # quando a etapa sozinha não diz o que houve
+
+    @property
+    def code(self) -> FailureCode:
+        return self.kind or FailureCode(self.stage)
 
     @property
     def shown(self) -> str:
@@ -62,8 +73,32 @@ _PLAIN = {
     "unexpected": "Algo deu errado ao falar com o Bling. Tente de novo em instantes.",
 }
 # Erros nossos cuja frase já serve para a pessoa.
-_EXPLAINED = (AuthorizationRequired, ConnectionChanged, ConnectionNotAllowed, ConnectionNotConfirmed, OtherAccount)
+_EXPLAINED = {
+    AuthorizationRequired: FailureCode.REQUIRED,
+    AuthorizationInProgress: FailureCode.IN_PROGRESS,
+    AuthorizationTimeout: FailureCode.EXPIRED,
+    ConnectionChanged: FailureCode.CHANGED,
+    ConnectionNotAllowed: FailureCode.NOT_ALLOWED,
+    ConnectionNotConfirmed: FailureCode.NOT_CONFIRMED,
+    OtherAccount: FailureCode.OTHER_ACCOUNT,
+}
+_TIMED_OUT = "O Bling não respondeu dentro do tempo limite."
 _NOT_COMPLETED = "A autorização no Bling não foi concluída. Tente conectar de novo."
+
+
+_RECALLED = {
+    **{code: str(kind()) for kind, code in _EXPLAINED.items()},
+    **dict.fromkeys((FailureCode.DENIED, FailureCode.INVALID_URL, FailureCode.FLOW), _NOT_COMPLETED),
+    FailureCode.INTERRUPTED: "A conexão foi interrompida antes do fim. Conecte de novo.",
+}
+
+
+def recall_failure(code: str) -> Failure:
+    """A falha de uma tentativa conduzida por outro processo, ou antes de reiniciar, a partir do que foi guardado."""
+    kind = FailureCode(code)
+    if kind in _RECALLED:
+        return Failure("authorization", _RECALLED[kind], kind=kind)
+    return Failure(kind, {"timeout": _TIMED_OUT, "storage": str(SecretsUnavailable())}.get(kind, _PLAIN.get(kind, "")))
 
 
 def _leaf_exceptions(exc: BaseException) -> list[BaseException]:
@@ -81,22 +116,24 @@ def describe_failure(exc: BaseException) -> Failure:
     leaves = _leaf_exceptions(exc)
     # Prefere o erro mais específico quando o grupo tiver vários.
     leaf = next((e for e in leaves if isinstance(e, (OAuthFlowError, MCPError))), leaves[0])
+    if isinstance(leaf, AccessDenied):  # o vínculo acabou enquanto o Bling respondia
+        leaf = ConnectionNotAllowed()
     text = str(leaf)
 
     if isinstance(leaf, AuthorizationDenied):
         if leaf.code == "invalid_scope":
             return Failure("scope", "O Bling recusou as permissões pedidas (invalid_scope).")
-        return Failure("authorization", f"Autorização recusada pelo provedor ({leaf.code}).", _NOT_COMPLETED)
-    if isinstance(leaf, AuthorizationTimeout):
-        return Failure("authorization", "Tempo esgotado aguardando a autorização no navegador.")
-    if isinstance(leaf, AuthorizationInProgress):
-        return Failure("authorization", "Já existe uma autorização em andamento.")
-    if isinstance(leaf, _EXPLAINED):
-        return Failure("authorization", str(leaf))
+        return Failure(
+            "authorization", f"Autorização recusada pelo provedor ({leaf.code}).", _NOT_COMPLETED, FailureCode.DENIED
+        )
+    if type(leaf) in _EXPLAINED:
+        return Failure("authorization", str(leaf), kind=_EXPLAINED[type(leaf)])
+    if isinstance(leaf, SecretsUnavailable):
+        return Failure("storage", str(leaf))
     if isinstance(leaf, ScopeNotAccepted):
         return Failure("scope", str(leaf))
     if isinstance(leaf, InvalidAuthorizationUrl):
-        return Failure("authorization", str(leaf), _NOT_COMPLETED)
+        return Failure("authorization", str(leaf), _NOT_COMPLETED, FailureCode.INVALID_URL)
     if isinstance(leaf, RenewalFailed):
         return Failure("renewal", f"{leaf} (HTTP {leaf.status})." if leaf.status else str(leaf))
     if isinstance(leaf, OAuthRegistrationError):
@@ -113,12 +150,17 @@ def describe_failure(exc: BaseException) -> Failure:
         if text.startswith("Authorization server metadata issuer mismatch"):
             return Failure("issuer", "O emissor dos metadados não corresponde ao servidor de autorização esperado.")
         if text.startswith("State parameter mismatch"):
-            return Failure("authorization", "O state recebido não corresponde ao gerado pelo SDK.", _NOT_COMPLETED)
+            return Failure(
+                "authorization",
+                "O state recebido não corresponde ao gerado pelo SDK.",
+                _NOT_COMPLETED,
+                FailureCode.FLOW,
+            )
         if text.startswith("Protected resource"):
             return Failure("discovery", "Falha na descoberta dos metadados do recurso protegido.")
-        return Failure("authorization", "Falha no fluxo OAuth.", _NOT_COMPLETED)
+        return Failure("authorization", "Falha no fluxo OAuth.", _NOT_COMPLETED, FailureCode.FLOW)
     if isinstance(leaf, httpx2.TimeoutException) or (isinstance(leaf, MCPError) and leaf.code == REQUEST_TIMEOUT):
-        return Failure("timeout", "O Bling não respondeu dentro do tempo limite.")
+        return Failure("timeout", _TIMED_OUT)
     if isinstance(leaf, MCPError):
         return Failure("mcp_session", f"O servidor MCP retornou erro (código {leaf.code}).")
     if isinstance(leaf, httpx2.HTTPError):

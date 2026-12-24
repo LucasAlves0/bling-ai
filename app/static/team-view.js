@@ -41,6 +41,8 @@ export const ACTIONS = {
   "membership.permissions_changed": "Permissões adicionais alteradas",
   "membership.sessions_closed": "Sessões da pessoa encerradas",
   "account.activated": "Primeira senha definida no servidor",
+  "connection.established": "Empresa conectada ao Bling",
+  "connection.revoked": "Empresa desconectada do Bling",
 };
 const OUTCOMES = { succeeded: "Feito", denied: "Recusado por falta de permissão", failed: "Não foi concluído" };
 

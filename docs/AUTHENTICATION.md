@@ -284,7 +284,7 @@ São duas autorizações diferentes:
 | --- | --- | --- |
 | Responde | Quem é a pessoa, para a nossa aplicação | O que a nossa aplicação pode ler no Bling |
 | Quem confere | Nosso PostgreSQL | O servidor do Bling, por OAuth |
-| O que resulta | Uma sessão da pessoa | Tokens da aplicação, em memória |
+| O que resulta | Uma sessão da pessoa | O acesso da empresa, [cifrado no banco](BLING.md#onde-o-acesso-fica) |
 | Sair | Encerra a sessão da pessoa | **Não** desfaz a conexão, que é da empresa |
 
 O Bling devolve a pessoa para `127.0.0.1`, onde o cookie não chega. Por isso, o retorno nunca diz quem é: a tentativa guarda, no servidor, a sessão que a começou.
@@ -323,7 +323,7 @@ sequenceDiagram
 | Outra pessoa da mesma empresa tenta conectar enquanto isso | Espera ou cancela a tentativa, a não ser que quem começou já não possa concluir |
 | Outra empresa conecta ao mesmo tempo | As duas seguem, cada retorno para a sua |
 | Quem começou sai e entra de novo | A tentativa antiga é cancelada na primeira consulta da situação, e o botão volta |
-| API reiniciada | A tentativa e os tokens se perdem (DT-02) |
+| API reiniciada | A tentativa é interrompida. O acesso que já existia continua |
 
 ## A página
 
@@ -353,8 +353,8 @@ O visual definitivo é da entrega 5. Aqui só há o necessário para funcionar.
 | Banco fora do ar | 503 em tudo o que exige sessão. A página avisa e tenta de novo; a sessão continua a mesma quando ele volta |
 | Banco cai durante a senha | Erro temporário. Nada conta contra a pessoa |
 | Banco cai durante a saída | A página não diz que saiu, e o cookie fica para uma nova tentativa |
-| API reiniciada | As sessões continuam, porque estão no banco. A conexão com o Bling se perde |
-| Dois processos da API | As sessões funcionam. A conexão com o Bling é do processo em que foi feita; o outro responde "não conectado" (DT-03) |
+| API reiniciada | As sessões e a conexão com o Bling continuam, porque estão no banco |
+| Dois processos da API | As sessões e a conexão com o Bling são as mesmas nos dois |
 | Backup restaurado | Ninguém continua logado: as sessões não são copiadas. Vínculos e senhas antigos ficam em [quarentena](BACKUP.md#depois-de-restaurar): o banco recusa a aplicação até a revisão terminar |
 
 ## Decisões desta etapa

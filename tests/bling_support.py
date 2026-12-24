@@ -11,7 +11,8 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 import httpx2
-from app_support import BLING, CALLBACK_BASE, COMPANY, app, client, sign_in
+from app_support import BLING, CALLBACK_BASE, OWNER, app, client, sign_in
+from connection_store import MemoryConnections
 from isolation import block_external_access
 
 from app.bling_mcp import BlingConnection, BlingConnections
@@ -145,7 +146,8 @@ class FakeBling:
 
 class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.connections = BlingConnections(BLING)
+        self.store = MemoryConnections()
+        self.connections = BlingConnections(BLING, self.store)
         changed = patch.object(app.state, "bling", self.connections)
         changed.start()
         self.addCleanup(changed.stop)
@@ -161,37 +163,37 @@ class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.stop_attempts)
 
     async def stop_attempts(self) -> None:
-        for connection in self.connections._connections.values():
-            await connection.cancel()
+        await self.connections.close()
 
     def use(self, fake: FakeBling) -> FakeBling:
         self.connections.transport = fake.transport()
-        self.connections._connections.clear()
+        self.connections._local.clear()
+        self.store.companies.clear()
         return fake
 
     @property
     def connection(self) -> BlingConnection:
-        return self.connections.of(COMPANY)
+        return self.connections.of(OWNER)
 
     async def authorization_url(self, connection: BlingConnection | None = None) -> str:
-        # Direto da tentativa: perguntar pela rota confere de novo quem começou, e os testes contam essas conferências.
+        # Direto de onde a tentativa fica: a rota só mostra o endereço à sessão que começou.
         connection = connection or self.connection
         for _ in range(500):
-            if connection._attempt.url:
-                return connection._attempt.url
-            if not connection._running():
+            if url := self.store.companies[connection.who.company_id].view.url:
+                return url
+            if not connection.running:
                 self.fail("O fluxo terminou antes de pedir a autorização.")
             await asyncio.sleep(0.01)
         self.fail("O SDK não chamou o redirect_handler.")
 
     def assert_no_login(self) -> None:
         """Nenhuma consulta pode começar uma autorização: só uma pessoa, em POST /auth/bling/connect."""
-        self.assertFalse(self.connection._running())
-        self.assertEqual(self.connections._pending._attempts, [])
+        self.assertFalse(self.connection.running)
+        self.assertFalse(any(company.view.running for company in self.store.companies.values()))
 
     async def finished_status(self) -> dict:
         # Espera a tentativa, e não a resposta: cada consulta em andamento pergunta de novo por quem a começou.
-        await asyncio.wait([self.connection._task], timeout=5)
+        await asyncio.wait([self.connection._local.task], timeout=5)
         body = (await self.http.get("/auth/bling/status")).json()
         self.assertNotEqual(body["status"], "running")
         return body

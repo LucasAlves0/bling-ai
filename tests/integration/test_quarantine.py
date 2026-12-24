@@ -25,8 +25,10 @@ from app.access.email_proof import ProofRefused
 from app.access.factor_keys import FactorKeys
 from app.access.permissions import Role
 from app.access.sessions import Step
-from app.config import AdminDatabase, ApiDatabase, BackupDatabase, MigrationDatabase, WorkerDatabase
+from app.config import AdminDatabase, ApiDatabase, BackupDatabase, BlingSettings, MigrationDatabase, WorkerDatabase
 from app.database.errors import DatabaseError
+from app.integrations.contracts import Authorization
+from app.integrations.storage import DatabaseConnections
 from ops import access, backup, provision, quarantine
 from ops.server import OpsError, Server, is_quarantined
 
@@ -298,6 +300,26 @@ class ReleaseTests(QuarantineTestCase):
         await self.reset(link, self.code(ANA))
         self.counter += 1
         self.assertIs(await self.sign_in(ANA, NEW_PASSWORD), Step.SECOND_FACTOR)
+
+    async def test_connections_do_not_come_back(self):
+        """O acesso pode ter sido desligado depois do backup. Nem a chave certa o traz de volta."""
+        keys = BlingSettings(_env_file=None, token_keys=f"1:{Fernet.generate_key().decode()}").keys()
+        who, attempt = identity(ANA), uuid.uuid4()
+        session = (await sessions.read_session(self.database, SETTINGS, await self.enter(ANA))).session_id
+        store = DatabaseConnections(lambda: self.database, SETTINGS, keys)
+        await store.begin(who, session, attempt)
+        address = "https://bling.com.br/x"
+        fresh = Authorization("acesso", "renovacao", "{}", address, address, frozenset({"bling:read"}), None)
+        await store.save(who, attempt, fresh)
+        path = self.back_up()
+        await store.withdraw(who)
+        self.restore(path)
+        self.assertEqual(self.query_in_target("SELECT count(*) FROM bling_credentials"), 0)
+        self.release()
+        self.move(self.target)
+        self.assertIsNone(await store.load(who))
+        found = "SELECT status, generation, ended_at IS NOT NULL FROM bling_connections"
+        self.assertEqual(self.query(found), [("reconnect", 2, True)])
 
     async def test_without_the_origin_the_operator_answers_for_each_access(self):
         self.restore(self.back_up())

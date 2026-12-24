@@ -5,11 +5,9 @@ tentativa a que um retorno pertence, inclusive uma recusa.
 """
 
 import asyncio
-import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from enum import Enum
 from urllib.parse import parse_qs, urlsplit
 
 from mcp.client.auth import AuthorizationCodeResult, OAuthFlowError
@@ -17,7 +15,7 @@ from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
 from app.database.errors import DatabaseError
 
-AUTH_TIMEOUT_SECONDS = 300
+AUTH_TIMEOUT_SECONDS = 300  # para a pessoa autorizar
 _BLING_DOMAIN = "bling.com.br"
 
 
@@ -87,7 +85,8 @@ class ScopeNotAccepted(OAuthFlowError):
 class OtherAccount(OAuthFlowError):
     def __init__(self) -> None:
         super().__init__(
-            "Não foi possível confirmar que esta autorização é da mesma conta do Bling de antes. Nada mudou."
+            "Não foi possível confirmar que esta autorização é da mesma conta do Bling de antes. Nada mudou. "
+            "Para usar outra conta, desconecte a atual primeiro."
         )
 
 
@@ -113,12 +112,6 @@ class Starter:
             raise ConnectionNotAllowed()
 
 
-class Delivery(Enum):
-    DELIVERED = "delivered"
-    NO_ATTEMPT = "no_attempt"
-    STATE_MISMATCH = "state_mismatch"
-
-
 def from_bling(url: str) -> bool:
     """O endereço veio da descoberta do servidor: antes de levar uma pessoa ou um segredo até ele, confere."""
     parts = urlsplit(url)
@@ -126,15 +119,24 @@ def from_bling(url: str) -> bool:
     return parts.scheme == "https" and (host == _BLING_DOMAIN or host.endswith(f".{_BLING_DOMAIN}"))
 
 
+# Entrega o endereço à página. False se a tentativa já acabou, por outra pessoa ou em outro processo.
+Show = Callable[[str, str], Awaitable[bool]]
+
+
 class Attempt:
     """O que o SDK usa para levar a pessoa ao Bling e esperar a volta."""
 
-    def __init__(self, starter: Starter, pending: "PendingAuthorizations") -> None:
+    def __init__(self, starter: Starter, show: Show) -> None:
+        self.id = uuid.uuid4()
         self.starter = starter
-        self._pending = pending
+        self._show = show
         self._answer: asyncio.Future[AuthorizationCodeResult] | None = None
-        self.state: str | None = None
-        self.url: str | None = None  # existe só enquanto a pessoa precisa dele
+        self.watch: asyncio.Task[None] | None = None
+        self.woken = asyncio.Event()  # o retorno chegou a este processo: não é preciso esperar a próxima conferência
+
+    @property
+    def shown(self) -> bool:
+        return self._answer is not None
 
     async def show(self, authorization_url: str) -> None:
         """redirect_handler do SDK. Quem abre o endereço é o navegador da sessão, que pergunta por ele."""
@@ -142,8 +144,13 @@ class Attempt:
         if len(states) != 1 or not states[0] or not states[0].isascii() or not from_bling(authorization_url):
             raise InvalidAuthorizationUrl()
         self._answer = asyncio.get_running_loop().create_future()
-        self.state, self.url = states[0], authorization_url
-        self._pending.add(self)
+        if not await self._show(states[0], authorization_url):
+            raise ConnectionNotAllowed()
+
+    async def stop_watching(self) -> None:
+        if self.watch is not None:
+            self.watch.cancel()
+            await asyncio.wait([self.watch])
 
     async def wait(self) -> AuthorizationCodeResult:
         """callback_handler do SDK: espera o retorno e confere a pessoa antes de trocar o código."""
@@ -153,60 +160,16 @@ class Attempt:
             result = await asyncio.wait_for(self._answer, AUTH_TIMEOUT_SECONDS)
         except TimeoutError:
             raise AuthorizationTimeout() from None
-        finally:
-            self.close()
         await self.starter.confirm()
         return result
 
-    @property
-    def waiting(self) -> bool:
-        return self._answer is not None and not self._answer.done()
-
     def settle(self, outcome: AuthorizationCodeResult | Exception) -> None:
-        assert self._answer is not None  # noqa: S101 (só uma tentativa em `waiting` chega aqui)
-        self.url = None
+        if self._answer is None or self._answer.done():
+            return
         if isinstance(outcome, Exception):
             self._answer.set_exception(outcome)
         else:
             self._answer.set_result(outcome)
-
-    def close(self) -> None:
-        self.url = None
-        self._pending.remove(self)
-        if self._answer is not None and not self._answer.done():
-            self._answer.cancel()
-
-
-class PendingAuthorizations:
-    """As tentativas de todas as empresas que esperam um retorno. O state diz de qual é."""
-
-    def __init__(self) -> None:
-        self._attempts: list[Attempt] = []
-
-    def add(self, attempt: Attempt) -> None:
-        self._attempts.append(attempt)
-
-    def remove(self, attempt: Attempt) -> None:
-        if attempt in self._attempts:
-            self._attempts.remove(attempt)
-
-    def deliver(self, state: str | None, outcome: AuthorizationCodeResult | Exception) -> Delivery:
-        """Entrega o retorno uma única vez, e só à tentativa cujo state confere."""
-        waiting = [attempt for attempt in self._attempts if attempt.waiting]
-        if not waiting:
-            return Delivery.NO_ATTEMPT
-        for attempt in waiting:
-            if _state_matches(state, attempt.state or ""):
-                attempt.settle(outcome)
-                return Delivery.DELIVERED
-        return Delivery.STATE_MISMATCH
-
-
-def _state_matches(received: str | None, expected: str) -> bool:
-    """Compara em tempo constante; ausente ou fora de ASCII conta como divergente."""
-    if not received or not received.isascii():
-        return False
-    return secrets.compare_digest(received.encode("ascii"), expected.encode("ascii"))
 
 
 class StagedTokens:

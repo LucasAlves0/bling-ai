@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 44
+PRIVATE_ROUTES = 45
 SOMEONE = str(uuid.uuid4())
 
 
@@ -312,7 +312,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_matrix_on_every_company_route(self):
         """Repetida por extenso: a tabela de permissões não pode ser a única a dizer o que está certo."""
-        bling = {"/auth/bling/connect", "/auth/bling/cancel", "/auth/bling/status", "/auth/bling/tools"}
+        bling = {f"/auth/bling/{name}" for name in ("connect", "cancel", "disconnect", "status", "tools")}
         orders = {"/pedidos/vendas", "/pedidos/vendas/situacoes", "/pedidos/vendas/1001", "/pedidos/vendas/total"}
         reading = sign_in(self, session(Step.COMPANY))
         business = self.routes(RouteAccess.COMPANY)
