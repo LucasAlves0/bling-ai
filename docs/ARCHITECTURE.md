@@ -4,19 +4,20 @@ Como o Bling AI funciona hoje e por que foi feito assim. O que ainda é plano es
 
 ## Visão geral
 
-Um processo Python (FastAPI) serve a página, a API e as integrações. Outro, o worker, executa tarefas em segundo plano. Os dois usam o mesmo código e o mesmo PostgreSQL. O banco guarda empresas, pessoas, senhas e convites. Nada do Bling fica nele: a autorização continua em memória, e pedidos, totais e chat funcionam sem ele.
+Um processo Python (FastAPI) serve a página, a API e as integrações. Outro, o worker, executa tarefas em segundo plano. Os dois usam o mesmo código e o mesmo PostgreSQL. O banco guarda empresas, pessoas, senhas e convites. Nada do Bling fica nele: a autorização continua em memória. Pedidos, totais e chat dependem do banco só para saber quem está pedindo.
 
 ```mermaid
 flowchart LR
-    N[Navegador<br>app/static] -->|mesma origem| R[Rotas<br>app/routers]
-    P[PowerShell] --> R
+    N[Navegador<br>app/static] -->|mesma origem, com o cookie| G[Quem é e o que pode<br>routers/guard]
+    G --> R[Rotas<br>app/routers]
+    G -->|sessão| D
     R --> V[Pedidos e totais<br>sales_orders · sales_totals]
     R --> C[Interpretação da pergunta<br>chat_model]
     V --> M[Cliente MCP<br>bling_mcp + READ_TOOLS]
     C -->|mensagem e esquema das ferramentas| O[(OpenAI)]
     M -->|OAuth, só leitura| B[(MCP oficial do Bling)]
     R -->|/ready| D[(PostgreSQL)]
-    R --> K[Convites e senhas<br>app/access]
+    R --> K[Sessões, convites e senhas<br>app/access]
     T[Terminal<br>app.access · ops.access] --> K
     K --> D
     W[Worker<br>app/jobs] <-->|fila e resultados| D
@@ -26,10 +27,11 @@ flowchart LR
 
 | Caminho | Responsabilidade |
 | --- | --- |
-| `app/main.py` | Cria o FastAPI, instala as proteções e registra os routers |
+| `app/main.py` | O que o Uvicorn inicia: lê a configuração e monta a API |
+| `app/application.py` | Monta a API: proteções, routers e a conferência da tabela de rotas. Separado para os testes não lerem o `.env` |
 | `app/config.py` | Configurações lidas do `.env` |
-| `app/route_rules.py` | Quem poderá usar cada rota. A API não inicia se uma delas não estiver classificada. [Detalhes](SESSIONS.md#classificação-das-rotas) |
-| `app/http_security.py` | Recusa Host externo, ações vindas de outra origem e corpos acima de 16 KB; tira das respostas 422 o valor recusado |
+| `app/route_rules.py` | Quem pode usar cada rota. A API não inicia se uma delas não estiver classificada. [Detalhes](SESSIONS.md#classificação-das-rotas) |
+| `app/http_security.py` | Recusa Host externo, ações vindas de outra origem e corpos acima de 16 KB; leva `127.0.0.1` ao endereço da página; impede cópias no navegador; tira das respostas 422 o valor recusado |
 | `app/log_safety.py` | Logs das bibliotecas sem mensagens brutas; log de acesso sem query string |
 | `app/mcp_auth.py` | Tokens em memória e ligação entre o callback HTTP e o OAuth do SDK |
 | `app/bling_mcp.py` | Sessão MCP, lista de ferramentas permitidas e mensagens de falha fixas |
@@ -37,9 +39,9 @@ flowchart LR
 | `app/sales_orders.py` | Listagem, detalhe e situações: parâmetros e seleção de campos |
 | `app/sales_totals.py` | Critérios e soma do total, com `Decimal` |
 | `app/chat_model.py` | Esquema das ferramentas oferecidas ao modelo e chamada à OpenAI |
-| `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP. `guard.py` confere a sessão, mas só é ligado na 4.2.2 |
+| `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP. `guard.py` confere a sessão antes de cada rota, e `sessions.py` entra e sai. [Detalhes](AUTHENTICATION.md) |
 | `app/runtime.py` | Loop de eventos compatível com o banco no Windows |
-| `app/access/` | Perfis, permissões, empresa atual, trilha administrativa, senhas, convites e [sessões](SESSIONS.md). Só as rotas do convite e os comandos usam. [Detalhes](ACCESS.md) |
+| `app/access/` | Perfis, permissões, empresa atual, trilha administrativa, senhas, convites e [sessões](SESSIONS.md). [Detalhes](ACCESS.md) |
 | `app/database/engine.py` | Conexões, transações, `/ready` e resposta HTTP para falhas do banco |
 | `app/database/errors.py` | Erros do banco sem os valores que os causaram |
 | `app/database/models.py` | Empresas, unidades, pessoas, senhas, vínculos, convites, sessões, trilhas e resultados de tarefas |
@@ -51,9 +53,11 @@ flowchart LR
 | `ops/access.py` | Primeiro proprietário de uma empresa e primeira senha de cadastros antigos |
 | `ops/backup.py` | Backup, restauração, conferência e exclusão com prova de origem. A aplicação não importa nada de `ops/` |
 | `app/web.py` | Serve a página e define seus cabeçalhos de segurança |
-| `app/static/session.js` | Estado e chamadas da interface, sem acesso à página |
+| `app/static/auth.js`, `sales.js` | Estado de quem entrou e das vendas, sem acesso à página |
+| `app/static/auth-view.js`, `sales-view.js` | Desenham cada estado; textos do Bling entram como texto, nunca como HTML |
+| `app/static/app.js` | Junta os dois: as vendas só existem para uma pessoa autorizada, em uma empresa |
+| `app/static/http.js`, `ui.js` | Pedidos à API e apoios comuns às páginas |
 | `app/static/invitation.html`, `invitation.js` | Página do convite, separada da principal |
-| `app/static/app.js` | Desenha o estado; textos do Bling entram como texto, nunca como HTML |
 
 ## Fluxo de uma pergunta
 
@@ -79,21 +83,23 @@ Os pedidos nunca são enviados ao modelo. Um argumento inválido, ou um ano que 
 
 ## Autorização do Bling
 
-1. `POST /auth/bling/connect` inicia a conexão em segundo plano. Só essa ação pode abrir o navegador.
+1. `POST /auth/bling/connect` inicia a conexão em segundo plano, presa à [sessão de quem a começou](AUTHENTICATION.md#a-conexão-com-o-bling). Só essa ação pode abrir o navegador.
 2. O SDK descobre o servidor, registra o cliente e gera `state` e PKCE.
-3. `GET /auth/bling/callback` entrega o retorno apenas à tentativa cujo `state` confere; o SDK valida `state` e `iss` outra vez.
+3. `GET /auth/bling/callback` entrega o retorno apenas à tentativa cujo `state` confere; o SDK valida `state` e `iss` outra vez. Antes de trocar o código e antes de aceitar a conexão, o banco confirma que quem começou ainda pode.
 4. `GET /auth/bling/status` informa `idle`, `running`, `succeeded` ou `failed`, com etapa e mensagem fixa.
 
 Um token expirado é renovado pelo SDK. Se o Bling recusar o acesso durante uma consulta, a aplicação descarta a autorização, volta o status para `idle` e responde 409, pedindo reconexão.
 
-**Reconexão.** A nova autorização pode ser de outra conta, então nada da anterior é reaproveitado. No servidor, tokens e catálogo são descartados, e a recusa atrasada de uma consulta antiga não afeta a conexão nova. Na página, `session.js` numera as conexões: reconectar limpa resultados, detalhe, situações e avisos, e toda resposta confere se ainda pertence à conexão atual antes de mudar a tela. Isso vale mais que cancelar a requisição, porque uma resposta já recebida não pode ser cancelada.
+**Reconexão.** A nova autorização pode ser de outra conta, então nada da anterior é reaproveitado. No servidor, tokens e catálogo são descartados, e a recusa atrasada de uma consulta antiga não afeta a conexão nova. Na página, `sales.js` numera as conexões: reconectar limpa resultados, detalhe, situações e avisos, e toda resposta confere se ainda pertence à conexão atual antes de mudar a tela. Isso vale mais que cancelar a requisição, porque uma resposta já recebida não pode ser cancelada.
 
 ## Falhas
 
 | Situação | Resposta da API |
 | --- | --- |
-| Sem autorização, ou autorização em andamento | 409 |
+| Sem sessão; com sessão, mas sem acesso | 401; 403, com um [`motivo`](AUTHENTICATION.md#respostas) |
+| Sem autorização do Bling, ou autorização em andamento | 409 |
 | Host ou origem de outro site | 400 ou 403 |
+| Endereço antigo, `127.0.0.1` | 421, ou redirecionamento nas páginas |
 | Parâmetro inválido | 422, sem repetir o valor enviado |
 | Corpo acima de 16 KB | 413 |
 | Convite inexistente; vencido, cancelado, usado ou sem efeito | 404; 410 |
@@ -103,7 +109,7 @@ Um token expirado é renovado pelo SDK. Se o Bling recusar o acesso durante uma 
 | Bling com erro, fora do ar ou com resposta inesperada | 502 |
 | Tempo esgotado no Bling ou no modelo | 504 |
 | Modelo sem configuração, sem saldo ou com limite de uso | 503 |
-| Banco indisponível | 503, só nas rotas que dependem dele |
+| Banco indisponível | 503 em tudo o que exige sessão |
 | Banco recusou a operação | 409, 422 ou 500, com um [código de ocorrência](DATABASE.md#erros-sem-dados) |
 | Total interrompido depois da primeira página | 200 com `completo: false` |
 
@@ -127,9 +133,11 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 | Rotas classificadas em uma tabela, conferida ao iniciar | Uma rota esquecida impede o início, em vez de ficar aberta sem ninguém ver | Uma rota nova pede uma linha a mais, e a verificação depende de um nome interno do FastAPI |
 | Argon2id com `argon2-cffi` | Biblioteca consolidada, com a implementação de referência do algoritmo; formato que guarda os próprios parâmetros | Quatro pacotes a mais. A `hashlib.scrypt` do Python evitaria a dependência, mas a OWASP prefere Argon2id |
 | Convites emitidos no terminal, com senha a cada comando | Entrega o cadastro sem antecipar uma sessão improvisada | Menos prático; as telas são da 4.4 |
-| A API inicia sem o banco | O que já funcionava não ganha um novo ponto de falha | `/ready` precisa ser consultado para saber do banco |
+| A API inicia sem o banco | A página abre e explica a falha, e volta sozinha com ele | `/ready` precisa ser consultado para saber do banco |
+| Uma dependência global confere a sessão | Uma rota nova já nasce protegida | Uma consulta a mais até onde não faria falta |
+| Um endereço só, `bling-ai.localhost` | O cookie da sessão não vai para outros programas em `127.0.0.1` | O Windows PowerShell não resolve esse nome; o `curl.exe`, sim |
 | Interface sem framework | Poucas telas; nenhum build e nenhuma dependência em execução | Reavaliar na entrega 5 |
-| Host e origem conferidos | Sem login, outro site aberto no navegador poderia ler ou acionar a API local | Não substitui a autenticação da entrega 4 |
+| Host e origem conferidos | Outro site aberto no navegador poderia agir com o cookie da pessoa | Um cliente que não seja o navegador precisa informar a origem |
 
 ## Experimentos
 
@@ -141,7 +149,7 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 
 Nada desta seção existe hoje. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
 
-- **Entrega 4:** perfis, isolamento, convites e a infraestrutura das sessões já existem; faltam o login na página, as permissões aplicadas nas rotas e as telas de gestão. [Plano](ACCESS.md#como-as-funções-atuais-receberão-a-proteção).
+- **Entrega 4:** perfis, isolamento, convites, sessões e login já existem; faltam e-mail comprovado, segundo fator, recuperação, as permissões aplicadas nas rotas e as telas de gestão. [Plano](ACCESS.md#como-as-funções-atuais-receberão-os-perfis).
 - **Entrega 6:** autorização por empresa, protegida e persistente, no lugar das variáveis globais.
 - **Entregas 10 e 11:** histórico, memória e um contrato comum para vários provedores de IA.
 - **Entrega 16:** empacotamento, ambientes separados e hospedagem. A Azure é o destino pretendido.

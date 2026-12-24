@@ -2,8 +2,6 @@
 
 Nada fica na memória deste processo: cada requisição pergunta ao banco, então um encerramento vale na
 seguinte, em qualquer processo da API. Datas e prazos são os do relógio do banco.
-
-Nenhuma rota usa este módulo antes da entrega 4.2.2.
 """
 
 import logging
@@ -14,8 +12,10 @@ from enum import StrEnum
 
 from sqlalchemy import text
 
-from app.access.accounts import SignInRefused, confirm_password
+from app.access import passwords
+from app.access.accounts import ConfirmedPassword, Purpose, SignInRefused, check_attempt, confirm_password
 from app.access.context import Identity
+from app.access.permissions import Role
 from app.access.tokens import hash_token, is_token, new_token
 from app.config import AccessSettings
 from app.database.engine import Database
@@ -88,6 +88,7 @@ class CurrentSession:
     session_id: uuid.UUID | None = None
     user_id: uuid.UUID | None = None
     company_id: uuid.UUID | None = None
+    role: Role | None = None  # na empresa escolhida, lido agora
     expires_at: datetime | None = None
     since_password: timedelta | None = None
 
@@ -109,16 +110,55 @@ class OpenedSession:
     token: str = field(repr=False)
 
 
-async def open_session(database: Database, settings: AccessSettings, email: str, password: str) -> OpenedSession:
-    """Confere a senha e abre uma sessão, na mesma transação que confirma a senha."""
+async def open_session(
+    database: Database, settings: AccessSettings, email: str, password: str, *, previous: str = ""
+) -> OpenedSession:
+    """Confere a senha e abre uma sessão, na mesma transação que confirma a senha.
+
+    `previous` é o código que o navegador já tinha: aquela sessão é encerrada junto, seja de quem for. Uma
+    senha errada não a encerra.
+    """
     confirmed = await confirm_password(database, email, password)
+    return await _open(database, settings, confirmed, previous)
+
+
+async def confirm_identity(
+    database: Database, settings: AccessSettings, token: str, password: str, company_id: uuid.UUID | None = None
+) -> OpenedSession:
+    """A senha de novo, para quem já entrou: uma sessão nova no lugar desta, com outro código e outro prazo.
+
+    A pessoa sai da sessão, nunca do pedido. `company_id` é onde ela quer continuar; se não puder, a etapa
+    é `COMPANY`. Se a sessão for encerrada durante a conferência, nenhuma nova é aberta.
+    """
+    if not is_token(token):
+        raise SessionIncomplete(Step.NONE)
+    with passwords.slot():
+        async with database.transaction() as session:
+            statement = text("SELECT * FROM begin_reauthentication(:token, :idle, :seller_idle)")
+            attempt = (await session.execute(statement, {"token": hash_token(token), **_limits(settings)})).one()
+        step = Step(attempt.step)
+        if not step.alive:
+            raise SessionIncomplete(step)
+        confirmed = await check_attempt(database, Purpose.REAUTHENTICATION, attempt.email, attempt, password)
+    return await _open(database, settings, confirmed, token, renewing=True, company_id=company_id)
+
+
+async def _open(
+    database: Database,
+    settings: AccessSettings,
+    confirmed: ConfirmedPassword,
+    previous: str,
+    *,
+    renewing: bool = False,
+    company_id: uuid.UUID | None = None,
+) -> OpenedSession:
     token, token_hash = new_token()
     correlation = uuid.uuid4()
     async with database.transaction() as session:
-        step = await session.scalar(
+        result = await session.scalar(
             text(
-                "SELECT open_session(:email, :verified, :renewed, :started, :token, :hours, :idle, :seller_idle, "
-                ":correlation)"
+                "SELECT open_session(:email, :verified, :renewed, :started, :token, :previous, :renewing, :company, "
+                ":hours, :idle, :seller_idle, :correlation)"
             ),
             {
                 "email": confirmed.email,
@@ -126,15 +166,21 @@ async def open_session(database: Database, settings: AccessSettings, email: str,
                 "renewed": confirmed.renewed,
                 "started": confirmed.started_at,
                 "token": token_hash,
+                "previous": hash_token(previous) if is_token(previous) else None,
+                "renewing": renewing,
+                "company": company_id,
                 "hours": settings.session_hours,
                 "correlation": correlation,
                 **_limits(settings),
             },
         )
-    if step is None:  # a senha ou a conta mudou durante o cálculo
-        raise SignInRefused()
-    logger.info("Sessão aberta: etapa=%s correlacao=%s", Step(step), correlation)
-    return OpenedSession(Step(step), token)
+    if result is None:  # a senha ou a conta mudou durante o cálculo
+        raise SignInRefused(purpose=Purpose.REAUTHENTICATION if renewing else Purpose.SIGN_IN)
+    step = Step(result)
+    if not step.alive:
+        raise SessionIncomplete(step)
+    logger.info("Sessão aberta: etapa=%s correlacao=%s", step, correlation)
+    return OpenedSession(step, token)
 
 
 def _limits(settings: AccessSettings) -> dict[str, int]:
@@ -154,8 +200,26 @@ async def read_session(
     step = Step(found.step)
     if not step.alive:
         return CurrentSession(step)
+    role = Role(found.role) if found.role else None
     since = timedelta(seconds=found.confirmed_seconds)
-    return CurrentSession(step, found.session_id, found.user_id, found.company_id, found.expires_at, since)
+    return CurrentSession(step, found.session_id, found.user_id, found.company_id, role, found.expires_at, since)
+
+
+async def still_owner(database: Database, settings: AccessSettings, current: CurrentSession) -> bool:
+    """A mesma sessão ainda vale, com a mesma pessoa, na mesma empresa, como proprietária?
+
+    Para uma operação que continua depois da requisição que a começou, como a conexão com o Bling.
+    """
+    async with database.transaction() as session:
+        return await session.scalar(
+            text("SELECT session_is_owner(:session, :user, :company, :idle, :seller_idle)"),
+            {
+                "session": current.session_id,
+                "user": current.user_id,
+                "company": current.company_id,
+                **_limits(settings),
+            },
+        )
 
 
 async def choose_company(

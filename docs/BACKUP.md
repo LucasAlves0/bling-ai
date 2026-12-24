@@ -22,7 +22,7 @@ Cria um banco `bling_ai_restore_…`, restaura e confere os registros de cada ta
 
 **O `banco.dump` contém todos os dados, sem cifra.** A pasta `backups/` e os arquivos `.dump` ficam fora do Git, mas a proteção do computador é sua. Uma cópia só neste computador não protege contra a perda dele.
 
-**As sessões não são copiadas.** A tabela volta vazia, e todos entram de novo. Senão, uma sessão encerrada depois do backup voltaria a valer. A estrutura, as funções e as permissões dela continuam conferidas.
+**As sessões não são copiadas.** A tabela volta vazia, e todos entram de novo. Senão, uma sessão encerrada depois do backup voltaria a valer. A estrutura, as funções e as permissões dela continuam conferidas. As contagens de senhas erradas são copiadas: uma espera em andamento volta com o prazo que tinha.
 
 Backups feitos por uma versão anterior da ferramenta não são aceitos: gere um novo depois de atualizar.
 

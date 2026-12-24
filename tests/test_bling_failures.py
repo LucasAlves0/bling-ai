@@ -78,7 +78,7 @@ class BlingHttpFailureTests(SalesOrdersTestCase):
         old_query = bling_mcp._AuthorizationMode(interactive=False, provider=bling_mcp._get_provider())
         original = bling_mcp.list_tools
 
-        async def refused_while_connecting():
+        async def refused_while_connecting(connecting):
             mode = bling_mcp._mode.set(old_query)
             try:
                 with self.assertRaises(mcp_auth.AuthorizationRequired):
@@ -86,7 +86,7 @@ class BlingHttpFailureTests(SalesOrdersTestCase):
             finally:
                 bling_mcp._mode.reset(mode)
             self.assertEqual(bling_mcp.get_status().status, "running")
-            return await original()
+            return await original(connecting)
 
         with patch.object(bling_mcp, "list_tools", refused_while_connecting):
             await self.http.post("/auth/bling/connect")  # o acesso ainda vale: não há novo login

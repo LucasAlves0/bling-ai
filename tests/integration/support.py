@@ -172,7 +172,9 @@ class ProcessTestCase(DatabaseTestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         inherited = {
-            k: v for k, v in os.environ.items() if not k.upper().startswith(("POSTGRES_", "OPENAI_", "BLING_"))
+            k: v
+            for k, v in os.environ.items()
+            if not k.upper().startswith(("POSTGRES_", "OPENAI_", "BLING_", "ACCESS_", "APP_ENV"))
         }
         self.environment = inherited | {
             **VARIABLES,

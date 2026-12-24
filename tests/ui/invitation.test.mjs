@@ -12,7 +12,7 @@ const OFFER = {
 };
 
 const html = await readFile(new URL("../../app/static/invitation.html", import.meta.url), "utf8");
-const dom = new JSDOM(html, { url: "http://127.0.0.1:8000/convite" });
+const dom = new JSDOM(html, { url: "http://bling-ai.localhost:8000/convite" });
 const { window } = dom;
 const { document } = window;
 after(() => window.close());
@@ -70,7 +70,7 @@ test.describe("com um link", () => {
     assert.deepEqual(visible(), ["invitation"]);
     assert.deepEqual(calls, [{
       method: "POST", path: "/convites/consulta", sent: { codigo: "codigo-ficticio" },
-      address: "http://127.0.0.1:8000/convite",
+      address: "http://bling-ai.localhost:8000/convite",
     }]);
     assert.equal($("company").textContent, HOSTILE); // como texto, e não como HTML
     assert.equal(document.querySelector("img"), null);
@@ -103,6 +103,7 @@ test.describe("com um link", () => {
       tipo: "primeiro_acesso", codigo: "codigo-ficticio", senha: "uma frase longa", nome: "Iara",
     });
     assert.deepEqual(visible(), ["done"]);
+    assert.equal(document.querySelector('#done a').getAttribute('href'), '/'); // daqui, entra com a própria senha
     assert.equal(document.activeElement, $("done-title"));
     assert.equal($("password").value + $("repeat").value + $("name").value, "");
     assert.equal($("accept").disabled, false);
@@ -206,7 +207,7 @@ test.describe("com um link", () => {
       assert.deepEqual(visible(), ["unavailable"]);
       assert.equal(document.activeElement, $("unavailable-title"));
       assert.match($("unavailable").textContent, /abra de novo o link original/);
-      assert.equal(window.location.href, "http://127.0.0.1:8000/convite"); // o código não volta ao endereço
+      assert.equal(window.location.href, "http://bling-ai.localhost:8000/convite"); // o código não volta ao endereço
       assert.equal(stored(), 0);
       $("retry").click(); // ainda sem conexão
       await settle();

@@ -27,7 +27,7 @@ from app.config import AdminDatabase, ApiDatabase
 from app.database.errors import DatabaseFailure
 
 CHOOSE = "SELECT choose_company(%s, %s, %s, 30, 60, gen_random_uuid())"
-OPEN = "SELECT open_session(%s, %s, NULL, clock_timestamp(), %s, 12, 30, 60, gen_random_uuid())"
+OPEN = "SELECT open_session(%s, %s, NULL, clock_timestamp(), %s, NULL, false, NULL, 12, 30, 60, gen_random_uuid())"
 READ = "SELECT step FROM read_session(%s, true, 30, 60)"
 LINK = "UPDATE company_memberships SET {} WHERE user_id = %s AND company_id = %s"
 DISMISS, PROMOTE = LINK.format("deactivated_at = now()"), LINK.format("role = 'admin'")

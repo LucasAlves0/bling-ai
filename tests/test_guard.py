@@ -1,32 +1,40 @@
-"""A conferência da sessão nas rotas e o cookie, em uma aplicação só destes testes.
+"""A conferência da sessão nas rotas e o cookie.
 
-A aplicação real ainda não usa `SessionGuard`: ele é ligado na entrega 4.2.2.
+`GuardTests` usa uma aplicação só destes testes, com uma rota de cada tipo. `RealRoutesTests` confere as
+da aplicação. A leitura da sessão é simulada; com o banco, em tests/integration/test_session_routes.py.
 """
 
 import unittest
 import uuid
-from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from app_support import BASE, COMPANY, SETTINGS, client, session, sign_in
+from app_support import app as real_app
 from fastapi import APIRouter, Depends, FastAPI, Request
 from isolation import block_external_access
 from starlette.responses import Response
 
+from app.access.permissions import Role
 from app.access.sessions import CurrentSession, SessionIncomplete, Step, read_session
-from app.config import AccessSettings
 from app.database.engine import install_database
 from app.http_security import SESSION_COOKIE, install_http_security
-from app.main import app as real_app
+from app.route_rules import RULES as REAL_RULES
 from app.route_rules import RouteAccess, Rule, check_routes
 from app.routers import guard
-from app.routers.guard import SessionGuard, clear_session_cookie, set_session_cookie
+from app.routers.guard import (
+    AccessRefused,
+    Reason,
+    SessionGuard,
+    clear_session_cookie,
+    explain_refusal,
+    guard_every_route,
+    set_session_cookie,
+)
 
 block_external_access()
 
-PERSON, COMPANY = uuid.uuid4(), uuid.uuid4()
-SETTINGS = AccessSettings(_env_file=None)
 LIVE = Step.EMAIL, Step.SECOND_FACTOR, Step.ENROLLMENT, Step.COMPANY, Step.READY
 DEAD = Step.NONE, Step.ENDED, Step.EXPIRED
 RULES = {
@@ -43,20 +51,13 @@ RULES = {
 }
 
 
-def session(step: Step, minutes: float = 0) -> CurrentSession:
-    if not step.alive:
-        return CurrentSession(step)
-    return CurrentSession(step, uuid.uuid4(), PERSON, COMPANY, None, timedelta(minutes=minutes))
-
-
 class GuardTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.commercial, self.identified = AsyncMock(return_value=True), []
-
-        async def conferred(request: guard.Request) -> None:
-            await self.guard(request)
-
-        self.app = app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(conferred)])
+        self.identified = []
+        self.app = app = FastAPI(
+            docs_url=None, redoc_url=None, openapi_url=None, dependencies=[Depends(guard_every_route)]
+        )
+        app.add_exception_handler(AccessRefused, explain_refusal)
         install_http_security(app)
         inner, outer = APIRouter(prefix="/pedidos"), APIRouter(prefix="/loja")
         inner.add_api_route("/{numero}", self.answer)
@@ -66,7 +67,7 @@ class GuardTestCase(unittest.IsolatedAsyncioTestCase):
             method, path = name.split()
             if not path.startswith("/loja"):
                 app.add_api_route(path, self.answer, methods=[method])
-        self.guard = SessionGuard(check_routes(app, RULES, {}), SETTINGS, self.commercial)
+        app.state.guard = SessionGuard(check_routes(app, RULES, {}), SETTINGS)
         app.state.database = SimpleNamespace()
         self.read = patch.object(guard, "read_session", AsyncMock(return_value=session(Step.NONE)))
         self.reading = self.read.start()
@@ -124,16 +125,40 @@ class GuardTests(GuardTestCase):
         self.assertEqual(await self.status("GET /conta", session(Step("etapa_futura"))), 401)
 
     async def test_commercial_routes_also_ask_who_the_person_is(self):
-        self.commercial.return_value = False
-        ready = session(Step.READY)
-        self.assertEqual(await self.status("GET /loja/pedidos/{numero}", ready), 403)
-        identity = self.commercial.await_args.args[1]
-        self.assertEqual((identity.user_id, identity.company_id), (PERSON, COMPANY))
-        self.assertEqual(await self.status("GET /conta", ready), 200)
+        """Até a 4.3, só o proprietário da empresa indicada no servidor. O perfil vem do banco a cada vez."""
+        orders = "GET /loja/pedidos/{numero}"
+        for role in Role:
+            current = session(role=role)
+            self.assertEqual(await self.status(orders, current), 200 if role is Role.OWNER else 403, role)
+            self.assertEqual(await self.status("GET /conta", current), 200)
+        self.assertEqual(await self.status(orders, session(company=uuid.uuid4())), 403)
+
+    async def test_no_company_is_commercial_until_the_server_says_which(self):
+        open_settings = SETTINGS.model_copy(update={"bling_company": None})
+        self.app.state.guard = SessionGuard(check_routes(self.app, RULES, {}), open_settings)
+        self.assertEqual(await self.status("GET /loja/pedidos/{numero}", session()), 403)
+
+    async def test_refusals_tell_the_page_what_to_do(self):
+        cases = (
+            ("GET /conta", session(Step.NONE), 401, Reason.NO_SESSION),
+            ("GET /conta", session(Step.EXPIRED), 401, Reason.EXPIRED),
+            ("GET /conta", session(Step.ENDED), 401, Reason.ENDED),
+            ("GET /conta", session(Step.COMPANY), 403, Reason.COMPANY),
+            ("GET /conta", session(Step.SECOND_FACTOR), 403, Reason.INCOMPLETE),
+            ("POST /senha", session(minutes=11), 403, Reason.PASSWORD),
+            ("GET /loja/pedidos/{numero}", session(role=Role.SELLER), 403, Reason.NOT_ALLOWED),
+        )
+        for name, current, status_code, reason in cases:
+            self.reading.return_value = current
+            method, path = name.split()
+            response = await self.http.request(method, path.replace("{numero}", "7"))
+            body = response.json()
+            self.assertEqual((response.status_code, body["motivo"]), (status_code, reason))
+            self.assertEqual(set(body), {"detail", "motivo"})
 
     async def test_sensitive_routes_ask_for_a_recent_password(self):
         for minutes, expected in ((0, 200), (10, 200), (10.1, 403)):
-            self.assertEqual(await self.status("POST /senha", session(Step.READY, minutes)), expected)
+            self.assertEqual(await self.status("POST /senha", session(minutes=minutes)), expected)
 
     async def test_automatic_requests_are_not_activity(self):
         for name, activity in (("GET /situacao", False), ("GET /conta", True)):
@@ -180,7 +205,7 @@ class IdentityTests(unittest.TestCase):
                 with self.assertRaises(SessionIncomplete):
                     session(step).identity()
         with self.assertRaises(SessionIncomplete):
-            CurrentSession(Step.READY, user_id=PERSON).identity()  # sem empresa, mesmo que diga estar pronta
+            CurrentSession(Step.READY, user_id=uuid.uuid4()).identity()  # sem empresa, mesmo que diga estar pronta
 
 
 class CookieTests(unittest.IsolatedAsyncioTestCase):
@@ -198,12 +223,13 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(removed, r'^__Host-sessao=""; expires=.*; HttpOnly; Max-Age=0; Path=/; SameSite=lax; Secure$')
 
     async def test_actions_with_a_session_must_prove_where_they_come_from(self):
-        cookie, own = {"cookie": f"{SESSION_COOKIE}=x"}, {"origin": "http://127.0.0.1:8000"}
+        sign_in(self)
+        cookie, own = {"cookie": f"{SESSION_COOKIE}=x"}, {"origin": BASE}
         cases = (
             ({}, True),  # sem sessão, como o PowerShell
             (own, True),
-            ({"origin": "https://127.0.0.1:8000"}, False),  # outro esquema
-            ({"origin": "http://127.0.0.1:9000"}, False),  # outra porta
+            ({"origin": BASE.replace("http:", "https:")}, False),  # outro esquema
+            ({"origin": BASE.replace("8000", "9000")}, False),  # outra porta
             (cookie, False),
             (cookie | own, True),
             (cookie | {"sec-fetch-site": "same-origin"}, True),
@@ -212,8 +238,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
             (cookie | {"sec-fetch-site": "cross-site"}, False),
             (cookie | {"sec-fetch-site": "none"}, False),
         )
-        transport = httpx.ASGITransport(app=real_app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as http:
+        async with client() as http:
             for headers, accepted in cases:
                 with self.subTest(headers=headers):
                     response = await http.post("/chat", headers=headers, json={"mensagem": " "})
@@ -225,14 +250,58 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-class NotYetProtectedTests(unittest.IsolatedAsyncioTestCase):
-    async def test_real_routes_do_not_ask_for_a_session_yet(self):
-        """Quando a 4.2.2 ligar a conferência, este teste falha: troque-o pelo contrário."""
-        self.assertEqual(real_app.router.dependencies, [])
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=real_app), base_url="http://127.0.0.1:8000"
-        ) as http:
-            self.assertEqual((await http.get("/auth/bling/status")).status_code, 200)
+class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
+    """Toda rota da aplicação, com cada tipo de sessão. Sem escrever de novo quem pode: vem da tabela."""
+
+    async def asyncSetUp(self) -> None:
+        self.http = client()
+        self.addAsyncCleanup(self.http.aclose)
+
+    def routes(self, *kinds: RouteAccess) -> list[list[str]]:
+        found = [name.replace("{id_pedido}", "1001").split() for name, r in REAL_RULES.items() if r.access in kinds]
+        self.assertTrue(found)
+        return found
+
+    async def refused(self, routes, status_code: int, reason: Reason) -> None:
+        for method, path in routes:
+            with self.subTest(route=f"{method} {path}"):
+                response = await self.http.request(method, path)
+                self.assertEqual((response.status_code, response.json()["motivo"]), (status_code, reason))
+
+    async def test_nothing_private_answers_without_a_session(self):
+        reading = sign_in(self, session(Step.NONE))
+        private = self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION)
+        for step, reason in (
+            (Step.NONE, "sem_sessao"),
+            (Step.EXPIRED, "sessao_vencida"),
+            (Step.ENDED, "sessao_encerrada"),
+        ):
+            reading.return_value = session(step)
+            await self.refused(private, 401, reason)
+
+    async def test_malformed_body_reveals_nothing_without_a_session(self):
+        """O FastAPI interpreta o corpo antes das dependências: a recusa pode ser 422, mas a rota não executa."""
+        sign_in(self, session(Step.NONE))
+        with patch("app.routers.chat.propose_query") as model:
+            for body, expected in (("{", 422), ("{}", 401), ('{"mensagem": ""}', 401)):
+                answer = await self.http.post("/chat", content=body, headers={"content-type": "application/json"})
+                self.assertEqual(answer.status_code, expected, body)
+        self.assertEqual(model.mock_calls, [])
+
+    async def test_business_data_needs_the_company_and_the_owner(self):
+        reading = sign_in(self, session(Step.COMPANY))
+        business = self.routes(RouteAccess.COMMERCIAL)
+        self.assertEqual(len(business), 8)
+        await self.refused(business, 403, "escolher_empresa")
+        others = [session(role=role) for role in Role if role is not Role.OWNER]
+        for current in (*others, session(company=uuid.uuid4())):
+            reading.return_value = current
+            await self.refused(business, 403, "sem_permissao")
+
+    async def test_nothing_answers_when_the_sessions_cannot_be_read(self):
+        self.assertIsNone(real_app.state.database)
+        for method, path in self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION, RouteAccess.LEAVING):
+            self.assertEqual((await self.http.request(method, path)).status_code, 503, path)
 
 
 if __name__ == "__main__":

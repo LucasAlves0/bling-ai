@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import httpx
+from app_support import app
 from isolation import block_external_access
 
 from app import runtime
@@ -26,7 +27,6 @@ from app.config import (
 from app.database import engine
 from app.database.engine import Database
 from app.database.errors import DatabaseError, DatabaseUnavailable
-from app.main import app
 
 block_external_access()
 

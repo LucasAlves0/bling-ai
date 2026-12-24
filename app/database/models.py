@@ -2,7 +2,7 @@
 
 As regras de integridade ficam no banco, porque valem também para scripts, migrações e
 correções manuais, e não só para o código que passa por aqui. O filtro por empresa, os gatilhos
-e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 0007 a 0012.
+e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 0007 a 0013.
 """
 
 import uuid
@@ -155,10 +155,16 @@ class UserCredential(Base):
     """
 
     __tablename__ = "user_credentials"
-    __table_args__ = (CheckConstraint("password_hash ~ '^[$]argon2id[$]'", name="argon2id_only"),)
+    __table_args__ = (
+        CheckConstraint("password_hash ~ '^[$]argon2id[$]'", name="argon2id_only"),
+        CheckConstraint("consecutive_refusals >= 0", name="refusals_counted"),
+    )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), primary_key=True)
     password_hash: Mapped[str] = mapped_column(String(255))
+    # Recusas desde a última senha certa. Não vence com o tempo, como `password_attempts`, e por enquanto só
+    # avisa ao chegar a 100: sem recuperação de senha, desativar trancaria um proprietário único para fora.
+    consecutive_refusals: Mapped[int] = mapped_column(server_default="0")
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
@@ -255,15 +261,22 @@ class InvitationUnit(Base):
 
 
 class PasswordAttempt(Base):
-    """Senhas erradas por e-mail, exista ou não a conta. Só as funções das migrações 0008 e 0009 a usam."""
+    """Senhas erradas por e-mail, exista ou não a conta. Só as funções das migrações a usam."""
 
     __tablename__ = "password_attempts"
-    __table_args__ = (CheckConstraint("purpose::text IN ('invitation', 'sign_in')", name="purpose_known"),)
+    __table_args__ = (
+        CheckConstraint("purpose::text IN ('invitation', 'sign_in', 'reauthentication')", name="purpose_known"),
+    )
 
     # Separado por uso: errar em um convite não atrasa o login.
     purpose: Mapped[str] = mapped_column(String(16), primary_key=True)
     email_hash: Mapped[bytes] = mapped_column(LargeBinary, primary_key=True)
+    # No convite, tentativas começadas. No login e na confirmação, só as recusas comprovadas.
     failures: Mapped[int]
+    # Conferências em andamento, no login e na confirmação. Cada uma vence sozinha em 30 segundos.
+    reserved_at: Mapped[list[datetime]] = mapped_column(
+        ARRAY(DateTime(timezone=True)), server_default=text("'{}'::timestamptz[]")
+    )
     last_attempt_at: Mapped[datetime]
     blocked_until: Mapped[datetime | None]
 
@@ -305,7 +318,7 @@ class AuditEvent(Base):
 class Session(Base):
     """Uma sessão, desde a senha certa. Só fatos: a etapa é calculada por `session_step`, na 0012.
 
-    A API não tem permissão nesta tabela, só nas funções das migrações 0010 a 0012. Os dados ficam fora do backup.
+    A API não tem permissão nesta tabela, só nas funções das migrações 0010 a 0013. Os dados ficam fora do backup.
     """
 
     __tablename__ = "sessions"

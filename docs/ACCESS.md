@@ -2,19 +2,20 @@
 
 Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento cobre a entrega 4 inteira e separa o que já existe do que é plano.
 
-> **As rotas de pedidos, totais e chat ainda não têm login.** Já é possível cadastrar pessoas por convite, mas a senha criada ainda não abre nada na página: o login é da entrega 4.2. Até lá, a proteção continua sendo escutar só em `127.0.0.1` (DT-01).
+> **Os perfis ainda não valem nas rotas.** Desde a 4.2.2, tudo exige [entrar](AUTHENTICATION.md), mas pedidos, totais, chat e Bling são só do proprietário da empresa configurada. Gerentes, vendedores e administradores entram e aguardam a 4.3 (DT-01).
 
 | Parte | Estado |
 | --- | --- |
 | Perfis, permissões adicionais e a regra do último proprietário | Existe |
-| Autorização central em `app/access/` | Existe, sem uso pelas rotas |
+| Autorização central em `app/access/` | Existe, em uso nos comandos. As rotas usam só o perfil, até a 4.3 |
 | Isolamento entre empresas no banco | Existe |
 | Trilha administrativa | Existe, sem tela |
 | Primeiro proprietário, unidades, convites e página de aceite | Existe (4.1, aceita em 23/12/2026). Emissão só por comando local |
-| Sessões no banco, trilha da conta e classificação das rotas | Existe, sem uso pelas rotas ([SESSIONS.md](SESSIONS.md)) |
-| Regras e cálculo da senha, limite de tentativas | Existe, em uso no aceite e nos comandos |
-| Login na página, segundo fator e recuperação | 4.2 |
-| Permissões aplicadas nas rotas e no chat | 4.2 e 4.3 |
+| Sessões no banco, trilha da conta e classificação das rotas | Existe ([SESSIONS.md](SESSIONS.md)) |
+| Regras e cálculo da senha, limite de tentativas | Existe, em uso no login, no aceite e nos comandos |
+| Login na página e proteção de todas as rotas | Existe (4.2.2, em revisão). [Como funciona](AUTHENTICATION.md) |
+| E-mail comprovado, segundo fator e recuperação | 4.2.3 a 4.2.5 |
+| Permissões e unidades aplicadas nas rotas e no chat | 4.3 |
 | Telas de gestão de pessoas | 4.4 |
 
 ## Quem pode o quê
@@ -46,11 +47,11 @@ A tabela está em `app/access/permissions.py`. `tests/test_access.py` a repete p
 
 ## Cadastrar a equipe
 
-Tudo começa em comandos no computador do banco, porque ainda não há login na página. O roteiro completo está no [README](../README.md#cadastrar-a-equipe).
+O cadastro é feito por comandos no computador do banco, porque as telas de gestão são da 4.4. O roteiro completo está no [README](../README.md#cadastrar-a-equipe).
 
 | Quem | Comando | Faz |
 | --- | --- | --- |
-| Quem opera o computador | `ops.access companies` | Lista empresas sem proprietário ativo |
+| Quem opera o computador | `ops.access companies` | Lista as empresas, com a situação do proprietário e o identificador usado em `ACCESS_BLING_COMPANY` |
 | | `ops.access create-company NOME --owner E-MAIL` | Cria a empresa e o link do primeiro proprietário |
 | | `ops.access activate EMPRESA --owner E-MAIL` | O mesmo, para uma empresa que já existe e está sem proprietário |
 | | `ops.access reissue EMPRESA` e `cancel EMPRESA` | Troca ou cancela esse link |
@@ -183,7 +184,7 @@ A pessoa digita a senha duas vezes. O comando recusa quem já tem senha e quem e
 | **64 MiB, 3, 1** | **148 ms** |
 | 128 MiB, 3, 1 | 299 ms |
 
-A pessoa não percebe 150 ms, e quem roubar os hashes paga esse custo a cada palpite. No servidor de hospedagem, meça de novo. Ao mudar os valores, as senhas antigas continuam valendo e são recalculadas quando a pessoa informa a senha em um comando de `app.access`; o login da 4.2 usará a mesma função.
+A pessoa não percebe 150 ms, e quem roubar os hashes paga esse custo a cada palpite. No servidor de hospedagem, meça de novo. Ao mudar os valores, as senhas antigas continuam valendo e são recalculadas quando a pessoa entra ou informa a senha em um comando de `app.access`.
 
 - **Dois cálculos por vez, até 16 na espera.** O resto recebe 503. Sem esse limite, muitos pedidos juntos esgotariam a memória. O limite vale por processo.
 - **Conta inexistente custa o mesmo cálculo**, para que o tempo da resposta não diga se ela existe.
@@ -192,6 +193,8 @@ A pessoa não percebe 150 ms, e quem roubar os hashes paga esse custo a cada pal
 
 ### Tentativas
 
+Estas regras são as do **convite**. As de entrar e confirmar a senha estão em [AUTHENTICATION.md](AUTHENTICATION.md#tentativas).
+
 - **Cinco recusas por convite.** A quinta o encerra. A recusa é somada na conclusão, junto com o registro na trilha, então os dois números são sempre iguais.
 - **Uma interrupção não é uma recusa.** Se a API ou o banco cair no meio, o convite continua valendo com as tentativas que tinha. O banco não aceita um convite pendente com cinco recusas, que ficaria preso.
 - **A espera é contada antes de conferir a senha**, e uma interrupção também a aumenta. Ela limita os pedidos simultâneos e impede que derrubar conexões sirva para tentar sem parar. Quem interrompe também não recebe resposta sobre a senha.
@@ -199,7 +202,7 @@ A pessoa não percebe 150 ms, e quem roubar os hashes paga esse custo a cada pal
 - **Por pessoa, a espera cresce:** a partir da terceira tentativa, 15 segundos, dobrando até 15 minutos. Some com a senha certa ou depois de 24 horas.
 - **Reemitir o convite não zera a espera**, porque ela pertence ao e-mail, e não ao link.
 - **Nunca há bloqueio permanente.** Senão, qualquer pessoa poderia trancar a conta de outra errando de propósito.
-- **Convite e comando têm contagens separadas:** errar em um não faz esperar no outro. A 4.2 usará a do comando.
+- **Convite, login e confirmação da senha têm contagens separadas:** errar em um não faz esperar no outro. Os comandos de `app.access` usam a do login.
 - **Senha fraca ou servidor ocupado não gastam tentativa.**
 
 `password_attempts` guarda o hash do e-mail, e a contagem existe mesmo para e-mails sem conta.
@@ -208,7 +211,7 @@ A pessoa não percebe 150 ms, e quem roubar os hashes paga esse custo a cada pal
 
 ```mermaid
 sequenceDiagram
-    participant S as Sessão no servidor (4.2)
+    participant S as Sessão no servidor
     participant A as app/access
     participant P as PostgreSQL
     S->>A: pessoa e empresa escolhida
@@ -298,7 +301,7 @@ O login acontece quando ainda não se sabe a empresa, e o banco nega tudo sem co
 | 2. Pessoa identificada, sem empresa | O próprio cadastro, os próprios vínculos e o nome das próprias empresas |
 | 3. Empresa escolhida | O que a tabela de isolamento descreve |
 
-Os três existem e estão testados. Nenhuma rota cria uma sessão antes da 4.2.2. Os comandos de `app.access` conferem a senha a cada execução e não guardam nada.
+Os três estão em uso na página. Os comandos de `app.access` conferem a senha a cada execução e não guardam nada.
 
 ## Trilha administrativa
 
@@ -325,14 +328,12 @@ Uma tentativa recusada de aceitar aparece como `invitation.accepted` com resulta
 
 Não ficam na trilha uma interrupção ou um cancelamento no meio, porque nada aconteceu, nem a tentativa de quem não tem vínculo com a empresa. Essa fica só no log.
 
-## Como as funções atuais receberão a proteção
+## Como as funções atuais receberão os perfis
 
-As rotas ainda não aplicam nada desta seção.
+**Já vale, desde a 4.2.2:** toda rota exige a classe de acesso da [tabela](SESSIONS.md#classificação-das-rotas), ações de outros sites são recusadas, e as rotas comerciais aceitam só o proprietário ativo da empresa configurada. Essa última regra é provisória e sai com a 4.3:
 
 | Função | O que muda | Entrega |
 | --- | --- | --- |
-| Todas as rotas | Passam a exigir a classe de acesso da [tabela](SESSIONS.md#classificação-das-rotas), que já é obrigatória para a API iniciar | 4.2.2 |
-| Requisições de outros sites | Já implementado: com o cookie da sessão, sem origem declarada são recusadas. Tem efeito quando houver cookie | 4.2.2 |
 | `/pedidos/vendas` e detalhe | `VIEW_ORDERS` na empresa toda | 4.3 |
 | Total de vendas | `VIEW_REVENUE` na empresa toda | 4.3 |
 | Chat | `USE_CHAT` para perguntar. A ferramenta proposta exige a mesma permissão da rota equivalente, **antes** de consultar o Bling | 4.3 |
@@ -347,7 +348,7 @@ As rotas ainda não aplicam nada desta seção.
 
 ## Dados da entrega 4
 
-O diagrama do que existe, inclusive convites e senhas, está em [DATABASE.md](DATABASE.md#modelo-de-dados). Na 4.2 entram cinco tabelas, aprovadas em conceito em 23/12/2026. As duas primeiras existem ([modelo](SESSIONS.md#modelo)). Cada uma das outras é criada só no PR que a usar, depois da aprovação da modelagem detalhada.
+O diagrama do que existe, inclusive convites e senhas, está em [DATABASE.md](DATABASE.md#modelo-de-dados). Na 4.2 entram cinco tabelas, aprovadas em conceito em 23/12/2026. As duas primeiras existem ([modelo](SESSIONS.md#modelo)). A 4.2.2 não criou nenhuma, só uma coluna em `password_attempts` e outra em `user_credentials`. Cada uma das outras é criada só no PR que a usar, depois da aprovação da modelagem detalhada.
 
 | Tabela | Para que serve | Etapa |
 | --- | --- | --- |
@@ -392,14 +393,15 @@ Definidas pelo proprietário do projeto em 23/12/2026. Aceitas no mesmo dia, com
 
 ### Decisões para a 4.2
 
-Definidas pelo proprietário do projeto em 23/12/2026. Só existem as sessões, o backup sem elas e a classificação das rotas.
+Definidas pelo proprietário do projeto em 23/12/2026. Existem as sessões, o backup sem elas, o login, as tentativas e a trava temporária. O resto é das próximas etapas.
 
 | Assunto | Decisão |
 | --- | --- |
 | Comprovação do e-mail (DT-35) | Tratada na 4.2. Uma conta real só recebe acesso efetivo depois de comprovar que controla o e-mail |
 | Informado e verificado | São estados diferentes: o e-mail digitado por quem convida não é prova de nada |
-| Link de ativação | No fluxo definitivo de produção, quem convida não recebe o link secreto. Ele vai só para o e-mail convidado |
-| Envio de e-mails | Avaliar uma interface de serviço, com um simulador ou captura local no desenvolvimento e um provedor real no futuro. Nenhum serviço será contratado agora |
+| Link de ativação | No fluxo definitivo de produção, quem convida não recebe o link secreto. Ele vai só para o e-mail convidado, inclusive o do primeiro proprietário |
+| Envio de e-mails | Uma interface de serviço, com o Mailpit como simulador no desenvolvimento e um provedor real no futuro. Nenhum serviço será contratado agora |
+| Troca de e-mail | Fica para a 4.4 |
 | Identidade | Continua global: uma pessoa, um e-mail e uma senha, em qualquer empresa |
 | Convite para conta com segundo fator | O aceite também pede o segundo fator. Só a senha não basta |
 | Recuperação de senha (DT-37) | Link individual, temporário e de uso único, para o e-mail comprovado da pessoa. Substitui a entrega manual, decidida no início da entrega 4. Não entra sozinho depois, encerra as sessões anteriores, preserva o segundo fator e avisa o titular |
@@ -415,12 +417,14 @@ Definidas pelo proprietário do projeto em 23/12/2026. Só existem as sessões, 
 
 Um PR por etapa, com revisão e aceite antes do merge:
 
-1. **4.2.1** — sessões e verificação das rotas. Só infraestrutura: nenhuma rota passa a ser protegida. Em revisão; [desenho](SESSIONS.md).
-2. **4.2.2** — login, logout e proteção das rotas. [Critérios](SESSIONS.md#o-que-a-422-precisa-garantir).
+1. **4.2.1** — sessões e verificação das rotas. Só infraestrutura. Aceita em 23/12/2026, no PR 12; [desenho](SESSIONS.md).
+2. **4.2.2** — login, logout e proteção das rotas. Em revisão; [como funciona](AUTHENTICATION.md) e [critérios](SESSIONS.md#critérios-que-a-422-cumpriu).
 3. **4.2.3** — comprovação do e-mail e convites.
 4. **4.2.4** — segundo fator e códigos de emergência.
 5. **4.2.5** — recuperação e troca de senha.
 6. **4.2.6** — senhas comprometidas, [quarentena depois de restaurar](BACKUP.md#depois-de-restaurar) e validação integrada.
+
+O que cada uma das próximas precisa, com as decisões em aberto, está em [Prontidão das próximas etapas](NEXT_STEPS_4_2.md).
 
 ## Onde está cada parte
 
@@ -435,6 +439,8 @@ Um PR por etapa, com revisão e aceite antes do merge:
 | `app/access/invitations.py`, `units.py` | Convites, aceite e criação de unidades |
 | `app/access/sessions.py`, `tokens.py` | Sessões e os códigos secretos de sessões e convites |
 | `app/route_rules.py`, `app/routers/guard.py` | Classificação das rotas, conferência da sessão e cookie |
+| `app/routers/sessions.py` | Entrar, escolher a empresa, confirmar a senha e sair |
+| `app/static/auth.js`, `auth-view.js` | O estado de quem entrou, e as telas |
 | `app/access/__main__.py`, `prompt.py` | Comandos de proprietários e administradores, e a senha digitada no terminal |
 | `ops/access.py` | Primeiro proprietário e primeira senha de cadastros antigos |
 | `app/routers/invitations.py`, `app/static/invitation.*` | Rotas e página do convite |
@@ -447,6 +453,7 @@ Um PR por etapa, com revisão e aceite antes do merge:
 | Migração `0010` | Sessões, trilha da conta e o encerramento quando o acesso muda |
 | Migração `0011` | Sair durante uma troca de código, sessões vencidas e prazos depois de uma espera |
 | Migração `0012` | Nova autenticação depois de uma mudança no vínculo, prazo próprio de cada código trocado e saída geral só com o código atual |
+| Migração `0013` | Tentativas reservadas, confirmação da senha, sessão trocada no login e conferência do proprietário |
 | `tests/test_access.py` | A matriz, sem banco |
 | `tests/integration/test_isolation.py`, `test_roles.py`, `test_audit.py` | As regras no PostgreSQL real |
 | `tests/integration/test_activation.py`, `test_invitations.py`, `test_acceptance.py`, `test_interruption.py`, `test_invitation_routes.py` | O cadastro inteiro, com concorrência, recusas e quedas no meio |

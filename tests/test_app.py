@@ -8,12 +8,14 @@ import webbrowser
 
 import httpx
 import httpx2
+from app_support import BASE, COMPANY, client, sign_in
 from isolation import ExternalAccessBlocked, block_external_access
 
 from app import bling_mcp
+from app.application import create_app
+from app.config import AccessSettings
 from app.http_security import MAX_BODY_BYTES
 from app.log_safety import install_access_log_redaction
-from app.main import app
 
 block_external_access()
 
@@ -32,12 +34,18 @@ PUBLIC_API = {
     ("POST", "/chat"),
     ("POST", "/convites/consulta"),
     ("POST", "/convites/aceite"),
+    ("POST", "/sessao"),
+    ("GET", "/sessao"),
+    ("POST", "/sessao/empresa"),
+    ("POST", "/sessao/confirmacao"),
+    ("POST", "/sessao/saida"),
+    ("POST", "/sessao/saida-geral"),
 }
 
 
 class AppTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000")
+        self.http = client()
         self.addAsyncCleanup(self.http.aclose)
 
 
@@ -63,8 +71,10 @@ class PublicContractTests(AppTestCase):
 class HttpSecurityTests(AppTestCase):
     async def test_other_host_names_are_rejected(self):
         for host, status_code in (
+            ("bling-ai.localhost:8000", 200),
             ("127.0.0.1:8000", 200),
             ("localhost:8000", 200),
+            ("outro.localhost:8000", 400),
             ("externo.example", 400),
             ("127.0.0.1.externo.example", 400),
         ):
@@ -72,26 +82,43 @@ class HttpSecurityTests(AppTestCase):
                 self.assertEqual((await self.http.get("/health", headers={"host": host})).status_code, status_code)
 
     async def test_actions_from_other_sites_are_rejected_before_running(self):
-        for origin in ("https://externo.example", "http://127.0.0.1:9999", "null", ""):
-            for path in ("/auth/bling/connect", "/chat", "/convites/consulta", "/convites/aceite"):
+        for origin in (
+            "https://externo.example",
+            "http://bling-ai.localhost:9999",
+            "http://127.0.0.1:8000",
+            "null",
+            "",
+        ):
+            for path in ("/auth/bling/connect", "/chat", "/convites/consulta", "/convites/aceite", "/sessao"):
                 with self.subTest(origin=origin, path=path):
                     response = await self.http.post(path, headers={"origin": origin}, json={"mensagem": "oi"})
                     self.assertEqual(response.status_code, 403)
         self.assertNotEqual(bling_mcp.get_status().status, "running")
 
     async def test_own_page_and_clients_without_origin_are_accepted(self):
-        for headers in ({}, {"origin": "http://127.0.0.1:8000"}):
+        sign_in(self)
+        for headers in ({}, {"origin": BASE}, {"origin": BASE, "sec-fetch-site": "same-origin"}):
             with self.subTest(headers=headers):
                 # 422: passou pela proteção e parou na validação da mensagem vazia.
                 self.assertEqual(
                     (await self.http.post("/chat", headers=headers, json={"mensagem": " "})).status_code, 422
                 )
 
+    async def test_other_sites_cannot_start_a_login_even_without_a_session(self):
+        """Sem isto, um site poderia deixar a pessoa dentro da conta de outra."""
+        for site in ("cross-site", "same-site", "none"):
+            for headers in ({"sec-fetch-site": site}, {"sec-fetch-site": site, "origin": BASE}):
+                response = await self.http.post("/sessao", headers=headers, json={})
+                self.assertEqual(response.status_code, 403, headers)
+
     async def test_refused_fields_are_not_repeated_in_the_answer(self):
         """A resposta padrão do FastAPI devolve o valor recusado, que pode ser uma senha."""
+        sign_in(self)
         secret = "senha-ficticia-secreta"
         wrong = {"tipo": "conta_existente", "codigo": [secret], "senha": {"x": secret}}
-        for path, body in (("/convites/aceite", wrong), ("/chat", {"mensagem": [secret]}), ("/chat", secret)):
+        entry = {"email": [secret], "senha": {"x": secret}}
+        cases = (("/convites/aceite", wrong), ("/chat", {"mensagem": [secret]}), ("/chat", secret))
+        for path, body in (*cases, ("/sessao", entry), ("/sessao/confirmacao", entry), ("/sessao/empresa", secret)):
             with self.subTest(path=path, body=type(body).__name__):
                 response = await self.http.post(path, json=body)
                 self.assertEqual(response.status_code, 422)
@@ -99,6 +126,7 @@ class HttpSecurityTests(AppTestCase):
                 self.assertEqual(set(response.json()["detail"][0]), {"type", "loc", "msg"})
 
     async def test_large_requests_are_refused(self):
+        sign_in(self)
         limit = MAX_BODY_BYTES
         big = b'{"mensagem": "' + b"x" * limit + b'"}'
 
@@ -114,6 +142,8 @@ class HttpSecurityTests(AppTestCase):
         self.assertLess(len(longest), limit)
 
     async def test_body_is_delivered_whole_and_only_as_json(self):
+        sign_in(self)
+
         async def in_pieces():
             for piece in (b'{"mensa', b'gem": ', b'" "}'):
                 yield piece
@@ -128,12 +158,50 @@ class HttpSecurityTests(AppTestCase):
             )
             self.assertEqual(response.status_code, 422, kind)
 
-    async def test_invitations_need_the_database(self):
+    async def test_people_need_the_database(self):
         for path, body in (
+            ("/sessao", {"email": "ana@demo.example", "senha": "x"}),
+            ("/sessao/empresa", {"empresa": str(COMPANY)}),
+            ("/sessao/saida", {}),
+            ("/sessao/saida-geral", {}),
+            ("/chat", {"mensagem": "x"}),
             ("/convites/consulta", {"codigo": "x"}),
             ("/convites/aceite", {"codigo": "x", "tipo": "conta_existente", "senha": "x"}),
         ):
             self.assertEqual((await self.http.post(path, json=body)).status_code, 503)
+
+    async def test_only_one_address_has_the_page_and_the_api(self):
+        """O cookie pertence a um endereço. Em outro, a pessoa pareceria ter saído."""
+        for host in ("127.0.0.1:8000", "localhost:8000", "bling-ai.localhost:9999", "bling-ai.localhost"):
+            headers = {"host": host}
+            for path in ("/", "/convite", "/docs", "/redoc"):
+                response = await self.http.get(path, headers=headers, params={"codigo": "nao-repetir"})
+                found = response.status_code, response.headers["location"], response.headers["cache-control"]
+                self.assertEqual(found, (307, BASE + path, "no-store"), (host, path))
+            for method, path in (("GET", "/sessao"), ("POST", "/sessao"), ("POST", "/"), ("GET", "/static/app.js")):
+                response = await self.http.request(method, path, headers=headers)
+                self.assertEqual((response.status_code, response.json()["detail"]), (421, f"Use o endereço {BASE}."))
+        for path, expected in (("/health", 200), ("/ready", 503), ("/auth/bling/callback", 400)):
+            response = await self.http.get(path, headers={"host": "127.0.0.1:8000"})
+            self.assertEqual(response.status_code, expected, path)
+        response = await self.http.get("/health", headers={"host": "BLING-AI.localhost:8000"})
+        self.assertEqual(response.status_code, 200)
+
+    async def test_origin_is_the_configured_address_even_behind_a_tls_proxy(self):
+        """O proxy da hospedagem recebe HTTPS e fala HTTP com a API: o esquema do pedido não é o da página."""
+        hosted = create_app(AccessSettings(_env_file=None, public_url="https://loja.example"))
+        entry = {"email": "ana@demo.example", "senha": "x"}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=hosted), base_url="http://loja.example") as http:
+            for origin, expected in (("https://loja.example", 503), ("http://loja.example", 403)):
+                answer = await http.post("/sessao", json=entry, headers={"origin": origin})
+                self.assertEqual(answer.status_code, expected, origin)
+
+    async def test_answers_are_never_stored(self):
+        sign_in(self)
+        for path in ("/", "/convite", "/auth/bling/status", "/health", "/nada"):
+            self.assertEqual((await self.http.get(path)).headers["cache-control"], "no-store", path)
+        # Os arquivos públicos podem ser guardados, desde que o navegador confira se mudaram.
+        self.assertEqual((await self.http.get("/static/app.js")).headers["cache-control"], "no-cache")
 
     async def test_callback_still_accepts_the_redirect_from_bling(self):
         response = await self.http.get("/auth/bling/callback", headers={"origin": "https://externo.example"})

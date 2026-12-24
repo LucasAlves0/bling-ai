@@ -3,11 +3,10 @@
 import re
 import unittest
 
-import httpx
+from app_support import client
 from isolation import block_external_access
 
 from app.access import passwords
-from app.main import app
 from app.routers.invitations import FirstAccess
 from app.web import STATIC_DIR
 
@@ -16,7 +15,7 @@ block_external_access()
 
 class WebInterfaceTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000")
+        self.http = client()
         self.addAsyncCleanup(self.http.aclose)
 
     async def test_page_and_its_files_are_served(self):
@@ -25,7 +24,8 @@ class WebInterfaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("script-src 'self'", page.headers["content-security-policy"])
         paths = re.findall(r'(?:src|href)="([^"]+)"', page.text)
         self.assertIn("/static/app.js", paths)
-        for path in [*paths, "/static/session.js"]:
+        modules = {f"/static/{name}.js" for name in ("auth", "auth-view", "http", "sales", "sales-view", "ui")}
+        for path in sorted({*paths, *modules}):
             response = await self.http.get(path)
             self.assertEqual(response.status_code, 200, path)
             if path.endswith(".js"):
@@ -37,11 +37,14 @@ class WebInterfaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(page.headers["referrer-policy"], "no-referrer")
         self.assertIn("default-src 'none'", page.headers["content-security-policy"])
         paths = re.findall(r'(?:src|href)="([^"]+)"', page.text)
-        self.assertEqual(paths, ["/static/icon.svg", "/static/style.css", "/static/invitation.js"])
+        self.assertEqual(paths, ["/static/icon.svg", "/static/style.css", "/static/invitation.js", "/"])
         for path in paths:
             self.assertEqual((await self.http.get(path)).status_code, 200, path)
-        script = (STATIC_DIR / "invitation.js").read_text(encoding="utf-8")
-        self.assertNotRegex(script, r"localStorage|sessionStorage|indexedDB|document\.cookie|https?://|console\.")
+
+    def test_browser_code_keeps_nothing_in_the_browser(self):
+        for file in STATIC_DIR.glob("*.js"):
+            stored = r"localStorage|sessionStorage|indexedDB|document\.cookie|https?://|console\."
+            self.assertNotRegex(file.read_text(encoding="utf-8"), stored, file.name)
 
     def test_invitation_limits_are_those_of_the_server(self):
         page = (STATIC_DIR / "invitation.html").read_text(encoding="utf-8")

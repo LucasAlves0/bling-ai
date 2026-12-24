@@ -8,6 +8,7 @@ Estado de referência: 23 de dezembro de 2026. Os arquivos locais e as decisões
 | O que fazer a seguir e em que ordem | [docs/ROADMAP.md](docs/ROADMAP.md) |
 | Como o sistema funciona e por quê | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Quem pode o quê e como as empresas são isoladas | [docs/ACCESS.md](docs/ACCESS.md) |
+| Entrar, sair e o que cada rota exige | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) |
 | Sessões, cookie e classificação das rotas | [docs/SESSIONS.md](docs/SESSIONS.md) |
 | Banco, tarefas em segundo plano e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
 | O que está pronto e com qual evidência | [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md) |
@@ -80,13 +81,13 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 | Pydantic Settings | Instalado e utilizado para carregar configurações |
 | SDK MCP `mcp` | Versão 2.3.0 declarada no `requirements.txt` e validada com o Bling real |
 | SDK da OpenAI `openai` | Versão 3.74.1, usada no `POST /chat`; validada com o modelo e o Bling reais |
-| PostgreSQL 18 | Em contêiner, só em `127.0.0.1:5433`; validado com dados fictícios. Nenhuma função do MVP depende dele |
+| PostgreSQL 18 | Em contêiner, só em `127.0.0.1:5433`; validado com dados fictícios. Sem ele, ninguém entra |
 | SQLAlchemy 2.1, Psycopg 3, Alembic | Acesso assíncrono e migrações; versões em `requirements.txt` |
 | argon2-cffi 25.1 | Cálculo das senhas (Argon2id); parâmetros em `app/access/passwords.py` |
 | Procrastinate 3.12 | Fila no PostgreSQL, com worker em processo separado; só tarefas fictícias |
 | Azure | Destino de hospedagem escolhido; deploy ainda não realizado |
 | Docker Compose | Só para o banco; a API e o worker rodam na `.venv` |
-| Interface de chat | HTML, CSS e JavaScript sem framework, servidos pelo FastAPI em `/`; testada com dados simulados |
+| Interface de chat | HTML, CSS e JavaScript sem framework, servidos pelo FastAPI em `/`; testada com dados simulados, inclusive no Chrome |
 | Ruff, Coverage.py, Biome e jsdom | Só desenvolvimento e CI, em `requirements-dev.txt` e `package.json`; a aplicação não usa npm em execução |
 | GitHub Actions | Lint, testes, cobertura e vulnerabilidades, sem credenciais; primeira execução aprovada em 22/12/2026 |
 
@@ -112,7 +113,7 @@ O papel de cada arquivo de `app/` está em [docs/ARCHITECTURE.md](docs/ARCHITECT
 | `.env` | Configuração local privada; não deve ser aberta nem versionada |
 | `.env.example` | Modelo das variáveis do chat, sem valores secretos |
 
-Use `APIRouter` para agrupar as rotas de autorização e `app.include_router(...)` para registrá-las em `main.py`. Não crie outra instância de `FastAPI` dentro do arquivo de rotas. Mantenha o caminho final do callback consistente; evite duplicar um prefixo no router e no decorador.
+Use `APIRouter` para agrupar as rotas de autorização e `app.include_router(...)` para registrá-las em `app/application.py`. Não crie outra instância de `FastAPI` dentro do arquivo de rotas. Mantenha o caminho final do callback consistente; evite duplicar um prefixo no router e no decorador.
 
 Cada pacote pode ter seu próprio `__init__.py`. Um arquivo desse nome na raiz do repositório não substitui `app/__init__.py` ou `app/routers/__init__.py`. Não mova ou remova arquivos apenas com base em suposições sobre a estrutura.
 
@@ -139,7 +140,7 @@ docker compose up -d --wait
 .\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m app.jobs worker
 
-# Primeiro proprietário e convites (docs/ACCESS.md)
+# Primeiro proprietário, convites e o identificador para ACCESS_BLING_COMPANY (docs/ACCESS.md)
 .\.venv\Scripts\python.exe -m ops.access --help
 .\.venv\Scripts\python.exe -m app.access --help
 
@@ -160,10 +161,9 @@ As demais verificações estão em [docs/TESTING.md](docs/TESTING.md). Não é n
 
 Endereços locais já utilizados:
 
-- API: `http://127.0.0.1:8000`
-- Interface: `http://127.0.0.1:8000/`
-- Health check: `http://127.0.0.1:8000/health`; banco: `http://127.0.0.1:8000/ready`
-- Documentação interativa: `http://127.0.0.1:8000/docs`
+- Interface e API: `http://bling-ai.localhost:8000`. O PowerShell não resolve esse nome; o `curl.exe`, sim
+- Documentação interativa: `http://bling-ai.localhost:8000/docs`, desligada em produção
+- Em `http://127.0.0.1:8000` só funcionam `/health`, `/ready` e o callback do Bling. As páginas levam ao endereço novo, e o resto responde 421
 
 ## 5. O que já foi feito
 
@@ -237,7 +237,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 ### Acesso e isolamento (entrega 4, em andamento)
 
-- **Base e 4.1 aceitas em 23 de dezembro de 2026, validadas só com dados fictícios.** As rotas de pedidos, o chat e o worker ainda não usam essa base: não descreva as rotas como protegidas. Regras, matriz e plano em [docs/ACCESS.md](docs/ACCESS.md).
+- **Base e 4.1 aceitas em 23 de dezembro de 2026, validadas só com dados fictícios.** As rotas exigem login desde a 4.2.2, mas ainda não aplicam os perfis nem as unidades: isso é da 4.3. Regras, matriz e plano em [docs/ACCESS.md](docs/ACCESS.md).
 - **Um vínculo só nasce ou volta por um convite aceito**, dentro de `finish_acceptance`, no banco. Nunca devolva à API o `INSERT` em `company_memberships`, nem crie uma função que aceite identificador de pessoa, empresa ou unidade.
 - **Uma interrupção não é uma recusa.** `failed_attempts` só aumenta em `finish_acceptance`, junto com a trilha; a espera é contada antes, em `begin_acceptance`. Não volte a somar na reserva. A página não repete um aceite sozinha, e um defeito do banco nunca vira a mensagem de identidade.
 - Uma regra do aceite muda na migração, em `docs/ACCESS.md` e em `tests/integration/test_acceptance.py`. A conferência que vale é a de dentro da transação, com as linhas bloqueadas na ordem escrita na função.
@@ -245,7 +245,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Senhas passam por `app/access/passwords.py`: `check_policy` ao criar, `slot()` antes de contar a tentativa. Nunca em argumentos, logs, `repr` ou respostas, e nunca a serviços externos.
 - O código do convite aparece uma vez e vai depois do `#`. Não o coloque em parâmetros de consulta, no log ou na trilha.
 - `ops.access` é só para o primeiro proprietário e a primeira senha de cadastros antigos. Não o transforme em recuperação de senha.
-- Dados de empresa são lidos e gravados só dentro de `company_transaction`. A `Identity` vem da sessão no servidor, nunca do navegador. Até a 4.2.2, nenhuma rota cria uma: só os comandos de `app.access`, depois de conferir a senha.
+- Dados de empresa são lidos e gravados só dentro de `company_transaction`. A `Identity` vem da sessão no servidor, nunca do navegador. Nos comandos de `app.access`, vem da senha conferida.
 - Uma tabela nova com `company_id` recebe *Row-Level Security*, regras e permissões na mesma migração. Nunca dê `BYPASSRLS` nem o papel da dona à API ou ao worker para contornar uma recusa.
 - Perfis e permissões mudam em `app/access/permissions.py`, na migração, em `docs/ACCESS.md` e em `tests/test_access.py`, juntos. Um teste compara o banco com o código.
 - `Access` vale para uma transação; não o guarde. Sem unidade informada, a pergunta é sobre a empresa toda, e gerentes e vendedores recebem não.
@@ -253,13 +253,14 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Em regras `CHECK` com lista de textos, use `coluna::text IN (…)`. Sem isso, o `pg_dump` devolve a regra escrita de outro modo, e a conferência da restauração acusa uma diferença.
 - A pessoa é global e a senha será uma só: um administrador não pode redefinir a de quem é proprietário ou administrador em qualquer empresa.
 
-### Sessões e rotas (entrega 4.2.1, em revisão)
+### Sessões e rotas (entrega 4.2.1)
 
-- **Implementadas, mas não ligadas.** `SessionGuard` e o cookie só entram na aplicação na 4.2.2. Classificar uma rota não a protege: não descreva as rotas como protegidas. Desenho, critérios e OAuth da 4.2.2 em [docs/SESSIONS.md](docs/SESSIONS.md).
+- **Aceita pelo usuário em 23 de dezembro de 2026, no PR 12, e validada só com dados fictícios.**
+- Desenho, prazos, travas e medições em [docs/SESSIONS.md](docs/SESSIONS.md). O `SessionGuard` é uma dependência global desde a 4.2.2.
 - **Uma rota nova entra em `app/route_rules.py`**, com classe e motivo, ou a API não inicia. Não contorne a verificação. Rota que a página chama sozinha leva `activity=False`.
 - **A etapa de uma sessão é calculada** em `session_step`, nunca guardada. Só `ready` vira `Identity`. Uma etapa nova entra no banco e em `Step`, juntas.
 - **Mudanças de perfil, vínculo, empresa ou bloqueio encerram as sessões por gatilho**, na mesma transação. Não troque isso por uma conferência só na leitura: uma recontratação reviveria a sessão antiga.
-- **Ordem das travas em qualquer função nova:** pessoa, vínculos, empresas e, por último, sessões. `read_session` e `choose_company` rodam em transações separadas.
+- **Ordem das travas em qualquer função nova:** pessoa, vínculos, empresas, sessões e, por último, tentativas e credencial. `read_session` e `choose_company` rodam em transações separadas.
 - O código da sessão só vai para o cookie. Nunca em logs, `repr`, endereços, trilha ou respostas. O banco guarda o SHA-256.
 - **Um código já trocado só encerra a própria sessão**, por dois minutos contados da troca dele, e só `session_to_leave` o aceita. Sair de todas exige o código atual.
 - Sair distingue `closed`, `expired`, `ended` e `none`. Uma sessão vencida nunca é contada nem registrada como encerrada pela pessoa.
@@ -269,13 +270,31 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Prazos usam só o relógio do banco. A atividade nunca muda `expires_at`.
 - `account_events` guarda o que é da pessoa; `audit_events`, o que é da empresa. Os dois catálogos são fechados no código e no banco.
 - Uma tabela temporária nova entra em `TRANSIENT`, em `ops/backup.py`, só se puder voltar vazia. A quarentena depois de restaurar (DT-38) é obrigatória antes de dados reais.
+- Em uma consulta sobre muitas linhas, guarde `clock_timestamp()` em uma variável antes. Comparar uma coluna direto com ela impede o uso do índice.
+
+### Entrar, sair e proteção das rotas (entrega 4.2.2, em revisão)
+
+- **Implementada em 23 de dezembro de 2026 e validada só com dados fictícios**, com o Bling e a OpenAI simulados. Funcionamento em [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
+- **Trava provisória até a 4.3:** só o proprietário ativo da empresa em `ACCESS_BLING_COMPANY` usa Bling, pedidos, totais e chat (`commercial_refusal`, em `app/routers/guard.py`). Na dúvida, não. Esconder um botão não protege nada.
+- **Uma tentativa é reservada antes do cálculo da senha e só vira recusa depois dele.** Não some falhas na reserva: uma queda do banco puniria a pessoa. Também não responda "senha incorreta" antes de gravar a recusa.
+- **Cem recusas seguidas só geram um aviso no log.** Não bloqueie a conta antes de existir recuperação (4.2.5).
+- Entrar, confirmar a senha e aceitar convites têm contagens separadas.
+- **A confirmação da senha exige que a sessão ainda esteja aberta** ao gravar. Sem isso, uma resposta atrasada reabre a sessão de quem saiu.
+- **Só uma saída confirmada apaga o cookie.** Um 401 comum não apaga: poderia ser de uma consulta que levou o código anterior.
+- **A página nunca diz que saiu sem a confirmação do servidor**, e tira os dados da tela antes de perguntar.
+- Toda operação que muda o cookie passa pela trava do navegador, em `app/static/auth.js`. As vendas só existem depois de uma sessão autorizada, e são descartadas quando a pessoa ou a empresa muda.
+- **A conexão com o Bling guarda a sessão de quem a começou** e confere `session_is_owner` antes de trocar o código e antes de aceitar o acesso. O callback chega em `127.0.0.1`, sem cookie: nunca o use para saber quem é a pessoa.
+- Sair não desconecta o Bling: a conexão é da empresa.
+- Não use cabeçalhos de proxy para identificar o endereço de alguém (DT-40).
+- `app/application.py` monta a API; `app/main.py` lê a configuração. Um teste usa `tests/app_support.py`, e nunca importa `app.main`.
 
 ### Ainda não confirmado
 
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
 - Renovação do acesso testada; o sucesso de uma consulta REST anterior não comprova esse requisito.
 - Persistência segura de tokens e dados do cliente.
-- No acesso: o cookie da sessão em outros navegadores e nas rotas reais. No Chrome 159, foi conferido com servidores de teste.
+- No acesso: outros navegadores além do Chrome, leitor de tela e gerenciadores de senha.
+- O login junto com o Bling e a OpenAI reais: só foi validado com os dois simulados.
 - Totais em períodos longos e respostas do modelo a perguntas variadas.
 - Banco com volume real, backup fora deste computador e Azure.
 
@@ -289,7 +308,10 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 
 1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
 2. 4.1, ativação do proprietário e convites: aceita pelo usuário em 23 de dezembro de 2026, no PR 11.
-3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 está implementada e em revisão, sem aceite. A 4.2.2 só começa com a autorização do usuário. 4. 4.3, perfis e unidades nas rotas. 5. 4.4, gestão de acesso. 6. Validação integrada.
+3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. A 4.2.3 já tem as decisões do usuário, mas só começa com a autorização dele; a análise dela e das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
+4. 4.3, perfis e unidades nas rotas.
+5. 4.4, gestão de acesso.
+6. Validação integrada.
 
 Decisões do usuário para a entrega, de 23 de dezembro de 2026:
 
@@ -301,7 +323,7 @@ Decisões do usuário para a entrega, de 23 de dezembro de 2026:
 - **Até a entrega 6**, uma instalação atende uma empresa do Bling, indicada no servidor. Pedidos ficam bloqueados para gerentes e vendedores até existir o vínculo entre unidade e loja.
 - **Administrador:** consulta unidades e estoque de toda a empresa e define onde gerentes e vendedores atuam. Criar, editar e desativar unidades é só do proprietário.
 - **Convites:** as nove regras da 4.1 estão em [docs/ACCESS.md](docs/ACCESS.md#regras-da-entrega-41). Prazos de 24 h para o primeiro proprietário e 72 h para os demais. Permissões adicionais não vêm no convite. Quem volta à empresa precisa de um convite novo.
-- **Para a 4.2, sem implementar antes:** comprovar o e-mail antes do acesso efetivo (DT-35), envio por uma interface com simulador local, link secreto fora do alcance de quem convida, e segundo fator respeitado no aceite e na recuperação. A lista completa está em [docs/ACCESS.md](docs/ACCESS.md#decisões-para-a-42).
+- **Para as próximas etapas da 4.2, sem implementar antes:** comprovar o e-mail antes do acesso efetivo (DT-35), envio por uma interface com simulador local, link secreto fora do alcance de quem convida, e segundo fator respeitado no aceite e na recuperação. A lista completa está em [docs/ACCESS.md](docs/ACCESS.md#decisões-para-a-42).
 - **Só pessoas fictícias** até haver segurança, recuperação e backup externo cifrado.
 
 Dados de referência do Bling, para a entrega 6:
@@ -379,7 +401,7 @@ A sequência de trabalho é a do [docs/ROADMAP.md](docs/ROADMAP.md). Execute só
 - Para inspecionar configuração, prefira nomes das variáveis, código de carregamento e mensagens de erro sem valores secretos.
 - Não reutilize automaticamente no projeto tokens de outro cliente, do Codex ou dos testes REST. A conexão MCP deve seguir sua própria autorização.
 - Exemplos e dados de avaliação públicos devem ser sintéticos ou anonimizados. Evite identificadores e dados reais de clientes e pedidos quando não forem necessários.
-- O controle de acesso à nossa aplicação será implementado separadamente da autorização que permite consultar o Bling. Até lá, a aplicação só pode escutar em `127.0.0.1`.
+- O login da aplicação e a autorização do Bling são separados: um diz quem é a pessoa, e a outra, o que a aplicação pode ler. A aplicação continua escutando só em `127.0.0.1`.
 - Uma ferramenta nova do Bling só entra em `READ_TOOLS` se for de leitura e necessária. Uma rota nova precisa ser incluída em `app/route_rules.py` e em `PUBLIC_API`, em `tests/test_app.py`.
 - Peça e devolva só os campos necessários. Descarte dados pessoais antes de a resposta sair da camada de vendas.
 

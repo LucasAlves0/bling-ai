@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.permissions import Access, AccessDenied, Permission, Role
 from app.database.engine import Database
-from app.database.models import Company, CompanyMembership, Unit, UnitMembership
+from app.database.models import Company, CompanyMembership, Unit, UnitMembership, User
 
 
 @dataclass(frozen=True)
@@ -23,7 +23,7 @@ class Identity:
     """Quem entrou e qual empresa escolheu, segundo a sessão guardada no servidor.
 
     Nunca monte a partir de um campo, cabeçalho ou endereço enviado pelo navegador: use
-    `CurrentSession.identity`, em app/access/sessions.py. Nenhuma rota a usa antes da entrega 4.2.2.
+    `CurrentSession.identity`, em app/access/sessions.py.
     """
 
     user_id: uuid.UUID
@@ -95,3 +95,28 @@ async def available_companies(database: Database, user_id: uuid.UUID) -> Sequenc
     async with database.transaction() as session:
         await _enter(session, user_id, None)
         return (await session.execute(select(Company.id, Company.name).order_by(Company.name, Company.id))).all()
+
+
+@dataclass(frozen=True)
+class Profile:
+    """A própria pessoa e onde ela pode trabalhar, para ela mesma ver."""
+
+    name: str
+    email: str
+    companies: Sequence[Row[tuple[uuid.UUID, str, str]]]  # id, nome e perfil
+
+
+async def load_profile(database: Database, user_id: uuid.UUID) -> Profile:
+    member = CompanyMembership
+    async with database.transaction() as session:
+        await _enter(session, user_id, None)
+        person = (await session.execute(select(User.name, User.email).where(User.id == user_id))).one_or_none()
+        if person is None:  # bloqueada entre a conferência da sessão e esta leitura
+            raise AccessDenied()
+        companies = await session.execute(
+            select(Company.id, Company.name, member.role)
+            .join(member, member.company_id == Company.id)
+            .where(member.user_id == user_id, member.deactivated_at.is_(None))
+            .order_by(Company.name, Company.id)
+        )
+        return Profile(person.name, person.email, companies.all())

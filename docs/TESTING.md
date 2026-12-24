@@ -20,7 +20,7 @@ As mesmas verificações do GitHub Actions:
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/invitations.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/invitations.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
 
 # Interface
 npm run lint
@@ -72,9 +72,9 @@ npm audit
 
 | Arquivo | Escopo |
 | --- | --- |
-| `test_app.py` | Lista de rotas públicas, somente leitura, Host e origem, tamanho do corpo, erros sem o valor enviado, log de acesso, barreira de rede |
+| `test_app.py` | Lista de rotas públicas, somente leitura, Host, origem e troca de endereço, tamanho do corpo, erros sem o valor enviado, log de acesso, barreira de rede |
 | `test_bling_auth.py` | Callback, `state`, `iss`, concorrência, cancelamento e tempo esgotado |
-| `test_mcp_flow.py` | OAuth e sessão MCP de ponta a ponta contra o Bling simulado; logs sem segredos |
+| `test_mcp_flow.py` | OAuth e sessão MCP de ponta a ponta contra o Bling simulado; conexão presa a quem a começou; logs sem segredos |
 | `test_sales_orders.py` | Listagem, detalhe, situações, privacidade, renovação e revogação do acesso |
 | `test_bling_failures.py` | Erros HTTP 4xx e 5xx, reconexão, consultas simultâneas, dados malformados |
 | `test_sales_totals.py` | Critérios do total, `Decimal`, todas as páginas e resultado incompleto |
@@ -83,7 +83,7 @@ npm audit
 | `test_jobs.py`, `test_backup_protection.py`, `test_provision.py` | Novas tentativas, comandos e proteções que não precisam do banco |
 | `test_passwords.py` | Regras, custo e limite das senhas; prazos, link e senha pedida só no terminal |
 | `test_route_rules.py` | Toda rota classificada, cada forma de criar uma rota e a recusa ao iniciar |
-| `test_guard.py` | Cada etapa da sessão contra cada classe de rota, cookie e origem, em uma aplicação só do teste |
+| `test_guard.py` | Cada etapa da sessão contra cada classe de rota, cookie e origem; e todas as rotas reais, sem sessão, por perfil e sem o banco |
 | `test_access.py` | A matriz de perfis e permissões e o catálogo da trilha, sem banco |
 | `integration/test_connection.py` | Transações, limite de conexões, quedas e encerramento |
 | `integration/test_organization.py` | Regras de integridade e dados fictícios |
@@ -96,6 +96,8 @@ npm audit
 | `integration/test_interruption.py` | Aceite interrompido: queda da API e do banco, cancelamento, resposta perdida e confirmações perto do limite |
 | `integration/test_invitation_routes.py` | As rotas do convite e a ausência de segredos em logs, respostas e trilha |
 | `integration/test_sessions.py` | Abertura, prazos no limite exato, troca de código, revogação, isolamento, trilha e banco fora do ar |
+| `integration/test_sign_in.py` | Tentativas, esperas, interrupções, contas iguais por fora, confirmação da senha, travas e limpeza |
+| `integration/test_session_routes.py` | Rotas, guard, cookie, troca de código e banco juntos; conexão com o Bling quando a sessão muda no meio |
 | `integration/test_session_concurrency.py` | Operações simultâneas com a ordem controlada, impasses e dois processos |
 | `integration/test_server_identity.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
 | `integration/test_migrations.py` | Do zero, sobre dados existentes, reversão, falha no meio e execução simultânea |
@@ -106,7 +108,9 @@ npm audit
 | `integration/test_container.py` | `compose.yaml` real: exposição, persistência, queda e volta do banco |
 | `integration/test_backup.py` | Cópia, restauração, conferência, execuções simultâneas, falhas em cada etapa, recusas de exclusão e isolamento preservado |
 | `test_web.py` | Arquivos servidos, cabeçalhos e ausência de credenciais no navegador |
-| `ui/session.test.mjs` | Estado da interface e chamadas à API |
+| `ui/sales.test.mjs` | Estado das vendas e chamadas à API |
+| `ui/auth.test.mjs` | Estado de quem entrou: respostas fora de ordem, várias abas, espera e falta de confirmação |
+| `ui/entry.test.mjs` | Página real de entrada: cada etapa, foco, teclado, erros e o que some ao sair |
 | `ui/invitation.test.mjs` | Página real do convite: código fora do endereço, os dois caminhos, nova tentativa, espera, foco, erros e HTML hostil |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
 
@@ -135,6 +139,7 @@ A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de
 - O código testado entra no banco com o papel que teria em uso. O administrador só prepara e confere.
 - Quem testa acesso usa `access_support.py`: duas empresas, com todos os perfis. O método `raw` pula as conferências do código, para provar que o banco protege sozinho.
 - Quem testa convites usa `invitation_support.py`, que calcula senhas com um custo mínimo. O custo real é conferido em `test_passwords.py`.
+- Quem testa a API inteira usa `tests/app_support.py`, que monta a aplicação sem ler o `.env` e simula quem está na sessão. Só os testes de integração usam sessões verdadeiras.
 - Quem testa sessões usa `session_support.py`. O método `age` recua as datas gravadas, com o papel dono das tabelas: nenhum teste espera um prazo.
 - O HTTPX não reenvia um cookie `Secure` por `http`. Testes com o cookie usam um endereço `https` simulado.
 - Um arquivo em `tests/integration/` não pode ter o nome de outro em `tests/`: o `unittest` carrega os dois no mesmo processo e para com erro.
@@ -157,7 +162,7 @@ A suíte usa `unittest`: ele já atende aos testes assíncronos, aos subtestes e
 | | Antes da entrega 1 | Depois |
 | --- | --- | --- |
 | API, linhas e ramos | 97% | 99% |
-| Interface, `session.js` (linhas) | 94% | 99% |
+| Interface, `session.js`, hoje `sales.js` (linhas) | 94% | 99% |
 | Interface, `app.js` (linhas) | sem teste | 100% |
 
 Na entrega 3, em 23/12/2026: 99% no código anterior, medido só com os testes sem banco, e 96% no total com a integração. O número menor vem de `app/jobs/__main__.py` (56%): os comandos são testados em processos separados, que a medida não alcança.
@@ -181,3 +186,24 @@ Na segunda revisão, no mesmo dia, um roteiro confirmou no código anterior que 
 Dois testes antigos eram instáveis e foram corrigidos. O do reinício do contêiner religava o banco antes de o worker perceber a queda. O da validade dos links, que falhou uma vez no GitHub Actions, ordenava convites feitos em conexões diferentes por um identificador que vem do relógio.
 
 O tempo de conferir uma sessão está em [SESSIONS.md](SESSIONS.md#desempenho).
+
+### Entrada e proteção das rotas
+
+Na entrega 4.2.2, em 23/12/2026, além dos testes:
+
+- **Proteções retiradas uma por vez**, em cópias descartáveis: 76 no servidor e 37 na interface. De início, 13 não eram acusadas: em algumas, faltava um teste; em outras, a troca estava mal feita ou apontava para o teste errado. Hoje sobram duas, que não mudam o comportamento, porque uma segunda camada já faz o mesmo.
+- **Revisão independente**, só por leitura. Encontrou cinco defeitos, um médio e quatro baixos, e quatro pontos menores. Os cinco foram reproduzidos por testes que falhavam antes da correção. O mais sério: quem saía durante a autorização do Bling e entrava de novo ficava com a página em "Conectando" por até 5 minutos.
+- **Navegador real:** 35 situações no Chrome 159, com a API e um banco descartável, em cinco larguras, de 320 a 1.920 px. O Bling e a OpenAI eram simulados. Esse roteiro não está no repositório nem no CI; a [versão manual](AUTHENTICATION.md#validar-no-navegador) está.
+- **Medição**, que mostrou um índice que o banco não usava ([detalhes](SESSIONS.md#desempenho)).
+
+| Medida | 4.2.1 | 4.2.2 |
+| --- | --- | --- |
+| Testes da API sem banco | 216 | 238 |
+| Testes de integração | 354 | 416 |
+| Testes da interface | 48 | 98 |
+| Cobertura da API sem banco, e total | 99% e 97% | 99% e 97% |
+| Cobertura da interface (linhas) | 99% | 99% |
+
+Os 206 testes do experimento do PDV e os 19 da interface dele não mudaram.
+
+**Não foi testado:** outros navegadores, leitor de tela, gerenciadores de senha, e o login junto com o Bling e a OpenAI reais.

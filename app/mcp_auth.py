@@ -72,6 +72,16 @@ class AuthorizationRequired(OAuthFlowError):
         super().__init__("É necessário autorizar o acesso ao Bling. Reconecte por POST /auth/bling/connect.")
 
 
+class ConnectionNotAllowed(OAuthFlowError):
+    def __init__(self) -> None:
+        super().__init__("Quem começou a conexão saiu ou não tem mais esse acesso. Conecte de novo.")
+
+
+class ConnectionNotConfirmed(OAuthFlowError):
+    def __init__(self) -> None:
+        super().__init__("Não foi possível confirmar quem começou a conexão. Tente de novo.")
+
+
 class InvalidAuthorizationUrl(OAuthFlowError):
     def __init__(self) -> None:
         super().__init__("A URL de autorização gerada não contém um state válido.")

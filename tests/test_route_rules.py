@@ -1,7 +1,4 @@
-"""Toda rota precisa de uma classificação, seja qual for a forma de criá-la.
-
-A classificação ainda não protege: as rotas só passam a exigir uma sessão na entrega 4.2.2.
-"""
+"""Toda rota precisa de uma classificação, seja qual for a forma de criá-la."""
 
 import os
 import subprocess
@@ -11,13 +8,14 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
+from app_support import SETTINGS, app
 from fastapi import APIRouter, FastAPI
 from fastapi.staticfiles import StaticFiles
 from isolation import block_external_access
 from starlette.responses import PlainTextResponse
 
-from app.main import app
-from app.route_rules import MOUNTS, RULES, RouteAccess, RouteMap, RoutesNotClassified, Rule, check_routes
+from app.application import create_app
+from app.route_rules import MOUNTS, RULES, RouteAccess, RoutesNotClassified, Rule, check_routes
 from app.web import STATIC_DIR
 
 block_external_access()
@@ -42,7 +40,10 @@ PUBLIC = {
     "POST /convites/consulta",
     "POST /convites/aceite",
     "GET /auth/bling/callback",
+    "POST /sessao",
 }
+ANY_SESSION = {"GET /sessao", "POST /sessao/empresa", "POST /sessao/confirmacao"}
+LEAVING = {"POST /sessao/saida", "POST /sessao/saida-geral"}
 DEVELOPMENT = {"GET /docs", "GET /docs/oauth2-redirect", "GET /redoc", "GET /openapi.json"}
 OPEN = Rule(RouteAccess.PUBLIC, "Teste")
 READY = Rule(RouteAccess.READY, "Teste")
@@ -62,10 +63,17 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertIsInstance(app.state.routes, RouteMap)
-        self.assertEqual((len(RULES), len(MOUNTS)), (19, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (25, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 19 + 4)
+        self.assertEqual(len(check_routes(app)), 25 + 4)
+
+    def test_documentation_does_not_exist_in_production(self):
+        production = create_app(SETTINGS.model_copy(update={"environment": "production"}))
+        with self.assertRaises(RoutesNotClassified) as caught:
+            check_routes(production)
+        self.assertEqual(
+            caught.exception.problems, [f"{name}: classificada, mas não existe" for name in sorted(DEVELOPMENT)]
+        )
 
     def test_each_route_has_the_approved_class(self):
         found = {access: {name for name, rule in RULES.items() if rule.access is access} for access in RouteAccess}
@@ -75,17 +83,21 @@ class TableTests(unittest.TestCase):
                 RouteAccess.PUBLIC: PUBLIC,
                 RouteAccess.COMMERCIAL: COMMERCIAL,
                 RouteAccess.DEVELOPMENT: DEVELOPMENT,
-                RouteAccess.LEAVING: set(),
-                RouteAccess.ANY_SESSION: set(),
+                RouteAccess.LEAVING: LEAVING,
+                RouteAccess.ANY_SESSION: ANY_SESSION,
                 RouteAccess.READY: set(),
             },
         )
 
     def test_what_the_page_calls_alone_does_not_count_as_activity(self):
         automatic = {name for name, rule in RULES.items() if not rule.activity}
-        self.assertEqual(automatic, {"GET /auth/bling/status", "GET /pedidos/vendas/situacoes"})
+        # Confirmar a senha não é automático: abre outra sessão, e um erro não pode dar mais tempo a esta.
+        confirming = "POST /sessao/confirmacao"
+        self.assertEqual(
+            automatic, {"GET /auth/bling/status", "GET /pedidos/vendas/situacoes", "GET /sessao", confirming}
+        )
         page = "".join(path.read_text(encoding="utf-8") for path in STATIC_DIR.glob("*.js"))
-        for name in automatic:  # se a página mudar de rota, a lista acima precisa ser revista
+        for name in automatic - {confirming}:  # se a página mudar de rota, a lista acima precisa ser revista
             self.assertIn(name.removeprefix("GET "), page)
 
     def test_rules_need_a_reason_and_a_meaning(self):
@@ -100,7 +112,11 @@ class StartupTests(unittest.TestCase):
     def test_application_does_not_start_with_an_unclassified_route(self):
         """Em outro processo, como o Uvicorn faria, em uma pasta sem .env."""
         program = "import app.route_rules as r; r.RULES.pop('POST /chat'); import app.main"
-        kept = {k: v for k, v in os.environ.items() if not k.upper().startswith(("POSTGRES_", "OPENAI_", "BLING_"))}
+        kept = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.upper().startswith(("POSTGRES_", "OPENAI_", "BLING_", "ACCESS_", "APP_ENV"))
+        }
         with tempfile.TemporaryDirectory() as folder:
             result = subprocess.run(  # noqa: S603
                 [sys.executable, "-c", program],

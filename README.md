@@ -2,7 +2,7 @@
 
 Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-**Estado:** uso local, por uma pessoa, só para consulta. Já é possível cadastrar a equipe por convites, mas ainda não há login na página nem hospedagem. As entregas 1 a 3 do [roadmap](docs/ROADMAP.md) estão concluídas. A 4 está em andamento: os convites (4.1) estão prontos, e o login (4.2) está em construção.
+**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 3 do [roadmap](docs/ROADMAP.md) estão concluídas. A 4 está em andamento: convites e login funcionam, mas pedidos e chat ainda são só do proprietário. Faltam e-mail comprovado, segundo fator, recuperação de senha e acesso por perfil.
 
 ## O que já faz
 
@@ -10,8 +10,9 @@ Assistente de IA para consultar informações do ERP Bling em português. Está 
 - Lista pedidos de venda por período, com paginação, detalhe e nome da situação.
 - Calcula quantidade e valor dos pedidos atendidos em um período.
 - Interpreta perguntas em português sobre pedidos e totais, com um modelo da OpenAI.
-- Oferece tudo isso em uma página no navegador e em uma API.
-- Cadastra empresa, unidades e equipe por convites individuais, com perfis. O cadastro ainda não dá acesso a nada: o login é a próxima etapa.
+- Oferece tudo isso em uma página no navegador e em uma API, só para quem entrou.
+- Cadastra empresa, unidades e equipe por convites individuais, com perfis.
+- Tem login próprio, com troca de empresa e saída de todos os aparelhos.
 
 A aplicação nunca cria nem altera registros no Bling.
 
@@ -33,17 +34,19 @@ py -3.12 -m venv .venv
 
 Use a porta 8000: é o endereço de retorno registrado na autorização do Bling. Com o servidor em execução:
 
-- [Interface](http://127.0.0.1:8000/)
-- [Documentação da API](http://127.0.0.1:8000/docs)
+- [Interface](http://bling-ai.localhost:8000/)
+- [Documentação da API](http://bling-ai.localhost:8000/docs)
 - [Health check](http://127.0.0.1:8000/health)
 
-O `--loop` só é necessário para usar o banco no Windows; sem ele, o resto funciona igual.
+O nome `bling-ai.localhost` já aponta para este computador, sem configurar nada no Windows. [Por que esse endereço](docs/AUTHENTICATION.md#o-endereço).
 
-Não exponha a aplicação na rede: pedidos e chat ainda não exigem login.
+O `--loop` é necessário no Windows: sem ele, a API não alcança o banco, e ninguém entra. Para usar a página, siga também os três próximos passos: banco, equipe e, se quiser o chat, o modelo.
+
+Não exponha a aplicação na rede: ela ainda não tem HTTPS, segundo fator nem limite por endereço.
 
 ## Configurar o modelo de IA
 
-Só o chat precisa disto; as demais consultas funcionam sem chave. O comando abaixo cria o `.env` a partir do modelo e mantém o arquivo se ele já existir:
+Só o chat precisa da chave; as demais consultas funcionam sem ela. O comando abaixo cria o `.env` a partir do modelo e mantém o arquivo se ele já existir:
 
 ```powershell
 if (Test-Path .env) { "O .env ja existe e foi mantido." } else { Copy-Item .env.example .env }
@@ -58,7 +61,7 @@ Evite escrever dados de clientes nas perguntas: o texto digitado é enviado à O
 
 ## Preparar o banco de dados
 
-Necessário só para cadastrar a equipe: pedidos, totais e chat funcionam sem ele. Exige o Docker Desktop aberto e cinco senhas no `.env`, uma para cada papel do banco. O primeiro comando gera as linhas para você copiar, sem alterar arquivos:
+Necessário para entrar. Exige o Docker Desktop aberto e cinco senhas no `.env`, uma para cada papel do banco. O primeiro comando gera as linhas para você copiar, sem alterar arquivos:
 
 ```powershell
 .\.venv\Scripts\python.exe -m ops.provision --senhas
@@ -78,7 +81,7 @@ Com a API em execução, <http://127.0.0.1:8000/ready> responde `OK` quando o ba
 
 ## Cadastrar a equipe
 
-Use só pessoas fictícias por enquanto: faltam login, recuperação de senha e backup cifrado. Com o banco preparado e a API em execução, abra outro PowerShell na raiz do projeto.
+Use só pessoas fictícias por enquanto: faltam e-mail comprovado, recuperação de senha e backup cifrado. Com o banco preparado e a API em execução, abra outro PowerShell na raiz do projeto.
 
 1. Crie a empresa e o link do primeiro proprietário, que vale 24 horas:
 
@@ -100,15 +103,23 @@ Use só pessoas fictícias por enquanto: faltam login, recuperação de senha e 
 
 4. Entregue o link à pessoa. Ele vale 72 horas, funciona uma vez e não é mostrado de novo.
 
+5. Diga à aplicação de qual empresa são os pedidos do Bling. O comando mostra o identificador; copie-o para `ACCESS_BLING_COMPANY`, no `.env`, e reinicie a API. Sem isso, todos entram, mas ninguém vê pedidos:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m ops.access companies
+   ```
+
 Os perfis são `proprietario`, `administrador`, `gerente` e `vendedor`. Para listar, cancelar ou trocar convites, use `pending`, `cancel E-MAIL` e `reissue E-MAIL` no lugar de `invite`. Quem pode convidar quem e todos os comandos estão em [docs/ACCESS.md](docs/ACCESS.md#cadastrar-a-equipe).
 
 ## Usar
 
-1. Abra <http://127.0.0.1:8000/> e clique em **Conectar ao Bling**. Conclua o login e o consentimento em até 5 minutos.
-2. Pergunte, por exemplo, "Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?". Informe as datas com o ano.
-3. Use **Próxima página**, **Ver detalhe** e **Calcular total do período**.
+1. Abra <http://bling-ai.localhost:8000/> e entre como proprietário. São dois acessos diferentes: este, da aplicação, e o do Bling, no próximo passo.
+2. Clique em **Conectar ao Bling** e conclua o login e o consentimento em até 5 minutos.
+3. Pergunte, por exemplo, "Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?". Informe as datas com o ano.
+4. Use **Próxima página**, **Ver detalhe** e **Calcular total do período**.
+5. Para sair, abra o menu com o seu nome. A sessão também termina depois de 30 minutos sem uso, ou 60 para vendedores, e no máximo em 12 horas.
 
-**O consentimento do Bling pede leitura e escrita**, embora a aplicação só consulte. Prefira uma conta com permissões restritas. A autorização fica em memória: reiniciar o servidor exige conectar de novo.
+**O consentimento do Bling pede leitura e escrita**, embora a aplicação só consulte. Prefira uma conta com permissões restritas. A autorização fica em memória: reiniciar o servidor exige conectar de novo ao Bling, mas não entrar de novo na aplicação.
 
 **O total** soma o campo `total` dos pedidos na situação **Atendido**, pela data do pedido, com todas as lojas juntas. Não é valor faturado nem recebido. Se uma página falhar no meio do cálculo, o resultado aparece como incompleto.
 
@@ -120,26 +131,14 @@ Os perfis são `proprietario`, `administrador`, `gerente` e `vendedor`. Para lis
 
 ## Usar pela API
 
-```powershell
-$api = "http://127.0.0.1:8000"
-Invoke-RestMethod -Method Post "$api/auth/bling/connect"    # abre o navegador
-Invoke-RestMethod "$api/auth/bling/status"                  # espere "succeeded"
-$periodo = "data_inicial=2026-12-01&data_final=2026-12-07"
-$lista = Invoke-RestMethod "$api/pedidos/vendas?$periodo&limite=5"
-$lista | ConvertTo-Json -Depth 5
-Invoke-RestMethod "$api/pedidos/vendas/$($lista.pedidos[0].id)" | ConvertTo-Json -Depth 5
-Invoke-RestMethod "$api/pedidos/vendas/situacoes" | ConvertTo-Json -Depth 5
-Invoke-RestMethod "$api/pedidos/vendas/total?$periodo"
-```
+Entre pela página e abra <http://bling-ai.localhost:8000/docs> no mesmo navegador. O **Try it out** de cada rota usa a sua sessão. A ordem é a mesma da página: `POST /auth/bling/connect`, `GET /auth/bling/status` até `succeeded`, e as consultas.
 
-Para continuar uma listagem, repita a chamada com `pagina` igual a `proxima_pagina`. O detalhe usa o `id` da listagem, não o `numero` do pedido. Uma resposta 409 pede para conectar de novo.
+Para continuar uma listagem, repita a chamada com `pagina` igual a `proxima_pagina`. O detalhe usa o `id` da listagem, não o `numero` do pedido. As respostas 401 e 403 dizem o que falta na sua sessão; 409 pede para conectar de novo ao Bling.
 
-O Windows PowerShell 5.1 lê o JSON com a codificação errada e mostra acentos trocados. Para perguntar pelo chat, envie e leia em UTF-8:
+Não há acesso por token para programas. Um script precisaria do cookie da sua sessão, que vale como a senha: não o copie para arquivos nem comandos. Sem ele, o PowerShell só recebe a recusa:
 
 ```powershell
-$corpo = @{ mensagem = "Qual o total de vendas entre 1 e 7 de dezembro de 2026?" } | ConvertTo-Json
-$r = Invoke-WebRequest -UseBasicParsing -Method Post "http://127.0.0.1:8000/chat" -ContentType "application/json" -Body ([Text.Encoding]::UTF8.GetBytes($corpo))
-[Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()) | ConvertFrom-Json | ConvertTo-Json -Depth 5
+curl.exe -s "http://bling-ai.localhost:8000/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-07"
 ```
 
 ## Testes e qualidade
@@ -151,7 +150,7 @@ Os testes usam dados fictícios e não acessam a rede. Os de integração usam u
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/invitations.py,app/access/units.py,app/routers/invitations.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/invitations.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
 npm ci --ignore-scripts
 npm run lint
 npm run test:coverage
@@ -165,7 +164,8 @@ Um programa separado, desligado por padrão, verifica se é possível avisar o v
 
 ## Limitações
 
-- Uma conta do Bling por vez, sem login na aplicação. As pessoas cadastradas ainda não conseguem entrar.
+- Só o proprietário da empresa configurada consulta pedidos. Os demais perfis entram e aguardam a próxima etapa.
+- Uma conta do Bling por vez.
 - Convites são emitidos só pelo terminal, e quem esquecer a senha não tem como recuperá-la.
 - Cada pergunta é independente; "hoje" e "esta semana" ainda não funcionam.
 - Pedidos são filtrados só por data. Não há consulta de produtos nem de estoque.
@@ -178,6 +178,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - [Roadmap](docs/ROADMAP.md): as 17 entregas e o progresso
 - [Arquitetura](docs/ARCHITECTURE.md)
 - [Acesso, convites, perfis, isolamento e auditoria](docs/ACCESS.md)
+- [Entrada, saída e proteção das rotas](docs/AUTHENTICATION.md)
 - [Sessões, cookie e classificação das rotas](docs/SESSIONS.md)
 - [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)
 - [Testes](docs/TESTING.md)

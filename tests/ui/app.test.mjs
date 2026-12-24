@@ -1,4 +1,4 @@
-// Página real (index.html + app.js) em um DOM simulado, com a API simulada e sem rede.
+// Página real (index.html + app.js), com o proprietário já dentro, em um DOM simulado, com a API simulada e sem rede.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, test } from "node:test";
@@ -23,7 +23,7 @@ const DETAIL = {
 };
 
 const html = await readFile(new URL("../../app/static/index.html", import.meta.url), "utf8");
-const dom = new JSDOM(html, { url: "http://127.0.0.1:8000/" });
+const dom = new JSDOM(html, { url: "http://bling-ai.localhost:8000/" });
 const { window } = dom;
 const { document } = window;
 after(() => window.close());
@@ -44,10 +44,17 @@ window.fetch = async (path, { method = "GET", body } = {}) => {
   const { httpStatus = 200, ...data } = await reply;
   return { ok: httpStatus < 400, status: httpStatus, json: async () => data };
 };
+routes.set("GET /sessao", {
+  etapa: "pronta", nome: "Ana", email: "ana@demo.example", impedimento: null,
+  empresa: { id: "a", nome: "Loja Fictícia", perfil: "owner" }, empresas: [{ id: "a", nome: "Loja Fictícia", perfil: "owner" }],
+});
 routes.set("GET /auth/bling/status", { status: "idle", error: null });
 routes.set("GET /pedidos/vendas/situacoes", { id_modulo: 20, situacoes: [{ id: 9, nome: HOSTILE }] });
 
 Object.assign(globalThis, { window, document });
+// A conferência de um em um minuto não segura o fim dos testes.
+const every = globalThis.setInterval;
+globalThis.setInterval = (...options) => every(...options).unref();
 await import("../../app/static/app.js");
 
 const $ = (id) => document.getElementById(id);

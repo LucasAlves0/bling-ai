@@ -1,14 +1,26 @@
 """Quem é a pessoa: confere e-mail e senha. Abrir uma sessão é com app/access/sessions.py."""
 
+import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
+from typing import Any
 
 from email_validator import EmailNotValidError, validate_email
-from sqlalchemy import text
+from sqlalchemy import Row, text
 
 from app.access import passwords
 from app.database.engine import Database
+
+logger = logging.getLogger("app.access")
+
+
+class Purpose(StrEnum):
+    """Contagens separadas: errar de propósito no login não impede quem já entrou de confirmar a senha."""
+
+    SIGN_IN = "sign_in"
+    REAUTHENTICATION = "reauthentication"
 
 
 class InvalidEmail(ValueError):
@@ -19,8 +31,9 @@ class InvalidEmail(ValueError):
 class SignInRefused(Exception):
     """A mesma mensagem para conta inexistente, bloqueada, sem senha ou com a senha errada."""
 
-    def __init__(self) -> None:
-        super().__init__("E-mail ou senha incorretos.")
+    def __init__(self, seconds: int = 0, purpose: Purpose = Purpose.SIGN_IN) -> None:
+        self.seconds = seconds  # a espera que esta recusa abriu
+        super().__init__("E-mail ou senha incorretos." if purpose is Purpose.SIGN_IN else "Senha incorreta.")
 
 
 class TooManyAttempts(Exception):
@@ -47,19 +60,38 @@ class ConfirmedPassword:
     started_at: datetime
 
 
+async def check_attempt(
+    database: Database, purpose: Purpose, email: str, attempt: Row[Any], password: str
+) -> ConfirmedPassword:
+    """Depois de o banco reservar a tentativa. Chame dentro de `passwords.slot()`.
+
+    A recusa é gravada antes de a pessoa recebê-la. Se o banco falhar aqui, a resposta é um erro
+    temporário, e nada conta contra ela: a reserva vence sozinha.
+    """
+    if attempt.wait_seconds:
+        raise TooManyAttempts(attempt.wait_seconds)
+    stored = attempt.password_hash
+    if not await passwords.verify_password(stored, password):
+        correlation = uuid.uuid4()
+        async with database.transaction() as session:
+            statement = text("SELECT * FROM refuse_password(:purpose, :email, :started, :correlation)")
+            values = {"purpose": purpose, "email": email, "started": attempt.started_at, "correlation": correlation}
+            refused = (await session.execute(statement, values)).one()
+        logger.warning("Senha recusada: uso=%s correlacao=%s", purpose, correlation)
+        if refused.limit_reached:
+            logger.error("Conta com 100 recusas seguidas ou mais: correlacao=%s", correlation)
+        raise SignInRefused(refused.wait_seconds, purpose)
+    renewed = await passwords.hash_password(password) if passwords.needs_renewal(stored) else None
+    return ConfirmedPassword(email, stored, renewed, attempt.started_at)
+
+
 async def confirm_password(database: Database, email: str, password: str) -> ConfirmedPassword:
-    """Cada chamada conta como tentativa até alguém concluir a entrada no banco."""
+    """A tentativa fica reservada até a recusa ou a entrada; uma interrupção não conta como erro."""
     email = normalize_email(email)
     with passwords.slot():
         async with database.transaction() as session:
             attempt = (await session.execute(text("SELECT * FROM begin_sign_in(:email)"), {"email": email})).one()
-        if attempt.wait_seconds:
-            raise TooManyAttempts(attempt.wait_seconds)
-        stored = attempt.password_hash
-        if not await passwords.verify_password(stored, password):
-            raise SignInRefused()
-        renewed = await passwords.hash_password(password) if passwords.needs_renewal(stored) else None
-    return ConfirmedPassword(email, stored, renewed, attempt.started_at)
+        return await check_attempt(database, Purpose.SIGN_IN, email, attempt, password)
 
 
 async def sign_in(database: Database, email: str, password: str) -> uuid.UUID:

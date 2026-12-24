@@ -10,20 +10,20 @@ from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import httpx
+from app_support import BASE, CALLBACK_BASE, client, sign_in
 from isolation import block_external_access
 from mcp.client.auth import OAuthClientProvider, OAuthFlowError
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthMetadata
 from mcp_types import Tool
 
 from app import bling_mcp, mcp_auth
-from app.main import app
 from app.mcp_auth import InMemoryTokenStorage, redirect_to_authorization, wait_for_authorization
 
 block_external_access()
 
 STATE = "state-ficticio"
 AUTH_URL = f"https://auth.example.test/authorize?client_id=teste&state={STATE}"
-CALLBACK = "/auth/bling/callback"
+CALLBACK = f"{CALLBACK_BASE}/auth/bling/callback"
 
 
 class FlowTestCase(unittest.IsolatedAsyncioTestCase):
@@ -39,7 +39,8 @@ class FlowTestCase(unittest.IsolatedAsyncioTestCase):
         patcher = patch("app.mcp_auth.open_browser", self.browser)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000")
+        sign_in(self)
+        self.http = client()
 
     async def asyncTearDown(self) -> None:
         await self.http.aclose()
@@ -65,7 +66,7 @@ class CallbackTests(FlowTestCase):
         self.assertFalse(waiter.done())
 
         response = await self.callback(code="codigo-ficticio", state=STATE, iss="https://auth.example.test")
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual((response.status_code, response.headers["location"]), (303, f"{BASE}/"))
         result = await waiter
         self.assertEqual(
             (result.code, result.state, result.iss), ("codigo-ficticio", STATE, "https://auth.example.test")
@@ -87,14 +88,14 @@ class CallbackTests(FlowTestCase):
         await asyncio.sleep(0)
         self.assertFalse(waiter.done())
 
-        self.assertEqual((await self.callback(code="codigo-ficticio", state=STATE)).status_code, 200)
+        self.assertEqual((await self.callback(code="codigo-ficticio", state=STATE)).status_code, 303)
         self.assertEqual((await waiter).code, "codigo-ficticio")
 
     async def test_unknown_provider_error_is_not_echoed(self):
         waiter = await self.start_waiting()
         response = await self.callback(error="erro-inventado-xyz", state=STATE)
-        self.assertEqual(response.status_code, 400)
-        self.assertNotIn("erro-inventado-xyz", response.text)
+        self.assertEqual(response.status_code, 303)
+        self.assertNotIn("erro-inventado-xyz", response.text + response.headers["location"])
         with self.assertRaises(mcp_auth.AuthorizationDenied) as caught:
             await waiter
         self.assertEqual(caught.exception.code, "other")
@@ -103,8 +104,9 @@ class CallbackTests(FlowTestCase):
     async def test_response_does_not_echo_values(self):
         waiter = await self.start_waiting()
         response = await self.callback(code="codigo-ficticio", state=STATE)
-        self.assertNotIn("codigo-ficticio", response.text)
-        self.assertNotIn(STATE, response.text)
+        for text in (response.text, response.headers["location"]):
+            self.assertNotIn("codigo-ficticio", text)
+            self.assertNotIn(STATE, text)
         await waiter
 
     async def test_error_with_missing_or_divergent_state_keeps_attempt(self):
@@ -115,7 +117,7 @@ class CallbackTests(FlowTestCase):
         await asyncio.sleep(0)
         self.assertFalse(waiter.done())
 
-        self.assertEqual((await self.callback(error="access_denied", state=STATE)).status_code, 400)
+        self.assertEqual((await self.callback(error="access_denied", state=STATE)).status_code, 303)
         with self.assertRaisesRegex(OAuthFlowError, "access_denied"):
             await waiter
 
@@ -182,7 +184,7 @@ class AttemptLifecycleTests(FlowTestCase):
 
     async def test_old_wait_does_not_clear_new_attempt(self):
         waiter = await self.start_waiting()
-        self.assertEqual((await self.callback(code="codigo-ficticio", state=STATE)).status_code, 200)
+        self.assertEqual((await self.callback(code="codigo-ficticio", state=STATE)).status_code, 303)
 
         # A nova tentativa começa antes de a espera antiga executar seu finally.
         await redirect_to_authorization(AUTH_URL.replace(STATE, "novo-state"))
@@ -226,7 +228,7 @@ class SdkIntegrationTests(FlowTestCase):
         self.assertEqual(mcp_auth._attempt.state, state)
 
         self.assertEqual((await self.callback(code="codigo-ficticio", state="outro")).status_code, 400)
-        self.assertEqual((await self.callback(code="codigo-ficticio", state=state)).status_code, 200)
+        self.assertEqual((await self.callback(code="codigo-ficticio", state=state)).status_code, 303)
         code, verifier = await grant
         self.assertEqual(code, "codigo-ficticio")
         self.assertTrue(verifier)
@@ -235,14 +237,14 @@ class SdkIntegrationTests(FlowTestCase):
         grant = asyncio.create_task(self.make_provider()._perform_authorization_code_grant())
         state = await self.sdk_state()
         response = await self.callback(code="codigo-ficticio", state=state, iss="https://outro.example.test")
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.status_code, 303)
         with self.assertRaisesRegex(OAuthFlowError, "iss mismatch"):
             await grant
 
     async def test_sdk_receives_provider_refusal(self):
         grant = asyncio.create_task(self.make_provider()._perform_authorization_code_grant())
         state = await self.sdk_state()
-        self.assertEqual((await self.callback(error="access_denied", state=state)).status_code, 400)
+        self.assertEqual((await self.callback(error="access_denied", state=state)).status_code, 303)
         with self.assertRaisesRegex(OAuthFlowError, "access_denied"):
             await grant
 
@@ -259,7 +261,7 @@ class ConnectionRouteTests(FlowTestCase):
     async def test_second_connect_while_running_is_rejected(self):
         release = asyncio.Event()
 
-        async def fake_list_tools() -> list[Tool]:
+        async def fake_list_tools(_) -> list[Tool]:
             await release.wait()
             return [Tool(name="ferramenta_a", input_schema={"type": "object"})]
 

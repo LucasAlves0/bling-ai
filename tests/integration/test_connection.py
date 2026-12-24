@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import httpx
+from app_support import BASE, app
 from sqlalchemy import text
 from support import DatabaseTestCase, eventually
 
@@ -12,7 +13,6 @@ from app.config import ApiDatabase, MigrationDatabase
 from app.database import engine
 from app.database.errors import DatabaseFailure, DatabaseUnavailable
 from app.database.models import Company
-from app.main import app
 
 
 class ConnectionTests(DatabaseTestCase):
@@ -110,7 +110,7 @@ class ApplicationTests(DatabaseTestCase):
         with patch.object(engine, "load_database_settings", return_value=self.settings(ApiDatabase)):
             async with app.router.lifespan_context(app):
                 transport = httpx.ASGITransport(app=app)
-                async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as http:
+                async with httpx.AsyncClient(transport=transport, base_url=BASE) as http:
                     response = await http.get("/ready")
                 self.assertEqual((response.status_code, response.json()), (200, {"status": "OK"}))
                 self.assertEqual(self.value(connections, self.name), 1)

@@ -17,7 +17,12 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0012"
+HEAD = "0013"
+# Uma sessão como a API abriria na versão atual.
+OPENED = (
+    "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), NULL, false, "
+    "NULL, 12, 30, 60, gen_random_uuid()) FROM users WHERE name"
+)
 # Em SQL, porque os modelos já são os da versão atual.
 PREVIOUS_RECORDS = """
 WITH c AS (INSERT INTO companies (name) VALUES ('Empresa da versão anterior') RETURNING id),
@@ -248,8 +253,8 @@ class MigrationTests(DatabaseTestCase):
         before = self.snapshot()
         command.upgrade(self.config, HEAD)
         after = self.snapshot()["tabelas"]
-        # Os vínculos ganham uma coluna, então só a quantidade deles se compara aqui. A volta confere o resto.
-        changed = {"public.alembic_version", "public.company_memberships"}
+        # Estas tabelas ganham colunas, então a volta é que confere o conteúdo delas.
+        changed = {"public.alembic_version", "public.company_memberships", "public.user_credentials"}
         self.assertEqual(
             {name: after[name] for name in before["tabelas"].keys() - changed},
             {name: before["tabelas"][name] for name in before["tabelas"].keys() - changed},
@@ -260,8 +265,7 @@ class MigrationTests(DatabaseTestCase):
         self.assertEqual(differences(before, self.snapshot()), [])  # inclui funções, gatilhos e permissões
 
         command.upgrade(self.config, HEAD)
-        opened = "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256('x'), 12, 30, 60, "
-        self.query(opened + "gen_random_uuid()) FROM users WHERE name LIKE 'Ana%%' AND %s", True)
+        self.query(OPENED + " LIKE %s", "Ana%")
         with self.assertRaisesRegex(RuntimeError, "trilha da conta"):
             command.downgrade(self.config, "0009")
         self.assertEqual((self.version(), self.value("SELECT count(*) FROM sessions")), (HEAD, 1))
@@ -314,11 +318,31 @@ class MigrationTests(DatabaseTestCase):
 
         command.upgrade(self.config, HEAD)
         self.query("DELETE FROM sessions WHERE %s", True)
-        again = (
+        self.assertEqual(self.query(OPENED + " = %s", "Ana"), [("ready",)])
+
+    async def test_attempts_from_0012_keep_their_waits(self):
+        """Atualizar não perdoa quem estava em espera, e não encerra as sessões. Voltar também não."""
+        command.upgrade(self.config, "0012")
+        self.query(FORMER_RECORDS)
+        self.query(
             "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), 12, 30, "
-            "60, gen_random_uuid()) FROM users WHERE name = %s"
+            "60, gen_random_uuid()) FROM users WHERE name = %s",
+            "Ana",
         )
-        self.assertEqual(self.query(again, "Ana"), [("ready",)])
+        self.query(
+            "INSERT INTO password_attempts (purpose, email_hash, failures, last_attempt_at, blocked_until) "
+            "SELECT p, sha256('x'), 5, now(), now() + interval '1 minute' FROM unnest(%s::text[]) AS p",
+            ["sign_in", "invitation"],
+        )
+        before = self.snapshot()
+        command.upgrade(self.config, HEAD)
+        waiting = "SELECT purpose, failures, blocked_until > now(), reserved_at FROM password_attempts ORDER BY 1"
+        self.assertEqual(self.query(waiting), [("invitation", 5, True, []), ("sign_in", 5, True, [])])
+        self.assertEqual(self.value("SELECT count(*) FROM sessions WHERE ended_at IS NULL"), 1)
+        self.assertEqual(self.value("SELECT sum(consecutive_refusals) FROM user_credentials"), 0)
+        self.query("INSERT INTO password_attempts VALUES ('reauthentication', sha256('y'), 1, now())")
+        command.downgrade(self.config, "0012")
+        self.assertEqual(differences(before, self.snapshot()), [])
 
     async def test_reversal_waits_for_whoever_is_writing(self):
         """Sem o bloqueio antes da pergunta, a reversão não veria o registro e o apagaria."""
