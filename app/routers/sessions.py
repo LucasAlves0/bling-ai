@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from app.access.accounts import InvalidEmail, SignInRefused, TooManyAttempts, normalize_email
 from app.access.capabilities import capabilities, refusal
-from app.access.context import load_profile
+from app.access.context import Identity, load_profile
 from app.access.email_proof import ProofLimit, ProofRefused, delivery, prove, request_proof
 from app.access.factor_keys import FactorUnavailable
 from app.access.factors import (
@@ -34,7 +34,7 @@ from app.access.invitations import Delivery
 from app.access.origins import watched
 from app.access.own_account import EmailTaken, SameEmail
 from app.access.passwords import PasswordRejected, PasswordsBusy
-from app.access.permissions import AccessDenied, Permission, Role
+from app.access.permissions import Access, AccessDenied, Permission, Reach, Role
 from app.access.recovery import FactorRequired, ResetRefused, change_password
 from app.access.sessions import (
     CodeReplaced,
@@ -50,6 +50,7 @@ from app.access.sessions import (
     confirm_identity,
     open_session,
 )
+from app.access.units import own_units
 from app.http_security import SESSION_COOKIE
 from app.routers.guard import (
     AccessRefused,
@@ -166,6 +167,7 @@ class SessionView(BaseModel):
     envio: Delivery | None = Field(None, description="Do último link pedido, na etapa do e-mail.")
     nome: str | None = None
     empresa: CompanyLink | None = Field(None, description="A escolhida nesta sessão.")
+    unidades: list[str] = Field([], description="Onde a pessoa atua. Vazia para quem alcança a empresa toda.")
     empresas: list[CompanyLink] = Field([], description="Todas as da própria pessoa.")
     fator: FactorView | None = Field(None, description="A verificação em duas etapas da própria pessoa.")
     pode: list[str] = Field([], description="O que a página deve oferecer. Cada rota confere a permissão de novo.")
@@ -256,6 +258,15 @@ async def sign_in(answer: SignIn, request: Request, response: Response) -> Enter
     return enter(response, opened)
 
 
+async def _places(request: Request, access: Access) -> list[str]:
+    if access.reach(Permission.VIEW_STOCK) is not Reach.UNITS:
+        return []
+    try:
+        return await own_units(database_of(request), Identity(access.user_id, access.company_id))
+    except AccessDenied:  # acabou entre as duas leituras
+        raise refuse_step(Step.ENDED) from None
+
+
 @router.get("")
 async def current(request: Request) -> SessionView:
     """Quem entrou, onde está e até quando. A página pergunta sozinha: não conta como atividade."""
@@ -275,16 +286,18 @@ async def current(request: Request) -> SessionView:
     if chosen is None and session.step is Step.READY:
         # O acesso acabou entre a conferência da sessão e esta leitura. O banco já a encerrou.
         raise refuse_step(Step.ENDED)
-    may, obstacle = [], None
+    may, obstacle, places = [], None, []
     if session.step is Step.READY:
         access, connected = await company_use(request).access(), request.app.state.access.bling_company
         may = capabilities(access, connected)
         obstacle = refusal(access, Permission.VIEW_ORDERS, connected)
+        places = await _places(request, access)
     return SessionView(
         etapa=_step_name(session.step),
         nome=profile.name,
         email=profile.email,
         empresa=chosen,
+        unidades=places,
         empresas=companies,
         fator=FactorView(
             ativo=protection.enabled,

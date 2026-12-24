@@ -57,6 +57,13 @@ async def list_units(database: Database, identity: Identity) -> list[UnitView]:
         return await _units(operation)
 
 
+async def own_units(database: Database, identity: Identity) -> list[str]:
+    """Os nomes das unidades em que a própria pessoa atua hoje. Vazio para quem alcança a empresa toda."""
+    async with company_transaction(database, identity) as operation:
+        mine = select(Unit.name).where(Unit.company_id == identity.company_id, Unit.id.in_(operation.access.units))
+        return list(await operation.session.scalars(mine.order_by(func.lower(Unit.name))))
+
+
 async def _units(operation: Operation, *conditions) -> list[UnitView]:
     session, company = operation.session, operation.access.company_id
     link, member = UnitMembership, CompanyMembership

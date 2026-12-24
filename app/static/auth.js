@@ -45,6 +45,7 @@ const OUT = {
   companies: [],
   can: [], // o que o servidor diz que esta pessoa pode usar aqui; ele confere de novo em cada pedido
   obstacle: null, // por que ela não consulta pedidos
+  units: [], // onde ela atua; vazia para quem alcança a empresa toda
   switching: false, // escolhendo outra empresa sem ter saído da atual
   delivery: null, // o último link de confirmação pedido: waiting | sent | failed | unknown
   factor: null, // a verificação em duas etapas da pessoa, como o servidor a descreve
@@ -106,6 +107,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
         companies: view.empresas,
         can: view.pode ?? [],
         obstacle: view.impedimento,
+        units: view.unidades ?? [],
         delivery: view.envio ?? null,
         factor: view.fator ?? null,
         securing: step === "ready" && !moved ? state.securing : false,

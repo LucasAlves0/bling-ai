@@ -161,6 +161,7 @@ test.describe("a cada vez", () => {
     assert.equal(document.activeElement.id, "sales-title");
     assert.deepEqual([$("account-name").textContent, $("account-company").textContent], ["Ana", HOSTILE]);
     assert.deepEqual([$("account-email").textContent, $("account-role").textContent], ["ana@demo.example", "Proprietário"]);
+    assert.equal($("account-units").textContent, ""); // alcança a empresa toda
     assert.equal(document.querySelectorAll("img").length, 0);
     assert.equal($("password").value, "");
     assert.doesNotMatch(document.documentElement.outerHTML, new RegExp(SECRET));
@@ -270,8 +271,9 @@ test.describe("a cada vez", () => {
   });
 
   test("quem não pode consultar pedidos nem chega a pedi-los", async () => {
-    await enter({ ...ANA, pode: ["chat"], impedimento: "Só o proprietário consulta os pedidos." });
+    await enter({ ...ANA, unidades: ["Norte", "Sul"], pode: ["chat"], impedimento: "Só o proprietário consulta os pedidos." });
     assert.equal(visible(), "blocked");
+    for (const place of ["blocked-units", "account-units"]) assert.equal($(place).textContent, "Suas unidades: Norte, Sul");
     assert.deepEqual(calls.map(({ route }) => route), ["POST /sessao", "GET /sessao"]);
   });
 

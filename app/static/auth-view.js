@@ -19,6 +19,11 @@ const PANELS = [
 ];
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);
 
+function places(units) {
+  if (!units.length) return "";
+  return `${units.length === 1 ? "Sua unidade" : "Suas unidades"}: ${units.join(", ")}`;
+}
+
 // Quem não consulta pedidos aqui, mas administra, começa pela equipe.
 function areaOf({ step, can, area }) {
   if (step !== "ready") return null;
@@ -69,7 +74,7 @@ export function installAuthView(auth) {
     else if (!first) $(`${panel}-title`)?.focus();
   }
 
-  function renderAccount({ step, person, company, companies, busy: working }) {
+  function renderAccount({ step, person, company, companies, units, busy: working }) {
     const inside = person !== null && step !== "leaving";
     $("account").hidden = !inside;
     if (!inside) {
@@ -85,6 +90,7 @@ export function installAuthView(auth) {
     $("leave-everywhere").hidden = incomplete; // o servidor só aceita de quem terminou de entrar
     $("account-email").textContent = person.email;
     $("account-role").textContent = company ? ROLES[company.perfil] : "";
+    $("account-units").textContent = places(units);
     $("switch-company").hidden = !company || companies.length < 2;
     for (const id of ["switch-company", "open-security", "leave", "leave-everywhere"]) $(id).disabled = Boolean(working);
   }
@@ -172,6 +178,7 @@ export function installAuthView(auth) {
     wait = state.busy ? 0 : state.wait;
     $("unavailable-text").textContent = state.step === "unavailable" ? (state.error ?? "") : "";
     $("blocked-text").textContent = state.obstacle ?? "";
+    $("blocked-units").textContent = places(state.units);
     $("leaving-text").textContent = state.error ?? "";
     $("leaving-title").textContent = state.error ? "Sua saída não foi confirmada" : "Saindo…";
     $("leaving-options").hidden = !state.error;
