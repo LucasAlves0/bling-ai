@@ -45,7 +45,7 @@ const OUT = {
   switching: false, // escolhendo outra empresa sem ter saído da atual
   delivery: null, // o último link de confirmação pedido: waiting | sent | failed | unknown
   factor: null, // a verificação em duas etapas da pessoa, como o servidor a descreve
-  securing: false, // com a tela de segurança da conta aberta
+  securing: false, // true, com a tela de segurança da conta aberta; "password", trocando a senha
   enrollment: null, // a chave nova, enquanto ela não é confirmada
   codes: null, // os códigos de emergência, até a pessoa dizer que os guardou
   confirming: null, // { company, message, again }: falta digitar a senha de novo
@@ -101,7 +101,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
         obstacle: view.impedimento,
         delivery: view.envio ?? null,
         factor: view.fator ?? null,
-        securing: state.securing && step === "ready" && !moved,
+        securing: step === "ready" && !moved ? state.securing : false,
         ...(!STARTING.has(step) && { enrollment: null }),
         ...(!identified && { codes: null }),
         switching: state.switching && step === "ready" && !moved,

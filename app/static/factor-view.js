@@ -1,5 +1,6 @@
 // Desenha o segundo fator: o código ao entrar, o cadastro, os códigos de emergência e a segurança da conta.
 
+import { passwordMistake } from "./link.js";
 import { $, el } from "./ui.js";
 
 const CODE = {
@@ -22,6 +23,7 @@ export function factorPanel({ step, codes, securing, enrollment }) {
   if (step === "second_factor") return "second-factor";
   if (step === "enrollment") return "enrollment";
   if (codes && (step === "company" || step === "ready")) return "recovery-codes";
+  if (step === "ready" && securing === "password") return "new-password";
   if (step === "ready" && securing) return enrollment ? "enrollment" : "security";
   return null;
 }
@@ -31,6 +33,12 @@ export function installFactorView(auth, renderButton) {
   let kind = "app";
   let drawn = null;
   let listed = null;
+  let mistake = ""; // o que a própria página percebeu na senha nova
+
+  function forgetPasswords() {
+    mistake = "";
+    $("new-password").reset();
+  }
 
   function choose(next) {
     kind = next;
@@ -40,6 +48,8 @@ export function installFactorView(auth, renderButton) {
     field.autocomplete = kind === "app" ? "one-time-code" : "off";
     $("factor-label").textContent = CODE[kind].label;
     $("factor-other").textContent = CODE[kind].other;
+    $("factor-lost-row").hidden = kind === "app";
+    $("factor-lost").checked = false;
   }
 
   // O QR é um traçado: a página não carrega nenhuma imagem.
@@ -97,6 +107,11 @@ export function installFactorView(auth, renderButton) {
     renderButton($("security-start"), busy === "starting_factor", "Gerando…", state);
     renderButton($("security-codes"), busy === "renewing_codes", "Gerando…", state);
     renderButton($("security-remove"), busy === "removing_factor", "Desativando…", state);
+    $("next-code-row").hidden = !mine?.ativo;
+    $("next-code").disabled = !mine?.ativo; // um campo escondido e obrigatório travaria o envio
+    if (factorPanel(state) !== "new-password") forgetPasswords();
+    $("new-password-error").textContent = shown("new-password") || mistake;
+    renderButton($("new-password-send"), busy === "changing_password", "Trocando…", state);
     $("protection").textContent = step === "ready" && !codes ? reminder(mine) : "";
   }
 
@@ -111,7 +126,20 @@ export function installFactorView(auth, renderButton) {
     });
   }
 
-  send($("second-factor"), $("factor-code"), factor.present);
+  async function changePassword(event) {
+    event.preventDefault();
+    if ($("new-password-send").disabled) return;
+    const found = passwordMistake("next-password", "next-repeat");
+    mistake = found?.[0] ?? "";
+    $("new-password-error").textContent = mistake;
+    if (found) return $(found[1]).focus();
+    await factor.changePassword($("old-password").value, $("next-password").value, $("next-code").value.trim());
+    // Aceitas ou não, as senhas saem dos campos.
+    $("new-password").reset();
+    if (auth.state.error) $("old-password").focus();
+  }
+
+  send($("second-factor"), $("factor-code"), (code) => factor.present(code, $("factor-lost").checked));
   send($("enrollment-form"), $("enrollment-code"), factor.activate);
   $("factor-other").addEventListener("click", () => {
     choose(kind === "app" ? "recovery" : "app");
@@ -136,6 +164,10 @@ export function installFactorView(auth, renderButton) {
     factor.secure(true);
   });
   $("security-back").addEventListener("click", () => factor.secure(false));
+  $("security-password").addEventListener("click", () => factor.secure("password"));
+  $("new-password").addEventListener("submit", changePassword);
+  $("new-password-cancel").addEventListener("click", () => factor.secure(true));
+  window.addEventListener("pagehide", forgetPasswords);
   $("security-start").addEventListener("click", factor.start);
   $("security-codes").addEventListener("click", factor.renewCodes);
   $("security-remove").addEventListener("click", factor.remove);

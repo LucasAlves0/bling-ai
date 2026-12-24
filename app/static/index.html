@@ -49,6 +49,7 @@
       <label class="choice"><input name="mostrar" type="checkbox"> Mostrar a senha</label>
       <p id="sign-in-error" class="warning" role="alert"></p>
       <button id="enter" type="submit" data-label="Entrar">Entrar</button>
+      <p><a href="/redefinir-senha">Esqueci minha senha</a></p>
       <p>O acesso é por convite, enviado por quem administra a empresa.</p>
     </form>
 
@@ -65,6 +66,10 @@
       <h2 id="second-factor-title" tabindex="-1">Confirme que é você</h2>
       <label id="factor-label" for="factor-code">Código do aplicativo autenticador</label>
       <input id="factor-code" name="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="40" required>
+      <div id="factor-lost-row" class="field" hidden>
+        <label class="choice"><input id="factor-lost" type="checkbox" aria-describedby="factor-lost-help"> Perdi o celular ou não tenho mais o aplicativo</label>
+        <p id="factor-lost-help">O aplicativo antigo deixa de valer, suas outras sessões são encerradas e você cadastra outro aparelho em seguida.</p>
+      </div>
       <p id="factor-error" class="warning" role="alert"></p>
       <button id="factor-send" type="submit" data-label="Confirmar">Confirmar</button>
       <button id="factor-other" type="button" class="link">Usar um código de emergência</button>
@@ -120,8 +125,28 @@
         <button id="security-codes" type="button" class="secondary" data-label="Gerar novos códigos de emergência">Gerar novos códigos de emergência</button>
         <button id="security-remove" type="button" class="secondary" data-label="Desativar">Desativar</button>
       </div>
+      <button id="security-password" type="button" class="secondary">Trocar a senha</button>
       <button id="security-back" type="button" class="link">Voltar</button>
     </section>
+
+    <form id="new-password" class="card" method="post" aria-labelledby="new-password-title" hidden>
+      <h2 id="new-password-title" tabindex="-1">Trocar a senha</h2>
+      <p>Suas outras sessões serão encerradas. Esta continua aberta.</p>
+      <label for="old-password">Senha atual</label>
+      <input id="old-password" type="password" autocomplete="current-password" required>
+      <label for="next-password">Senha nova</label>
+      <input id="next-password" type="password" autocomplete="new-password" required aria-describedby="next-password-help" data-min="15" data-max="128">
+      <p id="next-password-help">Use de 15 a 128 caracteres. Você pode utilizar uma frase com espaços.</p>
+      <label for="next-repeat">Repita a senha nova</label>
+      <input id="next-repeat" type="password" autocomplete="new-password" required>
+      <div id="next-code-row" class="field" hidden>
+        <label for="next-code">Código do aplicativo autenticador</label>
+        <input id="next-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="40" required disabled>
+      </div>
+      <p id="new-password-error" class="warning" role="alert"></p>
+      <button id="new-password-send" type="submit" data-label="Trocar a senha">Trocar a senha</button>
+      <button id="new-password-cancel" type="button" class="secondary">Cancelar</button>
+    </form>
 
     <section id="company" class="card" aria-labelledby="company-title" hidden>
       <h2 id="company-title" tabindex="-1">Escolha a empresa</h2>

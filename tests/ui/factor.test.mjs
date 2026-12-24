@@ -47,7 +47,7 @@ globalThis.setInterval = (...options) => every(...options).unref();
 await import("../../app/static/app.js");
 
 const $ = (id) => document.getElementById(id);
-const PANELS = ["sign-in", "second-factor", "enrollment", "recovery-codes", "company", "security", "sales", "unavailable"];
+const PANELS = ["sign-in", "second-factor", "enrollment", "recovery-codes", "company", "security", "new-password", "sales", "unavailable"];
 const visible = () => PANELS.filter((id) => !$(id).hidden).join();
 const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 const sent = (route) => calls.filter((call) => call.route === route).map(({ body }) => body);
@@ -316,5 +316,75 @@ test.describe("segundo fator", () => {
       document.dispatchEvent(new window.Event("visibilitychange"));
       await settle();
     }
+  });
+
+  test("perder o celular só é oferecido com o código de emergência", async () => {
+    await enter(at("segundo_fator"));
+    assert.equal($("factor-lost-row").hidden, true);
+    await click("factor-other");
+    assert.deepEqual([$("factor-lost-row").hidden, $("factor-lost").checked], [false, false]);
+    $("factor-lost").checked = true;
+    routes.set("POST /sessao/fator", { etapa: "cadastro_fator" });
+    routes.set("GET /sessao", at("cadastro_fator"));
+    await type("factor-code", "second-factor", CODES[0]);
+    assert.deepEqual(sent("POST /sessao/fator"), [{ codigo: CODES[0], perdi_o_aparelho: true }]);
+    assert.equal(visible(), "enrollment");
+  });
+
+  test.describe("trocar a senha", () => {
+    const OLD = "a senha antiga dela", NEW = "uma frase nova e longa";
+    const fill = async (values) => {
+      for (const [id, value] of Object.entries(values)) $(id).value = value;
+      await submit("new-password");
+    };
+    beforeEach(async () => {
+      await enter(ANA);
+      await click("open-security");
+      await click("security-password");
+      assert.equal(visible(), "new-password");
+    });
+
+    test("pede tudo de novo e continua dentro", async () => {
+      routes.set("POST /sessao/senha", { etapa: "pronta", trocada: true });
+      await fill({ "old-password": OLD, "next-password": NEW, "next-repeat": NEW, "next-code": "123456" });
+      assert.deepEqual(sent("POST /sessao/senha"), [{ senha: OLD, nova_senha: NEW, codigo: "123456" }]);
+      assert.equal(visible(), "sales");
+      assert.match($("notice").textContent, /Senha trocada/);
+      assert.equal($("next-password").value, "");
+    });
+
+    test("os erros dizem o que falta, e as senhas saem dos campos", async () => {
+      await fill({ "old-password": OLD, "next-password": "curta", "next-repeat": "curta", "next-code": "123456" });
+      assert.match($("new-password-error").textContent, /15 a 128/);
+      assert.equal(sent("POST /sessao/senha").length, 0);
+      routes.set("POST /sessao/senha", refused(403, "senha_recusada", "Senha incorreta."));
+      await fill({ "next-password": NEW, "next-repeat": NEW });
+      assert.deepEqual([$("new-password-error").textContent, $("old-password").value], ["Senha incorreta.", ""]);
+      await click("new-password-cancel");
+      assert.equal(visible(), "security");
+    });
+
+    test("com o código errado, a página diz que a senha é a mesma", async () => {
+      routes.set("POST /sessao/senha", { etapa: "segundo_fator", trocada: false });
+      routes.set("GET /sessao", at("segundo_fator"));
+      await fill({ "old-password": OLD, "next-password": NEW, "next-repeat": NEW, "next-code": "000000" });
+      assert.equal(visible(), "second-factor");
+      assert.match($("notice").textContent, /não foi trocada/);
+    });
+
+    test("a conferência automática não tira a pessoa do formulário", async () => {
+      $("next-password").value = NEW;
+      document.dispatchEvent(new window.Event("visibilitychange"));
+      await settle();
+      assert.deepEqual([visible(), $("next-password").value], ["new-password", NEW]);
+    });
+
+    test("sem resposta, pergunta ao servidor em que etapa está", async () => {
+      routes.set("POST /sessao/senha", "offline");
+      calls.length = 0;
+      await fill({ "old-password": OLD, "next-password": NEW, "next-repeat": NEW, "next-code": "123456" });
+      assert.equal(sent("GET /sessao").length, 1);
+      assert.match($("new-password-error").textContent, /Não foi possível saber/);
+    });
   });
 });
