@@ -77,6 +77,17 @@ PUBLIC_API = {
     ("POST", "/equipe/unidades/{id_unidade}/nome"),
     ("POST", "/equipe/unidades/{id_unidade}/desativacao"),
     ("GET", "/equipe/auditoria"),
+    ("GET", "/equipe/vinculos"),
+    ("POST", "/equipe/vinculos/lojas"),
+    ("POST", "/equipe/vinculos/lojas/{id_vinculo}/remocao"),
+    ("POST", "/equipe/vinculos/pessoas"),
+    ("POST", "/equipe/vinculos/pessoas/{id_vinculo}/remocao"),
+    ("GET", "/equipe/computadores"),
+    ("POST", "/equipe/computadores/{id_computador}/autorizacao"),
+    ("POST", "/equipe/computadores/{id_computador}/remocao"),
+    ("POST", "/sessao/computador"),
+    ("POST", "/sessao/computador/pedido"),
+    ("POST", "/sessao/computador/remocao"),
 }
 
 

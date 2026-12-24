@@ -50,6 +50,14 @@ COMPANY = {
     "POST /equipe/unidades/{id_unidade}/nome": Permission.MANAGE_UNITS,
     "POST /equipe/unidades/{id_unidade}/desativacao": Permission.MANAGE_UNITS,
     "GET /equipe/auditoria": Permission.VIEW_AUDIT,
+    "GET /equipe/vinculos": Permission.MANAGE_PEOPLE,
+    "POST /equipe/vinculos/lojas": Permission.MANAGE_UNITS,
+    "POST /equipe/vinculos/lojas/{id_vinculo}/remocao": Permission.MANAGE_UNITS,
+    "POST /equipe/vinculos/pessoas": Permission.MANAGE_PEOPLE,
+    "POST /equipe/vinculos/pessoas/{id_vinculo}/remocao": Permission.MANAGE_PEOPLE,
+    "GET /equipe/computadores": Permission.MANAGE_PEOPLE,
+    "POST /equipe/computadores/{id_computador}/autorizacao": Permission.MANAGE_PEOPLE,
+    "POST /equipe/computadores/{id_computador}/remocao": Permission.MANAGE_PEOPLE,
 }
 PUBLIC = {
     "GET /",
@@ -85,6 +93,9 @@ OWN_ACCOUNT = {
     "POST /sessao/nome",
     "POST /sessao/preferencias",
     "POST /sessao/apelido",
+    "POST /sessao/computador",
+    "POST /sessao/computador/pedido",
+    "POST /sessao/computador/remocao",
     "POST /sessao/fator/codigos",
     "POST /sessao/fator/remocao",
     "GET /sessao/abertas",
@@ -97,6 +108,11 @@ OWN_ACCOUNT = {
 # O que amplia, retira ou expõe um acesso. Encerrar sessões e cancelar um convite só contêm um problema: não esperam.
 WITH_PASSWORD = {
     "POST /auth/bling/disconnect",
+    "POST /equipe/vinculos/lojas",
+    "POST /equipe/vinculos/lojas/{id_vinculo}/remocao",
+    "POST /equipe/vinculos/pessoas",
+    "POST /equipe/vinculos/pessoas/{id_vinculo}/remocao",
+    "POST /equipe/computadores/{id_computador}/autorizacao",
     "POST /sessao/fator/cadastro",
     "POST /sessao/fator/codigos",
     "POST /sessao/fator/remocao",
@@ -129,9 +145,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (65, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (76, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 65 + 4)
+        self.assertEqual(len(check_routes(app)), 76 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         address = "https://loja.example"
@@ -178,11 +194,13 @@ class TableTests(unittest.TestCase):
         # Digitar a senha não é automático: abre outra sessão, e um erro não pode dar mais tempo a esta.
         confirming = {"POST /sessao/confirmacao", "POST /sessao/senha"}
         self.assertEqual(
-            automatic, {"GET /auth/bling/status", "GET /pedidos/vendas/situacoes", "GET /sessao"} | confirming
+            automatic,
+            {"GET /auth/bling/status", "GET /pedidos/vendas/situacoes", "GET /sessao", "POST /sessao/computador"}
+            | confirming,
         )
         page = "".join(path.read_text(encoding="utf-8") for path in STATIC_DIR.glob("*.js"))
         for name in automatic - confirming:  # se a página mudar de rota, a lista acima precisa ser revista
-            self.assertIn(name.removeprefix("GET "), page)
+            self.assertIn(name.split(" ")[1], page)
 
     def test_rules_need_a_reason_and_a_meaning(self):
         with self.assertRaisesRegex(ValueError, "motivo"):
