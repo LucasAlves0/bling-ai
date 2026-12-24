@@ -67,7 +67,7 @@ Cada processo entra no banco com um papel que só faz o necessário. Assim, um d
 | `bling_ai` (`POSTGRES_USER`) | `ops.provision`, `ops.backup restore` e `discard` | `POSTGRES_PASSWORD` | Tudo: é o administrador do servidor |
 | `bling_ai_migracao` | Alembic, dados fictícios e `ops.access` | `POSTGRES_MIGRATION_PASSWORD` | É dono das tabelas e muda a estrutura deste banco. Não é filtrado por empresa |
 | `bling_ai_api` | API e `app.jobs demo` | `POSTGRES_API_PASSWORD` | Cadastros da empresa atual, convites, funções [do aceite](ACCESS.md#como-um-vínculo-nasce) e [das sessões](SESSIONS.md#funções-e-permissões) e criação de tarefas |
-| `bling_ai_worker` | `app.jobs worker`, `status` e `retry` | `POSTGRES_WORKER_PASSWORD` | Execução das tarefas |
+| `bling_ai_worker` | `app.jobs worker`, `status` e `retry` | `POSTGRES_WORKER_PASSWORD` | Execução das tarefas e duas funções para os [e-mails](WORKER.md#e-mails), uma mensagem por vez |
 | `bling_ai_backup` | `ops.backup create` | `POSTGRES_BACKUP_PASSWORD` | Ler todas as empresas, sem gravar |
 
 Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais são recusadas.
@@ -77,10 +77,10 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `companies`, `users` | ler | — | ler | dona |
 | `units`, `unit_memberships` | ler, inserir, alterar sem trocar as chaves | — | ler | dona |
 | `company_memberships` | ler, alterar sem trocar as chaves; **não insere** | — | ler | dona |
-| `invitations` | ler, menos o hash do link, as tentativas e quem aceitou; inserir; encerrar | — | ler | dona |
+| `invitations` | ler, menos as tentativas e quem aceitou; inserir; encerrar | — | ler | dona |
 | `invitation_units` | ler, inserir | — | ler | dona |
 | `user_credentials`, `password_attempts` | — | — | ler | dona |
-| `sessions`, `account_events` | — | — | ler | dona |
+| `sessions`, `account_events`, `outgoing_emails` | — | — | ler | dona |
 | `audit_events` | ler, inserir sem escolher data nem autor do registro | — | ler | dona |
 | `task_results` | — | ler, inserir | ler | dona |
 | `fila.procrastinate_jobs` | inserir e ler só a coluna `id` | ler, alterar | ler | dona |
@@ -90,7 +90,7 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 
 O acesso da API vale só para [a empresa atual](ACCESS.md#isolamento-entre-empresas). Nenhum dos quatro cria bancos ou papéis, nem lê arquivos do servidor. Só o de backup ignora o filtro por empresa (`BYPASSRLS`), porque uma cópia filtrada seria incompleta; ele não grava nada. A API e o worker também não criam tabelas, nem temporárias. `tests/integration/test_permissions.py` confere a matriz inteira e as recusas.
 
-- **Senhas, tentativas, sessões e a trilha da conta não são lidas por consultas.** A API só as alcança por funções que tratam uma pessoa por vez.
+- **Senhas, tentativas, sessões, links e a trilha da conta não são lidos por consultas.** A API só as alcança por funções que tratam uma pessoa por vez.
 - **O Procrastinate não precisa de administrador.** As funções dele rodam com o acesso de quem chama. A API só acrescenta tarefas, e não lê os argumentos das que existem.
 - **Tabela nova nasce fechada.** Conceda o acesso na migração que a cria, como em `0005_isolamento.py`, inclusive ao worker, se uma tarefa gravar nela. Com dados de empresa, ative também o isolamento.
 - **Um administrador continua existindo**, porque alguém precisa criar os papéis e restaurar. Nenhum processo contínuo usa a senha dele. Quem opera o Docker neste computador também tem esse poder.
@@ -233,6 +233,19 @@ erDiagram
         varchar recorded_by "papel do banco"
         timestamptz occurred_at
     }
+    outgoing_emails {
+        uuid id PK
+        varchar kind "invitation, verify"
+        uuid user_id FK "se for de uma conta"
+        uuid invitation_id FK "se for de um convite"
+        varchar email
+        bytea token_hash "do último código"
+        bytea previous_token_hash "do anterior"
+        timestamptz expires_at
+        timestamptz closed_at
+        varchar close_reason "used, replaced, cancelled"
+        varchar delivery "waiting, sent, failed"
+    }
     task_results {
         varchar task PK
         varchar key PK
@@ -252,7 +265,9 @@ erDiagram
 | `deactivated_at` em vez de apagar | Preserva o histórico e diz quando a pessoa saiu. `ON DELETE RESTRICT` recusa apagar o que está em uso | Consultas precisam filtrar os ativos |
 | Senha fora de `users` | Uma listagem de pessoas nunca carrega o hash, e a permissão é outra | Uma junção a mais, só no login |
 | Convite com perfil e unidades próprios, sem criar a pessoa | Nada existe até o aceite, e quem convida não descobre se a pessoa tem conta | O perfil é copiado do convite no aceite |
-| Só o hash do código do convite | Um backup vazado não permite aceitar convites | O link não pode ser mostrado de novo. SHA-256 basta, porque o código é sorteado com 256 bits; senhas precisam de Argon2id |
+| Só o hash do código de cada link | Um banco vazado não permite aceitar convites | O link não pode ser mostrado de novo. SHA-256 basta, porque o código é sorteado com 256 bits; senhas precisam de Argon2id |
+| `outgoing_emails` separada dos convites, com dois hashes | A mensagem serve a convites e contas; uma repetição do envio não anula a que já chegou | Uma junção a mais para achar o convite pelo código |
+| `email_verified_at` apagado por um gatilho quando o e-mail muda | A prova é daquele endereço, e não da pessoa | A troca de e-mail precisa gravar os dois juntos |
 | Um convite pendente por e-mail e empresa, e uma ativação por empresa | Dois índices únicos parciais: valem mesmo com dois comandos ao mesmo tempo | Um convite vencido ocupa o lugar até o próximo ser emitido |
 | Recusa somada na conclusão do aceite, e não na reserva da tentativa | Uma queda no meio não gasta uma tentativa nem deixa o convite preso. Uma regra do banco impede pendente com cinco recusas | Uma coluna de tentativas em andamento exigiria um prazo e uma limpeza. A espera por e-mail já limita os pedidos simultâneos |
 | Situação e datas em vez de apagar o convite | Mostra quem convidou, o que ofereceu e como terminou | A tabela só cresce |
@@ -266,7 +281,7 @@ erDiagram
 
 **O último proprietário ativo não pode sair.** Um gatilho recusa rebaixar, desativar ou apagar, inclusive para o administrador. Uma empresa recém-criada fica sem proprietário até ele [aceitar o link](ACCESS.md#cadastrar-a-equipe).
 
-**Ainda não existe:** e-mail comprovado, segundo fator, recuperação de senha, dados do Bling e histórico. A modelagem do restante da entrega 4, os perfis e o filtro por empresa estão em [ACCESS.md](ACCESS.md).
+**Ainda não existe:** segundo fator, recuperação de senha, dados do Bling e histórico. A modelagem do restante da entrega 4, os perfis e o filtro por empresa estão em [ACCESS.md](ACCESS.md).
 
 ## Migrações
 
@@ -282,7 +297,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0014 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0015 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.
@@ -290,7 +305,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 - Duas pessoas migrando ao mesmo tempo não conflitam: a segunda espera a primeira por até 10 s.
 - Uma alteração que não consegue o bloqueio da tabela em 10 s desiste, em vez de parar a aplicação.
 - Uma coluna obrigatória em tabela com dados tem três passos: criar vazia, preencher e só então exigir.
-- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Reverter a `0013` descarta só as contagens de senhas erradas. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
+- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Reverter a `0014` é recusado se alguém já comprovou o e-mail, e cancela os convites pendentes; reverter a `0013` descarta só as contagens de senhas erradas. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
 
 ## Problemas comuns
 

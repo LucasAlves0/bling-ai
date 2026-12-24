@@ -1,13 +1,14 @@
 # Entrada, saída e proteção das rotas
 
-Como uma pessoa entra no Bling AI, o que ela alcança depois e como sai. É a entrega 4.2.2, implementada em 23/12/2026 e validada só com dados fictícios, com o Bling e a OpenAI simulados.
+Como uma pessoa entra no Bling AI, o que ela alcança depois e como sai. São as entregas 4.2.2 e 4.2.3, validadas só com dados fictícios, com o Bling, a OpenAI e o e-mail simulados.
 
 O ciclo de vida da sessão, os prazos e as travas do banco estão em [SESSIONS.md](SESSIONS.md). Perfis, convites e isolamento, em [ACCESS.md](ACCESS.md).
 
 | Existe | Ainda não |
 | --- | --- |
 | Entrar com e-mail e senha, escolher e trocar de empresa, confirmar a senha de novo, sair e sair de todos os aparelhos | Recuperar ou trocar a senha (4.2.5) |
-| Todas as rotas exigem o que a [tabela](SESSIONS.md#classificação-das-rotas) diz | Segundo fator (4.2.4) e e-mail comprovado (4.2.3) |
+| E-mail comprovado antes de alcançar qualquer empresa | Segundo fator (4.2.4) |
+| Todas as rotas exigem o que a [tabela](SESSIONS.md#classificação-das-rotas) diz | — |
 | Pedidos, totais, chat e Bling só para o proprietário da empresa configurada | Acesso por perfil e por unidade (4.3) |
 | Conexão com o Bling presa à sessão que a começou | Uma conexão por empresa, guardada no banco (6) |
 
@@ -76,6 +77,44 @@ sequenceDiagram
 **Não há limite por endereço de rede (DT-40).** Hoje tudo chega de `127.0.0.1`, então o limite valeria para todas as pessoas juntas. Um cabeçalho como `X-Forwarded-For` pode ser escrito por qualquer um e só serve atrás de um proxy conhecido, na hospedagem.
 
 O projeto usa o NIST SP 800-63B-4 como referência e não declara conformidade.
+
+## Confirmar o e-mail
+
+A senha certa prova que alguém conhece a senha, e não que o endereço é seu. Sem essa prova, quem convida poderia criar a conta no lugar da convidada, e a recuperação de senha iria para a caixa de um estranho.
+
+| Quem | Como comprova |
+| --- | --- |
+| Primeiro proprietário e pessoas convidadas | Aceitando o convite. O código só foi para aquela caixa, então não há segunda mensagem |
+| Contas de antes da 4.2.3 | Entram com a senha e param na etapa `email`, até usar um link pedido ali |
+
+```mermaid
+sequenceDiagram
+    actor U as Pessoa
+    participant N as Página
+    participant A as API
+    participant P as PostgreSQL
+    participant W as Worker
+    U->>A: senha certa
+    A-->>N: etapa email: só o endereço, sem nome nem empresas
+    U->>A: POST /sessao/email/envio
+    A->>P: pedido e tarefa, na mesma transação
+    W->>U: mensagem com o link
+    U->>N: abre o link, aqui ou em outro navegador
+    N->>N: tira o código do endereço; não confirma nada
+    opt sem sessão neste navegador
+        U->>A: entra com a senha
+    end
+    U->>A: clica em confirmar: POST /sessao/email/confirmacao
+    A->>P: prove_email: o código é desta pessoa e deste endereço?
+    P-->>A: comprovado, com código de sessão novo
+```
+
+- **O link sozinho não abre nada.** Ele precisa da sessão da mesma pessoa. Se alguém criou uma conta com o seu e-mail, abrir a mensagem não confirma a conta dessa pessoa.
+- **Abrir não é confirmar.** Programas de e-mail abrem links sozinhos. Só o clique no botão usa o código.
+- **O código sai do endereço imediatamente** e fica só na memória da página. Recarregar a perde: abra de novo a mensagem.
+- **Vale 24 horas, uma vez, para um endereço.** Pedir outro link invalida o anterior, e mudar o e-mail apaga a comprovação e os links.
+- **Uma confirmação por minuto e dez mensagens por dia** para cada endereço.
+- **Uma resposta perdida não é repetida sozinha.** A página pergunta ao servidor em que etapa a pessoa está, e a resposta mostra se deu certo.
 
 ## Escolher e trocar de empresa
 
@@ -184,6 +223,7 @@ flowchart TD
     D -- "sim, e é uma saída" --> OK2[Executa, sem identidade]
     D -- sim --> S{Sessão válida?}
     S -- não --> E5[401]
+    S -- falta comprovar o e-mail --> E8[403 confirmar_email]
     S -- falta a empresa --> E6[403 escolher_empresa]
     S -- pronta --> C{Rota comercial?}
     C -- não --> OK
@@ -196,8 +236,9 @@ O `SessionGuard` é uma dependência global: uma rota nova já nasce protegida. 
 
 | Rotas | Sem sessão | Vendedor, gerente e administrador | Proprietário de outra empresa | Proprietário da empresa configurada |
 | --- | --- | --- | --- | --- |
-| Página, convite, `/health`, `/ready`, `POST /sessao`, callback do Bling | sim | sim | sim | sim |
+| Página, convite, `/confirmar-email`, `/health`, `/ready`, `POST /sessao`, callback do Bling | sim | sim | sim | sim |
 | `GET /sessao`, escolher empresa e confirmar a senha | 401 | sim | sim | sim |
+| Pedir e usar o link do e-mail | 401 | só na etapa `email` | igual | igual |
 | Sair | sim, e responde que não havia sessão | sim | sim | sim |
 | Sair de todos os aparelhos | 401 | sim | sim | sim |
 | Conectar ao Bling, estado e ferramentas | 401 | 403 | 403 | sim |
@@ -216,7 +257,9 @@ Toda recusa traz `detail`, a frase para a pessoa, e `motivo`, para o código da 
 | 401 | `senha_recusada` | E-mail ou senha incorretos, ao entrar |
 | 403 | `senha_recusada` | Senha incorreta, ao confirmar. A sessão continua |
 | 422 | `senha_recusada` | O texto digitado não é um e-mail |
-| 403 | `escolher_empresa`, `entrada_incompleta`, `confirmar_senha`, `sem_permissao` | Há sessão, mas falta algo |
+| 403 | `confirmar_email`, `escolher_empresa`, `entrada_incompleta`, `confirmar_senha`, `sem_permissao` | Há sessão, mas falta algo |
+| 403, 410 | `link_recusado` | O link não serve para esta conta, ou venceu ou já foi usado |
+| 409 | `etapa_concluida` | A pessoa já passou desta etapa, por exemplo com um segundo clique |
 | 409 | `sessao_mudou` | Sair de todos com um código já trocado: nada foi encerrado |
 | 429 | `aguardar` | Muitas tentativas. Traz `espera` e o cabeçalho `Retry-After` |
 | 503 | `ocupado`, ou sem motivo | Muitas senhas em cálculo, ou banco fora do ar |
@@ -278,6 +321,7 @@ sequenceDiagram
 | --- | --- |
 | Conferindo | Uma frase, sem dados |
 | Entrada | E-mail, senha, mostrar a senha e a contagem da espera no botão |
+| E-mail | O endereço, a situação do envio, pedir o link e, se a pessoa o abriu, confirmar |
 | Empresa | Uma lista, com o perfil em cada uma |
 | Pedidos | A tela de antes, com o nome e a empresa no menu |
 | Sem acesso | Por que esta pessoa ainda não consulta pedidos |
@@ -323,7 +367,8 @@ Tomadas durante a implementação, em pontos que o desenho aprovado deixava em a
 - **Quem sabe o e-mail de alguém pode mantê-lo em espera**, errando de propósito (DT-40). Quem já entrou não é afetado, nem ao confirmar a senha.
 - **A recusa de uma conta existente grava uma linha a mais na trilha**, então pode demorar um pouco mais. A espera a partir da terceira tentativa limita quantas medições alguém consegue fazer.
 - **Voltar pelo histórico perde o resultado da consulta**, porque a página é guardada sem dados.
-- **O e-mail ainda não é comprovado** (DT-35), e não há segundo fator nem recuperação. Por isso, só pessoas fictícias.
+- **Não há segundo fator nem recuperação.** Por isso, só pessoas fictícias.
+- **Quem sabe a senha de uma conta antiga vê o e-mail dela**, que já conhecia, e pode pedir o link, que vai para o verdadeiro endereço.
 - **Foi testado só no Chrome**, sem leitor de tela nem gerenciador de senhas.
 
 ## Validar no navegador

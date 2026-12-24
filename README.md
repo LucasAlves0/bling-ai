@@ -2,7 +2,7 @@
 
 Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 3 do [roadmap](docs/ROADMAP.md) estão concluídas. A 4 está em andamento: convites e login funcionam, mas pedidos e chat ainda são só do proprietário. Faltam e-mail comprovado, segundo fator, recuperação de senha e acesso por perfil.
+**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 3 do [roadmap](docs/ROADMAP.md) estão concluídas. A 4 está em andamento: convites e login funcionam, mas pedidos e chat ainda são só do proprietário. Faltam segundo fator, recuperação de senha e acesso por perfil.
 
 ## O que já faz
 
@@ -11,7 +11,7 @@ Assistente de IA para consultar informações do ERP Bling em português. Está 
 - Calcula quantidade e valor dos pedidos atendidos em um período.
 - Interpreta perguntas em português sobre pedidos e totais, com um modelo da OpenAI.
 - Oferece tudo isso em uma página no navegador e em uma API, só para quem entrou.
-- Cadastra empresa, unidades e equipe por convites individuais, com perfis.
+- Cadastra empresa, unidades e equipe por convites individuais, enviados por e-mail, com perfis.
 - Tem login próprio, com troca de empresa e saída de todos os aparelhos.
 
 A aplicação nunca cria nem altera registros no Bling.
@@ -81,15 +81,23 @@ Com a API em execução, <http://127.0.0.1:8000/ready> responde `OK` quando o ba
 
 ## Cadastrar a equipe
 
-Use só pessoas fictícias por enquanto: faltam e-mail comprovado, recuperação de senha e backup cifrado. Com o banco preparado e a API em execução, abra outro PowerShell na raiz do projeto.
+Use só pessoas fictícias por enquanto: faltam recuperação de senha e backup cifrado. Os e-mails vão para um simulador deste computador, que só aceita endereços terminados em `.example`.
 
-1. Crie a empresa e o link do primeiro proprietário, que vale 24 horas:
+Com o banco preparado e a API em execução, abra outro PowerShell na raiz do projeto e deixe nele o worker, que envia as mensagens:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.jobs worker
+```
+
+Em um terceiro PowerShell:
+
+1. Crie a empresa e o convite do primeiro proprietário, que vale 24 horas:
 
    ```powershell
    .\.venv\Scripts\python.exe -m ops.access create-company "Loja Modelo" --owner dona@demo.example
    ```
 
-2. Abra o link no navegador, preencha o nome e crie uma senha com pelo menos 15 caracteres. Uma frase funciona bem.
+2. Abra a caixa do simulador, em <http://127.0.0.1:8025>, e o link da mensagem. Preencha o nome e crie uma senha com pelo menos 15 caracteres. Uma frase funciona bem.
 
 3. Como proprietário, crie uma unidade e convide alguém. Os comandos pedem a senha sem mostrá-la:
 
@@ -101,7 +109,7 @@ Use só pessoas fictícias por enquanto: faltam e-mail comprovado, recuperação
    .\.venv\Scripts\python.exe -m app.access --login dona@demo.example invite gerente@demo.example --role gerente --unit "Centro"
    ```
 
-4. Entregue o link à pessoa. Ele vale 72 horas, funciona uma vez e não é mostrado de novo.
+4. A pessoa recebe o link no simulador. Ele vale 72 horas e funciona uma vez. Quem convida acompanha o envio com `pending`, mas nunca vê o link.
 
 5. Diga à aplicação de qual empresa são os pedidos do Bling. O comando mostra o identificador; copie-o para `ACCESS_BLING_COMPANY`, no `.env`, e reinicie a API. Sem isso, todos entram, mas ninguém vê pedidos:
 

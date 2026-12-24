@@ -1,6 +1,6 @@
 # Prontidão das próximas etapas da 4.2
 
-Análise feita em 23/12/2026, ao fim da 4.2.2. **Nada daqui está implementado nem autorizado.** Cada etapa começa com a aprovação da modelagem detalhada.
+Análise feita em 23/12/2026, ao fim da 4.2.2. As etapas restantes da entrega 4 foram autorizadas em 23/12/2026, com um PR para cada uma; o aceite continua sendo um passo à parte.
 
 | Marca | Significado |
 | --- | --- |
@@ -10,67 +10,7 @@ Análise feita em 23/12/2026, ao fim da 4.2.2. **Nada daqui está implementado n
 
 ## 4.2.3 — E-mail comprovado e convites
 
-Resolve a DT-35: hoje, quem convida também tem o link e pode aceitar no lugar da pessoa.
-
-**Decidido:** só tem acesso efetivo quem comprovou o e-mail; e-mail informado e e-mail comprovado são coisas diferentes; no fluxo definitivo, quem convida não recebe o link; o envio passa por uma interface, com simulador local; nenhum serviço é contratado agora.
-
-### Arquitetura recomendada
-
-```mermaid
-sequenceDiagram
-    actor D as Quem convida
-    participant A as API
-    participant P as PostgreSQL
-    participant W as Worker
-    participant E as Serviço de e-mail
-    actor C as Pessoa convidada
-    D->>A: convidar gerente@…
-    A->>P: convite e tarefa de envio, na mesma transação
-    A-->>D: "convite enviado", sem o link
-    W->>P: pega a tarefa: só o identificador do convite
-    W->>W: sorteia o código
-    W->>P: grava o hash e recebe o endereço
-    W->>E: envia o link
-    C->>A: abre o link e aceita
-    A->>P: aceita e marca o e-mail como comprovado
-```
-
-- **O worker sorteia o código, e não a API.** Assim, o código não passa pela fila nem pelo banco, onde ficaria legível e entraria no backup. Os argumentos da tarefa levam só identificadores, como já é regra.
-- **Aceitar pelo link do e-mail já é a comprovação.** Só quem lê aquela caixa tem o código, então a pessoa nova não precisa de uma segunda mensagem.
-- **A fila entrega ao menos uma vez**, então um e-mail pode chegar repetido, e o segundo código anularia o primeiro. Recomendado: aceitar os dois últimos códigos emitidos para o mesmo convite, até um deles ser usado.
-- **Um envio por SMTP**, com a `smtplib` do Python em outra thread. O mesmo código serve ao simulador e a todos os provedores avaliados: muda só a configuração.
-
-| Peça | Recomendação | Alternativa e custo |
-| --- | --- | --- |
-| Simulador | [Mailpit](https://github.com/axllent/mailpit), em contêiner, só em `127.0.0.1`. Licença MIT; versão 1.35.1, de 13/12/2026. Mostra a mensagem como a pessoa a veria | Gravar arquivos em uma pasta: sem contêiner novo, mas o caminho real do envio fica sem teste |
-| Testes automáticos | Uma implementação em memória da mesma interface | Mailpit também no CI: mais lento |
-| Biblioteca | Nenhuma nova | `aiosmtplib` (MIT): evita a thread, com uma dependência a mais |
-| Proteção | Produção recusa o simulador, e desenvolvimento recusa endereços que não sejam `.example` | — |
-
-### Dados
-
-| Mudança | Para quê |
-| --- | --- |
-| `users.email_verified_at` | Vazio para todas as contas atuais. Trocar o e-mail volta a deixá-lo vazio |
-| Tabela `email_links`: pessoa ou convite, uso, hash, prazo, uso feito e envio | Comprovar o e-mail das contas atuais e, na 4.2.5, recuperar a senha |
-| Situação do envio no convite | Quem convida vê "enviado", "falhou" ou "aguardando", nunca o link |
-| Etapa `email` em `session_step` | A senha certa abre uma sessão que só consegue pedir e concluir a comprovação |
-| Função para o worker | Recebe o identificador e o hash, e devolve o endereço. O worker continua sem ler as tabelas |
-
-`email_links` fica fora do conteúdo do backup, como as sessões.
-
-**Contas existentes:** entram com a senha, caem na etapa `email` e recebem o link. Nenhuma é marcada como comprovada pela migração: ninguém provou nada.
-
-### Critérios de aceite sugeridos
-
-1. Quem convida não obtém o código em resposta, log, trilha, banco ou fila.
-2. Uma conta sem e-mail comprovado não alcança dados nem a escolha de empresa.
-3. O link serve uma vez, vence e não funciona para outra pessoa, outro uso ou outro convite.
-4. Pedir o link para um e-mail inexistente responde igual, e no mesmo tempo.
-5. O serviço fora do ar não perde o convite: a tarefa é repetida, e a situação aparece.
-6. Um worker morto no meio do envio não deixa um convite sem saída.
-7. Existe limite de envios por endereço e por empresa, para a aplicação não servir de máquina de *spam*.
-8. Backup, restauração e migração com contas dos dois tipos.
+**Implementada, em revisão.** Resolve a DT-35. O que foi feito está em [AUTHENTICATION.md](AUTHENTICATION.md#confirmar-o-e-mail), e o envio, em [WORKER.md](WORKER.md#e-mails). Mudou em relação à análise: a tabela se chama `outgoing_emails` e também guarda os links dos convites, e o Mailpit entrou no CI, porque o caminho real do SMTP só se prova assim.
 
 ### Custos de um provedor, para depois
 

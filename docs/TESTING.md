@@ -31,7 +31,7 @@ Esses testes não precisam do Docker. O que depende do banco é medido com a int
 
 ### Integração com o PostgreSQL
 
-Usa um banco descartável, com projeto, porta (55432) e senha fictícia próprios. Não lê o `.env` e não alcança o seu banco. Com o Docker Desktop aberto:
+Usa um banco e um simulador de e-mail descartáveis, com projeto, portas (55432, 51025 e 58025) e senha fictícia próprios. Não lê o `.env` e não alcança o seu banco. Com o Docker Desktop aberto:
 
 ```powershell
 docker compose --env-file tests/integration/banco.env -p bling-ai-test up -d --wait
@@ -79,6 +79,7 @@ npm audit
 | `test_bling_failures.py` | Erros HTTP 4xx e 5xx, reconexão, consultas simultâneas, dados malformados |
 | `test_sales_totals.py` | Critérios do total, `Decimal`, todas as páginas e resultado incompleto |
 | `test_chat.py` | O que o modelo recebe, validação do que ele propõe e falhas do provedor |
+| `test_mail.py` | Mensagens, configuração do envio e respostas do servidor de e-mail, sem rede |
 | `test_database_config.py` | Configuração, loop de eventos e a API sem banco |
 | `test_jobs.py`, `test_backup_protection.py`, `test_provision.py` | Novas tentativas, comandos e proteções que não precisam do banco |
 | `test_passwords.py` | Regras, custo e limite das senhas; prazos, link e senha pedida só no terminal |
@@ -97,6 +98,7 @@ npm audit
 | `integration/test_invitation_routes.py` | As rotas do convite e a ausência de segredos em logs, respostas e trilha |
 | `integration/test_sessions.py` | Abertura, prazos no limite exato, troca de código, revogação, isolamento, trilha e banco fora do ar |
 | `integration/test_sign_in.py` | Tentativas, esperas, interrupções, contas iguais por fora, confirmação da senha, travas e limpeza |
+| `integration/test_email_proof.py` | Comprovar o e-mail, limites, códigos trocados e o que acontece quando o envio falha |
 | `integration/test_session_routes.py` | Rotas, guard, cookie, troca de código e banco juntos; conexão com o Bling quando a sessão muda no meio |
 | `integration/test_session_concurrency.py` | Operações simultâneas com a ordem controlada, impasses e dois processos |
 | `integration/test_server_identity.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
@@ -104,13 +106,14 @@ npm audit
 | `integration/test_permissions.py` | O que cada papel pode e não pode, e um banco criado antes dos papéis |
 | `integration/test_errors.py` | Respostas, logs e tracebacks sem os valores recusados |
 | `integration/test_queue.py` | Transação, tentativas, concorrência, idempotência e recuperação |
-| `integration/test_processes.py` | Worker morto no meio da tarefa, parada pedida e reinício da API |
+| `integration/test_processes.py` | Do comando à caixa do simulador, worker morto no meio da tarefa, parada pedida e reinício da API |
 | `integration/test_container.py` | `compose.yaml` real: exposição, persistência, queda e volta do banco |
 | `integration/test_backup.py` | Cópia, restauração, conferência, execuções simultâneas, falhas em cada etapa, recusas de exclusão e isolamento preservado |
 | `test_web.py` | Arquivos servidos, cabeçalhos e ausência de credenciais no navegador |
 | `ui/sales.test.mjs` | Estado das vendas e chamadas à API |
 | `ui/auth.test.mjs` | Estado de quem entrou: respostas fora de ordem, várias abas, espera e falta de confirmação |
 | `ui/entry.test.mjs` | Página real de entrada: cada etapa, foco, teclado, erros e o que some ao sair |
+| `ui/email-link.test.mjs` | O link de confirmação aberto na página real |
 | `ui/invitation.test.mjs` | Página real do convite: código fora do endereço, os dois caminhos, nova tentativa, espera, foco, erros e HTML hostil |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
 

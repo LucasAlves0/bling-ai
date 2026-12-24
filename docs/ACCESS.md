@@ -10,11 +10,12 @@ Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento
 | Autorização central em `app/access/` | Existe, em uso nos comandos. As rotas usam só o perfil, até a 4.3 |
 | Isolamento entre empresas no banco | Existe |
 | Trilha administrativa | Existe, sem tela |
-| Primeiro proprietário, unidades, convites e página de aceite | Existe (4.1, aceita em 23/12/2026). Emissão só por comando local |
+| Primeiro proprietário, unidades, convites e página de aceite | Existe (4.1, aceita em 23/12/2026). Emissão só por comando local; o link vai por e-mail |
 | Sessões no banco, trilha da conta e classificação das rotas | Existe ([SESSIONS.md](SESSIONS.md)) |
 | Regras e cálculo da senha, limite de tentativas | Existe, em uso no login, no aceite e nos comandos |
 | Login na página e proteção de todas as rotas | Existe (4.2.2, em revisão). [Como funciona](AUTHENTICATION.md) |
-| E-mail comprovado, segundo fator e recuperação | 4.2.3 a 4.2.5 |
+| E-mail comprovado | Existe (4.2.3, em revisão). [Como funciona](AUTHENTICATION.md#confirmar-o-e-mail) |
+| Segundo fator e recuperação | 4.2.4 e 4.2.5 |
 | Permissões e unidades aplicadas nas rotas e no chat | 4.3 |
 | Telas de gestão de pessoas | 4.4 |
 
@@ -52,19 +53,27 @@ O cadastro é feito por comandos no computador do banco, porque as telas de gest
 | Quem | Comando | Faz |
 | --- | --- | --- |
 | Quem opera o computador | `ops.access companies` | Lista as empresas, com a situação do proprietário e o identificador usado em `ACCESS_BLING_COMPANY` |
-| | `ops.access create-company NOME --owner E-MAIL` | Cria a empresa e o link do primeiro proprietário |
+| | `ops.access create-company NOME --owner E-MAIL` | Cria a empresa e envia o convite do primeiro proprietário |
 | | `ops.access activate EMPRESA --owner E-MAIL` | O mesmo, para uma empresa que já existe e está sem proprietário |
-| | `ops.access reissue EMPRESA` e `cancel EMPRESA` | Troca ou cancela esse link |
+| | `ops.access reissue EMPRESA` e `cancel EMPRESA` | Envia outro link ou cancela o atual |
 | | `ops.access first-password E-MAIL` | Primeira senha de um cadastro antigo ([quando usar](#cadastros-antigos-sem-senha)) |
 | Proprietário | `app.access --login E-MAIL create-unit NOME` | Cria uma unidade |
 | Proprietário ou administrador | `app.access --login E-MAIL invite E-MAIL --role PERFIL --unit NOME` | Emite um convite. Repita `--unit` para várias unidades |
-| | `app.access --login E-MAIL pending` | Convites pendentes que a pessoa pode gerenciar |
-| | `app.access --login E-MAIL cancel E-MAIL` e `reissue E-MAIL` | Cancela ou troca o link |
+| | `app.access --login E-MAIL pending` | Convites pendentes que a pessoa pode gerenciar, com a situação do envio |
+| | `app.access --login E-MAIL cancel E-MAIL` e `reissue E-MAIL` | Cancela, ou envia outro link |
 
 - **`ops.access` usa o papel de migração** e confere o servidor antes, como os outros comandos de `ops/`. Ele recusa uma empresa que já tem proprietário ativo, então não serve para tomar o lugar dele nem para recuperar senha.
 - **`app.access` usa o papel da API e pede a senha a cada comando.** Vale o perfil daquele momento. A senha é digitada sem aparecer e nunca vai como argumento, que ficaria no histórico do terminal.
-- **O link aparece uma vez.** O banco guarda só o hash dele. Perdeu o link? Use `reissue`, que invalida o anterior.
-- **O link aparece no terminal.** Entregue-o só à pessoa convidada, por um canal em que você confie, e feche a janela depois.
+- **O link vai só por e-mail, para a pessoa convidada.** Nem o comando, nem quem convida, nem quem opera o computador o recebe. A mensagem se perdeu? Use `reissue`, que invalida a anterior.
+- **O worker precisa estar em execução** para a mensagem sair. No uso local, ela aparece no [simulador](WORKER.md#e-mails), e só endereços `.example` são aceitos.
+- **Quem usa `app.access` precisa ter confirmado o próprio e-mail.** Sem isso, o comando recusa e indica a página.
+
+| Situação do envio | Significa |
+| --- | --- |
+| aguardando | Está na fila, ou o serviço falhou e haverá outra tentativa |
+| enviado | O serviço de e-mail aceitou a mensagem. Não garante que ela chegou à caixa |
+| falhou | O serviço recusou o endereço, ou as tentativas acabaram. Use `reissue` |
+| desconhecido | Passou meia hora sem resposta. Confira o worker |
 
 ### Do link ao vínculo
 
@@ -75,10 +84,12 @@ sequenceDiagram
     participant N as Página /convite
     participant A as Aplicação
     participant P as PostgreSQL
+    participant W as Worker
     E->>A: comando, com e-mail e senha
-    A->>P: convite com o hash do código
-    A-->>E: link, uma única vez
-    E->>C: entrega à mão
+    A->>P: convite e pedido de envio, na mesma transação
+    A-->>E: "a mensagem está na fila", sem o link
+    W->>P: grava o hash de um código que acabou de sortear
+    W->>C: mensagem com o link
     C->>N: abre o link
     N->>N: guarda o código na memória e o tira do endereço
     N->>A: POST /convites/consulta
@@ -89,6 +100,7 @@ sequenceDiagram
     A->>P: 1. reserva a tentativa: a espera começa a contar
     A->>A: 2. calcula ou confere a senha, sem transação aberta
     A->>P: 3. confere tudo de novo e grava o aceite ou a recusa, em uma transação
+    Note over A,P: o aceite também comprova o e-mail
     A-->>N: aceito, sem abrir uma sessão
 ```
 
@@ -123,12 +135,13 @@ Além disso, **um convite pendente deixa de valer enquanto algo de que ele depen
 | Defeito inesperado no banco | Nada, e o log guarda a ocorrência | 500, e nunca a mensagem de identidade |
 
 - **O aceite nunca é repetido sozinho**, porque a página não sabe se a primeira confirmação foi gravada.
-- **O código é descartado** depois do aceite e quando o convite não serve mais. Ele não volta ao endereço nem vai para cookies, `localStorage` ou `sessionStorage`: ao recarregar, é preciso abrir o link original.
+- **O código é descartado** depois do aceite e quando o convite não serve mais. Ele não volta ao endereço nem vai para cookies, `localStorage` ou `sessionStorage`: ao recarregar, é preciso abrir de novo o link da mensagem.
 
 | Prazo | Padrão | Variável |
 | --- | --- | --- |
 | Primeiro proprietário | 24 horas | `ACCESS_ACTIVATION_HOURS` |
 | Demais convites | 72 horas | `ACCESS_INVITATION_HOURS` |
+| Confirmação do e-mail | 24 horas | `ACCESS_EMAIL_LINK_HOURS` |
 
 ### Quem está aceitando
 
@@ -270,9 +283,9 @@ A API perdeu a permissão de inserir em `company_memberships` e não alcança ma
 | `view_invitation` | hash do código | O que a página mostra, e só se o convite valer |
 | `begin_acceptance` | hash do código | A situação e o hash da senha, se houver, depois de começar a contar a espera |
 | `finish_acceptance` | hash do código, nome, hash novo ou hash conferido | Só a situação final |
-| `begin_sign_in`, `finish_sign_in` | e-mail; hash conferido | O hash da senha; o identificador da pessoa |
 | `already_participates` | e-mail | Sim ou não, só sobre a empresa atual e só a quem gerencia pessoas |
-| `pending_states` | nada | A situação dos convites pendentes que a pessoa pode gerenciar na empresa atual |
+| `pending_states` | nada | A situação dos convites pendentes que a pessoa pode gerenciar na empresa atual, e a do envio |
+| `request_invitation_email` | identificador do convite | Se o envio foi pedido. Só para um convite que a pessoa pode gerenciar |
 
 - **Nenhuma aceita identificador de pessoa, empresa ou unidade.** O convite é achado pelo código, que ninguém adivinha (256 bits), e todo o resto sai dele.
 - **`finish_acceptance` confere tudo de novo**, com as linhas bloqueadas: validade, autoridade de quem convidou, unidades, identidade e vínculo atual. Entre abrir a página e confirmar, qualquer coisa pode ter mudado.
@@ -284,7 +297,7 @@ A API perdeu a permissão de inserir em `company_memberships` e não alcança ma
 - **Não protege contra uma API invadida.** Quem executa SQL como `bling_ai_api` pode informar outra pessoa e outra empresa. A proteção é contra defeitos, como um filtro esquecido.
 - **O banco separa empresas, não unidades.** O acesso por unidade é decidido em `Access`; uma consulta futura por unidade precisa aplicar esse filtro.
 - **Qualquer pessoa da empresa enxerga, no banco, os colegas e seus perfis.** Cada rota deve devolver só o necessário.
-- **O e-mail convidado não é comprovado.** O link é entregue à mão, e quem convida também o vê. Essa pessoa poderia aceitar no lugar da convidada, se ela ainda não tiver conta (DT-35).
+- **Quem controla a caixa de e-mail controla o convite.** É o que a comprovação prova, e nada além disso. Também vale para quem administra o servidor de e-mail da pessoa.
 - **O histórico do navegador pode guardar o link.** A página troca o endereço assim que lê o código, mas não foi verificado se o Chrome guarda o endereço inicial. Depois de usado ou vencido, ele não serve para nada.
 - **Uma API invadida lê o hash de uma senha** por vez, pelas funções acima, se souber o e-mail. Ela não consegue listar pessoas nem hashes.
 - **O worker não acessa cadastros.** Uma tarefa que precise deles exigirá uma regra própria, criada junto com ela.
@@ -348,13 +361,13 @@ Não ficam na trilha uma interrupção ou um cancelamento no meio, porque nada a
 
 ## Dados da entrega 4
 
-O diagrama do que existe, inclusive convites e senhas, está em [DATABASE.md](DATABASE.md#modelo-de-dados). Na 4.2 entram cinco tabelas, aprovadas em conceito em 23/12/2026. As duas primeiras existem ([modelo](SESSIONS.md#modelo)). A 4.2.2 não criou nenhuma, só uma coluna em `password_attempts` e outra em `user_credentials`. Cada uma das outras é criada só no PR que a usar, depois da aprovação da modelagem detalhada.
+O diagrama do que existe, inclusive convites e senhas, está em [DATABASE.md](DATABASE.md#modelo-de-dados). Na 4.2 entram cinco tabelas, aprovadas em conceito em 23/12/2026. As duas primeiras existem ([modelo](SESSIONS.md#modelo)). A 4.2.2 não criou nenhuma, só uma coluna em `password_attempts` e outra em `user_credentials`. A 4.2.3 criou a terceira e a coluna `users.email_verified_at`. Cada uma das outras é criada só no PR que a usar, depois da aprovação da modelagem detalhada.
 
 | Tabela | Para que serve | Etapa |
 | --- | --- | --- |
 | `sessions` | Quem está com a sessão aberta e em qual empresa. Só o hash do código | 4.2.1 |
 | `account_events` | Trilha da conta: a pessoa é global, e `audit_events` pertence a uma empresa | 4.2.1 |
-| `email_links` | Links de confirmação do e-mail e de recuperação. Só o hash | 4.2.3 |
+| `outgoing_emails` | Mensagens com link: para quem, para quê, os hashes, o prazo e a situação do envio | 4.2.3 |
 | `totp_factors` | Segundo fator, com o segredo cifrado e a chave fora do banco | 4.2.4 |
 | `recovery_codes` | Códigos de emergência. Só o hash; cada um serve uma vez | 4.2.4 |
 
@@ -419,7 +432,7 @@ Um PR por etapa, com revisão e aceite antes do merge:
 
 1. **4.2.1** — sessões e verificação das rotas. Só infraestrutura. Aceita em 23/12/2026, no PR 12; [desenho](SESSIONS.md).
 2. **4.2.2** — login, logout e proteção das rotas. Em revisão; [como funciona](AUTHENTICATION.md) e [critérios](SESSIONS.md#critérios-que-a-422-cumpriu).
-3. **4.2.3** — comprovação do e-mail e convites.
+3. **4.2.3** — comprovação do e-mail e convites. Em revisão; [como funciona](AUTHENTICATION.md#confirmar-o-e-mail).
 4. **4.2.4** — segundo fator e códigos de emergência.
 5. **4.2.5** — recuperação e troca de senha.
 6. **4.2.6** — senhas comprometidas, [quarentena depois de restaurar](BACKUP.md#depois-de-restaurar) e validação integrada.
@@ -449,6 +462,9 @@ O que cada uma das próximas precisa, com as decisões em aberto, está em [Pron
 | Migração `0006` | Catálogo fechado da trilha |
 | Migração `0007` | Senhas, convites, tentativas e o catálogo ampliado |
 | Migração `0008` | Funções do aceite e do login, e o fim da criação direta de vínculos |
+| `app/access/email_proof.py` | Pedir e usar o link que comprova o e-mail |
+| `app/mail.py`, `app/jobs/mail.py` | As mensagens, o envio por SMTP e a tarefa do worker |
+| Migração `0014` | E-mail comprovado, links por mensagem e a etapa `email` |
 | Migração `0009` | A recusa contada na conclusão e a situação real dos pendentes |
 | Migração `0010` | Sessões, trilha da conta e o encerramento quando o acesso muda |
 | Migração `0011` | Sair durante uma troca de código, sessões vencidas e prazos depois de uma espera |
