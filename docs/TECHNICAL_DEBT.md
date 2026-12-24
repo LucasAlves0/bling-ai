@@ -1,6 +1,6 @@
 # Dívida técnica
 
-Limitações conhecidas em 23/12/2026. **Prioridade:** alta, se bloqueia o uso por outras pessoas ou uma próxima entrega; média, se causa erro ou custo em uso normal; baixa, se só encarece a manutenção. As entregas são as do [ROADMAP.md](ROADMAP.md).
+Limitações conhecidas em 24/12/2026. **Prioridade:** alta, se bloqueia o uso por outras pessoas ou uma próxima entrega; média, se causa erro ou custo em uso normal; baixa, se só encarece a manutenção. As entregas são as do [ROADMAP.md](ROADMAP.md).
 
 Ao resolver um item, retire-o daqui; o histórico fica no Git. Os números não são reaproveitados.
 

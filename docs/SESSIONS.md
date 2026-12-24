@@ -96,6 +96,9 @@ stateDiagram-v2
 | Promoção, rebaixamento, desligamento ou recontratação | As da pessoa **naquela** empresa e as que ainda não escolheram empresa |
 | Empresa desativada | As de todos naquela empresa |
 | Pessoa bloqueada | Todas as dela |
+| Quem administra encerra as sessões de alguém | As da pessoa **naquela** empresa e as que ainda não escolheram empresa |
+| A pessoa encerra uma sessão, em "Segurança da conta" | Aquela |
+| A pessoa troca o próprio e-mail | Todas as dela, menos a atual |
 | Unidades ou permissões adicionais alteradas | Nenhuma: `Access` lê os valores atuais a cada operação |
 
 - **Um gatilho encerra na mesma transação da mudança.** Ou as duas coisas ficam gravadas, ou nenhuma. Vale também para mudanças feitas à mão no banco.
@@ -303,7 +306,7 @@ Há um índice nas sessões abertas por pessoa, usado pelos gatilhos, outro no p
 - **Apagar uma sessão não apaga a trilha:** `session_id` não é uma chave estrangeira.
 - **Uma operação desfeita não deixa registro:** a trilha é gravada na mesma transação.
 - **Vencimentos não são registrados**, porque dariam volume sem informação nova. A senha errada para um e-mail sem conta fica só no log e em `password_attempts`: não há pessoa a quem ligar o registro.
-- **Retenção:** ainda sem prazo (DT-33). Nenhuma tela mostra esta trilha.
+- **Retenção:** ainda sem prazo (DT-33). Nenhuma tela mostra esta trilha; a da página é a [administrativa](TEAM.md#registro).
 
 ## Funções e permissões
 
@@ -319,6 +322,9 @@ A API não tem **nenhuma** permissão nas duas tabelas. Ela só chama as funçõ
 | `begin_sign_in` | E-mail | A espera, ou o hash guardado e a hora da reserva |
 | `begin_reauthentication` | Hash do código | O mesmo, para quem está naquela sessão, e o e-mail dela |
 | `refuse_password` | Uso, e-mail e a hora da reserva | A nova espera, e se passou de 100 recusas |
+| `own_sessions` | Hash do código | As sessões abertas da pessoa, sem código nem hash |
+| `close_own_session` | Hash do código e o identificador de outra sessão da mesma pessoa | `closed` ou `gone`, a mesma resposta para uma sessão alheia |
+| `close_member_sessions` | Pessoa. A empresa e quem pede vêm do contexto da transação | Quantas foram encerradas nesta empresa |
 | `session_access` | Sessão, pessoa e empresa | Perfil, adicionais e unidades ativas; tudo vazio se a sessão não estiver pronta nessa empresa |
 
 - **`open_session` exige o hash da senha conferida.** Uma rota com defeito não abre uma sessão só com o e-mail de alguém.
@@ -401,9 +407,9 @@ A tabela diz quem pode usar cada rota, e o `SessionGuard` a aplica a cada requis
 
 | Classe | Rotas |
 | --- | --- |
-| Pública | `/`, `/convite`, `/confirmar-email`, `/static`, `/health`, `/ready`, `/convites/consulta`, `/convites/aceite`, `/auth/bling/callback`, `POST /sessao` |
-| Empresa: com a [permissão da rota](ACCESS.md#como-uma-operação-é-autorizada) | `/auth/bling/connect`, `/auth/bling/status`\*, `/auth/bling/tools`, `/pedidos/vendas`, `/pedidos/vendas/situacoes`\*, `/pedidos/vendas/total`, `/pedidos/vendas/{id_pedido}`, `/chat` |
-| Entrada: só nas etapas que a regra lista | `GET /sessao`\* (todas); `/sessao/fator` (`second_factor`); `/sessao/fator/cadastro` e `/ativacao` (`enrollment`, `ready`); `/sessao/fator/codigos` e `/remocao` (`ready`); `/sessao/fator/codigos/guardados` (`company`, `ready`); `/sessao/email/envio` e `/sessao/email/confirmacao` (`email`); `/sessao/empresa` e `/sessao/confirmacao`\*\* (`company`, `ready`) |
+| Pública | `/`, `/convite`, `/confirmar-email`, `/novo-email`, `/static`, `/health`, `/ready`, `/convites/consulta`, `/convites/aceite`, `/auth/bling/callback`, `POST /sessao` |
+| Empresa: com a [permissão da rota](ACCESS.md#como-uma-operação-é-autorizada) | `/auth/bling/connect`, `/auth/bling/status`\*, `/auth/bling/tools`, `/pedidos/vendas`, `/pedidos/vendas/situacoes`\*, `/pedidos/vendas/total`, `/pedidos/vendas/{id_pedido}`, `/chat`, `/equipe/*` |
+| Entrada: só nas etapas que a regra lista | `GET /sessao`\* (todas); `/sessao/fator` (`second_factor`); `/sessao/fator/cadastro` e `/ativacao` (`enrollment`, `ready`); `/sessao/fator/codigos` e `/remocao` (`ready`); `/sessao/fator/codigos/guardados` (`company`, `ready`); `/sessao/email/envio` e `/sessao/email/confirmacao` (`email`); `/sessao/empresa`, `/sessao/confirmacao`\*\*, `/sessao/abertas` e `/sessao/novo-email` (`company`, `ready`) |
 | Saída | `/sessao/saida`, `/sessao/saida-geral` |
 | Desenvolvimento | `/docs`, `/docs/oauth2-redirect`, `/redoc`, `/openapi.json`. Não existem em produção |
 | Sessão pronta | Nenhuma ainda |

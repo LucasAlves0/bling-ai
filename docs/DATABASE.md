@@ -267,7 +267,7 @@ erDiagram
 | Convite com perfil e unidades próprios, sem criar a pessoa | Nada existe até o aceite, e quem convida não descobre se a pessoa tem conta | O perfil é copiado do convite no aceite |
 | Só o hash do código de cada link | Um banco vazado não permite aceitar convites | O link não pode ser mostrado de novo. SHA-256 basta, porque o código é sorteado com 256 bits; senhas precisam de Argon2id |
 | `outgoing_emails` separada dos convites, com dois hashes | A mensagem serve a convites e contas; uma repetição do envio não anula a que já chegou | Uma junção a mais para achar o convite pelo código |
-| `email_verified_at` apagado por um gatilho quando o e-mail muda | A prova é daquele endereço, e não da pessoa | A troca de e-mail precisa gravar os dois juntos |
+| `email_verified_at` apagado por um gatilho quando o e-mail muda | A prova é daquele endereço, e não da pessoa | A troca de e-mail grava os dois juntos (`confirm_email_change`) |
 | Um convite pendente por e-mail e empresa, e uma ativação por empresa | Dois índices únicos parciais: valem mesmo com dois comandos ao mesmo tempo | Um convite vencido ocupa o lugar até o próximo ser emitido |
 | Recusa somada na conclusão do aceite, e não na reserva da tentativa | Uma queda no meio não gasta uma tentativa nem deixa o convite preso. Uma regra do banco impede pendente com cinco recusas | Uma coluna de tentativas em andamento exigiria um prazo e uma limpeza. A espera por e-mail já limita os pedidos simultâneos |
 | Situação e datas em vez de apagar o convite | Mostra quem convidou, o que ofereceu e como terminou | A tabela só cresce |

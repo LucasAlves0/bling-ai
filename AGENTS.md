@@ -1,7 +1,7 @@
 # AGENTS.md — Bling AI
 
 Contexto e instruções para assistentes que trabalham neste repositório.
-Estado de referência: 23 de dezembro de 2026. Os arquivos locais e as decisões mais recentes do usuário devem ser consultados para confirmar o progresso.
+Estado de referência: 24 de dezembro de 2026. Os arquivos locais e as decisões mais recentes do usuário devem ser consultados para confirmar o progresso.
 
 | Para saber | Consulte |
 | --- | --- |
@@ -10,6 +10,7 @@ Estado de referência: 23 de dezembro de 2026. Os arquivos locais e as decisões
 | Quem pode o quê e como as empresas são isoladas | [docs/ACCESS.md](docs/ACCESS.md) |
 | Entrar, sair e o que cada rota exige | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) |
 | Segundo fator e a chave que o cifra | [docs/ACCOUNT_SECURITY.md](docs/ACCOUNT_SECURITY.md) |
+| Gestão da equipe, sessões e e-mail próprios | [docs/TEAM.md](docs/TEAM.md) |
 | Sessões, cookie e classificação das rotas | [docs/SESSIONS.md](docs/SESSIONS.md) |
 | Banco, tarefas em segundo plano e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
 | O que está pronto e com qual evidência | [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md) |
@@ -326,6 +327,16 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Uma prova de identidade nova** (outro fator, outro tipo de link) precisa ser tratada em `_close_old_proofs` e, se puder mudar depois do backup, em `_adopt_today`, com um caso em `test_quarantine.py`.
 - `known_passwords.txt` é gerado. Não o edite; palavras do projeto vão em `common_passwords.txt`.
 
+### Gestão de acesso (entrega 4.4, em revisão)
+
+- **Implementada em 24/12/2026 e validada só com dados fictícios.** Funcionamento e regras em [docs/TEAM.md](docs/TEAM.md).
+- **Toda mudança na equipe passa por `administering`**, em `app/access/team.py`: espera a vez da empresa, relê o perfil de quem pediu e só então decide. Não leia a permissão antes da trava.
+- **A `versao` vem da tela e volta em cada mudança.** Não a leia de novo no servidor para "corrigir" um 409: a decisão foi tomada sobre dados antigos.
+- **Ninguém altera o próprio vínculo**, e nenhuma resposta diz que a pessoa participa de outra empresa, nem por uma contagem.
+- **O e-mail de uma pessoa só muda pela sessão dela**, com o endereço novo comprovado. Não acrescente um campo de e-mail na gestão.
+- **Gerente e vendedor ativos têm uma unidade ativa** (`keep_a_unit`, conferido no fim da transação). Comandos locais, sem pessoa no contexto, ficam de fora.
+- Na página, uma mudança sem resposta não é sucesso e nunca se repete sozinha.
+
 ### Ainda não confirmado
 
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
@@ -346,10 +357,12 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 
 1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
 2. 4.1, ativação do proprietário e convites: aceita pelo usuário em 23 de dezembro de 2026, no PR 11.
-3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; as etapas 4.2.3 a 4.2.6 estão em revisão. A análise das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
-4. 4.3, perfis e unidades nas rotas.
-5. 4.4, gestão de acesso.
+3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; as etapas 4.2.3 a 4.2.6 estão em revisão. A análise que as precedeu está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
+4. 4.3, perfis e unidades nas rotas: em revisão, no PR 18.
+5. 4.4, gestão de acesso: em revisão. Funcionamento em [docs/TEAM.md](docs/TEAM.md).
 6. Validação integrada.
+
+A autorização para seguir sem pausas valeu só para essa rodada. O aceite e o merge de cada etapa continuam sendo do usuário.
 
 Decisões do usuário para a entrega, de 23 de dezembro de 2026:
 

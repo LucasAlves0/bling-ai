@@ -12,7 +12,8 @@ Assistente de IA para consultar informações do ERP Bling em português. Está 
 - Interpreta perguntas em português sobre pedidos e totais, com um modelo da OpenAI.
 - Oferece tudo isso em uma página no navegador e em uma API, só para quem entrou.
 - Cadastra empresa, unidades e equipe por convites individuais, enviados por e-mail, com perfis.
-- Tem login próprio, com troca de empresa e saída de todos os aparelhos.
+- Tem login próprio, com segundo fator, recuperação de senha, troca de empresa e saída de todos os aparelhos.
+- Permite ao proprietário e aos administradores cuidar de pessoas, convites e unidades pela página, com registro do que foi feito.
 
 A aplicação nunca cria nem altera registros no Bling.
 
@@ -105,17 +106,9 @@ Em um terceiro PowerShell:
 
 2. Abra a caixa do simulador, em <http://127.0.0.1:8025>, e o link da mensagem. Preencha o nome e crie uma senha com pelo menos 15 caracteres. Uma frase funciona bem. Depois, entre na [página](http://bling-ai.localhost:8000/), cadastre o segundo fator e guarde os códigos de emergência.
 
-3. Como proprietário, crie uma unidade e convide alguém. Os comandos pedem a senha e o código do aplicativo, sem mostrá-los. Cada código serve uma vez; entre um comando e outro, espere o próximo:
+3. Na página, abra **Equipe**. Em **Unidades**, crie uma. Em **Pessoas**, convide alguém, com o perfil e a unidade. Se a senha foi digitada há mais de 10 minutos, a página pede de novo, com o código do aplicativo.
 
-   ```powershell
-   .\.venv\Scripts\python.exe -m app.access --login dona@demo.example create-unit "Centro"
-   ```
-
-   ```powershell
-   .\.venv\Scripts\python.exe -m app.access --login dona@demo.example invite gerente@demo.example --role gerente --unit "Centro"
-   ```
-
-4. A pessoa recebe o link no simulador. Ele vale 72 horas e funciona uma vez. Quem convida acompanha o envio com `pending`, mas nunca vê o link.
+4. A pessoa recebe o link no simulador. Ele vale 72 horas e funciona uma vez. Em **Convites**, dá para acompanhar o envio, reenviar e cancelar, mas nunca ver o link.
 
 5. Diga à aplicação de qual empresa são os pedidos do Bling. O comando mostra o identificador; copie-o para `ACCESS_BLING_COMPANY`, no `.env`, e reinicie a API. Sem isso, todos entram, mas ninguém vê pedidos:
 
@@ -123,7 +116,7 @@ Em um terceiro PowerShell:
    .\.venv\Scripts\python.exe -m ops.access companies
    ```
 
-Os perfis são `proprietario`, `administrador`, `gerente` e `vendedor`. Para listar, cancelar ou trocar convites, use `pending`, `cancel E-MAIL` e `reissue E-MAIL` no lugar de `invite`. Quem pode convidar quem e todos os comandos estão em [docs/ACCESS.md](docs/ACCESS.md#cadastrar-a-equipe).
+O mesmo pode ser feito pelo terminal, com `python -m app.access`. Os comandos, e quem pode convidar quem, estão em [docs/ACCESS.md](docs/ACCESS.md#cadastrar-a-equipe).
 
 ## Usar
 
@@ -164,7 +157,7 @@ Os testes usam dados fictícios e não acessam a rede. Os de integração usam u
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/recovery.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/passwords.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/routers/invitations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,app/database/*,app/jobs/*,ops/*"
 npm ci --ignore-scripts
 npm run lint
 npm run test:coverage
@@ -178,9 +171,9 @@ Um programa separado, desligado por padrão, verifica se é possível avisar o v
 
 ## Limitações
 
-- Só o proprietário da empresa configurada consulta pedidos. Os demais perfis entram e aguardam a próxima etapa.
+- Só o proprietário e os administradores da empresa configurada consultam pedidos. Gerentes e vendedores dependem de ligar cada unidade à loja do Bling.
 - Uma conta do Bling por vez.
-- Convites são emitidos só pelo terminal, e quem esquecer a senha não tem como recuperá-la.
+- Quem perder o celular e todos os códigos de emergência não tem como recuperar a conta.
 - Cada pergunta é independente; "hoje" e "esta semana" ainda não funcionam.
 - Pedidos são filtrados só por data. Não há consulta de produtos nem de estoque.
 - O total percorre todas as páginas, então períodos longos demoram.
@@ -192,6 +185,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - [Roadmap](docs/ROADMAP.md): as 17 entregas e o progresso
 - [Arquitetura](docs/ARCHITECTURE.md)
 - [Acesso, convites, perfis, isolamento e auditoria](docs/ACCESS.md)
+- [Gestão da equipe, das próprias sessões e do próprio e-mail](docs/TEAM.md)
 - [Entrada, saída e proteção das rotas](docs/AUTHENTICATION.md)
 - [Sessões, cookie e classificação das rotas](docs/SESSIONS.md)
 - [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)

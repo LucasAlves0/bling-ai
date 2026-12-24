@@ -178,6 +178,10 @@ O que restaria é uma decisão humana, fora da aplicação: confirmar a identida
 
 Para não chegar lá: guarde os códigos longe do celular e tenha **duas pessoas como proprietárias**.
 
+### Ver as sessões e trocar o e-mail
+
+Também em "Segurança da conta". A pessoa vê onde está conectada, encerra o que não reconhece e troca o próprio endereço, que só muda depois de comprovado. [Como funciona](TEAM.md#trocar-o-próprio-e-mail).
+
 ## Tentativas demais
 
 | Situação | O que acontece | Como volta |
