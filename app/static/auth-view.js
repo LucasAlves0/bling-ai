@@ -1,0 +1,180 @@
+// Desenha a entrada, a escolha da empresa, a confirmação da senha e o menu da conta.
+
+import { $, ROLES, busy, el, hold, release } from "./ui.js";
+
+const PANELS = ["checking", "unavailable", "sign-in", "company", "leaving", "blocked", "sales"];
+
+function panelFor(state) {
+  if (state.step === "signed_out") return "sign-in";
+  if (state.step === "company" || (state.step === "ready" && state.switching)) return "company";
+  if (state.step === "ready") return state.obstacle ? "blocked" : "sales";
+  return state.step;
+}
+
+function clearPassword(form) {
+  const { senha, mostrar } = form.elements;
+  senha.value = "";
+  senha.type = "password";
+  mostrar.checked = false;
+}
+
+export function installAuthView(auth) {
+  let shown = null;
+  let wait = 0;
+  let listed = "";
+
+  function show(state) {
+    const panel = panelFor(state);
+    for (const id of PANELS) $(id).hidden = id !== panel;
+    $("connection").hidden = panel !== "sales";
+    if (panel === shown) return;
+    if (shown === "sign-in") clearPassword($("sign-in"));
+    const first = shown === null || shown === "checking";
+    shown = panel;
+    // Quem usa teclado ou leitor de tela precisa saber que a tela mudou.
+    if (panel === "sign-in") $(first ? "email" : "sign-in-title").focus();
+    else if (!first) $(`${panel}-title`)?.focus();
+  }
+
+  function renderAccount({ step, person, company, companies, busy: working }) {
+    const inside = person !== null && step !== "leaving";
+    $("account").hidden = !inside;
+    if (!inside) {
+      $("account").open = false;
+      return;
+    }
+    $("account-name").textContent = person.name;
+    $("account-company").textContent = company?.nome ?? (companies.length ? "Escolha a empresa" : "Sem empresa");
+    $("account-email").textContent = person.email;
+    $("account-role").textContent = company ? ROLES[company.perfil] : "";
+    $("switch-company").hidden = !company || companies.length < 2;
+    for (const id of ["switch-company", "leave", "leave-everywhere"]) $(id).disabled = Boolean(working);
+  }
+
+  // Só refaz a lista quando ela muda: a conferência automática tiraria o foco de quem está escolhendo.
+  function listCompanies(companies, currentId) {
+    const next = JSON.stringify([companies, currentId]);
+    if (next === listed) return;
+    listed = next;
+    const focused = document.activeElement?.dataset.company;
+    $("company-list").replaceChildren(...companies.map((item) => {
+      const current = item.id === currentId;
+      const button = el("button", {
+        type: "button",
+        className: "secondary choice-button",
+        disabled: current,
+        onclick: () => auth.chooseCompany(item.id),
+      },
+        el("strong", { textContent: item.nome }),
+        el("span", { textContent: current ? `${ROLES[item.perfil]} · empresa atual` : ROLES[item.perfil] }));
+      button.dataset.company = item.id;
+      return el("li", {}, button);
+    }));
+    if (focused) [...$("company-list").querySelectorAll("button")].find((node) => node.dataset.company === focused)?.focus();
+  }
+
+  function renderCompanies({ companies, company, switching, busy: working, error }) {
+    $("company-title").textContent = companies.length ? "Escolha a empresa" : "Sua conta ainda não está em uma empresa";
+    $("company-none").hidden = companies.length > 0;
+    listCompanies(companies, company?.id);
+    // Sem desativar os botões: um botão desativado perde o foco. Um segundo clique é ignorado por auth.
+    $("company-list").setAttribute("aria-busy", String(Boolean(working)));
+    $("company-error").textContent = error ?? "";
+    $("company-back").hidden = !switching;
+  }
+
+  function renderConfirming({ confirming, busy: working, error }) {
+    const dialog = $("confirm");
+    if (confirming && !dialog.open) {
+      $("confirm-text").textContent = confirming.message;
+      dialog.showModal();
+      $("confirm-form").elements.senha.focus();
+    }
+    if (!confirming && dialog.open) dialog.close();
+    if (!confirming) clearPassword($("confirm-form"));
+    $("confirm-error").textContent = confirming && !working ? (error ?? "") : "";
+  }
+
+  // O botão de enviar mostra o andamento e a espera pedida pelo servidor.
+  function renderButton(button, working, label, state) {
+    if (working) return busy(button, label);
+    if (state.wait && state.wait !== wait) return hold(button, state.wait);
+    if (!state.wait) release(button);
+  }
+
+  function render(state) {
+    renderAccount(state);
+    renderCompanies(state);
+    renderConfirming(state);
+    $("notice").textContent = state.unconfirmed
+      ? "Não foi possível confirmar sua sessão agora. Se continuar assim, os dados sairão da tela."
+      : (state.notice ?? "");
+    $("sign-in-error").textContent = state.step === "signed_out" ? (state.error ?? "") : "";
+    $("sign-in").setAttribute("aria-busy", String(state.busy === "entering"));
+    renderButton($("enter"), state.busy === "entering", "Entrando…", state);
+    renderButton($("confirm-send"), state.busy === "confirming", "Confirmando…", state);
+    wait = state.busy ? 0 : state.wait;
+    $("unavailable-text").textContent = state.step === "unavailable" ? (state.error ?? "") : "";
+    $("blocked-text").textContent = state.obstacle ?? "";
+    $("leaving-text").textContent = state.error ?? "";
+    $("leaving-title").textContent = state.error ? "Sua saída não foi confirmada" : "Saindo…";
+    $("leaving-options").hidden = !state.error;
+    show(state);
+  }
+
+  // Aceita ou recusada, a senha sai do campo assim que o servidor responde.
+  async function send(form, action) {
+    const { senha } = form.elements;
+    if (form.querySelector("[type=submit]").disabled || !senha.value) return;
+    await action(senha.value);
+    clearPassword(form);
+    if (auth.state.error) senha.focus();
+  }
+
+  $("sign-in").addEventListener("submit", (event) => {
+    event.preventDefault();
+    void send(event.target, (senha) => auth.signIn($("email").value, senha));
+  });
+  $("confirm-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    void send(event.target, auth.confirmPassword);
+  });
+  for (const form of [$("sign-in"), $("confirm-form")]) {
+    form.elements.mostrar.addEventListener("change", ({ target }) => {
+      form.elements.senha.type = target.checked ? "text" : "password";
+    });
+  }
+  $("confirm-cancel").addEventListener("click", auth.cancelConfirming);
+  $("confirm").addEventListener("cancel", (event) => auth.state.busy && event.preventDefault());
+  $("confirm").addEventListener("close", () => auth.state.confirming && auth.cancelConfirming());
+  $("retry-session").addEventListener("click", auth.recheck);
+  $("switch-company").addEventListener("click", () => {
+    $("account").open = false;
+    auth.switchCompany(true);
+  });
+  $("company-back").addEventListener("click", () => auth.switchCompany(false));
+  for (const id of ["leave", "leave-again"]) $(id).addEventListener("click", auth.leave);
+  $("leave-everywhere").addEventListener("click", auth.leaveEverywhere);
+  $("stay").addEventListener("click", auth.recheck);
+  // Escape ou um clique fora fecham o menu.
+  document.addEventListener("keydown", ({ key }) => {
+    if (key !== "Escape" || !$("account").open) return;
+    $("account").open = false;
+    $("account").querySelector("summary").focus();
+  });
+  document.addEventListener("click", ({ target }) => {
+    if (!$("account").contains(target)) $("account").open = false;
+  });
+  // Nenhuma senha digitada fica na página guardada pelo navegador ao sair dela.
+  window.addEventListener("pagehide", () => {
+    clearPassword($("sign-in"));
+    clearPassword($("confirm-form"));
+    auth.suspend();
+  });
+  window.addEventListener("pageshow", ({ persisted }) => persisted && void auth.recheck());
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && auth.state.person) void auth.check();
+  });
+
+  return render;
+}

@@ -1,22 +1,14 @@
 // Estado e chamadas à API, sem acesso à página. O app.js desenha o que está em `state`.
 
 const POLL_INTERVAL_MS = 1500;
-const OFFLINE = "Não foi possível falar com a aplicação. Confira se o servidor está em execução.";
 const RECONNECT = "O acesso ao Bling não está ativo. Conecte de novo e repita a ação.";
-
-class RequestFailed extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 const NO_CATALOG = { status: "idle", names: new Map() };
 const NO_RESULTS = { loading: null, answer: null, page: null, total: null, error: null };
 const NO_DETAIL = { open: false, loading: false, order: null, error: null };
 
-export function createSession({
-  fetch,
+export function createSales({
+  request,
   onChange = () => {},
   wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 }) {
@@ -30,7 +22,8 @@ export function createSession({
   };
   // Número da conexão atual. Toda resposta confere se ainda pertence a ela antes de mudar o estado.
   let connection = 0;
-  let polling = false;
+  // Quem acompanha a conexão agora. Trocar ou apagar este objeto dispensa quem acompanhava.
+  let polling = null;
   let detailRequest = 0;
 
   function update(key, changes) {
@@ -47,22 +40,11 @@ export function createSession({
     update("detail", NO_DETAIL);
   }
 
-  async function request(path, options = {}) {
-    let response;
-    try {
-      response = await fetch(path, { cache: "no-store", ...options });
-    } catch {
-      throw new RequestFailed(0, OFFLINE);
-    }
-    let body = null;
-    try {
-      body = await response.json();
-    } catch {
-      // Sem JSON, vale a mensagem genérica abaixo.
-    }
-    if (response.ok && body !== null) return body;
-    const detail = typeof body?.detail === "string" ? body.detail : null;
-    throw new RequestFailed(response.status, detail ?? `A aplicação respondeu com um erro (HTTP ${response.status}).`);
+  // Outra pessoa, outra empresa ou ninguém: nada do que estava na tela pode continuar, nem chegar depois.
+  function reset() {
+    polling = null;
+    discardConnectionData();
+    update("connection", { status: "checking", message: null });
   }
 
   // Mensagem de uma falha, ou null se ela já não interessa. Um 409 numa consulta significa falta
@@ -91,10 +73,12 @@ export function createSession({
 
   async function poll() {
     if (polling) return;
-    polling = true;
+    const mine = {};
+    polling = mine;
     try {
-      for (;;) {
+      while (polling === mine) {
         const { status, error } = await request("/auth/bling/status");
+        if (polling !== mine) return;
         if (status !== "running") {
           const connected = status === "succeeded";
           if (connected && state.connection.status === "running") discardConnectionData();
@@ -106,26 +90,28 @@ export function createSession({
         await wait(POLL_INTERVAL_MS);
       }
     } catch (error) {
-      update("connection", { status: "offline", message: error.message });
+      if (polling === mine) update("connection", { status: "offline", message: error.message });
     } finally {
-      polling = false;
+      if (polling === mine) polling = null;
     }
   }
 
   async function connect() {
     if (state.connection.status === "running") return;
     discardConnectionData();
+    const origin = connection;
     update("connection", { status: "running", message: null });
     try {
       await request("/auth/bling/connect", { method: "POST" });
     } catch (error) {
+      if (origin !== connection) return;
       if (error.status !== 409) {
         update("connection", { status: error.status ? "failed" : "offline", message: error.message });
         return;
       }
       // 409 aqui: já havia uma conexão em andamento; basta acompanhá-la.
     }
-    await poll();
+    if (origin === connection) await poll();
   }
 
   async function loadCatalog() {
@@ -165,12 +151,8 @@ export function createSession({
     const mensagem = question.trim();
     if (!mensagem) return;
     await run("question", false, async () => {
-      const body = await request("/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mensagem }),
-      });
-      return { answer: body.resposta, page: body.consulta, total: body.total };
+      const answer = await request("/chat", { method: "POST", body: { mensagem } });
+      return { answer: answer.resposta, page: answer.consulta, total: answer.total };
     });
   }
 
@@ -219,7 +201,7 @@ export function createSession({
     update("detail", NO_DETAIL);
   }
 
-  return { state, start: poll, connect, ask, nextPage, previousPage, calculateTotal, openDetail, closeDetail };
+  return { state, start: poll, reset, connect, ask, nextPage, previousPage, calculateTotal, openDetail, closeDetail };
 }
 
 export function statusLabel(catalog, situacao) {

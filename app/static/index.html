@@ -11,35 +11,107 @@
 <body>
   <header>
     <h1>Bling AI</h1>
-    <div id="connection" data-status="checking">
+    <div id="connection" data-status="checking" hidden>
       <span id="connection-text" role="status">Verificando a conexão…</span>
       <button id="connect" type="button" hidden></button>
     </div>
+    <details id="account" hidden>
+      <summary><span id="account-name"></span><span id="account-company"></span></summary>
+      <div class="menu">
+        <p id="account-email"></p>
+        <p id="account-role"></p>
+        <button id="switch-company" type="button" class="link">Trocar de empresa</button>
+        <button id="leave" type="button" class="link">Sair</button>
+        <button id="leave-everywhere" type="button" class="link">Sair de todos os aparelhos</button>
+      </div>
+    </details>
   </header>
   <main>
-    <p id="connection-help" class="notice" hidden></p>
+    <p id="notice" class="notice" role="status"></p>
 
-    <form id="question-form">
-      <label for="question">Pergunte sobre os pedidos de venda</label>
-      <div class="ask-row">
-        <input id="question" type="text" maxlength="1000" autocomplete="off" required
-               aria-describedby="question-help">
-        <button id="ask" type="submit" disabled>Perguntar</button>
-      </div>
-      <p id="question-help">Informe as datas com o ano. Evite escrever dados de clientes: a pergunta é enviada à OpenAI; os pedidos, não.</p>
-      <p id="ask-hint">Conecte ao Bling para perguntar.</p>
-      <div class="examples">
-        <span>Exemplos dos últimos 7 dias:</span>
-        <button id="example-orders" type="button" class="link">Pedidos registrados</button>
-        <button id="example-total" type="button" class="link">Total de vendas</button>
-      </div>
+    <p id="checking">Verificando sua sessão…</p>
+
+    <section id="unavailable" class="card" hidden>
+      <h2 id="unavailable-title" tabindex="-1">Não foi possível verificar sua sessão</h2>
+      <p id="unavailable-text"></p>
+      <p>Isto não encerra sua sessão. A página tenta de novo sozinha a cada minuto.</p>
+      <button id="retry-session" type="button">Tentar agora</button>
+    </section>
+
+    <form id="sign-in" class="card" method="post" aria-labelledby="sign-in-title" hidden>
+      <h2 id="sign-in-title" tabindex="-1">Entrar</h2>
+      <label for="email">E-mail</label>
+      <input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>
+      <label for="password">Senha</label>
+      <input id="password" name="senha" type="password" autocomplete="current-password" required>
+      <label class="choice"><input name="mostrar" type="checkbox"> Mostrar a senha</label>
+      <p id="sign-in-error" class="warning" role="alert"></p>
+      <button id="enter" type="submit" data-label="Entrar">Entrar</button>
+      <p>O acesso é por convite, enviado por quem administra a empresa.</p>
     </form>
 
-    <p id="progress" role="status"></p>
-    <p id="error" class="warning" role="alert"></p>
-    <p id="answer" role="status"></p>
-    <div id="results"></div>
+    <section id="company" class="card" aria-labelledby="company-title" hidden>
+      <h2 id="company-title" tabindex="-1">Escolha a empresa</h2>
+      <p id="company-none" hidden>Peça um convite a quem administra a empresa e abra o link recebido. Depois, entre de novo.</p>
+      <ul id="company-list"></ul>
+      <p id="company-error" class="warning" role="alert"></p>
+      <button id="company-back" type="button" class="link" hidden>Continuar na empresa atual</button>
+    </section>
+
+    <section id="leaving" class="card" aria-labelledby="leaving-title" hidden>
+      <h2 id="leaving-title" tabindex="-1">Saindo…</h2>
+      <p id="leaving-text" class="warning" role="alert"></p>
+      <div id="leaving-options" class="options" hidden>
+        <p>Sua sessão pode continuar aberta neste navegador. Tente de novo antes de deixar o computador.</p>
+        <button id="leave-again" type="button">Tentar sair de novo</button>
+        <button id="stay" type="button" class="secondary">Continuar conectado</button>
+      </div>
+    </section>
+
+    <section id="blocked" class="card" aria-labelledby="blocked-title" hidden>
+      <h2 id="blocked-title" tabindex="-1">Os pedidos ainda não estão liberados para você</h2>
+      <p id="blocked-text"></p>
+    </section>
+
+    <div id="sales" hidden>
+      <h2 id="sales-title" class="visually-hidden" tabindex="-1">Pedidos de venda</h2>
+      <p id="connection-help" class="notice" hidden></p>
+
+      <form id="question-form">
+        <label for="question">Pergunte sobre os pedidos de venda</label>
+        <div class="ask-row">
+          <input id="question" type="text" maxlength="1000" autocomplete="off" required
+                 aria-describedby="question-help">
+          <button id="ask" type="submit" disabled>Perguntar</button>
+        </div>
+        <p id="question-help">Informe as datas com o ano. Evite escrever dados de clientes: a pergunta é enviada à OpenAI; os pedidos, não.</p>
+        <p id="ask-hint">Conecte ao Bling para perguntar.</p>
+        <div class="examples">
+          <span>Exemplos dos últimos 7 dias:</span>
+          <button id="example-orders" type="button" class="link">Pedidos registrados</button>
+          <button id="example-total" type="button" class="link">Total de vendas</button>
+        </div>
+      </form>
+
+      <p id="progress" class="message" role="status"></p>
+      <p id="error" class="message warning" role="alert"></p>
+      <p id="answer" class="message" role="status"></p>
+      <div id="results"></div>
+    </div>
   </main>
+
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <form id="confirm-form" method="post">
+      <h2 id="confirm-title">Confirme sua senha</h2>
+      <p id="confirm-text"></p>
+      <label for="confirm-password">Senha</label>
+      <input id="confirm-password" name="senha" type="password" autocomplete="current-password" required>
+      <label class="choice"><input name="mostrar" type="checkbox"> Mostrar a senha</label>
+      <p id="confirm-error" class="warning" role="alert"></p>
+      <button id="confirm-send" type="submit" data-label="Confirmar">Confirmar</button>
+      <button id="confirm-cancel" type="button" class="secondary">Cancelar</button>
+    </form>
+  </dialog>
 
   <dialog id="detail" aria-labelledby="detail-title">
     <div class="detail-heading">

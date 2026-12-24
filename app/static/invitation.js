@@ -1,6 +1,7 @@
 // Aceite de um convite. O código do link fica só na memória desta página: nada é guardado no navegador.
 
-const ROLES = { owner: "Proprietário", admin: "Administrador", manager: "Gerente", seller: "Vendedor" };
+import { $, ROLES, busy, hold, release } from "./ui.js";
+
 const SECTIONS = ["status", "unavailable", "closed", "invitation", "done"];
 const LOOK_SECONDS = 20;
 const ACCEPT_SECONDS = 60; // o banco desiste em 30; antes disso, a página não saberia o resultado
@@ -11,11 +12,9 @@ const UNKNOWN =
   "Não foi possível saber se o cadastro foi concluído. Confira a conexão e escolha “Aceitar convite” de novo: " +
   "se já tiver dado certo, a página avisa, e nada é cadastrado duas vezes.";
 
-const $ = (id) => document.getElementById(id);
 const form = $("invitation");
 let code = "";
 let opening = 0;
-let countdown;
 
 function show(id, focused) {
   for (const section of SECTIONS) $(section).hidden = section !== id;
@@ -34,32 +33,6 @@ function close(title, message) {
   $("closed-title").textContent = title;
   $("closed-text").textContent = message;
   show("closed", "closed-title");
-}
-
-function release(button) {
-  clearInterval(countdown);
-  button.disabled = false;
-  button.textContent = button.dataset.label;
-}
-
-function busy(button, label) {
-  clearInterval(countdown);
-  button.disabled = true;
-  button.textContent = label;
-}
-
-// O servidor pediu para esperar. O botão volta sozinho, mas quem tenta de novo é a pessoa.
-function hold(button, seconds) {
-  if (!seconds) return release(button);
-  const end = Date.now() + seconds * 1000;
-  const tick = () => {
-    const left = Math.ceil((end - Date.now()) / 1000);
-    if (left <= 0) release(button);
-    else button.textContent = `${button.dataset.label} em ${left} s`;
-  };
-  busy(button, "");
-  countdown = setInterval(tick, 1000);
-  tick();
 }
 
 async function send(path, body, seconds) {
