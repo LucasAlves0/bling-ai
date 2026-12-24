@@ -410,7 +410,7 @@ A tabela diz quem pode usar cada rota, e o `SessionGuard` a aplica a cada requis
 | Classe | Rotas |
 | --- | --- |
 | Pública | `/`, `/convite`, `/confirmar-email`, `/novo-email`, `/static`, `/health`, `/ready`, `/convites/consulta`, `/convites/aceite`, `/auth/bling/callback`, `POST /sessao` |
-| Empresa: com a [permissão da rota](ACCESS.md#como-uma-operação-é-autorizada) | `/auth/bling/connect`, `/auth/bling/status`\*, `/auth/bling/tools`, `/pedidos/vendas`, `/pedidos/vendas/situacoes`\*, `/pedidos/vendas/total`, `/pedidos/vendas/{id_pedido}`, `/chat`, `/equipe/*` |
+| Empresa: com a [permissão da rota](ACCESS.md#como-uma-operação-é-autorizada) | `/auth/bling/connect`, `/auth/bling/cancel`, `/auth/bling/status`\*, `/auth/bling/tools`, `/pedidos/vendas`, `/pedidos/vendas/situacoes`\*, `/pedidos/vendas/total`, `/pedidos/vendas/{id_pedido}`, `/chat`, `/equipe/*` |
 | Entrada: só nas etapas que a regra lista | `GET /sessao`\* (todas); `/sessao/fator` (`second_factor`); `/sessao/fator/cadastro` e `/ativacao` (`enrollment`, `ready`); `/sessao/fator/codigos` e `/remocao` (`ready`); `/sessao/fator/codigos/guardados` (`company`, `ready`); `/sessao/email/envio` e `/sessao/email/confirmacao` (`email`); `/sessao/empresa`, `/sessao/confirmacao`\*\*, `/sessao/abertas` e `/sessao/novo-email` (`company`, `ready`) |
 | Saída | `/sessao/saida`, `/sessao/saida-geral` |
 | Desenvolvimento | `/docs`, `/docs/oauth2-redirect`, `/redoc`, `/openapi.json`. Não existem em produção |

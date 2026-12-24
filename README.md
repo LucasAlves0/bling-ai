@@ -117,12 +117,6 @@ Em um terceiro PowerShell:
 
 4. A pessoa recebe o link no simulador. Ele vale 72 horas e funciona uma vez. Em **Convites**, dá para acompanhar o envio, reenviar e cancelar, mas nunca ver o link.
 
-5. Diga à aplicação de qual empresa são os pedidos do Bling. O comando mostra o identificador; copie-o para `ACCESS_BLING_COMPANY`, no `.env`, e reinicie a API. Sem isso, todos entram, mas ninguém vê pedidos:
-
-   ```powershell
-   .\.venv\Scripts\python.exe -m ops.access companies
-   ```
-
 Nome, tema, Enviar com Enter e sessões abertas ficam em **Configurações**, no menu da conta, e acompanham a pessoa em qualquer aparelho.
 
 O mesmo cadastro da equipe pode ser feito pelo terminal, com `python -m app.access`. Os comandos, e quem pode convidar quem, estão em [docs/ACCESS.md](docs/ACCESS.md#cadastrar-a-equipe).
@@ -130,13 +124,13 @@ O mesmo cadastro da equipe pode ser feito pelo terminal, com `python -m app.acce
 ## Usar
 
 1. Abra <http://bling-ai.localhost:8000/> e entre como proprietário. São dois acessos diferentes: este, da aplicação, e o do Bling, no próximo passo.
-2. Clique em **Conectar ao Bling** e conclua o login e o consentimento em até 5 minutos.
+2. Clique em **Conectar ao Bling** e depois em **Abrir o Bling**. Conclua o login e o consentimento em até 5 minutos, na outra aba. Cada empresa conecta a sua conta, e **Cancelar** desiste da tentativa.
 3. Pergunte, por exemplo, "Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?". Informe as datas com o ano.
 4. Use **Próxima página**, **Ver detalhe** e **Calcular total do período**.
 5. Em **Vendas**, a mesma consulta é feita pelas datas, sem passar pela IA e sem custo.
 6. Para sair, abra o menu com o seu nome, na lateral. A sessão também termina depois de 30 minutos sem uso, ou 60 para vendedores, e no máximo em 12 horas.
 
-**O consentimento do Bling pede leitura e escrita**, embora a aplicação só consulte. Prefira uma conta com permissões restritas. A autorização fica em memória: reiniciar o servidor exige conectar de novo ao Bling, mas não entrar de novo na aplicação.
+**A aplicação pede só leitura ao Bling.** Isso ainda não foi provado com o Bling real: se ele não oferecer, a conexão falha com um aviso, e a saída está em [docs/BLING.md](docs/BLING.md#só-leitura). Prefira uma conta com permissões restritas. A autorização fica em memória: reiniciar o servidor exige conectar de novo ao Bling, mas não entrar de novo na aplicação.
 
 **O total** soma o campo `total` dos pedidos na situação **Atendido**, pela data do pedido, com todas as lojas juntas. Não é valor faturado nem recebido. Se uma página falhar no meio do cálculo, o resultado aparece como incompleto.
 
@@ -199,6 +193,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 
 - [Roadmap](docs/ROADMAP.md): as 17 entregas e o progresso
 - [Arquitetura](docs/ARCHITECTURE.md)
+- [Conexão com o Bling](docs/BLING.md)
 - [Acesso, convites, perfis, isolamento e auditoria](docs/ACCESS.md)
 - [Gestão da equipe, das próprias sessões e do próprio e-mail](docs/TEAM.md)
 - [Entrada, saída e proteção das rotas](docs/AUTHENTICATION.md)

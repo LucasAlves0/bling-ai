@@ -53,7 +53,7 @@ O primeiro proprietário nasce por um comando no computador do banco. Dali em di
 
 | Quem | Comando | Faz |
 | --- | --- | --- |
-| Quem opera o computador | `ops.access companies` | Lista as empresas, com a situação do proprietário e o identificador usado em `ACCESS_BLING_COMPANY` |
+| Quem opera o computador | `ops.access companies` | Lista as empresas, com a situação do proprietário e o identificador |
 | | `ops.access create-company NOME --owner E-MAIL` | Cria a empresa e envia o convite do primeiro proprietário |
 | | `ops.access activate EMPRESA --owner E-MAIL` | O mesmo, para uma empresa que já existe e está sem proprietário |
 | | `ops.access reissue EMPRESA` e `cancel EMPRESA` | Envia outro link ou cancela o atual |

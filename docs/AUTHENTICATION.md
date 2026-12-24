@@ -13,7 +13,7 @@ O ciclo de vida da sessão, os prazos e as travas do banco estão em [SESSIONS.m
 | [Segundo fator](ACCOUNT_SECURITY.md), obrigatório para proprietário, administrador e gerente | — |
 | Todas as rotas exigem o que a [tabela](SESSIONS.md#classificação-das-rotas) diz | — |
 | Pedidos, totais, chat e Bling [conforme o perfil](ACCESS.md#como-uma-operação-é-autorizada) (4.3) | Pedidos por unidade, para gerentes e vendedores (6) |
-| Conexão com o Bling presa à sessão que a começou | Uma conexão por empresa, guardada no banco (6) |
+| [Uma conexão com o Bling por empresa](BLING.md), presa à sessão que a começou (6.1) | A autorização guardada no banco (6.2) |
 
 ## O endereço
 
@@ -237,21 +237,21 @@ flowchart TD
 
 O `SessionGuard` é uma dependência global: uma rota nova já nasce protegida. Sem uma linha em `app/route_rules.py`, a API nem inicia.
 
-| Rotas | Sem sessão | Vendedor e gerente | Proprietário de outra empresa | Proprietário e administrador da empresa ligada ao Bling |
-| --- | --- | --- | --- | --- |
-| Página, convite, `/confirmar-email`, `/novo-email`, `/health`, `/ready`, `POST /sessao`, callback do Bling | sim | sim | sim | sim |
-| `GET /sessao`, escolher empresa e confirmar a senha | 401 | sim | sim | sim |
-| Pedir e usar o link do e-mail | 401 | só na etapa `email` | igual | igual |
-| Sair | sim, e responde que não havia sessão | sim | sim | sim |
-| Sair de todos os aparelhos | 401 | sim | sim | sim |
-| Conectar ao Bling, estado e ferramentas | 401 | 403 | 403 | sim |
-| Pedidos, detalhe, situações e total | 401 | 403 | 403 | sim |
-| Chat | 401 | responde que não há dados a consultar | igual | sim |
-| `/equipe/*`: pessoas, convites, unidades e registro | 401 | 403 | sim, na empresa dele | sim; criar e mudar unidades, só o proprietário |
-| As próprias sessões e o próprio e-mail | 401 | sim | sim | sim |
-| `/docs`, `/redoc` e `/openapi.json` | só fora de produção | igual | igual | igual |
+| Rotas | Sem sessão | Vendedor e gerente | Proprietário e administrador, na empresa deles |
+| --- | --- | --- | --- |
+| Página, convite, `/confirmar-email`, `/novo-email`, `/health`, `/ready`, `POST /sessao`, callback do Bling | sim | sim | sim |
+| `GET /sessao`, escolher empresa e confirmar a senha | 401 | sim | sim |
+| Pedir e usar o link do e-mail | 401 | só na etapa `email` | igual |
+| Sair | sim, e responde que não havia sessão | sim | sim |
+| Sair de todos os aparelhos | 401 | sim | sim |
+| Conectar ao Bling, cancelar, estado e ferramentas | 401 | 403 | sim |
+| Pedidos, detalhe, situações e total | 401 | 403 | sim; 409 enquanto a empresa não se conectar |
+| Chat | 401 | responde que não há dados a consultar | sim |
+| `/equipe/*`: pessoas, convites, unidades e registro | 401 | 403 | sim; criar e mudar unidades, só o proprietário |
+| As próprias sessões e o próprio e-mail | 401 | sim | sim |
+| `/docs`, `/redoc` e `/openapi.json` | só fora de produção | igual | igual |
 
-**A empresa ligada ao Bling** é indicada em `ACCESS_BLING_COMPANY`; sem ela, ninguém consulta pedidos. Os botões também somem da página, mas quem recusa é o servidor. As permissões de cada perfil estão em [ACCESS.md](ACCESS.md#como-uma-operação-é-autorizada).
+**Cada empresa usa só a própria conexão**, escolhida pela sessão ([detalhes](BLING.md)). Os botões também somem da página, mas quem recusa é o servidor. As permissões de cada perfil estão em [ACCESS.md](ACCESS.md#como-uma-operação-é-autorizada).
 
 ### Respostas
 
@@ -296,9 +296,10 @@ sequenceDiagram
     participant P as PostgreSQL
     participant B as Bling
     U->>A: POST /auth/bling/connect, com o cookie
-    A->>P: sessão pronta, empresa ligada e permissão de conectar?
+    A->>P: sessão pronta e permissão de conectar?
     A->>A: guarda sessão, pessoa, empresa e state
-    A->>B: abre a autorização, com PKCE
+    A-->>U: endereço do Bling, só para esta sessão
+    U->>B: login e consentimento, com PKCE
     B-->>A: callback em 127.0.0.1: code e state, sem cookie
     A->>A: o state é o desta tentativa?
     A-->>U: volta para a página
@@ -319,7 +320,8 @@ sequenceDiagram
 | Banco fora do ar | Não vale: na dúvida, não |
 | Falha **depois** de receber o acesso | Os tokens novos são descartados. Os de uma conexão anterior continuam |
 | Retorno repetido, vencido ou com outro `state` | Recusado, sem afetar a tentativa em andamento |
-| Outro proprietário tenta conectar enquanto isso | Espera, a não ser que quem começou já não possa concluir |
+| Outra pessoa da mesma empresa tenta conectar enquanto isso | Espera ou cancela a tentativa, a não ser que quem começou já não possa concluir |
+| Outra empresa conecta ao mesmo tempo | As duas seguem, cada retorno para a sua |
 | Quem começou sai e entra de novo | A tentativa antiga é cancelada na primeira consulta da situação, e o botão volta |
 | API reiniciada | A tentativa e os tokens se perdem (DT-02) |
 
@@ -352,7 +354,7 @@ O visual definitivo é da entrega 5. Aqui só há o necessário para funcionar.
 | Banco cai durante a senha | Erro temporário. Nada conta contra a pessoa |
 | Banco cai durante a saída | A página não diz que saiu, e o cookie fica para uma nova tentativa |
 | API reiniciada | As sessões continuam, porque estão no banco. A conexão com o Bling se perde |
-| Dois processos da API | As sessões funcionam. A conexão com o Bling é de um processo só (DT-03) |
+| Dois processos da API | As sessões funcionam. A conexão com o Bling é do processo em que foi feita; o outro responde "não conectado" (DT-03) |
 | Backup restaurado | Ninguém continua logado: as sessões não são copiadas. Vínculos e senhas antigos ficam em [quarentena](BACKUP.md#depois-de-restaurar): o banco recusa a aplicação até a revisão terminar |
 
 ## Decisões desta etapa
@@ -379,7 +381,7 @@ Tomadas durante a implementação, em pontos que o desenho aprovado deixava em a
 
 ## Validar no navegador
 
-Usa o banco de desenvolvimento, só com pessoas fictícias. O preparo está no [README](../README.md#instalar-e-executar): banco, primeiro proprietário e `ACCESS_BLING_COMPANY`.
+Usa o banco de desenvolvimento, só com pessoas fictícias. O preparo está no [README](../README.md#instalar-e-executar): banco e primeiro proprietário.
 
 1. Inicie a API e abra o endereço novo:
 

@@ -72,7 +72,7 @@ docker compose up -d --wait
 .\.venv\Scripts\python.exe -m alembic upgrade head
 .\.venv\Scripts\python.exe -m app.jobs worker
 
-# Primeiro proprietário, convites e o identificador para ACCESS_BLING_COMPANY (docs/ACCESS.md)
+# Primeiro proprietário e convites (docs/ACCESS.md)
 .\.venv\Scripts\python.exe -m ops.access --help
 .\.venv\Scripts\python.exe -m app.access --help
 
