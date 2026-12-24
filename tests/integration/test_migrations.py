@@ -388,6 +388,19 @@ class MigrationTests(DatabaseTestCase):
         command.downgrade(self.config, "0013")
         self.assertEqual(differences(before, self.snapshot()), [])
 
+    async def test_every_published_version_updates_and_goes_back_with_records(self):
+        """Quem parou em qualquer versão da entrega 4 chega à atual e, se nada novo foi gravado, volta igual."""
+        command.upgrade(self.config, "0012")
+        self.query(FORMER_RECORDS)
+        for revision in ("0014", "0015", "0016", "0017", "0018"):
+            with self.subTest(revision=revision):
+                command.upgrade(self.config, revision)
+                before = self.snapshot()
+                command.upgrade(self.config, HEAD)
+                self.assertEqual(self.value("SELECT count(*) FROM company_memberships"), 4)
+                command.downgrade(self.config, revision)
+                self.assertEqual((self.version(), differences(before, self.snapshot())), (revision, []))
+
     async def test_reversal_waits_for_whoever_is_writing(self):
         """Sem o bloqueio antes da pergunta, a reversão não veria o registro e o apagaria."""
         command.upgrade(self.config, "0003")

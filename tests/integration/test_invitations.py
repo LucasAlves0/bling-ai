@@ -118,7 +118,7 @@ class CloseTests(InvitationTestCase):
         self.assertEqual(self.status(issued), "cancelled")
         self.assertEqual(self.events(issued.id)[-1], ("invitation.cancelled", "succeeded", HUGO))
         self.assertEqual((await invitations.preview(self.database, issued.token)).state, State.CANCELLED)
-        with self.assertLogs("app.access", "WARNING"), self.assertRaisesRegex(InvitationRefused, "Não há"):
+        with self.assertLogs("app.access", "WARNING"), self.assertRaisesRegex(InvitationRefused, "pendente"):
             await invitations.cancel(self.database, identity(HUGO), IARA)
 
     async def test_reissue_replaces_the_link_and_keeps_the_offer(self):
