@@ -52,7 +52,7 @@ globalThis.setInterval = (...options) => every(...options).unref();
 await import("../../app/static/app.js");
 
 const $ = (id) => document.getElementById(id);
-const PANELS = ["checking", "unavailable", "sign-in", "company", "leaving", "blocked", "sales"];
+const PANELS = ["checking", "unavailable", "sign-in", "email-proof", "company", "leaving", "blocked", "sales"];
 const visible = () => PANELS.filter((id) => !$(id).hidden).join();
 const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 async function click(id) {
@@ -166,6 +166,27 @@ test.describe("a cada vez", () => {
     assert.doesNotMatch(document.documentElement.outerHTML, new RegExp(SECRET));
     assert.equal($("connection-text").textContent, "Bling conectado");
     assert.equal(window.localStorage.length + window.sessionStorage.length + document.cookie.length, 0);
+  });
+
+  test("e-mail por confirmar: explica, pede o link e segura o botão pelo tempo pedido", async () => {
+    const proving = { etapa: "email", nome: null, email: HOSTILE, empresa: null, empresas: [], impedimento: null, envio: null };
+    await enter(proving);
+    assert.deepEqual([visible(), document.activeElement.id], ["email-proof", "email-proof-title"]);
+    assert.equal($("email-proof-address").textContent, HOSTILE);
+    assert.equal(document.querySelectorAll("img").length, 0);
+    assert.deepEqual([$("account-name").textContent, $("account-company").textContent], [HOSTILE, "Entrada incompleta"]);
+    assert.deepEqual([$("leave").disabled, $("leave-everywhere").hidden, $("email-proof-use").hidden], [false, true, true]);
+    for (const [envio, shown] of [["waiting", /em instantes/], ["sent", /foi enviada/], ["failed", /não pôde/], ["unknown", /Não sabemos/]]) {
+      routes.set("POST /sessao/email/envio", { resultado: "pedido" });
+      routes.set("GET /sessao", { ...proving, envio });
+      await click("email-proof-send");
+      assert.match($("email-proof-text").textContent, shown);
+      assert.equal($("email-proof-send").textContent, "Enviar outro link");
+    }
+    routes.set("POST /sessao/email/envio", refused(429, "aguardar", "Espere um pouco.", 9));
+    await click("email-proof-send");
+    assert.equal($("email-proof-error").textContent, "Espere um pouco.");
+    assert.deepEqual([$("email-proof-send").disabled, $("email-proof-send").textContent], [true, "Enviar outro link em 9 s"]);
   });
 
   test("mostrar a senha vale só para esta tentativa", async () => {

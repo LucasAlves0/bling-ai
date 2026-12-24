@@ -50,6 +50,15 @@
       <p>O acesso é por convite, enviado por quem administra a empresa.</p>
     </form>
 
+    <section id="email-proof" class="card" aria-labelledby="email-proof-title" hidden>
+      <h2 id="email-proof-title" tabindex="-1">Confirme seu e-mail</h2>
+      <p>Falta confirmar que <strong id="email-proof-address"></strong> é seu.</p>
+      <p id="email-proof-text" role="status"></p>
+      <p id="email-proof-error" class="warning" role="alert"></p>
+      <button id="email-proof-use" type="button" data-label="Confirmar meu e-mail" hidden>Confirmar meu e-mail</button>
+      <button id="email-proof-send" type="button" data-label="Enviar o link">Enviar o link</button>
+    </section>
+
     <section id="company" class="card" aria-labelledby="company-title" hidden>
       <h2 id="company-title" tabindex="-1">Escolha a empresa</h2>
       <p id="company-none" hidden>Peça um convite a quem administra a empresa e abra o link recebido. Depois, entre de novo.</p>

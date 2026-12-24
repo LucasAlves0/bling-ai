@@ -1,11 +1,21 @@
-// Desenha a entrada, a escolha da empresa, a confirmação da senha e o menu da conta.
+// Desenha a entrada, a confirmação do e-mail, a escolha da empresa, a confirmação da senha e o menu da conta.
 
 import { $, ROLES, busy, el, hold, release } from "./ui.js";
 
-const PANELS = ["checking", "unavailable", "sign-in", "company", "leaving", "blocked", "sales"];
+const DELIVERIES = {
+  none: "Peça o link, abra a mensagem que chegar e confirme. Isto é feito uma vez só.",
+  waiting: "Pedido registrado. A mensagem sai em instantes.",
+  sent: "A mensagem foi enviada. Abra o link recebido e, se ela não chegar, confira a caixa de spam.",
+  failed: "A mensagem não pôde ser enviada. Peça outro link; se continuar assim, avise quem administra a empresa.",
+  unknown: "Não sabemos se a mensagem foi enviada. Se ela não chegar, peça outro link.",
+};
+const LINK_OPEN = "Você abriu o link recebido. Falta só confirmar que este endereço é seu.";
+
+const PANELS = ["checking", "unavailable", "sign-in", "email-proof", "company", "leaving", "blocked", "sales"];
 
 function panelFor(state) {
   if (state.step === "signed_out") return "sign-in";
+  if (state.step === "email") return "email-proof";
   if (state.step === "company" || (state.step === "ready" && state.switching)) return "company";
   if (state.step === "ready") return state.obstacle ? "blocked" : "sales";
   return state.step;
@@ -43,8 +53,12 @@ export function installAuthView(auth) {
       $("account").open = false;
       return;
     }
-    $("account-name").textContent = person.name;
-    $("account-company").textContent = company?.nome ?? (companies.length ? "Escolha a empresa" : "Sem empresa");
+    const incomplete = step === "email";
+    $("account-name").textContent = person.name ?? person.email;
+    $("account-company").textContent = incomplete
+      ? "Entrada incompleta"
+      : (company?.nome ?? (companies.length ? "Escolha a empresa" : "Sem empresa"));
+    $("leave-everywhere").hidden = incomplete; // o servidor só aceita de quem terminou de entrar
     $("account-email").textContent = person.email;
     $("account-role").textContent = company ? ROLES[company.perfil] : "";
     $("switch-company").hidden = !company || companies.length < 2;
@@ -83,6 +97,19 @@ export function installAuthView(auth) {
     $("company-back").hidden = !switching;
   }
 
+  function renderEmail(state) {
+    const { step, person, delivery, hasLink, busy: working, error } = state;
+    if (step !== "email") return;
+    $("email-proof-address").textContent = person.email;
+    $("email-proof-text").textContent = hasLink ? LINK_OPEN : DELIVERIES[delivery ?? "none"];
+    $("email-proof-error").textContent = working ? "" : (error ?? "");
+    $("email-proof-use").hidden = !hasLink;
+    $("email-proof-send").className = hasLink ? "secondary" : "";
+    $("email-proof-send").dataset.label = delivery || hasLink ? "Enviar outro link" : "Enviar o link";
+    renderButton($("email-proof-use"), working === "confirming_email", "Confirmando…", { wait: 0 });
+    renderButton($("email-proof-send"), working === "requesting_link", "Pedindo…", state);
+  }
+
   function renderConfirming({ confirming, busy: working, error }) {
     const dialog = $("confirm");
     if (confirming && !dialog.open) {
@@ -106,6 +133,7 @@ export function installAuthView(auth) {
     renderAccount(state);
     renderCompanies(state);
     renderConfirming(state);
+    renderEmail(state);
     $("notice").textContent = state.unconfirmed
       ? "Não foi possível confirmar sua sessão agora. Se continuar assim, os dados sairão da tela."
       : (state.notice ?? "");
@@ -144,6 +172,8 @@ export function installAuthView(auth) {
       form.elements.senha.type = target.checked ? "text" : "password";
     });
   }
+  $("email-proof-use").addEventListener("click", auth.confirmEmail);
+  $("email-proof-send").addEventListener("click", auth.requestLink);
   $("confirm-cancel").addEventListener("click", auth.cancelConfirming);
   $("confirm").addEventListener("cancel", (event) => auth.state.busy && event.preventDefault());
   $("confirm").addEventListener("close", () => auth.state.confirming && auth.cancelConfirming());

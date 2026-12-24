@@ -456,3 +456,85 @@ test("pedidos: prazo, corpo, resposta cortada e recusas da sessão", async () =>
   await fails(json(409, { detail: "sem conexão" }));
   assert.deepEqual(sessions, ["sessao_vencida", "sem_permissao"]);
 });
+
+const PROVING = { etapa: "email", email: "ana@demo.example", nome: null, empresa: null, empresas: [], impedimento: null, envio: null };
+
+test("e-mail por confirmar: pedir o link e acompanhar o envio", async () => {
+  const { auth, state, routes, calls } = tab({ "GET /sessao": PROVING });
+  await auth.check();
+  assert.deepEqual([state.step, state.person, state.companies, state.delivery], ["email", { name: null, email: "ana@demo.example" }, [], null]);
+  routes["POST /sessao/email/envio"] = { resultado: "pedido" };
+  routes["GET /sessao"] = { ...PROVING, envio: "waiting" };
+  await auth.requestLink();
+  assert.deepEqual([state.delivery, state.error, state.busy], ["waiting", null, null]);
+  routes["POST /sessao/email/envio"] = refused(429, "aguardar", "Espere 40 s.", 40);
+  await auth.requestLink();
+  assert.deepEqual([state.error, state.wait], ["Espere 40 s.", 40]);
+  assert.ok(calls.every(({ route }) => !route.includes("confirmacao")));
+});
+
+test("enquanto a mensagem não sai, a página confere sozinha, e depois para", async () => {
+  const { auth, state, routes, count } = tab({ "GET /sessao": { ...PROVING, envio: "waiting" } });
+  await auth.start();
+  routes["GET /sessao"] = { ...PROVING, envio: "sent" };
+  mock.timers.tick(5_000);
+  await settle();
+  assert.equal(state.delivery, "sent");
+  const before = count("GET /sessao");
+  mock.timers.tick(20_000);
+  await settle();
+  assert.equal(count("GET /sessao"), before);
+});
+
+test("abrir o link só confirma depois do clique, na sessão da pessoa", async () => {
+  const { auth, state, routes, calls, count } = tab({ "GET /sessao": NOBODY });
+  await auth.start("codigo-do-link");
+  assert.deepEqual([state.step, state.hasLink], ["signed_out", true]);
+  assert.match(state.notice, /Entre na sua conta/);
+  assert.doesNotMatch(JSON.stringify(state), /codigo-do-link/);
+  routes["POST /sessao"] = { etapa: "email" };
+  routes["GET /sessao"] = PROVING;
+  await auth.signIn("ana@demo.example", "certa");
+  assert.deepEqual([state.step, state.hasLink, count("POST /sessao/email/confirmacao")], ["email", true, 0]);
+
+  routes["POST /sessao/email/confirmacao"] = { etapa: "pronta" };
+  routes["GET /sessao"] = ANA;
+  await auth.confirmEmail();
+  assert.deepEqual(calls.at(-2), { route: "POST /sessao/email/confirmacao", body: { codigo: "codigo-do-link" } });
+  assert.deepEqual([state.step, state.hasLink, state.notice], ["ready", false, "E-mail confirmado."]);
+});
+
+test("link recusado é esquecido; sem resposta, ele continua para tentar de novo", async () => {
+  const { auth, state, routes } = tab({ "GET /sessao": PROVING });
+  await auth.start("codigo-do-link");
+  await auth.confirmEmail();
+  assert.deepEqual([state.step, state.hasLink], ["email", true]);
+  assert.ok(state.error);
+  routes["POST /sessao/email/confirmacao"] = refused(410, "link_recusado", "Este link venceu.");
+  await auth.confirmEmail();
+  assert.deepEqual([state.error, state.hasLink], ["Este link venceu.", false]);
+});
+
+test("resposta perdida depois de confirmar: a conferência mostra que deu certo", async () => {
+  const { auth, state, routes } = tab({ "GET /sessao": PROVING });
+  await auth.start("codigo-do-link");
+  routes["GET /sessao"] = ANA; // o servidor confirmou, mas a resposta não chegou
+  await auth.confirmEmail();
+  assert.deepEqual([state.step, state.hasLink], ["ready", false]);
+  assert.match(state.notice, /já está confirmado/);
+});
+
+test("um link aberto por quem já confirmou não faz nada", async () => {
+  const { auth, state, calls } = tab({ "GET /sessao": ANA });
+  await auth.start("codigo-do-link");
+  assert.deepEqual([state.step, state.hasLink, calls.length], ["ready", false, 1]);
+  assert.match(state.notice, /já está confirmado/);
+});
+
+test("a página guardada pelo navegador não leva o link", async () => {
+  const { auth, state } = tab({ "GET /sessao": PROVING });
+  await auth.start("codigo-do-link");
+  auth.suspend();
+  await auth.check();
+  assert.deepEqual([state.step, state.hasLink], ["email", false]);
+});
