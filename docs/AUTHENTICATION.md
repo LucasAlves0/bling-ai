@@ -1,12 +1,13 @@
 # Entrada, saída e proteção das rotas
 
-Como uma pessoa entra no Bling AI, o que ela alcança depois e como sai. São as entregas 4.2.2 a 4.2.4, validadas só com dados fictícios, com o Bling, a OpenAI e o e-mail simulados.
+Como uma pessoa entra no Bling AI, o que ela alcança depois e como sai. São as entregas 4.2.2 a 4.2.5, validadas só com dados fictícios, com o Bling, a OpenAI e o e-mail simulados.
 
 O ciclo de vida da sessão, os prazos e as travas do banco estão em [SESSIONS.md](SESSIONS.md). Perfis, convites e isolamento, em [ACCESS.md](ACCESS.md).
 
 | Existe | Ainda não |
 | --- | --- |
-| Entrar com e-mail e senha, escolher e trocar de empresa, confirmar a senha de novo, sair e sair de todos os aparelhos | Recuperar ou trocar a senha (4.2.5) |
+| Entrar com e-mail e senha, escolher e trocar de empresa, confirmar a senha de novo, sair e sair de todos os aparelhos | — |
+| [Recuperar e trocar a senha](ACCOUNT_SECURITY.md#recuperar-o-acesso) | Trocar o próprio e-mail (4.4) |
 | E-mail comprovado antes de alcançar qualquer empresa | — |
 | [Segundo fator](ACCOUNT_SECURITY.md), obrigatório para proprietário, administrador e gerente | — |
 | Todas as rotas exigem o que a [tabela](SESSIONS.md#classificação-das-rotas) diz | — |
@@ -72,10 +73,10 @@ sequenceDiagram
 - **A recusa é gravada antes de a pessoa ouvir "senha incorreta".** Se a gravação falhar, a resposta é um erro temporário. Do contrário, uma queda do banco daria palpites de graça.
 - **Todas as contas respondem igual:** inexistente, bloqueada, sem senha ou com a senha errada têm a mesma frase, o mesmo código e as mesmas esperas, e custam o mesmo cálculo.
 - **Entrar e confirmar a senha têm contagens separadas.** Quem erra de propósito na página de entrada não impede quem já entrou de confirmar a própria senha.
-- **A espera vence em 24 horas; a contagem da credencial, não.** `consecutive_refusals` só zera com a senha certa. Ao chegar a 100, a aplicação avisa no log e **não bloqueia nada**: sem recuperação de senha, um proprietário único ficaria trancado para fora. A decisão sobre o que fazer nesse ponto é da 4.2.5.
+- **A espera vence em 24 horas; a contagem da credencial, não.** `consecutive_refusals` só zera com a senha certa. Ao chegar a 100, a senha é [suspensa](ACCOUNT_SECURITY.md#tentativas-demais), e só a recuperação a devolve.
 - **Dois cálculos por vez**, com 16 na fila. O resto recebe 503 e "tente de novo", sem gastar tentativa.
 
-**Não há limite por endereço de rede (DT-40).** Hoje tudo chega de `127.0.0.1`, então o limite valeria para todas as pessoas juntas. Um cabeçalho como `X-Forwarded-For` pode ser escrito por qualquer um e só serve atrás de um proxy conhecido, na hospedagem.
+**O [limite por origem](ACCOUNT_SECURITY.md#limite-por-origem) existe, mas fica desligado** até haver um proxy conhecido (DT-40).
 
 O projeto usa o NIST SP 800-63B-4 como referência e não declara conformidade.
 
@@ -355,7 +356,6 @@ Tomadas durante a implementação, em pontos que o desenho aprovado deixava em a
 | Decisão | Motivo | Alternativa e custo |
 | --- | --- | --- |
 | Reservar a tentativa e só contar a recusa comprovada | Separa quem errou de quem sofreu uma queda | Contar antes, como nos convites, é mais simples, mas puniria uma interrupção |
-| Teto de 100 só avisa | Bloquear sem recuperação trancaria um proprietário único | Bloquear já: mais rígido, com risco de perder a empresa |
 | Uma sessão nova ao confirmar a senha | Reaproveita `open_session` e troca o código | Atualizar a data na mesma sessão exigiria outra função e manteria o prazo antigo |
 | `421` nas rotas de `127.0.0.1` | O cookie é de outro nome: a pessoa pareceria ter saído | Redirecionar também as ações as repetiria sem ninguém perceber |
 | Sair não desconecta o Bling | A conexão é da empresa, e outra pessoa pode estar usando | Desconectar a cada saída obrigaria a autorizar todo dia |
@@ -368,7 +368,6 @@ Tomadas durante a implementação, em pontos que o desenho aprovado deixava em a
 - **Quem sabe o e-mail de alguém pode mantê-lo em espera**, errando de propósito (DT-40). Quem já entrou não é afetado, nem ao confirmar a senha.
 - **A recusa de uma conta existente grava uma linha a mais na trilha**, então pode demorar um pouco mais. A espera a partir da terceira tentativa limita quantas medições alguém consegue fazer.
 - **Voltar pelo histórico perde o resultado da consulta**, porque a página é guardada sem dados.
-- **Não há recuperação de senha.** Por isso, só pessoas fictícias.
 - **Quem sabe a senha de uma conta antiga vê o e-mail dela**, que já conhecia, e pode pedir o link, que vai para o verdadeiro endereço.
 - **Foi testado só no Chrome**, sem leitor de tela nem gerenciador de senhas.
 

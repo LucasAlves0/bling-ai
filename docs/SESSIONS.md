@@ -103,7 +103,7 @@ stateDiagram-v2
 - **As sessões sem empresa também caem**, porque são de antes da mudança e poderiam escolher aquela empresa depois.
 - **Outra empresa não é afetada.** Uma sessão aberta em B continua em B, mas precisa de um [novo login](#entrar-em-uma-empresa-depois-de-uma-mudança) para ir a A.
 - **Ativar, trocar ou desativar o segundo fator** encerra as outras sessões da pessoa e mantém a que fez a mudança.
-- **Trocar ou recuperar a senha** (4.2.5) usará a mesma função interna, `end_sessions`.
+- **Redefinir a senha** encerra todas as sessões da pessoa, e **trocá-la já dentro**, todas menos a atual. As duas usam a mesma função interna, `end_sessions`.
 
 ## Sair
 

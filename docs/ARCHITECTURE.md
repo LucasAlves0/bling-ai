@@ -59,6 +59,8 @@ flowchart LR
 | `app/static/app.js` | Junta os dois: as vendas só existem para uma pessoa autorizada, em uma empresa |
 | `app/static/http.js`, `ui.js` | Pedidos à API e apoios comuns às páginas |
 | `app/static/invitation.html`, `invitation.js` | Página do convite, separada da principal |
+| `app/static/password.html`, `password.js` | Pedir o link e redefinir a senha |
+| `app/static/link.js` | Comum às páginas abertas por um link: envio, código do endereço e conferência da senha nova |
 
 ## Fluxo de uma pergunta
 
@@ -150,7 +152,7 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 
 Nada desta seção existe hoje. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
 
-- **Entrega 4:** perfis, isolamento, convites, sessões, login e segundo fator já existem; faltam recuperação, as permissões aplicadas nas rotas e as telas de gestão. [Plano](ACCESS.md#como-as-funções-atuais-receberão-os-perfis).
+- **Entrega 4:** perfis, isolamento, convites, sessões, login, segundo fator e recuperação de senha já existem; faltam as permissões aplicadas nas rotas e as telas de gestão. [Plano](ACCESS.md#como-as-funções-atuais-receberão-os-perfis).
 - **Entrega 6:** autorização por empresa, protegida e persistente, no lugar das variáveis globais.
 - **Entregas 10 e 11:** histórico, memória e um contrato comum para vários provedores de IA.
 - **Entrega 16:** empacotamento, ambientes separados e hospedagem. A Azure é o destino pretendido.

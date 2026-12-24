@@ -102,6 +102,8 @@ npm audit
 | `test_factor_codes.py` | Códigos do aplicativo e de emergência, QR code e as chaves que cifram os segredos |
 | `integration/test_factors.py` | Segundo fator: quem precisa, uso único entre conexões, troca, códigos de emergência, chave ausente e convites, com o relógio controlado |
 | `integration/test_factor_routes.py` | O segundo fator pelas rotas e o comando que confere a chave |
+| `integration/test_recovery.py`, `test_recovery_routes.py` | Redefinir e trocar a senha, suspensão com cem recusas, perda do aparelho e o que as respostas revelam |
+| `integration/test_origins.py`, `test_recovery_mail.py` | Limite por origem e os textos das mensagens |
 | `integration/test_session_routes.py` | Rotas, guard, cookie, troca de código e banco juntos; conexão com o Bling quando a sessão muda no meio |
 | `integration/test_session_concurrency.py` | Operações simultâneas com a ordem controlada, impasses e dois processos |
 | `integration/test_server_identity.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
