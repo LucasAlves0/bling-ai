@@ -85,3 +85,16 @@ test("a rolagem da tabela contém também o texto que só o leitor de tela lê",
   const css = await readFile(new URL("../../app/static/components.css", import.meta.url), "utf8");
   assert.match(css, /\.table \{ position: relative;[^}]*overflow-x: auto/);
 });
+
+test("o estilo de uma peça da aplicação não alcança as páginas abertas por link", async () => {
+  // As páginas dividem as folhas de estilo. O botão "Enviar o link" já virou um círculo por ter o `id` do botão do chat.
+  const css = (await Promise.all(["components.css", "layout.css"].map(read))).join("\n");
+  // Dentro de ".composer" o estilo só vale no chat, que essas páginas não têm.
+  const loose = css.replaceAll(/\.composer #[a-z][\w-]*/g, "");
+  const styled = new Set([...loose.matchAll(/(?:^|[\s,(>~+])#([a-z][\w-]*)/gm)].map(([, id]) => id));
+  assert.ok(styled.has("account"), "a busca precisa encontrar os estilos por id");
+  for (const page of ["invitation.html", "password.html", "not-found.html"]) {
+    const ids = [...(await read(page)).matchAll(/ id="([^"]+)"/g)].map(([, id]) => id);
+    assert.deepEqual(ids.filter((id) => styled.has(id)), [], page);
+  }
+});

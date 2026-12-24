@@ -265,7 +265,7 @@ Na entrega 5, em 24/12/2026, com dados fictícios e o Bling e a OpenAI simulados
 | Medida | Entrega 4 | 5.1 | 5.2 | 5.3 | 5.4 |
 | --- | --- | --- | --- | --- | --- |
 | Testes da API e de integração | 926 | 926 | 926 | 945 | 946 |
-| Testes da interface | 166 | 176 | 193 | 206 | 214 |
+| Testes da interface | 165 | 176 | 193 | 206 | 215 |
 
 **No Chrome**, com perfil temporário e banco descartável, um roteiro percorreu convite, primeiro acesso, comprovação do e-mail, segundo fator, recuperação, troca de empresa, consulta, chat, equipe, configurações, revogação em duas abas, duas pessoas no mesmo navegador e teclado. As três áreas foram medidas em 320, 375, 768, 1366 e 1920 px, nos três temas: nomes, tamanho dos alvos, ordem dos títulos, contraste e sobra lateral. Também foram provocados: aparelho sem rede, Bling fora, autorização revogada, modelo com erro, total pela metade e banco parado. O roteiro não está no repositório nem no CI.
 

@@ -56,7 +56,7 @@ async function look() {
     return show("unavailable");
   }
   if (status !== 200) return close(detail || "Abra o link completo que você recebeu.");
-  $("email").value = $("account").textContent = data.email;
+  $("email").value = $("reset-account").textContent = data.email;
   askFactor(data.segundo_fator);
   show("reset");
 }
