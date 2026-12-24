@@ -397,7 +397,12 @@ export function installTeamView(team) {
     if (!team.state.busy) void action(event.target);
   });
 
-  for (const name of SECTIONS) $(`show-${name}`).addEventListener("click", () => team.show(name));
+  for (const name of SECTIONS) {
+    $(`show-${name}`).addEventListener("click", ({ currentTarget }) => {
+      currentTarget.scrollIntoView?.({ block: "nearest", inline: "nearest" }); // no celular, a fileira de abas rola
+      team.show(name);
+    });
+  }
   $("team-retry").addEventListener("click", team.load);
   $("invitations-refresh").addEventListener("click", team.load);
   submit("people-form", ({ elements }) => team.search({
