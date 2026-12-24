@@ -20,9 +20,28 @@ HTML, CSS e JavaScript sem framework e sem etapa de compilação. As telas não 
 | Pedidos, total e chat | `sales.js` | `sales-view.js` |
 | Equipe | `team.js` | `team-view.js` |
 | Convite e recuperação | `link.js`, em comum | `invitation.js`, `password.js` |
-| Base | `http.js`, `app.js` | `ui.js`, `menu.js`, `theme.js`, `theme-control.js` |
+| Base | `http.js`, `app.js` | `ui.js`, `menu.js`, `sidebar.js`, `theme.js`, `theme-control.js` |
 
 Cada módulo da coluna do meio guarda um `state` e avisa quando ele muda. O da direita desenha esse estado e não decide nada. Foi essa separação que permitiu trocar toda a aparência sem mexer nas regras da entrega 4.
+
+## Navegação
+
+A lateral só existe para quem terminou de entrar. Antes disso, o menu da conta fica no topo, para a pessoa sempre poder sair.
+
+| Destino | Quem vê | O que faz |
+| --- | --- | --- |
+| Chat | Quem tem `pedidos` | Uma pergunta por vez, com a resposta e os dados |
+| Vendas | Quem tem `pedidos`; o total exige `faturamento` | Consulta direta por data, sem passar pelo modelo |
+| Administração | Quem tem `pessoas` | [Pessoas, convites, unidades e registro](TEAM.md) |
+| Conectar ao Bling | Quem tem `bling` | No topo do chat e de vendas |
+
+- **Uma área nova** entra em `AREAS`, no `auth-view.js`, com a permissão que exige, e ganha um botão e um painel no HTML. Só depois de existir no servidor: nada de botões para o que ainda não funciona.
+- **Acima de 1000 px**, a lateral é fixa e pode ser recolhida. **Até 1000 px**, ela abre por cima: a página atrás fica inerte, e Escape, o botão, um clique fora ou a escolha de um destino a fecham. O foco volta ao botão que a abriu, ou vai ao título do destino.
+- **Empresa e unidades** aparecem no topo, como informação. A troca de empresa continua no menu da conta. Um seletor de unidade depende da entrega 6: sem o vínculo entre unidade e loja do Bling, ele prometeria um filtro que não existe.
+
+**O chat não guarda conversa.** Cada pergunta é independente e toma o lugar da anterior. A pergunta só sai do campo quando a resposta chega; em uma falha, ela continua ali, e quem tenta de novo é a pessoa. Enter envia, Shift + Enter pula linha, e o Enter que aceita um caractere em composição não envia.
+
+**Chat e Vendas têm resultados separados** (`results` e `listing`, em `sales.js`), mas uma consulta por vez, porque o limite de requisições do Bling é da conta inteira.
 
 ## O que uma mudança precisa preservar
 

@@ -141,7 +141,8 @@ As quatro etapas foram autorizadas juntas em 24/12/2026 e saem em PRs empilhados
 | Etapa | Estado |
 | --- | --- |
 | 5.1 | Implementada, em revisão. [Sistema visual](design/README.md) |
-| 5.2 a 5.4 | A fazer |
+| 5.2 | Implementada, em revisão. [Navegação](INTERFACE.md#navegação). O seletor de unidade ficou para a 6.3: até lá, o Bling não informa a unidade de um pedido, e um seletor não filtraria nada |
+| 5.3 e 5.4 | A fazer |
 
 - [ ] **5.1 · Sistema visual** — Aplicar tipografia, cores, componentes e temas claro, escuro e automático às telas existentes. Conferir contraste e foco por teclado.
 - [ ] **5.2 · Navegação responsiva** — Entregar barra lateral, seletor de unidade e navegação para chat, vendas, biblioteca, alertas e administração. Ocultar seções indisponíveis, sem botões fictícios.
@@ -158,7 +159,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026 e saem em PRs empilhados
 
 - [ ] **6.1 · Conexões por empresa** — Distinguir o conector MCP das credenciais do app REST e de seus webhooks. Definir permissões mínimas e expor à aplicação apenas operações de leitura aprovadas.
 - [ ] **6.2 · Persistência da autorização** — Proteger tokens no servidor, renovar quando aplicável, tratar concorrência, reconectar e revogar. Testar reinício e expiração sem expor segredos.
-- [ ] **6.3 · Vínculo de vendedores** — Mapear usuário do app, vendedor ou operador confirmado no Bling, unidade e dispositivo autorizado. Impedir encaminhamento em caso de ambiguidade.
+- [ ] **6.3 · Vínculo de vendedores** — Mapear usuário do app, vendedor ou operador confirmado no Bling, unidade e dispositivo autorizado. Impedir encaminhamento em caso de ambiguidade. Com o vínculo entre unidade e loja, entregar o seletor de unidade que ficou da 5.2.
 - [ ] **6.4 · Tela de integrações** — Exibir última comunicação, estado das conexões, permissões, falhas tratadas e ações de reconexão. Testar indisponibilidade sem afetar o uso do caixa.
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___

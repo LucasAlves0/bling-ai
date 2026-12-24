@@ -131,6 +131,7 @@ npm audit
 | `ui/invitation.test.mjs` | Página real do convite: código fora do endereço, os dois caminhos, nova tentativa, espera, foco, erros e HTML hostil |
 | `ui/theme.test.mjs` | Tema: claro por padrão, troca imediata, outra aba, valor estranho e navegador sem armazenamento |
 | `ui/design.test.mjs` | Contraste dos dois temas, cores só em `tokens.css`, desenhos que existem e nada embutido no HTML |
+| `ui/navigation.test.mjs` | Lateral nas duas larguras, áreas por permissão, envio da pergunta, consulta direta e troca de empresa com resposta pendente |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
 
 ## Experimento do PDV
