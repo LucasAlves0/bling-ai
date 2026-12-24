@@ -7,6 +7,8 @@ from pydantic import Field, SecretStr, ValidationError, field_validator, model_v
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
+from app.access.factor_keys import FactorKeys, parse_keys
+
 
 class Settings(BaseSettings):
     bling_base_url: str
@@ -55,11 +57,27 @@ class AccessSettings(BaseSettings):
     bling_company: UUID | None = None
     # Validade do link que comprova o e-mail de quem já tem conta.
     email_link_hours: int = Field(24, ge=1, le=24)
+    # As chaves que cifram os segredos do segundo fator, como versão:chave. Sem elas, ninguém o cadastra nem o usa.
+    factor_keys: SecretStr = SecretStr("")
     environment: Literal["development", "test", "production"] = Field("development", validation_alias="APP_ENV")
 
     model_config = SettingsConfigDict(
-        env_prefix="ACCESS_", env_file=".env", env_file_encoding="utf-8", extra="ignore", env_ignore_empty=True
+        env_prefix="ACCESS_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
     )
+
+    @field_validator("factor_keys")
+    @classmethod
+    def _readable_keys(cls, value: SecretStr) -> SecretStr:
+        parse_keys(value.get_secret_value())
+        return value
+
+    def keys(self) -> FactorKeys:
+        return FactorKeys(parse_keys(self.factor_keys.get_secret_value()))
 
     @field_validator("public_url")
     @classmethod
