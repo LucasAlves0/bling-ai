@@ -1,23 +1,34 @@
-"""As sessões abertas e o e-mail da própria pessoa."""
+"""As sessões abertas, o e-mail, o nome e as preferências da própria pessoa."""
 
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.access.own_account import cancel_change, confirm_change, end_session, list_sessions, pending_change
+from app.access.own_account import (
+    NameChangedElsewhere,
+    NameRefused,
+    cancel_change,
+    change_name,
+    confirm_change,
+    end_session,
+    label_session,
+    list_sessions,
+    pending_change,
+    save_preferences,
+)
 from app.access.own_account import request_change as ask
 from app.http_security import SESSION_COOKIE
 from app.routers.guard import database_of
-from app.routers.sessions import EmailCode, Entered, enter, explained
+from app.routers.sessions import EmailCode, Entered, PreferencesView, Theme, enter, explained
 
 router = APIRouter(prefix="/sessao", tags=["própria conta"])
 
 
 class OpenSession(BaseModel):
-    """Sem aparelho nem endereço: a aplicação não os guarda."""
+    """Sem aparelho nem endereço: a aplicação não os guarda. O apelido é o que a própria pessoa escreveu."""
 
     id: UUID
     esta: bool = Field(description="É a deste navegador.")
@@ -25,6 +36,7 @@ class OpenSession(BaseModel):
     empresa: str | None
     aberta_em: datetime
     usada_em: datetime
+    apelido: str | None
 
 
 class SessionEnded(BaseModel):
@@ -44,6 +56,30 @@ class EmailRequested(BaseModel):
 class PendingEmail(BaseModel):
     email: str | None = None
     valido_ate: datetime | None = None
+
+
+class OwnName(BaseModel):
+    nome: Annotated[str, StringConstraints(max_length=200)]
+    nome_atual: Annotated[str, StringConstraints(max_length=200)] = Field(description="O que a tela mostrava.")
+
+
+class NameSaved(BaseModel):
+    nome: str
+
+
+class PreferencesChange(BaseModel):
+    """Só o que for enviado muda."""
+
+    tema: Theme | None = None
+    enter_envia: bool | None = None
+
+
+class SessionLabel(BaseModel):
+    apelido: Annotated[str, StringConstraints(max_length=200)] = Field(description="Vazio retira o apelido.")
+
+
+class LabelSaved(BaseModel):
+    apelido: str | None
 
 
 class ChangeCancelled(BaseModel):
@@ -66,6 +102,7 @@ async def open_sessions(request: Request) -> list[OpenSession]:
             empresa=row.company,
             aberta_em=row.created_at,
             usada_em=row.last_activity_at,
+            apelido=row.label,
         )
         for row in rows
     ]
@@ -107,3 +144,38 @@ async def cancel(request: Request) -> ChangeCancelled:
     with explained(refused_status=403):
         done = await cancel_change(database_of(request), request.app.state.access, _token(request))
     return ChangeCancelled(resultado="cancelado" if done else "nada_a_cancelar")
+
+
+@router.post("/nome")
+async def rename(answer: OwnName, request: Request) -> NameSaved:
+    """O próprio nome. A pessoa vem da sessão: nenhum identificador é aceito."""
+    try:
+        with explained(refused_status=403):
+            name = await change_name(
+                database_of(request), request.app.state.access, _token(request), answer.nome, answer.nome_atual
+            )
+    except NameRefused as exc:
+        raise HTTPException(422, str(exc)) from None
+    except NameChangedElsewhere as exc:
+        raise HTTPException(409, str(exc)) from None
+    return NameSaved(nome=name)
+
+
+@router.post("/preferencias")
+async def prefer(answer: PreferencesChange, request: Request) -> PreferencesView:
+    with explained(refused_status=403):
+        saved = await save_preferences(
+            database_of(request), request.app.state.access, _token(request), answer.tema, answer.enter_envia
+        )
+    return PreferencesView(tema=saved.theme, enter_envia=saved.enter_sends)
+
+
+@router.post("/apelido")
+async def label(answer: SessionLabel, request: Request) -> LabelSaved:
+    """Como a pessoa chama o acesso que está usando. Vale até ele terminar."""
+    try:
+        with explained(refused_status=403):
+            saved = await label_session(database_of(request), request.app.state.access, _token(request), answer.apelido)
+    except NameRefused as exc:
+        raise HTTPException(422, str(exc)) from None
+    return LabelSaved(apelido=saved)

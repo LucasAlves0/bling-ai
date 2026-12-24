@@ -101,7 +101,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 22)
+        self.assertEqual(len(tables), 23)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -150,6 +150,7 @@ class PermissionTests(DatabaseTestCase):
                 ("begin_sign_in", True, safe_path, api),
                 ("cancel_email_change", True, safe_path, api),
                 ("carries_link", False, safe_path, []),
+                ("change_own_name", True, safe_path, api),
                 ("change_password", True, safe_path, api),
                 ("choose_company", True, safe_path, api),
                 ("clear_attempts", False, safe_path, []),
@@ -176,11 +177,13 @@ class PermissionTests(DatabaseTestCase):
                 ("invitation_state", False, safe_path, []),
                 ("keep_a_unit", True, safe_path, []),
                 ("keep_an_owner", True, safe_path, []),
+                ("label_session", True, safe_path, api),
                 ("limit_factor", False, safe_path, []),
                 ("lock_for_change", True, safe_path, api),
                 ("mark_access_change", False, safe_path, []),
                 ("needs_factor", False, safe_path, []),
                 ("open_session", True, safe_path, api),
+                ("own_preferences", True, safe_path, api),
                 ("own_sessions", True, safe_path, api),
                 ("pending_email_change", True, safe_path, api),
                 ("pending_factor", True, safe_path, api),
@@ -213,6 +216,7 @@ class PermissionTests(DatabaseTestCase):
                 ("reset_state", False, safe_path, []),
                 ("revoke_sessions", True, safe_path, []),
                 ("rotate_session", False, safe_path, []),
+                ("save_preferences", True, safe_path, api),
                 ("session_access", True, safe_path, api),
                 ("session_is_idle", False, safe_path, []),
                 ("session_step", False, safe_path, []),
@@ -287,6 +291,10 @@ class PermissionTests(DatabaseTestCase):
             "DELETE FROM password_attempts",
             "SELECT failed_attempts FROM invitations",
             "SELECT id FROM outgoing_emails",
+            "SELECT theme FROM user_preferences",
+            "UPDATE user_preferences SET theme = 'dark'",
+            "UPDATE users SET name = 'x'",
+            "UPDATE sessions SET label = 'x'",
             "UPDATE invitations SET expires_at = now()",
             "UPDATE invitations SET accepted_by = gen_random_uuid()",
             "SELECT clear_attempts('invitation', 'x@demo.example')",

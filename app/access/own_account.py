@@ -1,8 +1,12 @@
-"""O que a própria pessoa muda na conta dela: as sessões abertas e o e-mail. Desenho em docs/ACCOUNT_SECURITY.md."""
+"""O que a própria pessoa muda na conta dela: sessões, e-mail, nome e preferências.
+
+Desenho em docs/ACCOUNT_SECURITY.md e docs/PROFILE.md.
+"""
 
 import logging
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -30,6 +34,24 @@ class EmailTaken(Exception):
 
     def __init__(self) -> None:
         super().__init__("Este endereço já é usado por outra conta. O seu e-mail continua o mesmo.")
+
+
+class NameRefused(Exception):
+    pass
+
+
+class NameChangedElsewhere(Exception):
+    """O nome mudou depois de a pessoa abrir a tela. A resposta leva o atual, que é dela."""
+
+    def __init__(self, current: str) -> None:
+        super().__init__("Seu nome foi alterado em outro acesso. Confira o atual antes de salvar de novo.")
+        self.current = current
+
+
+@dataclass(frozen=True)
+class Preferences:
+    theme: str = "light"
+    enter_sends: bool = True
 
 
 def _values(settings: AccessSettings, token: str, **more: Any) -> dict[str, Any]:
@@ -117,3 +139,55 @@ async def pending_change(database: Database, user_id: uuid.UUID) -> tuple[str, d
     async with database.transaction() as session:
         row = (await session.execute(text("SELECT * FROM pending_email_change(:user)"), {"user": user_id})).one()
     return (row.email, row.expires_at) if row.email else None
+
+
+def _readable(value: str, what: str, least: int, most: int) -> str:
+    value = value.strip()
+    if not least <= len(value) <= most or not value.isprintable():
+        raise NameRefused(f"{what} precisa ter de {least} a {most} caracteres, sem símbolos invisíveis.")
+    return value
+
+
+async def change_name(database: Database, settings: AccessSettings, token: str, name: str, previous: str) -> str:
+    """`previous` é o nome que a pessoa via ao salvar: sem ele, um acesso esquecido desfaria a mudança do outro."""
+    values = _values(
+        settings, token, name=_readable(name, "O nome", 2, 120), previous=previous, correlation=uuid.uuid4()
+    )
+    async with database.transaction() as session:
+        statement = text("SELECT * FROM change_own_name(:token, :name, :previous, :idle, :seller_idle, :correlation)")
+        found = (await session.execute(statement, values)).one()
+    if found.outcome is None:
+        raise SessionIncomplete(Step(found.step))
+    if found.outcome == "conflict":
+        raise NameChangedElsewhere(found.name)
+    return found.name
+
+
+async def read_preferences(database: Database, settings: AccessSettings, token: str) -> Preferences:
+    async with database.transaction() as session:
+        statement = text("SELECT * FROM own_preferences(:token, :idle, :seller_idle)")
+        found = (await session.execute(statement, _values(settings, token))).one_or_none()
+    return Preferences(found.theme, found.enter_sends) if found else Preferences()
+
+
+async def save_preferences(
+    database: Database, settings: AccessSettings, token: str, theme: str | None, enter_sends: bool | None
+) -> Preferences:
+    """None deixa como está. Devolve o que ficou gravado, incluído o que outro acesso mudou."""
+    async with database.transaction() as session:
+        statement = text("SELECT * FROM save_preferences(:token, :theme, :enter_sends, :idle, :seller_idle)")
+        found = (await session.execute(statement, _values(settings, token, theme=theme, enter_sends=enter_sends))).one()
+    if found.theme is None:
+        raise SessionIncomplete(Step(found.step))
+    return Preferences(found.theme, found.enter_sends)
+
+
+async def label_session(database: Database, settings: AccessSettings, token: str, label: str) -> str | None:
+    """O apelido desta sessão. Vazio o retira."""
+    chosen = _readable(label, "O apelido", 1, 40) if label.strip() else None
+    async with database.transaction() as session:
+        statement = text("SELECT step FROM label_session(:token, :label, :idle, :seller_idle)")
+        step = Step((await session.execute(statement, _values(settings, token, label=chosen))).scalar_one())
+    if step is not Step.READY:
+        raise SessionIncomplete(step)
+    return chosen

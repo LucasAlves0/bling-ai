@@ -121,6 +121,9 @@ RULES: Mapping[str, Rule] = {
     "POST /sessao/senha": _entrance(
         "Troca a própria senha, com a atual e o segundo fator", Step.COMPANY, Step.READY, activity=False
     ),
+    "POST /sessao/nome": Rule(RouteAccess.READY, "Muda o próprio nome"),
+    "POST /sessao/preferencias": Rule(RouteAccess.READY, "Guarda as próprias preferências"),
+    "POST /sessao/apelido": Rule(RouteAccess.READY, "Dá um apelido à própria sessão"),
     "GET /sessao/abertas": Rule(RouteAccess.READY, "As sessões da própria pessoa"),
     "POST /sessao/abertas/{id_sessao}/encerramento": Rule(RouteAccess.READY, "Encerra outra sessão da própria pessoa"),
     "GET /sessao/novo-email": Rule(RouteAccess.READY, "A troca de e-mail que a própria pessoa pediu"),
