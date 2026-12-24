@@ -15,11 +15,13 @@ import test_recovery
 from access_support import ANA, BRUNO, CARLA, DAVI, ELISA, FABIO, GABI, HUGO, A, B, identity
 from cryptography.fernet import Fernet
 from invitation_support import NEW_PASSWORD, PASSWORD
+from mail_support import code_for
 from session_support import SETTINGS
 from support import PROJECT, admin, test_settings
 
-from app.access import factors, invitations, recovery, sessions
+from app.access import factors, invitations, own_account, recovery, sessions
 from app.access.accounts import SignInRefused
+from app.access.email_proof import ProofRefused
 from app.access.factor_keys import FactorKeys
 from app.access.permissions import Role
 from app.access.sessions import Step
@@ -205,6 +207,46 @@ class ReleaseTests(QuarantineTestCase):
         self.lose_the_wait()
         await self.reset(link, self.code(HUGO))
         self.assertEqual(self.state(self.origin), origin)
+
+    async def test_addresses_changed_after_the_backup(self):
+        """Davi e Elisa trocaram de endereço entre si. Um pedido de troca feito antes do backup não vale mais."""
+        ana = (await self.open_session(ANA)).token
+        await own_account.request_change(self.database, SETTINGS, ana, "ana.nova@demo.example")
+        asked = self.value("SELECT id FROM outgoing_emails WHERE kind = 'change_email'")
+        code = await code_for(self.worker, asked)
+        path = self.back_up()
+        change = "UPDATE users SET email = %s, email_verified_at = clock_timestamp() WHERE id = %s"
+        elisa, davi = self.email(ELISA), self.email(DAVI)
+        for person, email in ((ELISA, "provisorio@demo.example"), (DAVI, elisa), (ELISA, davi)):
+            self.query(change, email, person)
+        today = self.query("SELECT id, email, email_verified_at FROM users ORDER BY id")
+
+        self.restore(path)
+        self.release()
+        self.move(self.target)
+        self.assertEqual(self.query("SELECT id, email, email_verified_at FROM users ORDER BY id"), today)
+        self.assertIsNone(await own_account.pending_change(self.database, ANA))
+        await self.reset(await self.link(ANA))
+        self.lose_the_wait()
+        entered = await sessions.open_session(self.database, SETTINGS, self.email(ANA), NEW_PASSWORD)
+        with self.assertRaises(ProofRefused):
+            await own_account.confirm_change(self.database, SETTINGS, entered.token, code)
+        self.assertEqual(self.email(ANA), "ana@demo.example")
+
+    async def test_company_closed_after_the_backup_with_another_owner(self):
+        """O proprietário de hoje não está no backup, e o de antes saiu: não há quem ponha no lugar, nem é preciso."""
+        path = self.back_up()
+        owner = self.value("INSERT INTO users (name, email) VALUES ('Nova Dona', 'dona@demo.example') RETURNING id")
+        self.query("INSERT INTO company_memberships (company_id, user_id, role) VALUES (%s, %s, 'owner')", B, owner)
+        self.query("UPDATE companies SET deactivated_at = now() WHERE id = %s", B)
+        self.query("UPDATE users SET deactivated_at = now() WHERE id = %s", DAVI)
+        self.restore(path)
+        self.release()
+        self.move(self.target)
+        self.assertIsNotNone(self.value("SELECT deactivated_at FROM users WHERE id = %s", DAVI))
+        self.assertIsNotNone(self.value("SELECT deactivated_at FROM companies WHERE id = %s", B))
+        with self.assertRaisesRegex(Exception, "proprietário"):  # a regra voltou a valer
+            self.query("UPDATE users SET deactivated_at = now() WHERE id = %s", ANA)
 
     def state(self, name: str) -> dict:
         with backup.connect(self.admin.settings, name) as connection:

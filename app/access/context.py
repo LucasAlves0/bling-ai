@@ -49,7 +49,7 @@ async def _enter(
     await session.execute(select(*(func.set_config(name, str(value or ""), True) for name, value in context.items())))
 
 
-async def _load_access(session: AsyncSession, identity: Identity) -> Access:
+async def load_access(session: AsyncSession, identity: Identity) -> Access:
     member = CompanyMembership
     found = await session.execute(
         select(member.role, member.can_view_costs, member.can_curate).where(
@@ -93,7 +93,7 @@ async def company_transaction(database: Database, identity: Identity) -> AsyncIt
     """AccessDenied se a pessoa não tiver um vínculo ativo com a empresa."""
     async with database.transaction() as session:
         await _enter(session, identity.user_id, identity.company_id, identity.correlation_id)
-        yield Operation(session, await _load_access(session, identity), identity.correlation_id)
+        yield Operation(session, await load_access(session, identity), identity.correlation_id)
 
 
 async def available_companies(database: Database, user_id: uuid.UUID) -> Sequence[Row[tuple[uuid.UUID, str]]]:

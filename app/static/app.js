@@ -1,19 +1,23 @@
-// Junta quem entrou (auth) e as vendas (sales). Sem uma pessoa autorizada, não há vendas na página.
+// Junta quem entrou (auth), as vendas (sales) e a equipe (team). Sem uma pessoa autorizada, não há dados na página.
 
 import { installAuthView } from "./auth-view.js";
 import { createAuth } from "./auth.js";
 import { createRequest } from "./http.js";
 import { installSalesView } from "./sales-view.js";
 import { createSales } from "./sales.js";
+import { installTeamView } from "./team-view.js";
+import { createTeam } from "./team.js";
 import { $ } from "./ui.js";
 
 const CHANNEL = "bling-ai-sessao";
-const EMAIL_LINK = "/confirmar-email";
+const EMAIL_LINKS = { "/confirmar-email": "verify", "/novo-email": "change" };
 const fetch = window.fetch.bind(window);
 
 let owner = null;
+let manager = null;
 let renderAuth = () => {};
 let renderSales = () => {};
+let teamView = { render() {}, allow() {}, forget() {} };
 
 const auth = createAuth({
   request: createRequest({ fetch }),
@@ -27,12 +31,19 @@ const sales = createSales({
   onChange: (state) => renderSales(state),
 });
 
+const team = createTeam({
+  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  askProof: auth.askProof,
+  onChange: (state) => teamView.render(state),
+});
+
 // O link do e-mail traz um código depois do "#". Ele sai do endereço antes de qualquer outra coisa.
 function takeLink() {
   const { pathname, hash } = window.location;
-  if (pathname !== EMAIL_LINK) return "";
+  const kind = EMAIL_LINKS[pathname];
+  if (!kind) return [];
   window.history.replaceState(null, "", "/");
-  return hash.slice(1);
+  return [hash.slice(1), kind];
 }
 
 // As vendas pertencem a uma pessoa, em uma empresa, com um perfil. Mudou um deles, a tela é limpa antes de qualquer pedido.
@@ -47,12 +58,27 @@ function follow(state) {
     sales.reset(); // antes de desenhar: com o detalhe de um pedido aberto, a tela nova não receberia o foco
     $("question").value = "";
   }
+  const managing = followTeam(state);
   renderAuth(state);
   if (changed && owner) void sales.start();
+  if (managing) void team.start();
+}
+
+// A lista de pessoas segue a mesma regra das vendas. Ela só é pedida quando a área é aberta.
+function followTeam({ step, person, company, can, area }) {
+  const next = step === "ready" && can.includes("pessoas") ? [person.email, company.id, company.perfil, ...can].join(" ") : null;
+  if (next !== manager) {
+    manager = next;
+    teamView.allow(can);
+    team.reset();
+    teamView.forget();
+  }
+  return next && !team.state.open && (area === "team" || !can.includes("pedidos"));
 }
 
 renderSales = installSalesView(sales);
 renderAuth = installAuthView(auth);
+teamView = installTeamView(team);
 renderSales(sales.state);
 renderAuth(auth.state);
-void auth.start(takeLink());
+void auth.start(...takeLink());

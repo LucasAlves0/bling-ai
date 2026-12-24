@@ -20,7 +20,7 @@ As mesmas verificações do GitHub Actions:
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/recovery.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/passwords.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/routers/invitations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,app/database/*,app/jobs/*,ops/*"
 
 # Interface
 npm run lint
@@ -104,6 +104,9 @@ npm audit
 | `integration/test_factor_routes.py` | O segundo fator pelas rotas e o comando que confere a chave |
 | `integration/test_recovery.py`, `test_recovery_routes.py` | Redefinir e trocar a senha, suspensão com cem recusas, perda do aparelho e o que as respostas revelam |
 | `integration/test_quarantine.py` | Um banco restaurado: fechado em todos os momentos, revisão, liberação, recusa e retorno das pessoas |
+| `integration/test_team.py` | Gestão da equipe: quem muda quem, versões antigas, pedidos simultâneos, última unidade, registro e as rotas chamadas direto |
+| `integration/test_own_account.py` | As próprias sessões e a troca do e-mail: prazos, endereço já usado, pedidos simultâneos e links antigos |
+| `integration/test_scope.py` | Perfis nas consultas, filtro por unidade e mudança de acesso no meio de uma operação |
 | `integration/test_journey.py` | A conta inteira, do convite à nova entrada depois da recuperação, pelas rotas |
 | `test_common_passwords.py` | A lista de senhas muito usadas só nasce do arquivo conferido |
 | `integration/test_origins.py`, `test_recovery_mail.py` | Limite por origem e os textos das mensagens |
@@ -122,6 +125,8 @@ npm audit
 | `ui/auth.test.mjs` | Estado de quem entrou: respostas fora de ordem, várias abas, espera e falta de confirmação |
 | `ui/entry.test.mjs` | Página real de entrada: cada etapa, foco, teclado, erros e o que some ao sair |
 | `ui/factor.test.mjs` | Página real do segundo fator: código, cadastro, códigos de emergência, troca e o que some ao perder a sessão |
+| `ui/team.test.mjs` | Página real da equipe: filtros, consequências antes de salvar, resposta perdida, clique duplo e o que some ao sair |
+| `ui/own.test.mjs` | Sessões abertas e troca do e-mail, pela página aberta com o link |
 | `ui/email-link.test.mjs` | O link de confirmação aberto na página real |
 | `ui/invitation.test.mjs` | Página real do convite: código fora do endereço, os dois caminhos, nova tentativa, espera, foco, erros e HTML hostil |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
@@ -236,4 +241,10 @@ Na entrega 4.2.6, em 24/12/2026: 268 testes da API sem banco, 555 de integraçã
 
 Na entrega 4.3, em 24/12/2026: 275 testes da API sem banco, 562 de integração e 141 da interface, sem falhas na execução completa. Cobertura de 99% sem banco, 97% no total e 99% na interface. O Bling e o modelo foram simulados, com contagem das chamadas.
 
-**Não foi testado:** a leitura do QR code por um celular de verdade.
+Na entrega 4.4, em 24/12/2026: 276 testes da API sem banco, 619 de integração e 165 da interface. Cobertura de 99% sem banco, 97% no total e 99% na interface. Na execução completa, dois testes antigos falharam porque descreviam a regra anterior: a unidade gravada em uma recusa e o texto de um cancelamento repetido. Atualizados, passaram.
+
+**Os testes foram testados.** Em cópias descartáveis, 33 controles da entrega foram retirados, um por vez: uso único, segundo fator, revogação, quarentena, alcance, trava e outros. Em 30, algum teste falhou, como deveria. Nos outros três o controle existia, mas nada o protegia de uma mudança futura: a conferência antes e a depois de cada consulta ao Bling, e o link vencido que sairia atrasado da fila. Os três ganharam teste.
+
+**A entrega 4 inteira no Chrome**, em 24/12/2026, com um perfil descartável, a API, o PostgreSQL, o worker e o Mailpit deste computador, e o Bling e o modelo simulados: 22 etapas, do banco vazio à restauração em quarentena. Entre elas, duas pessoas de unidades diferentes, a revogação durante o uso, a saída no meio de uma troca de empresa, a queda do banco, do worker e do e-mail, e as larguras de 320 a 1920 px. O critério da entrega também é automático, em `tests/integration/test_journey.py`.
+
+**Não foi testado:** a leitura do QR code por um celular de verdade, leitores de tela e outros navegadores.

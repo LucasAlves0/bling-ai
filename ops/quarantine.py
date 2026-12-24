@@ -211,7 +211,10 @@ def _record(
 
 def _adopt_today(connection: psycopg.Connection, restored: set[uuid.UUID], today: State) -> None:
     """O que mudou depois do backup e só pode deixar o acesso mais novo ou mais restrito, nunca mais amplo."""
-    for person in restored & today.emails.keys():
+    known = restored & today.emails.keys()
+    # Dois endereços podem ter trocado de dono depois do backup. Um de cada vez, o segundo encontraria o seu ocupado.
+    connection.execute("UPDATE users SET email = id || '@restaurando.invalid' WHERE id = ANY(%s)", [list(known)])
+    for person in known:
         email, verified = today.emails[person]
         connection.execute(
             "UPDATE users SET email = %s, email_verified_at = %s WHERE id = %s "
@@ -226,6 +229,9 @@ def _adopt_today(connection: psycopg.Connection, restored: set[uuid.UUID], today
                 "consecutive_refusals, suspended_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 [person, *factor],
             )
+    # Uma empresa já desativada pode ter ficado só com proprietários de hoje, que o backup não tem. Para ela, a regra
+    # de ter um proprietário impediria a restauração; para as ativas, `_check_owners` confere no fim.
+    connection.execute("ALTER TABLE users DISABLE TRIGGER keep_an_owner")
     for table in ("units", "users", "companies"):
         for item, moment in today.closed[table].items():
             if moment is not None:
@@ -233,6 +239,19 @@ def _adopt_today(connection: psycopg.Connection, restored: set[uuid.UUID], today
                     f"UPDATE {table} SET deactivated_at = %s WHERE id = %s AND deactivated_at IS NULL",  # noqa: S608 (lista fixa)
                     [moment, item],
                 )
+    connection.execute("ALTER TABLE users ENABLE TRIGGER keep_an_owner")
+    _check_owners(connection)
+
+
+def _check_owners(connection: psycopg.Connection) -> None:
+    alone = connection.execute(
+        "SELECT c.name FROM companies c WHERE c.deactivated_at IS NULL "
+        "AND NOT EXISTS (SELECT FROM company_memberships m "
+        "JOIN users u ON u.id = m.user_id WHERE m.company_id = c.id AND m.role = 'owner' "
+        "AND m.deactivated_at IS NULL AND u.deactivated_at IS NULL)"
+    ).fetchone()
+    if alone:
+        raise OpsError(f"{alone[0]} ficaria sem proprietário. Veja o procedimento em docs/BACKUP.md.")
 
 
 def release(

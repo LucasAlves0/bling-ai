@@ -367,8 +367,7 @@ class ReauthenticationTests(SessionTestCase):
         for statement in (
             "can_curate = true, updated_at = now()",
             "role = role",
-            "access_since = '-infinity'",  # nem o administrador escolhe a data
-            "access_since = clock_timestamp()",
+            "access_since = '-infinity'",  # nem o administrador a faz recuar
         ):
             self.change(statement)
             with self.subTest(statement=statement):
@@ -376,7 +375,9 @@ class ReauthenticationTests(SessionTestCase):
         for statement in ("role = 'admin', access_since = '-infinity'", "deactivated_at = now(), can_curate = false"):
             self.change(statement)
             self.assertGreater(self.value(since, FABIO, A), before)
+        self.change("access_since = 'infinity'")  # só avança, e sempre para agora
         moved = self.value(since, FABIO, A)
+        self.assertTrue(self.value(f"SELECT ({since}) <= clock_timestamp()", FABIO, A))
         self.change("deactivated_at = now() - interval '1 day'")  # já estava desligado
         self.assertEqual(self.value(since, FABIO, A), moved)
 

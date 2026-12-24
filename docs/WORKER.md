@@ -88,6 +88,7 @@ sequenceDiagram
 | Serviço recusa o endereço | "falhou" na hora: repetir não resolve |
 | Queda **antes** de enviar | A tarefa volta e envia |
 | Queda **depois** de enviar e antes de anotar | A mensagem pode chegar duas vezes. Os dois últimos códigos valem até um ser usado; os mais antigos, não |
+| Troca de e-mail para um endereço que já é de outra conta | Nada é enviado, e ninguém é avisado disso |
 | Convite cancelado, trocado ou aceito, e-mail alterado ou perda da permissão de quem convidou | A tarefa atrasada percebe e não envia |
 | Worker sem configuração de e-mail válida | Não inicia, e diz o que corrigir |
 

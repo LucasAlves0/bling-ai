@@ -25,10 +25,12 @@ from app.access import passwords
 from app.access.capabilities import NO_UNITS_YET
 from app.access.sessions import Step
 from app.access.tokens import hash_token
+from app.chat_model import LIST_ORDERS, ToolProposal
 from app.database.errors import DatabaseUnavailable
 from app.http_security import SESSION_COOKIE
 from app.mcp_auth import InMemoryTokenStorage
 from app.routers.guard import SessionGuard
+from app.sales_orders import SalesOrdersPage
 
 COOKIE = re.compile(rf"{SESSION_COOKIE}=([\w-]{{43}}); HttpOnly; Path=/; SameSite=lax; Secure")
 ORDERS = "/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-02"
@@ -313,6 +315,44 @@ class ProtectionTests(SessionRouteTestCase):
             self.query(undo, ANA, A)
             self.refused(await browser.get(ORDERS), 401, "sessao_encerrada")  # recontratar não a devolve
             self.backdate_links()
+
+    async def test_access_lost_while_waiting_for_the_model_or_for_the_orders(self):
+        """Quem perde o acesso no meio não recebe o que já vinha, e o que ainda não foi pedido não é."""
+        self.query("INSERT INTO company_memberships (company_id, user_id, role) VALUES (%s, %s, 'owner')", A, DAVI)
+        role = "UPDATE company_memberships SET role = %s WHERE user_id = %s AND company_id = %s"
+        page = SalesOrdersPage([{"id": 1, "numero": 4301, "data": "2026-12-01", "total": 10, "situacao": {}}], False)
+        period = {"data_inicial": "2026-12-01", "data_final": "2026-12-02"}
+        lose = False
+
+        async def orders(*_args, **_options):
+            if lose:
+                self.query(role, "manager", ANA, A)
+            return page
+
+        async def model(*_):
+            if lose:
+                self.query(role, "manager", ANA, A)
+            return ToolProposal(LIST_ORDERS, period)
+
+        question = {"mensagem": "Pedidos entre 01/12/2026 e 02/12/2026"}
+        with (
+            patch("app.routers.sales_orders.list_sales_orders", side_effect=orders) as asked,
+            patch("app.routers.chat.propose_query", side_effect=model),
+        ):
+            for call, expected in (
+                (lambda browser: browser.get(ORDERS), 1),
+                (lambda browser: browser.post("/chat", **question), 0),
+            ):
+                browser, lose = await self.signed_in(ANA), False
+                self.assertIn("4301", (await call(browser)).text)  # com o acesso, a mesma consulta responde
+                asked.reset_mock()
+                lose = True
+                answer = await call(browser)
+                self.refused(answer, 401, "sessao_encerrada")
+                self.assertNotIn("4301", answer.text)
+                self.assertEqual(asked.call_count, expected)
+                self.query(role, "owner", ANA, A)
+                self.backdate_links()
 
     async def test_deadlines_are_seen_by_the_routes(self):
         for change in ({"idle": 31}, {"total": 721}):

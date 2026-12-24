@@ -73,6 +73,10 @@ _NOTICES = {
         "O aplicativo autenticador da sua conta foi suspenso depois de muitos códigos errados. Entre com um código de "
         "emergência e cadastre-o de novo. Alguém pode saber a sua senha: troque-a também",
     ),
+    "email_changed": (
+        "E-mail da conta trocado no Bling AI",
+        "Sua conta passou a usar outro e-mail. Este endereço não entra mais nela nem recupera a senha",
+    ),
     "recovery_used": (
         "Código de emergência usado no Bling AI",
         "Alguém entrou na sua conta com um código de emergência",
@@ -114,6 +118,18 @@ def compose(
             ),
             f"{public_url}/confirmar-email#{token}",
             "Confirmar meu e-mail",
+        )
+    if kind == "change_email":
+        return Mail(
+            to,
+            "Confirme seu novo e-mail no Bling AI",
+            (
+                "Alguém pediu para usar este endereço em uma conta do Bling AI. Se foi você, entre nela e confirme.",
+                f"O link vale até {_until(expires_at)} e só pode ser usado uma vez.",
+                "Se você não fez este pedido, ignore esta mensagem: sem a sua confirmação, nada muda.",
+            ),
+            f"{public_url}/novo-email#{token}",
+            "Usar este e-mail",
         )
     if kind == "reset":
         return Mail(

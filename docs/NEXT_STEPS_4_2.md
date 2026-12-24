@@ -28,7 +28,7 @@ Consultados em 23/12/2026; confirme antes de contratar. Uma loja enviaria dezena
 1. **Domínio:** a empresa já tem um serviço de e-mail. Antes do primeiro envio real, falta confirmar que o endereço usa um domínio próprio e quem pode alterar o DNS dele, onde ficam SPF e DKIM.
 2. **O link do primeiro proprietário** vai só por e-mail em produção. No desenvolvimento, aparece no simulador.
 3. **O Mailpit** entra no `compose.yaml` de desenvolvimento.
-4. **Trocar o e-mail de uma conta** fica para a 4.4.
+4. **Trocar o e-mail de uma conta** ficou para a 4.4, e está [implementado](TEAM.md#trocar-o-próprio-e-mail).
 
 A escolha do provedor real continua em aberto e não impede a etapa.
 
@@ -58,4 +58,4 @@ Implementada em 24/12/2026 e em revisão. Funcionamento, decisões e limites em 
 | DT-39, cookie em outra porta | Continua: só um domínio próprio resolve (16) |
 | DT-40, limite por origem | Continua: o código existe, e falta o proxy confiável (16) |
 
-**Antes de dados reais ainda faltarão**, além da 4.2: perfis nas rotas (4.3), backup cifrado fora do computador (DT-27) e hospedagem com HTTPS (16).
+**Antes de dados reais ainda faltarão**, além do aceite da entrega 4: backup cifrado fora do computador (DT-27) e hospedagem com HTTPS (16).

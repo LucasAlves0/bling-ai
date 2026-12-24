@@ -9,8 +9,8 @@ Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento
 | Perfis, permissões adicionais e a regra do último proprietário | Existe |
 | Autorização central em `app/access/` | Existe, em uso nas rotas, no chat e nos comandos |
 | Isolamento entre empresas no banco | Existe |
-| Trilha administrativa | Existe, sem tela |
-| Primeiro proprietário, unidades, convites e página de aceite | Existe (4.1, aceita em 23/12/2026). Emissão só por comando local; o link vai por e-mail |
+| Trilha administrativa | Existe, com tela (4.4) |
+| Primeiro proprietário, unidades, convites e página de aceite | Existe (4.1, aceita em 23/12/2026). Emissão por comando local ou, desde a 4.4, pela página; o link vai por e-mail |
 | Sessões no banco, trilha da conta e classificação das rotas | Existe ([SESSIONS.md](SESSIONS.md)) |
 | Regras e cálculo da senha, limite de tentativas | Existe, em uso no login, no aceite e nos comandos |
 | Login na página e proteção de todas as rotas | Existe (4.2.2, em revisão). [Como funciona](AUTHENTICATION.md) |
@@ -18,7 +18,7 @@ Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento
 | Segundo fator | Existe (4.2.4, em revisão). [Como funciona](ACCOUNT_SECURITY.md) |
 | Recuperação de senha | Existe (4.2.5, em revisão). [Como funciona](ACCOUNT_SECURITY.md#recuperar-o-acesso) |
 | Permissões e unidades aplicadas nas rotas e no chat | Existe (4.3, em revisão). [Como funciona](#como-uma-operação-é-autorizada) |
-| Telas de gestão de pessoas | 4.4 |
+| Gestão de pessoas, convites e unidades pela página | Existe (4.4, em revisão). [Como funciona](TEAM.md) |
 
 ## Quem pode o quê
 
@@ -49,7 +49,7 @@ A tabela está em `app/access/permissions.py`. `tests/test_access.py` a repete p
 
 ## Cadastrar a equipe
 
-O cadastro é feito por comandos no computador do banco, porque as telas de gestão são da 4.4. O roteiro completo está no [README](../README.md#cadastrar-a-equipe).
+O primeiro proprietário nasce por um comando no computador do banco. Dali em diante, ele cuida da equipe [pela página](TEAM.md). Os comandos de `app.access` continuam existindo e seguem as mesmas regras. O roteiro completo está no [README](../README.md#cadastrar-a-equipe).
 
 | Quem | Comando | Faz |
 | --- | --- | --- |
@@ -237,7 +237,7 @@ Estas regras são as do **convite**. As de entrar e confirmar a senha estão em 
 
 `password_attempts` guarda o hash do e-mail, e a contagem existe mesmo para e-mails sem conta.
 
-## Como uma operação é autorizada
+## Duas camadas de proteção
 
 ```mermaid
 sequenceDiagram
@@ -261,7 +261,7 @@ São duas camadas, com papéis diferentes:
 
 A empresa vem da sessão guardada no servidor, nunca de um campo, cabeçalho ou endereço enviado pelo navegador. Um identificador de outra empresa responde como inexistente, sem dizer que ele existe.
 
-Uso previsto, já coberto pelos testes:
+O padrão de uma operação que muda algo:
 
 ```python
 async with audited(database, identity, Action.UNIT_RENAMED, unit_id) as operation:
@@ -349,7 +349,7 @@ Cada registro diz quem, em qual empresa e unidade, fez qual ação, em qual recu
 | Unidade | criada, renomeada, desativada |
 | Ativação do proprietário | emitida, reemitida, cancelada, aceita |
 | Convite | emitido, reemitido, cancelado, aceito |
-| Vínculo | criado, reativado, alterado |
+| Vínculo | criado, reativado, alterado, encerrado; unidades, permissões adicionais e sessões da pessoa |
 | Conta | ativada (primeira senha pelo comando local) |
 
 Uma tentativa recusada de aceitar aparece como `invitation.accepted` com resultado `denied`, sem autor: não se sabe quem tentou. Um convite que perdeu a validade aparece uma vez como `failed`. A trilha aponta o convite pelo identificador; e-mail, código, link e senha nunca entram nela.
@@ -374,6 +374,9 @@ Cada regra está em um lugar só:
 | Lista, detalhe e situações dos pedidos | `VIEW_ORDERS` | Empresa ligada ao Bling, toda |
 | Total de vendas | `VIEW_REVENUE` | O mesmo |
 | Conectar o Bling, situação e ferramentas | `MANAGE_BLING` | O mesmo |
+| Pessoas e convites | `MANAGE_PEOPLE` | Qualquer empresa. O perfil de cada pessoa é conferido na operação |
+| Ver unidades; criar, renomear e desativar | `MANAGE_PEOPLE`; `MANAGE_UNITS` | Qualquer empresa |
+| Registro | `VIEW_AUDIT` | Qualquer empresa |
 | Perguntar no chat | `USE_CHAT` | Qualquer perfil, em qualquer empresa. Não dá acesso a nenhum dado |
 | Tarefas em segundo plano | Levam a empresa e quem pediu; o perfil será lido de novo na execução | Com a primeira tarefa real |
 
@@ -406,7 +409,7 @@ Nada do que a pessoa escreve, nem do que o modelo responde, concede permissão. 
 
 ### O que a página recebe
 
-`GET /sessao` traz `pode`, a lista do que oferecer (`bling`, `pedidos`, `faturamento`, `chat`, `pessoas`, `unidades`, `auditoria`), e `impedimento`, a frase para quem não consulta pedidos. A página não conhece a tabela de perfis. Se a lista muda, os dados saem da tela antes de qualquer novo pedido.
+`GET /sessao` traz `pode`, a lista do que oferecer (`bling`, `pedidos`, `faturamento`, `chat`, `pessoas`, `unidades`, `auditoria`), e `impedimento`, a frase para quem não consulta pedidos. Para gerentes e vendedores, `unidades` traz o nome das que eles alcançam, e a página as mostra. A página não conhece a tabela de perfis. Se a lista muda, os dados saem da tela antes de qualquer novo pedido.
 
 ### Permissões por unidade
 
@@ -420,7 +423,7 @@ Ainda não há um recurso assim no produto. A regra é provada em `tests/integra
 | --- | --- |
 | Perfil, desligamento, bloqueio ou empresa desativada | Encerra as sessões na hora ([como](SESSIONS.md#quando-uma-sessão-termina)) |
 | Unidades, custos e curadoria | Valem na próxima operação. A sessão continua: o que muda é lido do banco a cada pergunta |
-| Quem **concede** acesso | Precisa ter digitado a senha há no máximo 10 minutos. As telas são da 4.4 |
+| Quem **concede** acesso | Precisa ter digitado a senha há no máximo 10 minutos ([como](TEAM.md#o-caminho-de-uma-mudança)) |
 
 ### Bling até a entrega 6
 
@@ -483,7 +486,7 @@ Definidas pelo proprietário do projeto em 23/12/2026. Existem as sessões, o ba
 | Informado e verificado | São estados diferentes: o e-mail digitado por quem convida não é prova de nada |
 | Link de ativação | No fluxo definitivo de produção, quem convida não recebe o link secreto. Ele vai só para o e-mail convidado, inclusive o do primeiro proprietário |
 | Envio de e-mails | Uma interface de serviço, com o Mailpit como simulador no desenvolvimento e um provedor real no futuro. Nenhum serviço será contratado agora |
-| Troca de e-mail | Fica para a 4.4 |
+| Troca de e-mail | [Feita na 4.4](TEAM.md#trocar-o-próprio-e-mail), só pela própria pessoa |
 | Identidade | Continua global: uma pessoa, um e-mail e uma senha, em qualquer empresa |
 | Convite para conta com segundo fator | [Feito](ACCOUNT_SECURITY.md#convites-e-linha-de-comando). O aceite também pede o código. Só a senha não basta |
 | Recuperação de senha (DT-37) | Link individual, temporário e de uso único, para o e-mail comprovado da pessoa. Substitui a entrega manual, decidida no início da entrega 4. Não entra sozinho depois, encerra as sessões anteriores, preserva o segundo fator e avisa o titular |
@@ -506,7 +509,7 @@ Um PR por etapa, com revisão e aceite antes do merge:
 5. **4.2.5** — recuperação e troca de senha. Em revisão; [como funciona](ACCOUNT_SECURITY.md#recuperar-o-acesso).
 6. **4.2.6** — [senhas muito usadas](#senhas-muito-usadas), [quarentena depois de restaurar](BACKUP.md#depois-de-restaurar) e teste da conta inteira. Em revisão.
 
-O que cada uma das próximas precisa, com as decisões em aberto, está em [Prontidão das próximas etapas](NEXT_STEPS_4_2.md).
+A análise feita antes de cada etapa, com as decisões que ainda dependem do proprietário do projeto, está em [Prontidão das próximas etapas](NEXT_STEPS_4_2.md).
 
 ## Onde está cada parte
 
@@ -518,15 +521,20 @@ O que cada uma das próximas precisa, com as decisões em aberto, está em [Pron
 | `app/access/audit.py` | Registro das ações administrativas |
 | `app/access/passwords.py`, `common_passwords.txt` | Regras, cálculo e limite das senhas |
 | `app/access/accounts.py` | Conferir e-mail e senha, com o limite de tentativas |
-| `app/access/invitations.py`, `units.py` | Convites, aceite e criação de unidades |
+| `app/access/invitations.py` | Convites e aceite |
+| `app/access/team.py`, `units.py`, `trail.py` | Pessoas, unidades e consulta da trilha |
+| `app/access/own_account.py` | As próprias sessões e a troca do próprio e-mail |
 | `app/access/sessions.py`, `tokens.py` | Sessões e os códigos secretos de sessões e convites |
 | `app/route_rules.py`, `app/routers/guard.py` | Classificação das rotas, conferência da sessão e cookie |
 | `app/routers/sessions.py` | Entrar, escolher a empresa, confirmar a senha e sair |
+| `app/routers/team.py`, `own_account.py` | Rotas da gestão e da própria conta |
 | `app/static/auth.js`, `auth-view.js` | O estado de quem entrou, e as telas |
+| `app/static/team.js`, `team-view.js`, `own.js`, `own-view.js` | A gestão da equipe e a própria conta |
 | `app/access/__main__.py`, `prompt.py` | Comandos de proprietários e administradores, e a senha digitada no terminal |
 | `ops/access.py` | Primeiro proprietário e primeira senha de cadastros antigos |
 | `app/routers/invitations.py`, `app/static/invitation.*` | Rotas e página do convite |
 | Migração `0004` | Perfis, trilha e último proprietário |
+| Migração `0019` | Regra da última unidade, trava por empresa, sessões próprias e troca de e-mail |
 | Migração `0005` | Regras de isolamento e o novo acesso da API |
 | Migração `0006` | Catálogo fechado da trilha |
 | Migração `0007` | Senhas, convites, tentativas e o catálogo ampliado |

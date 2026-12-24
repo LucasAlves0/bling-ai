@@ -1,13 +1,14 @@
 # Entrada, saída e proteção das rotas
 
-Como uma pessoa entra no Bling AI, o que ela alcança depois e como sai. São as entregas 4.2.2 a 4.2.5, validadas só com dados fictícios, com o Bling, a OpenAI e o e-mail simulados.
+Como uma pessoa entra no Bling AI, o que ela alcança depois e como sai. São as entregas 4.2.2 a 4.4, validadas só com dados fictícios, com o Bling, a OpenAI e o e-mail simulados.
 
 O ciclo de vida da sessão, os prazos e as travas do banco estão em [SESSIONS.md](SESSIONS.md). Perfis, convites e isolamento, em [ACCESS.md](ACCESS.md).
 
 | Existe | Ainda não |
 | --- | --- |
 | Entrar com e-mail e senha, escolher e trocar de empresa, confirmar a senha de novo, sair e sair de todos os aparelhos | — |
-| [Recuperar e trocar a senha](ACCOUNT_SECURITY.md#recuperar-o-acesso) | Trocar o próprio e-mail (4.4) |
+| [Recuperar e trocar a senha](ACCOUNT_SECURITY.md#recuperar-o-acesso) | — |
+| [Trocar o próprio e-mail](TEAM.md#trocar-o-próprio-e-mail) e encerrar cada sessão | — |
 | E-mail comprovado antes de alcançar qualquer empresa | — |
 | [Segundo fator](ACCOUNT_SECURITY.md), obrigatório para proprietário, administrador e gerente | — |
 | Todas as rotas exigem o que a [tabela](SESSIONS.md#classificação-das-rotas) diz | — |
@@ -238,7 +239,7 @@ O `SessionGuard` é uma dependência global: uma rota nova já nasce protegida. 
 
 | Rotas | Sem sessão | Vendedor e gerente | Proprietário de outra empresa | Proprietário e administrador da empresa ligada ao Bling |
 | --- | --- | --- | --- | --- |
-| Página, convite, `/confirmar-email`, `/health`, `/ready`, `POST /sessao`, callback do Bling | sim | sim | sim | sim |
+| Página, convite, `/confirmar-email`, `/novo-email`, `/health`, `/ready`, `POST /sessao`, callback do Bling | sim | sim | sim | sim |
 | `GET /sessao`, escolher empresa e confirmar a senha | 401 | sim | sim | sim |
 | Pedir e usar o link do e-mail | 401 | só na etapa `email` | igual | igual |
 | Sair | sim, e responde que não havia sessão | sim | sim | sim |
@@ -246,6 +247,8 @@ O `SessionGuard` é uma dependência global: uma rota nova já nasce protegida. 
 | Conectar ao Bling, estado e ferramentas | 401 | 403 | 403 | sim |
 | Pedidos, detalhe, situações e total | 401 | 403 | 403 | sim |
 | Chat | 401 | responde que não há dados a consultar | igual | sim |
+| `/equipe/*`: pessoas, convites, unidades e registro | 401 | 403 | sim, na empresa dele | sim; criar e mudar unidades, só o proprietário |
+| As próprias sessões e o próprio e-mail | 401 | sim | sim | sim |
 | `/docs`, `/redoc` e `/openapi.json` | só fora de produção | igual | igual | igual |
 
 **A empresa ligada ao Bling** é indicada em `ACCESS_BLING_COMPANY`; sem ela, ninguém consulta pedidos. Os botões também somem da página, mas quem recusa é o servidor. As permissões de cada perfil estão em [ACCESS.md](ACCESS.md#como-uma-operação-é-autorizada).
@@ -263,6 +266,8 @@ Toda recusa traz `detail`, a frase para a pessoa, e `motivo`, para o código da 
 | 403 | `confirmar_email`, `escolher_empresa`, `entrada_incompleta`, `confirmar_senha`, `sem_permissao` | Há sessão, mas falta algo |
 | 403, 410 | `link_recusado` | O link não serve para esta conta, ou venceu ou já foi usado |
 | 409 | `etapa_concluida` | A pessoa já passou desta etapa, por exemplo com um segundo clique |
+| 409 | `nao_se_aplica` | O que estava na tela mudou, ou o endereço novo já é de outra conta |
+| 422 | `corrigir` | A mudança pedida na equipe não é possível, com o motivo |
 | 409 | `sessao_mudou` | Sair de todos com um código já trocado: nada foi encerrado |
 | 429 | `aguardar` | Muitas tentativas. Traz `espera` e o cabeçalho `Retry-After` |
 | 503 | `ocupado`, ou sem motivo | Muitas senhas em cálculo, ou banco fora do ar |

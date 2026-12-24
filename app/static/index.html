@@ -20,6 +20,7 @@
       <div class="menu">
         <p id="account-email"></p>
         <p id="account-role"></p>
+        <p id="account-units"></p>
         <button id="switch-company" type="button" class="link">Trocar de empresa</button>
         <button id="open-security" type="button" class="link">Segurança da conta</button>
         <button id="leave" type="button" class="link">Sair</button>
@@ -30,6 +31,11 @@
   <main>
     <p id="notice" class="notice" role="status"></p>
     <p id="protection" class="notice"></p>
+
+    <nav id="areas" class="tabs" aria-label="Áreas" hidden>
+      <button id="area-sales" type="button">Pedidos</button>
+      <button id="area-team" type="button">Equipe</button>
+    </nav>
 
     <p id="checking">Verificando sua sessão…</p>
 
@@ -126,6 +132,8 @@
         <button id="security-remove" type="button" class="secondary" data-label="Desativar">Desativar</button>
       </div>
       <button id="security-password" type="button" class="secondary">Trocar a senha</button>
+      <button id="security-email" type="button" class="secondary">Trocar o e-mail</button>
+      <button id="security-sessions" type="button" class="secondary">Ver sessões abertas</button>
       <button id="security-back" type="button" class="link">Voltar</button>
     </section>
 
@@ -148,6 +156,37 @@
       <button id="new-password-cancel" type="button" class="secondary">Cancelar</button>
     </form>
 
+    <section id="own-sessions" class="card" aria-labelledby="own-sessions-title" hidden>
+      <h2 id="own-sessions-title" tabindex="-1">Sessões abertas</h2>
+      <p id="own-sessions-text" role="status"></p>
+      <ul id="own-sessions-list" class="rows"></ul>
+      <p id="own-sessions-error" class="warning" role="alert"></p>
+      <button id="own-sessions-back" type="button" class="link">Voltar</button>
+    </section>
+
+    <form id="own-email" class="card" method="post" aria-labelledby="own-email-title" hidden>
+      <h2 id="own-email-title" tabindex="-1">Trocar o e-mail</h2>
+      <p>Hoje você entra com <strong id="own-email-current"></strong>. Ele continua valendo até você confirmar o novo.</p>
+      <div id="own-email-pending" class="field" hidden>
+        <p role="status">Pedido registrado para <strong id="own-email-address"></strong>. Abra o link que chegar nesse endereço, neste navegador, e confirme. Se nada chegar, confira o endereço e a caixa de spam.</p>
+        <button id="own-email-cancel" type="button" class="secondary" data-label="Cancelar a troca">Cancelar a troca</button>
+      </div>
+      <label for="own-email-new">Novo e-mail</label>
+      <input id="own-email-new" type="email" autocomplete="email" maxlength="254" required aria-describedby="own-email-help">
+      <p id="own-email-help">Ao concluir, suas outras sessões são encerradas, e o endereço anterior recebe um aviso.</p>
+      <p id="own-email-error" class="warning" role="alert"></p>
+      <button id="own-email-send" type="submit" data-label="Enviar o link">Enviar o link</button>
+      <button id="own-email-back" type="button" class="link">Voltar</button>
+    </form>
+
+    <section id="use-email" class="card" aria-labelledby="use-email-title" hidden>
+      <h2 id="use-email-title" tabindex="-1">Trocar o e-mail da sua conta?</h2>
+      <p>Hoje você entra com <strong id="use-email-current"></strong>. Ao confirmar, a conta passa a usar o endereço em que você recebeu o link.</p>
+      <p id="use-email-error" class="warning" role="alert"></p>
+      <button id="use-email-send" type="button" data-label="Usar o novo e-mail">Usar o novo e-mail</button>
+      <button id="use-email-later" type="button" class="secondary">Manter o atual</button>
+    </section>
+
     <section id="company" class="card" aria-labelledby="company-title" hidden>
       <h2 id="company-title" tabindex="-1">Escolha a empresa</h2>
       <p id="company-none" hidden>Peça um convite a quem administra a empresa e abra o link recebido. Depois, entre de novo.</p>
@@ -169,6 +208,7 @@
     <section id="blocked" class="card" aria-labelledby="blocked-title" hidden>
       <h2 id="blocked-title" tabindex="-1">Os pedidos ainda não estão liberados para você</h2>
       <p id="blocked-text"></p>
+      <p id="blocked-units"></p>
     </section>
 
     <div id="sales" hidden>
@@ -196,7 +236,141 @@
       <p id="answer" class="message" role="status"></p>
       <div id="results"></div>
     </div>
+
+    <section id="team" aria-labelledby="team-title" hidden>
+      <h2 id="team-title" tabindex="-1">Equipe</h2>
+      <nav class="tabs" aria-label="Partes da equipe">
+        <button id="show-people" type="button">Pessoas</button>
+        <button id="show-invitations" type="button">Convites</button>
+        <button id="show-units" type="button">Unidades</button>
+        <button id="show-trail" type="button">Registro</button>
+      </nav>
+      <p id="team-notice" class="message" role="status"></p>
+      <p id="team-error" class="message warning" role="alert"></p>
+      <p id="team-loading" class="hint" role="status"></p>
+      <div id="team-failed" class="message" hidden>
+        <p id="team-failed-text" class="warning" role="alert"></p>
+        <button id="team-retry" type="button" class="secondary">Tentar de novo</button>
+      </div>
+
+      <div id="team-people" hidden>
+        <form id="people-form" class="filters" method="post" role="search" aria-label="Procurar pessoas">
+          <label>Nome ou e-mail <input name="busca" type="search" maxlength="120" autocomplete="off"></label>
+          <label>Situação
+            <select name="situacao"><option value="active">Com acesso</option><option value="inactive">Sem acesso</option><option value="">Todas</option></select>
+          </label>
+          <label>Perfil
+            <select name="perfil"><option value="">Todos</option><option value="owner">Proprietário</option><option value="admin">Administrador</option><option value="manager">Gerente</option><option value="seller">Vendedor</option></select>
+          </label>
+          <label>Unidade <select id="people-unit" name="unidade"><option value="">Todas</option></select></label>
+          <button type="submit">Procurar</button>
+        </form>
+        <div id="people-results" hidden>
+          <div class="page-heading"><p id="people-total" role="status"></p><button id="people-invite" type="button">Convidar uma pessoa</button></div>
+          <p id="people-empty" class="empty" hidden>Ninguém foi encontrado com estes filtros.</p>
+          <ul id="people-list" class="rows"></ul>
+          <nav id="people-pages" aria-label="Páginas de pessoas" hidden>
+            <button id="people-previous" type="button" class="secondary">Página anterior</button>
+            <span id="people-page"></span>
+            <button id="people-next" type="button" class="secondary">Próxima página</button>
+          </nav>
+        </div>
+      </div>
+
+      <div id="team-invitations" hidden>
+        <div class="page-heading">
+          <p>O link vai só para o e-mail convidado. Ninguém mais o vê.</p>
+          <button id="invitations-refresh" type="button" class="secondary">Atualizar</button>
+        </div>
+        <div id="invitations-results" hidden>
+          <button id="invitations-invite" type="button">Convidar uma pessoa</button>
+          <p id="invitations-empty" class="empty" hidden>Nenhum convite em aberto.</p>
+          <ul id="invitations-list" class="rows"></ul>
+        </div>
+      </div>
+
+      <div id="team-units" hidden>
+        <form id="unit-form" class="filters" method="post" aria-label="Criar uma unidade">
+          <label>Nome da nova unidade <input name="nome" type="text" maxlength="120" autocomplete="off" required></label>
+          <button type="submit">Criar unidade</button>
+        </form>
+        <p id="units-only-owner" class="hint" hidden>Só o proprietário cria, renomeia e desativa unidades.</p>
+        <div id="units-results" hidden>
+          <p id="units-empty" class="empty" hidden>Nenhuma unidade ainda. Gerentes e vendedores precisam de uma para receber um convite.</p>
+          <ul id="units-list" class="rows"></ul>
+        </div>
+      </div>
+
+      <div id="team-trail" hidden>
+        <form id="trail-form" class="filters" method="post" aria-label="Filtrar o registro">
+          <label>De <input name="de" type="date"></label>
+          <label>Até <input name="ate" type="date"></label>
+          <label>O que aconteceu <select id="trail-action" name="acao"><option value="">Tudo</option></select></label>
+          <label>Resultado
+            <select name="resultado"><option value="">Todos</option><option value="succeeded">Feito</option><option value="denied">Recusado por falta de permissão</option><option value="failed">Não foi concluído</option></select>
+          </label>
+          <button type="submit">Filtrar</button>
+        </form>
+        <div id="trail-results" hidden>
+          <p id="trail-empty" class="empty" hidden>Nenhum registro com estes filtros.</p>
+          <ul id="trail-list" class="rows"></ul>
+          <button id="trail-more" type="button" class="secondary" hidden>Mostrar mais antigos</button>
+        </div>
+      </div>
+    </section>
   </main>
+
+  <dialog id="access" class="form-dialog" aria-labelledby="access-title">
+    <form id="access-form" method="post">
+      <h2 id="access-title">Acesso</h2>
+      <div id="access-email-row" class="field">
+        <label for="access-email">E-mail</label>
+        <input id="access-email" type="email" maxlength="254" autocomplete="off" required>
+      </div>
+      <label for="access-role">Perfil</label>
+      <select id="access-role"></select>
+      <fieldset id="access-units-row">
+        <legend>Unidades em que atua</legend>
+        <div id="access-units"></div>
+        <p id="access-no-units">Nenhuma unidade ativa. O proprietário precisa criar uma antes.</p>
+      </fieldset>
+      <fieldset id="access-extras">
+        <legend>Permissões adicionais</legend>
+        <label id="access-custos-row" class="choice"><input id="access-custos" type="checkbox"> Ver custos e margens</label>
+        <label id="access-curadoria-row" class="choice"><input id="access-curadoria" type="checkbox"> Fazer a curadoria de conteúdos</label>
+      </fieldset>
+      <p id="access-help">A pessoa recebe um link neste e-mail. As permissões adicionais podem ser dadas depois que ela entrar.</p>
+      <div id="access-summary" role="status">
+        <strong>Ao salvar:</strong>
+        <ul id="access-changes"></ul>
+        <p id="access-same">Nada muda.</p>
+      </div>
+      <p id="access-error" class="warning" role="alert"></p>
+      <button id="access-send" type="submit" data-label="Salvar">Salvar</button>
+      <button id="access-cancel" type="button" class="secondary">Voltar</button>
+    </form>
+  </dialog>
+
+  <dialog id="rename" class="form-dialog" aria-labelledby="rename-title">
+    <form id="rename-form" method="post">
+      <h2 id="rename-title">Renomear</h2>
+      <label for="rename-name">Nome</label>
+      <input id="rename-name" type="text" maxlength="120" autocomplete="off" required>
+      <p id="rename-error" class="warning" role="alert"></p>
+      <button id="rename-send" type="submit" data-label="Salvar">Salvar</button>
+      <button id="rename-cancel" type="button" class="secondary">Voltar</button>
+    </form>
+  </dialog>
+
+  <dialog id="team-confirm" class="form-dialog" aria-labelledby="team-confirm-title" aria-describedby="team-confirm-text">
+    <div class="card">
+      <h2 id="team-confirm-title">Confirmar</h2>
+      <div id="team-confirm-text" class="field"></div>
+      <p id="team-confirm-error" class="warning" role="alert"></p>
+      <button id="team-confirm-send" type="button" data-label="Confirmar">Confirmar</button>
+      <button id="team-confirm-cancel" type="button" class="secondary">Voltar</button>
+    </div>
+  </dialog>
 
   <dialog id="confirm" aria-labelledby="confirm-title">
     <form id="confirm-form" method="post">

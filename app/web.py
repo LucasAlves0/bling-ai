@@ -51,6 +51,10 @@ def install_web_interface(app: FastAPI) -> None:
         # A mesma página: o link só vale para quem entrou, e ela já sabe entrar.
         return _page("index.html")
 
+    @app.get("/novo-email", include_in_schema=False)
+    async def new_email_link() -> FileResponse:
+        return _page("index.html")  # pelo mesmo motivo
+
     @app.get("/redefinir-senha", include_in_schema=False)
     async def password_link() -> FileResponse:
         return _page("password.html")

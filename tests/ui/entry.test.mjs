@@ -55,6 +55,8 @@ const $ = (id) => document.getElementById(id);
 const PANELS = ["checking", "unavailable", "sign-in", "email-proof", "company", "leaving", "blocked", "sales"];
 const visible = () => PANELS.filter((id) => !$(id).hidden).join();
 const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+// A contagem é de um segundo, mas uma máquina ocupada atrasa o relógio: espera pelo botão, com um prazo.
+const enabled = async (button) => { for (let n = 0; button.disabled && n < 100; n++) await settle(50); };
 async function click(id) {
   $(id).click();
   await settle();
@@ -150,7 +152,7 @@ test.describe("a cada vez", () => {
     $("password").value = SECRET;
     await submit("sign-in"); // nem com a tecla Enter
     assert.equal(calls.length, 1);
-    await settle(1100);
+    await enabled($("enter"));
     assert.deepEqual([$("enter").textContent, $("enter").disabled], ["Entrar", false]);
     assert.equal(calls.length, 1);
   });
@@ -161,6 +163,7 @@ test.describe("a cada vez", () => {
     assert.equal(document.activeElement.id, "sales-title");
     assert.deepEqual([$("account-name").textContent, $("account-company").textContent], ["Ana", HOSTILE]);
     assert.deepEqual([$("account-email").textContent, $("account-role").textContent], ["ana@demo.example", "Proprietário"]);
+    assert.equal($("account-units").textContent, ""); // alcança a empresa toda
     assert.equal(document.querySelectorAll("img").length, 0);
     assert.equal($("password").value, "");
     assert.doesNotMatch(document.documentElement.outerHTML, new RegExp(SECRET));
@@ -270,8 +273,9 @@ test.describe("a cada vez", () => {
   });
 
   test("quem não pode consultar pedidos nem chega a pedi-los", async () => {
-    await enter({ ...ANA, pode: ["chat"], impedimento: "Só o proprietário consulta os pedidos." });
+    await enter({ ...ANA, unidades: ["Norte", "Sul"], pode: ["chat"], impedimento: "Só o proprietário consulta os pedidos." });
     assert.equal(visible(), "blocked");
+    for (const place of ["blocked-units", "account-units"]) assert.equal($(place).textContent, "Suas unidades: Norte, Sul");
     assert.deepEqual(calls.map(({ route }) => route), ["POST /sessao", "GET /sessao"]);
   });
 

@@ -34,6 +34,8 @@ await import("../../app/static/invitation.js");
 const $ = (id) => document.getElementById(id);
 const visible = () => ["status", "unavailable", "closed", "invitation", "done"].filter((id) => !$(id).hidden);
 const settle = (ms = 20) => new Promise((resolve) => setTimeout(resolve, ms));
+// A contagem é de um segundo, mas uma máquina ocupada atrasa o relógio: espera pelo botão, com um prazo.
+const enabled = async (button) => { for (let n = 0; button.disabled && n < 100; n++) await settle(50); };
 const drop = () => { throw new TypeError("rede"); };
 const stored = () => window.localStorage.length + window.sessionStorage.length + document.cookie.length;
 
@@ -191,7 +193,7 @@ test.describe("com um link", () => {
       assert.equal($("error").textContent, "Espere um pouco."); // recusado antes de começar
       assert.equal($("accept").disabled, true);
       assert.equal($("accept").textContent, "Aceitar convite em 1 s");
-      await settle(1100);
+      await enabled($("accept"));
       assert.equal($("accept").disabled, false);
       assert.equal($("accept").textContent, "Aceitar convite");
     }
@@ -259,7 +261,7 @@ test.describe("com um link", () => {
     assert.equal($("retry").textContent, "Tentar novamente em 1 s");
     calls.length = 0;
     $("retry").click();
-    await settle(1100);
+    await enabled($("retry"));
     assert.equal(calls.length, 0);
     assert.equal($("retry").disabled, false);
     // Um prazo que não é um número de segundos não trava o botão.

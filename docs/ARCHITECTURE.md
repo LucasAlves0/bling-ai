@@ -42,7 +42,7 @@ flowchart LR
 | `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP. `guard.py` confere a sessão e a permissão antes de cada rota, e `sessions.py` entra e sai. [Detalhes](AUTHENTICATION.md) |
 | `app/mail.py` | Mensagens e envio por SMTP. [Detalhes](WORKER.md#e-mails) |
 | `app/runtime.py` | Loop de eventos compatível com o banco no Windows |
-| `app/access/` | Perfis, permissões e o que cada um permite (`capabilities.py`), empresa atual, trilha administrativa, senhas, convites e [sessões](SESSIONS.md). [Detalhes](ACCESS.md) |
+| `app/access/` | Perfis, permissões e o que cada um permite (`capabilities.py`), empresa atual, trilha administrativa, senhas, convites, [equipe](TEAM.md) e [sessões](SESSIONS.md). [Detalhes](ACCESS.md) |
 | `app/database/engine.py` | Conexões, transações, `/ready` e resposta HTTP para falhas do banco |
 | `app/database/errors.py` | Erros do banco sem os valores que os causaram |
 | `app/database/models.py` | Empresas, unidades, pessoas, senhas, vínculos, convites, sessões, trilhas e resultados de tarefas |
@@ -56,9 +56,9 @@ flowchart LR
 | `ops/quarantine.py` | Revisão e liberação de um banco restaurado |
 | `ops/common_passwords.py` | Refaz a lista de senhas muito usadas. A aplicação não importa nada de `ops/` |
 | `app/web.py` | Serve a página e define seus cabeçalhos de segurança |
-| `app/static/auth.js`, `sales.js` | Estado de quem entrou e das vendas, sem acesso à página |
-| `app/static/auth-view.js`, `sales-view.js` | Desenham cada estado; textos do Bling entram como texto, nunca como HTML |
-| `app/static/app.js` | Junta os dois: as vendas só existem para uma pessoa autorizada, em uma empresa |
+| `app/static/auth.js`, `factor.js`, `own.js`, `sales.js`, `team.js` | Estado de quem entrou, da própria conta, das vendas e da equipe, sem acesso à página |
+| Os mesmos nomes com `-view.js` | Desenham cada estado; textos do Bling entram como texto, nunca como HTML |
+| `app/static/app.js` | Junta tudo: vendas e equipe só existem para uma pessoa autorizada, em uma empresa |
 | `app/static/http.js`, `ui.js` | Pedidos à API e apoios comuns às páginas |
 | `app/static/invitation.html`, `invitation.js` | Página do convite, separada da principal |
 | `app/static/password.html`, `password.js` | Pedir o link e redefinir a senha |
@@ -137,7 +137,7 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 | Sessão opaca no banco, e não um JWT | Encerrar uma sessão vale na requisição seguinte, em qualquer processo | Uma consulta a mais por requisição. [Desenho](SESSIONS.md) |
 | Rotas classificadas em uma tabela, conferida ao iniciar | Uma rota esquecida impede o início, em vez de ficar aberta sem ninguém ver | Uma rota nova pede uma linha a mais, e a verificação depende de um nome interno do FastAPI |
 | Argon2id com `argon2-cffi` | Biblioteca consolidada, com a implementação de referência do algoritmo; formato que guarda os próprios parâmetros | Quatro pacotes a mais. A `hashlib.scrypt` do Python evitaria a dependência, mas a OWASP prefere Argon2id |
-| Convites emitidos no terminal, com senha a cada comando | Entrega o cadastro sem antecipar uma sessão improvisada | Menos prático; as telas são da 4.4 |
+| Convites emitidos no terminal, com senha a cada comando | Entrega o cadastro sem antecipar uma sessão improvisada | Menos prático; desde a 4.4, a página faz o mesmo |
 | A API inicia sem o banco | A página abre e explica a falha, e volta sozinha com ele | `/ready` precisa ser consultado para saber do banco |
 | Uma dependência global confere a sessão | Uma rota nova já nasce protegida | Uma consulta a mais até onde não faria falta |
 | Um endereço só, `bling-ai.localhost` | O cookie da sessão não vai para outros programas em `127.0.0.1` | O Windows PowerShell não resolve esse nome; o `curl.exe`, sim |

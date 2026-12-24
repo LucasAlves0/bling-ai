@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from app.access.accounts import InvalidEmail, SignInRefused, TooManyAttempts, normalize_email
 from app.access.capabilities import capabilities, refusal
-from app.access.context import load_profile
+from app.access.context import Identity, load_profile
 from app.access.email_proof import ProofLimit, ProofRefused, delivery, prove, request_proof
 from app.access.factor_keys import FactorUnavailable
 from app.access.factors import (
@@ -32,8 +32,9 @@ from app.access.factors import (
 )
 from app.access.invitations import Delivery
 from app.access.origins import watched
+from app.access.own_account import EmailTaken, SameEmail
 from app.access.passwords import PasswordRejected, PasswordsBusy
-from app.access.permissions import AccessDenied, Permission, Role
+from app.access.permissions import Access, AccessDenied, Permission, Reach, Role
 from app.access.recovery import FactorRequired, ResetRefused, change_password
 from app.access.sessions import (
     CodeReplaced,
@@ -49,6 +50,7 @@ from app.access.sessions import (
     confirm_identity,
     open_session,
 )
+from app.access.units import own_units
 from app.http_security import SESSION_COOKIE
 from app.routers.guard import (
     AccessRefused,
@@ -165,6 +167,7 @@ class SessionView(BaseModel):
     envio: Delivery | None = Field(None, description="Do último link pedido, na etapa do e-mail.")
     nome: str | None = None
     empresa: CompanyLink | None = Field(None, description="A escolhida nesta sessão.")
+    unidades: list[str] = Field([], description="Onde a pessoa atua. Vazia para quem alcança a empresa toda.")
     empresas: list[CompanyLink] = Field([], description="Todas as da própria pessoa.")
     fator: FactorView | None = Field(None, description="A verificação em duas etapas da própria pessoa.")
     pode: list[str] = Field([], description="O que a página deve oferecer. Cada rota confere a permissão de novo.")
@@ -192,7 +195,7 @@ def explained(refused_status: int) -> Iterator[None]:
     """As recusas de senha e de sessão, com a espera quando houver uma."""
     try:
         yield
-    except InvalidEmail as exc:
+    except (InvalidEmail, SameEmail) as exc:
         raise AccessRefused(422, Reason.REFUSED, str(exc)) from None
     except SignInRefused as exc:
         raise AccessRefused(refused_status, Reason.REFUSED, str(exc), wait=exc.seconds) from None
@@ -210,7 +213,7 @@ def explained(refused_status: int) -> Iterator[None]:
         raise AccessRefused(403, Reason.FACTOR, str(exc)) from None
     except FactorRefused as exc:
         raise AccessRefused(403, Reason.CODE, str(exc), wait=exc.seconds) from None
-    except FactorChange as exc:
+    except (FactorChange, EmailTaken) as exc:
         raise AccessRefused(409, Reason.CONFLICT, str(exc)) from None
     except ProofNeeded as exc:
         raise AccessRefused(403, Reason.PASSWORD, str(exc)) from None
@@ -228,7 +231,7 @@ def explained(refused_status: int) -> Iterator[None]:
         raise AccessRefused(409, Reason.CHANGED, str(exc)) from None
 
 
-def _enter(response: Response, opened: OpenedSession) -> Entered:
+def enter(response: Response, opened: OpenedSession) -> Entered:
     set_session_cookie(response, opened.token)
     return Entered(etapa=_step_name(opened.step))
 
@@ -252,7 +255,16 @@ async def sign_in(answer: SignIn, request: Request, response: Response) -> Enter
             opened = await open_session(
                 database, settings, answer.email, answer.senha.get_secret_value(), previous=_token(request)
             )
-    return _enter(response, opened)
+    return enter(response, opened)
+
+
+async def _places(request: Request, access: Access) -> list[str]:
+    if access.reach(Permission.VIEW_STOCK) is not Reach.UNITS:
+        return []
+    try:
+        return await own_units(database_of(request), Identity(access.user_id, access.company_id))
+    except AccessDenied:  # acabou entre as duas leituras
+        raise refuse_step(Step.ENDED) from None
 
 
 @router.get("")
@@ -274,16 +286,18 @@ async def current(request: Request) -> SessionView:
     if chosen is None and session.step is Step.READY:
         # O acesso acabou entre a conferência da sessão e esta leitura. O banco já a encerrou.
         raise refuse_step(Step.ENDED)
-    may, obstacle = [], None
+    may, obstacle, places = [], None, []
     if session.step is Step.READY:
         access, connected = await company_use(request).access(), request.app.state.access.bling_company
         may = capabilities(access, connected)
         obstacle = refusal(access, Permission.VIEW_ORDERS, connected)
+        places = await _places(request, access)
     return SessionView(
         etapa=_step_name(session.step),
         nome=profile.name,
         email=profile.email,
         empresa=chosen,
+        unidades=places,
         empresas=companies,
         fator=FactorView(
             ativo=protection.enabled,
@@ -315,7 +329,7 @@ async def confirm_email(answer: EmailCode, request: Request, response: Response)
             _token(request),
             answer.codigo.get_secret_value(),
         )
-    return _enter(response, opened)
+    return enter(response, opened)
 
 
 @router.post("/fator")
@@ -328,7 +342,7 @@ async def present_factor(answer: FactorPresented, request: Request, response: Re
             opened = await present(
                 database, settings, _token(request), answer.codigo.get_secret_value(), lost=answer.perdi_o_aparelho
             )
-    return _enter(response, opened)
+    return enter(response, opened)
 
 
 @router.post("/fator/cadastro")
@@ -347,7 +361,7 @@ async def activate_factor(answer: FactorAnswer, request: Request, response: Resp
         done = await activate(
             database_of(request), request.app.state.access, _token(request), answer.codigo.get_secret_value()
         )
-    entered = _enter(response, done.opened)
+    entered = enter(response, done.opened)
     return FactorEnabled(etapa=entered.etapa, codigos=done.recovery_codes)
 
 
@@ -368,7 +382,7 @@ async def codes_saved(request: Request) -> CodesSaved:
 async def remove_factor(request: Request, response: Response) -> Entered:
     with explained(refused_status=403):
         opened = await remove(database_of(request), request.app.state.access, _token(request))
-    return _enter(response, opened)
+    return enter(response, opened)
 
 
 @router.post("/empresa")
@@ -380,7 +394,7 @@ async def choose(choice: CompanyChoice, request: Request, response: Response) ->
     if opened is None:
         # A mesma resposta para uma empresa que não existe.
         raise AccessRefused(403, Reason.NOT_ALLOWED, "Você não tem acesso a esta empresa.")
-    return _enter(response, opened)
+    return enter(response, opened)
 
 
 @router.post("/confirmacao")
@@ -403,7 +417,7 @@ async def confirm(answer: PasswordAgain, request: Request, response: Response) -
         # A sessão anterior já terminou. Uma recusa aqui não pode impedir o navegador de receber a nova.
         with suppress(FactorRefused, FactorUnavailable, TooManyAttempts, SessionIncomplete):
             opened = await present(database, settings, opened.token, answer.codigo.get_secret_value())
-    return _enter(response, opened)
+    return enter(response, opened)
 
 
 @router.post("/senha")
@@ -419,7 +433,7 @@ async def new_password(answer: NewPassword, request: Request, response: Response
             answer.nova_senha.get_secret_value(),
             answer.codigo.get_secret_value() if answer.codigo else "",
         )
-    return PasswordChange(etapa=_enter(response, opened).etapa, trocada=changed)
+    return PasswordChange(etapa=enter(response, opened).etapa, trocada=changed)
 
 
 @router.post("/saida")

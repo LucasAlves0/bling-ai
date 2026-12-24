@@ -38,8 +38,11 @@ class Action(StrEnum):
     INVITATION_ACCEPTED = "invitation.accepted"
     MEMBERSHIP_CREATED = "membership.created"
     MEMBERSHIP_REACTIVATED = "membership.reactivated"
-    MEMBERSHIP_CHANGED = "membership.changed"  # cadastro antigo, ainda ativo, que aceitou um convite
+    MEMBERSHIP_CHANGED = "membership.changed"  # outro perfil
     MEMBERSHIP_DEACTIVATED = "membership.deactivated"
+    MEMBERSHIP_UNITS_CHANGED = "membership.units_changed"
+    MEMBERSHIP_PERMISSIONS_CHANGED = "membership.permissions_changed"  # custos ou curadoria
+    MEMBERSHIP_SESSIONS_CLOSED = "membership.sessions_closed"  # por quem administra, só nesta empresa
     ACCOUNT_ACTIVATED = "account.activated"  # primeira senha definida pelo procedimento local
 
     @property
@@ -61,6 +64,8 @@ class AccountAction(StrEnum):
     ALL_SESSIONS_CLOSED = "session.all_closed"
     SESSION_REVOKED = "session.revoked"  # o banco encerrou: perfil, vínculo, conta ou empresa mudou
     EMAIL_VERIFIED = "email.verified"
+    EMAIL_CHANGE_REQUESTED = "email.change_requested"
+    EMAIL_CHANGED = "email.changed"
     FACTOR_ENABLED = "factor.enabled"
     FACTOR_REPLACED = "factor.replaced"  # outro aparelho
     FACTOR_DISABLED = "factor.disabled"

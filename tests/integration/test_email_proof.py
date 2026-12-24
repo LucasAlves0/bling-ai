@@ -142,6 +142,20 @@ class ProofTests(ProofTestCase):
         self.query("UPDATE users SET deactivated_at = now() WHERE id = %s", BRUNO)
         self.assertEqual(await code_for(self.worker, message), "")
 
+    async def test_late_message_of_a_replaced_or_expired_link_is_not_sent(self):
+        """A fila pode atrasar. Sem isto, a pessoa receberia um link que não funciona, talvez depois do que funciona."""
+        token = await self.enter(ANA)
+        first = await self.ask(token)
+        self.a_minute_later()
+        second = await self.ask(token)
+        self.assertEqual(await code_for(self.worker, first), "")
+        self.assertNotEqual(await code_for(self.worker, second), "")
+        self.query(
+            "UPDATE outgoing_emails SET created_at = now() - interval '2 days', expires_at = now() WHERE id = %s",
+            second,
+        )
+        self.assertEqual(await code_for(self.worker, second), "")
+
     async def test_limits_of_requests(self):
         token = await self.enter(ANA)
         await self.ask(token)

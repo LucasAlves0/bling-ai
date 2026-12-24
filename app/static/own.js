@@ -1,0 +1,103 @@
+// As sessões abertas e o e-mail da própria pessoa. Sem acesso à página.
+
+const SECONDS = 15;
+
+export function createOwn({ request, update, change, look, lookAgain, explain, askProof, secure }) {
+  async function refused(failure, again) {
+    if (failure.temporary || failure.status === 401) await look();
+    if (askProof(failure, again)) return false;
+    update({ error: explain(failure), wait: failure.wait });
+    return false;
+  }
+
+  function loadSessions(busy = "loading_sessions", notice = null) {
+    return change(busy, async () => {
+      try {
+        update({ sessions: await request("/sessao/abertas", { seconds: SECONDS }), notice });
+      } catch (failure) {
+        return refused(failure);
+      }
+      return false;
+    });
+  }
+
+  function openSessions() {
+    secure("sessions");
+    return loadSessions();
+  }
+
+  async function endSession(id) {
+    let notice = null;
+    await change("ending_session", async () => {
+      try {
+        const { encerrada } = await request(`/sessao/abertas/${id}/encerramento`, { method: "POST", seconds: SECONDS });
+        notice = encerrada ? "Sessão encerrada." : "Essa sessão já tinha terminado.";
+      } catch (failure) {
+        return refused(failure);
+      }
+      return false; // o outro aparelho descobre sozinho, na próxima consulta dele
+    });
+    if (notice) await loadSessions("ending_session", notice);
+  }
+
+  function openEmail() {
+    secure("email");
+    return change("loading_email", async () => {
+      try {
+        update({ pendingEmail: (await request("/sessao/novo-email", { seconds: SECONDS })).email });
+      } catch (failure) {
+        return refused(failure);
+      }
+      return false;
+    });
+  }
+
+  // O endereço atual continua valendo. O servidor não diz se o novo já é de outra conta.
+  function requestEmail(email) {
+    return change("requesting_email", async () => {
+      try {
+        await request("/sessao/novo-email", { method: "POST", body: { email }, seconds: SECONDS });
+      } catch (failure) {
+        return refused(failure, () => requestEmail(email));
+      }
+      update({ pendingEmail: email });
+      return false;
+    });
+  }
+
+  function cancelEmail() {
+    return change("cancelling_email", async () => {
+      let answer;
+      try {
+        answer = await request("/sessao/novo-email/cancelamento", { method: "POST", seconds: SECONDS });
+      } catch (failure) {
+        return refused(failure);
+      }
+      const done = answer.resultado === "cancelado";
+      update({ pendingEmail: null, notice: done ? "Troca cancelada. O seu e-mail continua o mesmo." : "Não havia mais troca para cancelar. Confira o e-mail da sua conta." });
+      if (!done) await look(); // outro aparelho pode ter concluído a troca
+      return false;
+    });
+  }
+
+  // `link` devolve o código guardado, e `forget` o apaga. Só com um clique, como na confirmação do e-mail.
+  function useEmail(link, forget) {
+    return change("using_email", async () => {
+      try {
+        await request("/sessao/novo-email/confirmacao", { method: "POST", body: { codigo: link() }, seconds: SECONDS });
+      } catch (failure) {
+        if (failure.temporary || failure.status === 401) await look();
+        // O link não serve mais: insistir não adianta, e o motivo precisa continuar na tela.
+        if (["link_recusado", "nao_se_aplica"].includes(failure.reason)) update({ ...forget(), notice: failure.message });
+        else update({ error: explain(failure) });
+        return failure.temporary;
+      }
+      update({ ...forget(), securing: false });
+      await lookAgain();
+      update({ notice: "E-mail trocado. Use o novo para entrar. Suas outras sessões foram encerradas." });
+      return true;
+    });
+  }
+
+  return { openSessions, endSession, openEmail, requestEmail, cancelEmail, useEmail };
+}

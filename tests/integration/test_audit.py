@@ -41,12 +41,17 @@ class AuditTests(AccessTestCase):
         with self.assertLogs("app.access", "WARNING"), self.assertRaises(DatabaseFailure):
             await self.rename(ana, " ")
         self.assertEqual(self.name_of_unit(), "Norte 2")
-        common = NORTE, "unit.renamed", NORTE
+        # Só o que deu certo guarda a unidade: em uma recusa ou falha, ela talvez nem seja desta empresa.
+        common = "unit.renamed", NORTE
         self.assertEqual(
             self.query(f"{EVENTS} ORDER BY id"),
             [
-                (who.user_id, A, *common, outcome, who.correlation_id, "bling_ai_api")
-                for who, outcome in ((ana, "succeeded"), (bruno, "denied"), (ana, "failed"))
+                (who.user_id, A, place, *common, outcome, who.correlation_id, "bling_ai_api")
+                for who, place, outcome in (
+                    (ana, NORTE, "succeeded"),
+                    (bruno, None, "denied"),
+                    (ana, None, "failed"),
+                )
             ],
         )
         self.assertIn(str(bruno.correlation_id), "".join(logs.output))

@@ -33,11 +33,26 @@ COMPANY = {
     "GET /pedidos/vendas/total": Permission.VIEW_REVENUE,
     "GET /pedidos/vendas/{id_pedido}": Permission.VIEW_ORDERS,
     "POST /chat": Permission.USE_CHAT,
+    "POST /equipe/pessoas/consulta": Permission.MANAGE_PEOPLE,
+    "GET /equipe/pessoas/{id_pessoa}": Permission.MANAGE_PEOPLE,
+    "POST /equipe/pessoas/{id_pessoa}/acesso": Permission.MANAGE_PEOPLE,
+    "POST /equipe/pessoas/{id_pessoa}/desligamento": Permission.MANAGE_PEOPLE,
+    "POST /equipe/pessoas/{id_pessoa}/sessoes/encerramento": Permission.MANAGE_PEOPLE,
+    "GET /equipe/convites": Permission.MANAGE_PEOPLE,
+    "POST /equipe/convites": Permission.MANAGE_PEOPLE,
+    "POST /equipe/convites/{id_convite}/reenvio": Permission.MANAGE_PEOPLE,
+    "POST /equipe/convites/{id_convite}/cancelamento": Permission.MANAGE_PEOPLE,
+    "GET /equipe/unidades": Permission.MANAGE_PEOPLE,
+    "POST /equipe/unidades": Permission.MANAGE_UNITS,
+    "POST /equipe/unidades/{id_unidade}/nome": Permission.MANAGE_UNITS,
+    "POST /equipe/unidades/{id_unidade}/desativacao": Permission.MANAGE_UNITS,
+    "GET /equipe/auditoria": Permission.VIEW_AUDIT,
 }
 PUBLIC = {
     "GET /",
     "GET /convite",
     "GET /confirmar-email",
+    "GET /novo-email",
     "GET /redefinir-senha",
     "POST /senha/recuperacao",
     "POST /senha/consulta",
@@ -63,7 +78,30 @@ ENTRANCE = {
     "POST /sessao/fator/ativacao": {Step.ENROLLMENT, Step.READY},
     "POST /sessao/fator/codigos/guardados": INSIDE,
 }
-OWN_ACCOUNT = {"POST /sessao/fator/codigos", "POST /sessao/fator/remocao"}
+OWN_ACCOUNT = {
+    "POST /sessao/fator/codigos",
+    "POST /sessao/fator/remocao",
+    "GET /sessao/abertas",
+    "POST /sessao/abertas/{id_sessao}/encerramento",
+    "GET /sessao/novo-email",
+    "POST /sessao/novo-email",
+    "POST /sessao/novo-email/confirmacao",
+    "POST /sessao/novo-email/cancelamento",
+}
+# O que amplia, retira ou expõe um acesso. Encerrar sessões e cancelar um convite só contêm um problema: não esperam.
+WITH_PASSWORD = {
+    "POST /sessao/fator/cadastro",
+    "POST /sessao/fator/codigos",
+    "POST /sessao/fator/remocao",
+    "POST /sessao/novo-email",
+    "POST /equipe/pessoas/{id_pessoa}/acesso",
+    "POST /equipe/pessoas/{id_pessoa}/desligamento",
+    "POST /equipe/convites",
+    "POST /equipe/convites/{id_convite}/reenvio",
+    "POST /equipe/unidades",
+    "POST /equipe/unidades/{id_unidade}/nome",
+    "POST /equipe/unidades/{id_unidade}/desativacao",
+}
 LEAVING = {"POST /sessao/saida", "POST /sessao/saida-geral"}
 DEVELOPMENT = {"GET /docs", "GET /docs/oauth2-redirect", "GET /redoc", "GET /openapi.json"}
 OPEN = Rule(RouteAccess.PUBLIC, "Teste")
@@ -84,9 +122,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (39, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (60, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 39 + 4)
+        self.assertEqual(len(check_routes(app)), 60 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         production = create_app(SETTINGS.model_copy(update={"environment": "production"}))
@@ -120,9 +158,9 @@ class TableTests(unittest.TestCase):
             with self.subTest(steps=steps), self.assertRaisesRegex(ValueError, "etapa"):
                 Rule(access, "Teste", steps=frozenset(steps))
 
-    def test_changing_the_protection_of_the_account_needs_a_recent_password(self):
+    def test_changing_an_access_needs_a_recent_password(self):
         recent = {name for name, rule in RULES.items() if rule.recent_password}
-        self.assertEqual(recent, OWN_ACCOUNT | {"POST /sessao/fator/cadastro"})
+        self.assertEqual(recent, WITH_PASSWORD)
 
     def test_what_the_page_calls_alone_does_not_count_as_activity(self):
         automatic = {name for name, rule in RULES.items() if not rule.activity}

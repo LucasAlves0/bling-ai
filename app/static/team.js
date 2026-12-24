@@ -1,0 +1,181 @@
+// A gestão da equipe, sem acesso à página. O team-view.js desenha o que está em `state`.
+//
+// Cada mudança leva a versão do que estava na tela. Repetir um pedido sem resposta é seguro: se o primeiro deu
+// certo, o servidor recusa o segundo e nada acontece duas vezes.
+
+const SECONDS = 20;
+const UNSURE = "Não sabemos se a mudança foi feita, porque a resposta não chegou. Confira a situação atual antes de repetir.";
+
+const FILTER = { busca: "", perfil: "", situacao: "active", unidade: "" };
+const TRAIL = { de: "", ate: "", acao: "", resultado: "" };
+const EMPTY = {
+  section: "people", // people | invitations | units | trail
+  people: null, // a resposta do servidor: pessoas, página e o que esta pessoa concede
+  filter: FILTER,
+  page: 1,
+  invitations: null,
+  units: null,
+  trail: null, // { registros, continua }
+  trailFilter: TRAIL,
+  dialog: null, // { kind: "access" | "invite" | "rename" | "confirm", … }
+  loading: false,
+  failed: null, // a lista não pôde ser lida
+  busy: null, // a mudança em andamento
+  notice: null,
+  error: null,
+};
+
+// O começo do dia escolhido, no relógio de quem escolheu. `days` avança: o fim do período é o começo do dia seguinte.
+export function startOfDay(day, days = 0) {
+  if (!day) return "";
+  const [year, month, date] = day.split("-").map(Number);
+  return new Date(year, month - 1, date + days).toISOString();
+}
+
+const filled = (values) => Object.fromEntries(Object.entries(values).filter(([, value]) => value));
+
+export function createTeam({ request, askProof, onChange = () => {} }) {
+  const state = { ...EMPTY, open: false };
+  let turn = 0; // muda quando a pessoa ou a empresa muda: respostas do turno anterior são ignoradas
+  let reading = 0;
+
+  function update(changes) {
+    Object.assign(state, changes);
+    onChange(state);
+  }
+
+  const reads = {
+    async people() {
+      const { filter, page } = state;
+      const [people, units] = await Promise.all([
+        request("/equipe/pessoas/consulta", { method: "POST", body: { ...filled(filter), pagina: page }, seconds: SECONDS }),
+        request("/equipe/unidades", { seconds: SECONDS }),
+      ]);
+      return { people, units };
+    },
+    // As unidades e o que esta pessoa concede servem ao formulário do convite.
+    async invitations() {
+      const [invitations, units, people] = await Promise.all([
+        request("/equipe/convites", { seconds: SECONDS }),
+        request("/equipe/unidades", { seconds: SECONDS }),
+        state.people ?? request("/equipe/pessoas/consulta", { method: "POST", body: filled(FILTER), seconds: SECONDS }),
+      ]);
+      return { invitations, units, people };
+    },
+    units: async () => ({ units: await request("/equipe/unidades", { seconds: SECONDS }) }),
+    trail: async () => ({ trail: await readTrail() }),
+  };
+
+  function readTrail(antes = "") {
+    const { de, ate, acao, resultado } = state.trailFilter;
+    const wanted = filled({ de: startOfDay(de), ate: startOfDay(ate, 1), acao, resultado, antes });
+    return request(`/equipe/auditoria?${new URLSearchParams(wanted)}`, { seconds: SECONDS });
+  }
+
+  // Só a última leitura pedida é desenhada: trocar de filtro depressa não mostra o resultado do anterior.
+  async function load() {
+    const mine = ++reading;
+    const current = turn;
+    update({ loading: true, failed: null });
+    let changes;
+    try {
+      changes = await reads[state.section]();
+    } catch (failure) {
+      changes = { failed: failure.message };
+    }
+    if (mine === reading && current === turn) update({ ...changes, loading: false });
+  }
+
+  async function act(busy, path, body, message) {
+    if (state.busy) return;
+    const current = turn;
+    update({ busy, error: null, notice: null });
+    let answer;
+    try {
+      answer = await request(path, { method: "POST", body, seconds: SECONDS });
+    } catch (failure) {
+      if (current !== turn) return;
+      update({ busy: null });
+      if (askProof(failure, () => act(busy, path, body, message))) return;
+      if (failure.temporary) update({ error: UNSURE });
+      else {
+        // O que estava na tela já não é o que está gravado: o formulário não serve mais.
+        const old = failure.reason === "nao_se_aplica";
+        update({ error: failure.message, ...(old && { dialog: null }) });
+        if (!old) return;
+      }
+      return load();
+    }
+    if (current !== turn) return;
+    update({ busy: null, dialog: null, notice: message(answer) });
+    return load();
+  }
+
+  function show(section) {
+    update({ section, notice: null, error: null, dialog: null });
+    return load();
+  }
+
+  function reset() {
+    turn += 1;
+    update({ ...EMPTY, open: false });
+  }
+
+  function start() {
+    update({ open: true });
+    return load();
+  }
+
+  const open = (dialog) => update({ dialog, error: null, notice: null });
+  const close = () => state.busy || update({ dialog: null, error: null });
+  const done = (text) => () => text;
+
+  return {
+    state,
+    load,
+    show,
+    start,
+    reset,
+    open,
+    close,
+    search(filter) {
+      update({ filter: { ...FILTER, situacao: "", ...filter }, page: 1, notice: null, error: null });
+      return load();
+    },
+    goTo(page) {
+      update({ page });
+      return load();
+    },
+    filterTrail(trailFilter) {
+      update({ trailFilter });
+      return load();
+    },
+    async moreTrail() {
+      if (state.loading) return;
+      const mine = ++reading;
+      const current = turn;
+      const seen = state.trail;
+      update({ loading: true, failed: null });
+      try {
+        const next = await readTrail(seen.registros.at(-1).id);
+        if (mine !== reading || current !== turn) return;
+        update({ trail: { registros: [...seen.registros, ...next.registros], continua: next.continua }, loading: false });
+      } catch (failure) {
+        if (mine === reading && current === turn) update({ failed: failure.message, loading: false });
+      }
+    },
+    changeAccess: ({ id, nome, versao }, wanted) =>
+      act("saving", `/equipe/pessoas/${id}/acesso`, { versao, ...wanted }, done(`Acesso de ${nome} atualizado.`)),
+    dismiss: ({ id, nome, versao }) =>
+      act("confirming", `/equipe/pessoas/${id}/desligamento`, { versao }, done(`${nome} não tem mais acesso a esta empresa.`)),
+    endSessions: ({ id, nome }) =>
+      act("confirming", `/equipe/pessoas/${id}/sessoes/encerramento`, undefined, ({ encerradas }) =>
+        encerradas ? `Sessões de ${nome} encerradas nesta empresa: ${encerradas}.` : `${nome} não tinha sessões abertas nesta empresa.`),
+    invite: (wanted) => act("saving", "/equipe/convites", wanted, done(`Convite para ${wanted.email} registrado. O link vai só para esse e-mail.`)),
+    resend: ({ id, email }) => act("resending", `/equipe/convites/${id}/reenvio`, undefined, done(`Outro link será enviado a ${email}. O anterior deixou de valer.`)),
+    withdraw: ({ id, email }) => act("confirming", `/equipe/convites/${id}/cancelamento`, undefined, done(`Convite para ${email} cancelado.`)),
+    addUnit: (nome) => act("adding", "/equipe/unidades", { nome }, done(`Unidade ${nome} criada.`)),
+    renameUnit: ({ id, versao }, nome) => act("saving", `/equipe/unidades/${id}/nome`, { nome, versao }, done(`Unidade renomeada para ${nome}.`)),
+    closeUnit: ({ id, nome, versao }) => act("confirming", `/equipe/unidades/${id}/desativacao`, { versao }, done(`Unidade ${nome} desativada.`)),
+  };
+}

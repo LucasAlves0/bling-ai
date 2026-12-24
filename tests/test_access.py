@@ -1,7 +1,9 @@
 """A matriz de permissões, sem banco. Repete docs/ACCESS.md por extenso, de propósito."""
 
+import re
 import unittest
 import uuid
+from pathlib import Path
 
 from isolation import block_external_access
 
@@ -118,6 +120,11 @@ class CatalogTests(unittest.TestCase):
         for action in Action:
             self.assertRegex(action, r"^[a-z_]+\.[a-z_]+$")
             require_known(action)
+
+    def test_the_page_names_every_action(self):
+        page = (Path(__file__).parents[1] / "app/static/team-view.js").read_text(encoding="utf-8")
+        named = re.search(r"export const ACTIONS = \{(.*?)\};", page, re.DOTALL)[1]
+        self.assertEqual(set(re.findall(r'^  "([\w.]+)":', named, re.MULTILINE)), {action.value for action in Action})
 
     def test_text_is_not_an_action(self):
         for value in ("ana.silva", "unit.exploded", "unit.renamed", "", None):

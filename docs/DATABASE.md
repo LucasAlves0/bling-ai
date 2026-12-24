@@ -267,7 +267,7 @@ erDiagram
 | Convite com perfil e unidades próprios, sem criar a pessoa | Nada existe até o aceite, e quem convida não descobre se a pessoa tem conta | O perfil é copiado do convite no aceite |
 | Só o hash do código de cada link | Um banco vazado não permite aceitar convites | O link não pode ser mostrado de novo. SHA-256 basta, porque o código é sorteado com 256 bits; senhas precisam de Argon2id |
 | `outgoing_emails` separada dos convites, com dois hashes | A mensagem serve a convites e contas; uma repetição do envio não anula a que já chegou | Uma junção a mais para achar o convite pelo código |
-| `email_verified_at` apagado por um gatilho quando o e-mail muda | A prova é daquele endereço, e não da pessoa | A troca de e-mail precisa gravar os dois juntos |
+| `email_verified_at` apagado por um gatilho quando o e-mail muda | A prova é daquele endereço, e não da pessoa | A troca de e-mail grava os dois juntos (`confirm_email_change`) |
 | Um convite pendente por e-mail e empresa, e uma ativação por empresa | Dois índices únicos parciais: valem mesmo com dois comandos ao mesmo tempo | Um convite vencido ocupa o lugar até o próximo ser emitido |
 | Recusa somada na conclusão do aceite, e não na reserva da tentativa | Uma queda no meio não gasta uma tentativa nem deixa o convite preso. Uma regra do banco impede pendente com cinco recusas | Uma coluna de tentativas em andamento exigiria um prazo e uma limpeza. A espera por e-mail já limita os pedidos simultâneos |
 | Situação e datas em vez de apagar o convite | Mostra quem convidou, o que ofereceu e como terminou | A tabela só cresce |
@@ -297,7 +297,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0019 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0020 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.
@@ -305,7 +305,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 - Duas pessoas migrando ao mesmo tempo não conflitam: a segunda espera a primeira por até 10 s.
 - Uma alteração que não consegue o bloqueio da tabela em 10 s desiste, em vez de parar a aplicação.
 - Uma coluna obrigatória em tabela com dados tem três passos: criar vazia, preencher e só então exigir.
-- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Reverter a `0015` é recusado se alguém já ativou o segundo fator; reverter a `0014` é recusado se alguém já comprovou o e-mail, e cancela os convites pendentes; reverter a `0013` descarta só as contagens de senhas erradas. O mesmo vale para a `0016` enquanto houver uma senha ou um aplicativo suspenso. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
+- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Reverter a `0015` é recusado se alguém já ativou o segundo fator; reverter a `0014` é recusado se alguém já comprovou o e-mail, e cancela os convites pendentes; reverter a `0013` descarta só as contagens de senhas erradas. O mesmo vale para a `0016` enquanto houver uma senha ou um aplicativo suspenso. Reverter a `0017` ou a `0019` é recusado se a trilha administrativa já tiver uma das ações que elas criaram, porque a trilha não se apaga; a `0018` não guarda dados e sempre volta. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
 
 ## Problemas comuns
 
