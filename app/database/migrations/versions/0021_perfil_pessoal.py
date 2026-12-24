@@ -163,6 +163,8 @@ def upgrade() -> None:
     )
     for statement in _FOR_API.values():
         op.execute(statement)
+    # Sem regras: nenhuma linha aparece para quem não é a dona, mesmo que um dia receba a permissão.
+    op.execute("ALTER TABLE user_preferences ENABLE ROW LEVEL SECURITY")
     op.execute(f"REVOKE EXECUTE ON FUNCTION {', '.join(_FOR_API)} FROM PUBLIC")
     op.execute(f"GRANT EXECUTE ON FUNCTION {', '.join(_FOR_API)} TO {_API}")
 
