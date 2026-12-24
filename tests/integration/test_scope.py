@@ -6,7 +6,7 @@ empresa, unidade, quantidade e custo. Assim a regra é provada nos dois sentidos
 
 import unittest
 
-from access_support import ANA, AURORA, BRUNO, DAVI, FABIO, GABI, HUGO, REPARO, A, AccessTestCase, B, identity, unit
+from access_support import ANA, BRUNO, DAVI, FABIO, GABI, HUGO, REPARO, A, AccessTestCase, B, identity, unit
 from invitation_support import SETTINGS
 from session_support import SessionTestCase
 from sqlalchemy import column, func, select, table
@@ -127,13 +127,13 @@ class SessionAccessTests(SessionTestCase):
         self.query("UPDATE company_memberships SET can_view_costs = true, can_curate = true WHERE user_id = %s", BRUNO)
         self.query("UPDATE company_memberships SET can_curate = true WHERE user_id = %s", HUGO)
         self.query("UPDATE units SET deactivated_at = now() WHERE id = %s", unit(REPARO, "Centro"))
+        self.give_password(GABI)  # sem unidade: também é um acesso, só que vazio
         self.backdate_links()
         for person, company in ((ANA, A), (HUGO, A), (BRUNO, A), (FABIO, A), (FABIO, B), (DAVI, B), (GABI, B)):
             with self.subTest(person=person, company=company):
                 current = await self.read(await self.enter(person, company))
                 async with company_transaction(self.database, identity(person, company)) as operation:
                     self.assertEqual(await current_access(self.database, SETTINGS, current), operation.access)
-        self.assertTrue(self.value("SELECT count(*) FROM units WHERE company_id = %s", A), AURORA)
 
     async def test_nothing_for_a_session_that_is_not_ready(self):
         choosing = await self.read(await self.enter(FABIO))

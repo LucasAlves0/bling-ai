@@ -39,10 +39,10 @@ flowchart LR
 | `app/sales_orders.py` | Listagem, detalhe e situações: parâmetros e seleção de campos |
 | `app/sales_totals.py` | Critérios e soma do total, com `Decimal` |
 | `app/chat_model.py` | Esquema das ferramentas oferecidas ao modelo e chamada à OpenAI |
-| `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP. `guard.py` confere a sessão antes de cada rota, e `sessions.py` entra e sai. [Detalhes](AUTHENTICATION.md) |
+| `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP. `guard.py` confere a sessão e a permissão antes de cada rota, e `sessions.py` entra e sai. [Detalhes](AUTHENTICATION.md) |
 | `app/mail.py` | Mensagens e envio por SMTP. [Detalhes](WORKER.md#e-mails) |
 | `app/runtime.py` | Loop de eventos compatível com o banco no Windows |
-| `app/access/` | Perfis, permissões, empresa atual, trilha administrativa, senhas, convites e [sessões](SESSIONS.md). [Detalhes](ACCESS.md) |
+| `app/access/` | Perfis, permissões e o que cada um permite (`capabilities.py`), empresa atual, trilha administrativa, senhas, convites e [sessões](SESSIONS.md). [Detalhes](ACCESS.md) |
 | `app/database/engine.py` | Conexões, transações, `/ready` e resposta HTTP para falhas do banco |
 | `app/database/errors.py` | Erros do banco sem os valores que os causaram |
 | `app/database/models.py` | Empresas, unidades, pessoas, senhas, vínculos, convites, sessões, trilhas e resultados de tarefas |
