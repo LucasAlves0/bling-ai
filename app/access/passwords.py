@@ -42,6 +42,9 @@ _ROWS = (
 )
 
 
+OWN, KNOWN = (Path(__file__).with_name(name) for name in ("common_passwords.txt", "known_passwords.txt"))
+
+
 class PasswordRejected(ValueError):
     """Diz o motivo, e nunca a senha."""
 
@@ -58,13 +61,14 @@ def normalize(password: str) -> str:
 
 @cache
 def _common() -> frozenset[str]:
-    lines = Path(__file__).with_name("common_passwords.txt").read_text(encoding="utf-8").splitlines()
+    # A nossa tem palavras em português e do projeto; a outra vem do zxcvbn (ops/common_passwords.py).
+    lines = [line for path in (OWN, KNOWN) for line in path.read_text(encoding="utf-8").splitlines()]
     return frozenset(line for line in lines if line and not line.startswith("#"))
 
 
 def _is_repetition(text: str) -> str | None:
     """O trecho que, repetido, forma o texto todo."""
-    for size in range(1, len(text) // 2 + 1):
+    for size in range(1, (len(text) + 1) // 2 + 1):  # "gato gato": a última vez fica sem o espaço
         if (text[:size] * (len(text) // size + 1))[: len(text)] == text:
             return text[:size]
     return None
@@ -74,9 +78,14 @@ def _is_sequence(text: str) -> bool:
     return any(text in row * (len(text) // len(row) + 2) for base in _ROWS for row in (base, base[::-1]))
 
 
+def core_of(text: str) -> str:
+    """A palavra, sem os números e sinais das pontas."""
+    return text.strip("0123456789 !@#$%&*()-_=+.,;:?/")
+
+
 def _is_common(text: str) -> bool:
     # "Senha!123456789" é só a palavra comum enfeitada; "a senha do cofre é azul 9" não é.
-    core = text.strip("0123456789 !@#$%&*()-_=+.,;:?/")
+    core = core_of(text)
     rest = re.sub(r"\D", "", text.replace(core, "", 1) if core else text)
     unit = _is_repetition(core) or core
     trivial = len(rest) <= 6 or _is_sequence(rest) or _is_repetition(rest) is not None
