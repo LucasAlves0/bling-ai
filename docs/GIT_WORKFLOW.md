@@ -9,6 +9,13 @@
 - **Nunca** commitar `.env`, tokens ou dados reais. O repositório é público.
 - Sem `push --force` e sem reescrever histórico já publicado.
 
+## Colaboração
+
+- Antes de iniciar, confirme a autorização e o escopo na Issue (ou tópico do roadmap), a branch atual e eventuais alterações locais de outra sessão.
+- Uma autorização explícita de entrega pode abranger commits, pushes e PRs naquele escopo; não abrange merge, ampliação do escopo ou ações sensíveis. Veja [COLLABORATION.md](COLLABORATION.md).
+- Identifique o papel e vincule a Issue com `Refs #N` ou o ID do roadmap. Não atribua revisão independente a si mesmo; registre o SHA revisado e os resultados. Quando mudar o SHA, revalide antes de integrar.
+- Use o [modelo de PR](../.github/pull_request_template.md). Não feche automaticamente uma Issue antes do aceite. Lucas pode autorizar integrações em lote, respeitando dependências e verificações por PR.
+
 ## Pull requests
 
 O PR descreve o que muda para quem usa, como foi verificado e o que falta validar. O merge exige:
@@ -52,5 +59,7 @@ git switch -c feat/assunto-curto
 Se um PR precisar depender de outro ainda aberto, troque a base dele para `main` antes do merge; sem isso, ele entra na branch do outro PR. Nesse caso, não use *squash*: ele troca os commits por outros, e a branch seguinte passa a mostrar mudanças repetidas e conflitos.
 
 Em 24/12/2026 a entrega 4 terminou de entrar, do PR 13 ao 20. Cada merge esperou as verificações do próprio commit, e a `main`, no `2f9ff8a`, ficou com o mesmo conteúdo do código revisado, `8d7005c`.
+
+A entrega 5 foi integrada na ordem 22, 24, 25 e 26, com merge commits e CI aprovado após cada merge. A `main` em `de9c35f` contém o código revisado em `cdcbd51`. A migração `0021` foi validada apenas em bancos descartáveis; não aplicar em banco real sem autorização.
 
 A `main` ainda não tem proteção no GitHub. Vale exigir pull request e as verificações da API e da interface (DT-13).

@@ -12,7 +12,7 @@ Atualizado em 24/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 2 | **Concluída**, aceita em 23/12/2026 | [Viável com restrições, validação parcial](experiments/POS_MONITORING_RESULTS.md): pedidos observados no Bling real antes do pagamento. O que não foi testado passou para 8.5 e 9.6 |
 | 3 | **Concluída**, aceita em 23/12/2026 | [Banco, migrações e papéis](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios |
 | 4 | **Concluída**, aceita em 24/12/2026 | [Perfis, isolamento, trilha e convites](ACCESS.md), [entrada, saída e proteção das rotas](AUTHENTICATION.md), [segundo fator e recuperação](ACCOUNT_SECURITY.md) e [gestão da equipe](TEAM.md), validados com dados fictícios |
-| 5 | Em revisão | Identidade do Teseu, em quatro etapas. [Estado](#5-interface-moderna-e-perfil-pessoal) |
+| 5 | **Concluída**, aceita em 24/12/2026 com pendências de validação | Identidade Teseu, navegação, perfil e experiência de uso, com dados fictícios. [Aceite e limites](#5-interface-moderna-e-perfil-pessoal) |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
 | 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
 | 8 e 9 | Não iniciadas | — |
@@ -22,7 +22,9 @@ Atualizado em 24/12/2026. "Adiantado" indica código que já existe, mas ainda n
 
 As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
-## Como usar com o Claude Code
+## Como usar com os agentes
+
+- GPT especifica Issues vinculadas aos IDs permanentes; Claude ou Gemini executam apenas tarefas autorizadas. Consulte [COLLABORATION.md](COLLABORATION.md) e [TASK_MANAGEMENT.md](TASK_MANAGEMENT.md). O roadmap permanece a fonte dos aceites.
 
 - **“Prompt do tópico 4”** inclui 4.1 a 4.4 e o teste integrado da entrega. **“Prompt do tópico 4.2”** solicita apenas o fluxo de autenticação daquele item. Um tópico principal é a integração dos filhos, sem repetir o que já foi concluído.
 - Os números são permanentes. Acrescentar itens ao fim da seção correspondente e manter referências a itens concluídos ou substituídos. Não ordenar os códigos como números decimais.
@@ -43,7 +45,7 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 - Conferir AGENTS.md, README, estado do Git, implementação atual e testes relevantes antes de alterar código. Aproveitar o que funcionar.
 - Manter segurança, autorização no servidor, métricas de custo, testes de falhas e documentação em cada entrega desde o início. Aplicar limites antes de habilitar chamadas pagas. Usar dados sintéticos em testes e demonstrações.
 - Manter o Bling em modo de consulta. Recomendações são informativas. A venda continua no Frente de Caixa mesmo se o assistente estiver indisponível.
-- Cada resposta do Claude deve indicar itens abordados, alterações, testes executados e resultados, evidências, pendências e como validar no Windows. Diferenciar simulação de validação real.
+- Cada handoff de implementação (PR ou Issue) deve indicar itens abordados, alterações, testes executados e resultados, evidências, pendências e como validar no Windows. Diferenciar simulação de validação real.
 - Para cada tópico, registrar data, versão ou commit, verificações e decisão de aceite. Considerá-lo concluído quando os subitens aplicáveis e o teste integrado forem validados.
 
 ---
@@ -136,21 +138,23 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
 **Aceite do tópico** — O funcionário acessa o aplicativo no computador ou celular, configura seu perfil e encontra as funções permitidas.
 
-As quatro etapas foram autorizadas juntas em 24/12/2026 e saem em PRs empilhados. O aceite é do proprietário do projeto.
+As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs empilhados e integradas na ordem 22, 24, 25 e 26. Lucas aprovou a revisão visual e autorizou os merges. As caixas registram esse aceite, não que todos os testes físicos foram feitos; veja as exceções abaixo.
 
 | Etapa | Estado |
 | --- | --- |
-| 5.1 | Implementada, em revisão. [Sistema visual](design/README.md) |
-| 5.2 | Implementada, em revisão. [Navegação](INTERFACE.md#navegação). O seletor de unidade ficou para a 6.3: até lá, o Bling não informa a unidade de um pedido, e um seletor não filtraria nada |
-| 5.3 | Implementada, em revisão. [Perfil, preferências e apelido](PROFILE.md). O apelido identifica a sessão; o computador autorizado é da 6.3 |
-| 5.4 | Implementada, em revisão. [Estados, falhas e acessibilidade](INTERFACE.md#estados-e-falhas). Faltam o leitor de tela real e o Chrome de um vendedor, que dependem de pessoas |
+| 5.1 | Aceita e integrada. [Sistema visual](design/README.md) |
+| 5.2 | Aceita e integrada. [Navegação](INTERFACE.md#navegação). O seletor de unidade ficou para a 6.3: até lá, o Bling não informa a unidade de um pedido, e um seletor não filtraria nada |
+| 5.3 | Aceita e integrada. [Perfil, preferências e apelido](PROFILE.md). O apelido identifica a sessão; o computador autorizado é da 6.3 |
+| 5.4 | Aceita e integrada. [Estados, falhas e acessibilidade](INTERFACE.md#estados-e-falhas). Faltam o leitor de tela real, o Chrome de um vendedor e o celular físico com teclado virtual, que dependem de pessoas |
 
-- [ ] **5.1 · Sistema visual** — Aplicar tipografia, cores, componentes e temas claro, escuro e automático às telas existentes. Conferir contraste e foco por teclado.
-- [ ] **5.2 · Navegação responsiva** — Entregar barra lateral, seletor de unidade e navegação para chat, vendas, biblioteca, alertas e administração. Ocultar seções indisponíveis, sem botões fictícios.
-- [ ] **5.3 · Meu perfil e dispositivos** — Editar nome e preferências, consultar sessões, identificar o PC atual e desconectar um dispositivo. Confirmar persistência após novo login.
-- [ ] **5.4 · Experiência de uso** — Tratar carregamento, ausência de resultados, falha de rede e sessão expirada. Validar teclado, leitor de tela real, telas estreitas e Chrome dos vendedores. Mostrar por inteiro um e-mail longo no celular: na página do convite, ele aparece cortado em 320 px.
+- [x] **5.1 · Sistema visual** — Aplicar tipografia, cores, componentes e temas claro, escuro e automático às telas existentes. Conferir contraste e foco por teclado.
+- [x] **5.2 · Navegação responsiva** — Entregar barra lateral, seletor de unidade e navegação para chat, vendas, biblioteca, alertas e administração. Ocultar seções indisponíveis, sem botões fictícios.
+- [x] **5.3 · Meu perfil e dispositivos** — Editar nome e preferências, consultar sessões, identificar o PC atual e desconectar um dispositivo. Confirmar persistência após novo login.
+- [x] **5.4 · Experiência de uso** — Tratar carregamento, ausência de resultados, falha de rede e sessão expirada. Validar teclado, leitor de tela real, telas estreitas e Chrome dos vendedores. Mostrar por inteiro um e-mail longo no celular: na página do convite, ele aparece cortado em 320 px.
 
-**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+**Registro de aceite** — Data 24/12/2026 · Versão `main` em `de9c35f969268f138a59ceec9e8ee53142e5ec51` · PRs [22](https://github.com/LucasAlves0/bling-ai/pull/22), [24](https://github.com/LucasAlves0/bling-ai/pull/24), [25](https://github.com/LucasAlves0/bling-ai/pull/25) e [26](https://github.com/LucasAlves0/bling-ai/pull/26) · [CI final da main](https://github.com/LucasAlves0/bling-ai/actions/runs/51639767951), quatro verificações aprovadas.
+
+**Evidências e limites:** segundo o relatório de implementação, 946 testes de API/integração (97% de cobertura), 215 de interface (99,75% das linhas), 96 verificações no Chrome sem falha e migração `0021` executada somente em bancos descartáveis. Na suíte local, quatro erros de conexão foram seguidos pela aprovação da repetição dos quatro módulos (152 testes); o CI final passou. Bling e OpenAI simulados. E03 (leitor de tela real, DT-42) e E09 (computador de vendedor, DT-43) continuam pendentes; E04 e E10 foram verificados por emulação, ainda sem celular físico. DT-44 continua aberta. Seletor de unidade transferido para 6.3. O aceite não libera dados reais (DT-27 e DT-41) nem autoriza a entrega 6.
 
 ## 6. Integração empresarial com o Bling
 
