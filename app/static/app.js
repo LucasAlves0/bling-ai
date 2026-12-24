@@ -3,10 +3,12 @@
 import { installAuthView } from "./auth-view.js";
 import { createAuth } from "./auth.js";
 import { createRequest } from "./http.js";
+import { installMenus } from "./menu.js";
 import { installSalesView } from "./sales-view.js";
 import { createSales } from "./sales.js";
 import { installTeamView } from "./team-view.js";
 import { createTeam } from "./team.js";
+import { installThemeControl } from "./theme-control.js";
 import { $ } from "./ui.js";
 
 const CHANNEL = "bling-ai-sessao";
@@ -76,6 +78,8 @@ function followTeam({ step, person, company, can, area }) {
   return next && !team.state.open && (area === "team" || !can.includes("pedidos"));
 }
 
+installThemeControl();
+installMenus();
 renderSales = installSalesView(sales);
 renderAuth = installAuthView(auth);
 teamView = installTeamView(team);

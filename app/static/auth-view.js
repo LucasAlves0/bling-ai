@@ -217,23 +217,11 @@ export function installAuthView(auth) {
   $("confirm").addEventListener("close", () => auth.state.confirming && auth.cancelConfirming());
   $("retry-session").addEventListener("click", auth.recheck);
   for (const area of ["sales", "team"]) $(`area-${area}`).addEventListener("click", () => auth.openArea(area));
-  $("switch-company").addEventListener("click", () => {
-    $("account").open = false;
-    auth.switchCompany(true);
-  });
+  $("switch-company").addEventListener("click", () => auth.switchCompany(true));
   $("company-back").addEventListener("click", () => auth.switchCompany(false));
   for (const id of ["leave", "leave-again"]) $(id).addEventListener("click", auth.leave);
   $("leave-everywhere").addEventListener("click", auth.leaveEverywhere);
   $("stay").addEventListener("click", auth.recheck);
-  // Escape ou um clique fora fecham o menu.
-  document.addEventListener("keydown", ({ key }) => {
-    if (key !== "Escape" || !$("account").open) return;
-    $("account").open = false;
-    $("account").querySelector("summary").focus();
-  });
-  document.addEventListener("click", ({ target }) => {
-    if (!$("account").contains(target)) $("account").open = false;
-  });
   // Nenhuma senha digitada fica na página guardada pelo navegador ao sair dela.
   window.addEventListener("pagehide", () => {
     clearPassword($("sign-in"));

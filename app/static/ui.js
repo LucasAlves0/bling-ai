@@ -1,4 +1,4 @@
-// Peças das duas páginas: elementos, nomes dos perfis e botões que esperam.
+// Peças de todas as páginas: elementos, ícones, nomes dos perfis e botões que esperam.
 
 export const ROLES = { owner: "Proprietário", admin: "Administrador", manager: "Gerente", seller: "Vendedor" };
 
@@ -12,6 +12,26 @@ export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children.filter((child) => child !== null));
   return node;
+}
+
+const SVG = "http://www.w3.org/2000/svg";
+
+// Um desenho de icons.svg. É só um reforço: quem o usa escreve também o texto, ou um aria-label.
+export function icon(name) {
+  const drawing = document.createElementNS(SVG, "svg");
+  drawing.setAttribute("class", "icon");
+  drawing.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG, "use");
+  use.setAttribute("href", `/static/icons.svg#${name}`);
+  drawing.append(use);
+  return drawing;
+}
+
+// A primeira letra do nome e a do último sobrenome.
+export function initials(name) {
+  const words = (name ?? "").trim().split(/\s+/).filter(Boolean);
+  const chosen = words.length > 1 ? [words[0], words.at(-1)] : words;
+  return chosen.map((word) => [...word][0].toLocaleUpperCase("pt-BR")).join("");
 }
 
 const countdowns = new WeakMap();

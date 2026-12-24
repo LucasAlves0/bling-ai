@@ -1,6 +1,6 @@
 // Desenha a equipe: pessoas, convites, unidades e o registro do que foi feito.
 
-import { $, ROLES, el, moment, release, busy as wait } from "./ui.js";
+import { $, ROLES, el, icon, initials, moment, release, busy as wait } from "./ui.js";
 
 const SECTIONS = ["people", "invitations", "units", "trail"];
 const NEEDS_UNIT = new Set(["manager", "seller"]);
@@ -88,29 +88,38 @@ export function installTeamView(team) {
 
   // --- listas ---
 
-  function personLine(person) {
-    const extras = Object.keys(EXTRA_NAMES).filter((extra) => person[extra]).map((extra) => EXTRA_NAMES[extra]);
-    const places = person.unidades.length ? list(person.unidades.map(({ nome }) => nome)) : null;
-    const details = [
-      person.email ?? "Trocou de e-mail depois de sair",
-      `${ROLES[person.perfil]}${person.ativa ? "" : " · sem acesso"}${places ? ` · ${places}` : ""}`,
-      extras.length ? `Também pode ${list(extras)}` : null,
-    ];
-    if (!person.pode_alterar) return line(person.nome, details);
-    if (!person.ativa) {
-      return line(person.nome, details, button("Convidar de novo", person.nome, () => team.open({ kind: "invite", person })));
-    }
-    return line(person.nome, details,
-      button("Alterar acesso", person.nome, () => team.open({ kind: "access", person })),
+  function personActions(person) {
+    if (!person.pode_alterar) return [];
+    if (!person.ativa) return [button("Convidar de novo", person.nome, () => team.open({ kind: "invite", person }), "")];
+    return [
+      button("Alterar acesso", person.nome, () => team.open({ kind: "access", person }), ""),
       button("Encerrar sessões", person.nome, () => ask(
         `Encerrar as sessões de ${person.nome}?`,
         ["A pessoa sai desta empresa em todos os aparelhos, e pode entrar de novo com a senha dela.", "As sessões dela em outras empresas não mudam."],
-        "Encerrar sessões", () => team.endSessions(person))),
+        "Encerrar sessões", () => team.endSessions(person)), ""),
       button("Remover acesso", person.nome, () => ask(
         `Remover o acesso de ${person.nome}?`,
         ["As sessões desta pessoa nesta empresa terminam agora, e ela perde as unidades e as permissões adicionais.",
           "Para voltar, ela vai precisar de um convite novo. A conta dela e o acesso a outras empresas não mudam."],
-        "Remover acesso", () => team.dismiss(person))));
+        "Remover acesso", () => team.dismiss(person)), "danger"),
+    ];
+  }
+
+  function personLine(person) {
+    const extras = Object.keys(EXTRA_NAMES).filter((extra) => person[extra]).map((extra) => EXTRA_NAMES[extra]);
+    const actions = personActions(person);
+    const more = el("summary", { className: "icon-button" }, icon("more"));
+    more.setAttribute("aria-label", `Ações para ${person.nome}`);
+    return el("li", { className: "person" },
+      el("span", { className: person.ativa ? "avatar" : "avatar off", ariaHidden: "true", textContent: initials(person.nome) }),
+      el("div", { className: "who" },
+        el("strong", { textContent: person.nome }),
+        el("p", { textContent: person.email ?? "Trocou de e-mail depois de sair" }),
+        extras.length ? el("p", { textContent: `Também pode ${list(extras)}` }) : null),
+      el("span", { textContent: ROLES[person.perfil] }),
+      el("span", { textContent: NEEDS_UNIT.has(person.perfil) ? list(person.unidades.map(({ nome }) => nome)) : "Empresa toda", hidden: !person.ativa }),
+      el("span", { className: person.ativa ? "on" : "warning", textContent: person.ativa ? "Com acesso" : "Sem acesso" }),
+      actions.length ? el("details", { className: "menu-holder" }, more, el("div", { className: "menu" }, ...actions)) : null);
   }
 
   function drawPeople({ people, units, page }) {

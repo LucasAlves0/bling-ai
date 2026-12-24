@@ -1,6 +1,7 @@
 // Aceite de um convite. O código do link fica só na memória desta página: nada é guardado no navegador.
 
 import { OFFLINE, UNSTABLE, isTemporary, passwordMistake, send, takeCode } from "./link.js";
+import { installThemeControl } from "./theme-control.js";
 import { $, ROLES, busy, hold, release } from "./ui.js";
 
 const SECTIONS = ["status", "unavailable", "closed", "invitation", "done"];
@@ -148,4 +149,5 @@ $("show").addEventListener("change", () => {
 // Outro link aberto na mesma aba muda só o que vem depois do "#", e a página não recarrega sozinha.
 window.addEventListener("hashchange", () => window.location.hash && open());
 
+installThemeControl();
 open();

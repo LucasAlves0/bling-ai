@@ -1,0 +1,64 @@
+/* Valores do sistema visual, por função. O guia está em docs/design/README.md.
+   As outras folhas não escrevem cores: usam estes nomes, e os dois temas mudam juntos. */
+
+@font-face { font-family: "DM Sans"; font-weight: 400; font-display: swap; src: url("/static/fonts/dm-sans-400.woff") format("woff"); }
+@font-face { font-family: "DM Sans"; font-weight: 700; font-display: swap; src: url("/static/fonts/dm-sans-700.woff") format("woff"); }
+
+:root {
+  /* Superfícies */
+  --bg: light-dark(#ffffff, #191a1c);
+  --paper: light-dark(#ffffff, #222326);
+  --nav: light-dark(#f7f8f9, #141517);
+  --hover: light-dark(#f0f2f4, #2c2e31);
+
+  /* Textos */
+  --ink: light-dark(#191c20, #f4f5f6);
+  --text: light-dark(#32363c, #e3e4e7);
+  --muted: light-dark(#656b74, #b1b5bf);
+
+  /* Contornos: `edge` separa, `border` cerca, `field` é o que mostra onde fica um campo */
+  --edge: light-dark(#e6e8eb, #303236);
+  --border: light-dark(#dfe2e6, #3d3f44);
+  --field: #858b93;
+
+  /* Destaque. `accent` preenche; `accent-text` escreve e contorna o foco */
+  --accent: light-dark(#008266, #49d4ab);
+  --accent-press: light-dark(#056c57, #6fdbbc);
+  --on-accent: light-dark(#ffffff, #111918);
+  --accent-text: light-dark(#056c57, #6fdbbc);
+  --tint: light-dark(#e8f4f1, #203430);
+  --indicate: light-dark(#d4eae5, #24433b);
+
+  /* Erros e ações que tiram algo de alguém. Nunca só a cor: sempre com texto */
+  --alert: light-dark(#b93434, #ff9292);
+
+  --shadow: 0 4px 16px light-dark(#1c2c3818, #0006), 0 1px 4px light-dark(#1c2c3810, #0004);
+  --veil: light-dark(#1c232a5c, #000000a8);
+
+  --font: "DM Sans", system-ui, "Segoe UI", sans-serif;
+  --small: .875rem;
+  --tiny: .8125rem;
+  --title: clamp(1.5rem, 1.25rem + 1vw, 1.75rem);
+  --hero: clamp(2rem, 1.6rem + 1.6vw, 2.5rem);
+  --tight: -.03em;
+
+  --radius: 1rem;
+  --radius-field: .75rem;
+  --radius-small: .65rem;
+  --radius-composer: 1.42rem;
+  --radius-pill: 99rem;
+
+  --control: 2.9375rem; /* 47 px: campos e botões de formulário */
+  --touch: 2.75rem; /* 44 px: a área que o dedo alcança */
+  --gap: .75rem;
+  --quick: 130ms;
+}
+
+/* Sem escolha, claro. O navegador resolve o modo automático sozinho, e light-dark() acompanha. */
+:root { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="auto"] { color-scheme: light dark; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --quick: 0ms; }
+}

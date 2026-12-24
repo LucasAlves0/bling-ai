@@ -32,7 +32,7 @@ function renderConnection({ status, message }) {
 
 function renderTotal(total) {
   const criteria = total.criterios;
-  return el("section", { className: total.completo ? "total" : "total incomplete" },
+  return el("section", { className: total.completo ? "panel total" : "panel total incomplete" },
     el("h2", { textContent: total.completo ? "Total do período" : "Total incompleto" }),
     total.completo ? null : el("p", { className: "warning", textContent: `${total.motivo_incompleto} Os números abaixo são parciais e não valem como total do período.` }),
     el("p", { className: "amount", textContent: formatMoney(total.valor) }),
@@ -61,7 +61,7 @@ function table(headers, rows) {
 
 function renderPage(sales, { catalog, canTotal }, page, busy) {
   const count = page.quantidade === 1 ? "1 pedido" : `${page.quantidade} pedidos`;
-  const heading = el("div", { className: "page-heading" },
+  const heading = el("div", { className: "heading" },
     el("h2", { id: "page-title", tabIndex: -1, textContent: `Pedidos de ${formatPeriod(page)}` }),
     el("p", { textContent: `Página ${page.pagina} · ${count} nesta página` }),
     canTotal
@@ -83,12 +83,12 @@ function renderPage(sales, { catalog, canTotal }, page, busy) {
         },
       ]))
     : el("p", { className: "empty", textContent: page.pagina === 1 ? "Nenhum pedido registrado neste período." : "Esta página não tem pedidos." });
-  const navigation = el("nav", { ariaLabel: "Páginas de pedidos" },
+  const navigation = el("nav", { className: "pages", ariaLabel: "Páginas de pedidos" },
     el("button", { type: "button", className: "secondary", disabled: busy || page.pagina <= 1, textContent: "Página anterior", onclick: () => turnPage(sales.previousPage) }),
     el("button", { type: "button", className: "secondary", disabled: busy || !page.proxima_pagina, textContent: "Próxima página", onclick: () => turnPage(sales.nextPage) }),
     page.tem_mais === null && page.proxima_pagina
       ? el("span", { textContent: "O Bling não informou se há mais pedidos." }) : null);
-  return el("section", {}, heading, orders, navigation);
+  return el("section", { className: "card" }, heading, orders, navigation);
 }
 
 async function turnPage(action) {
