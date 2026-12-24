@@ -81,13 +81,16 @@ Consultados em 23/12/2026; confirme antes de contratar. Uma loja enviaria dezena
 | [Azure Communication Services](https://learn.microsoft.com/azure/communication-services/concepts/email-pricing) | US$ 0,00025 por mensagem, mais US$ 0,00012 por MB | Mesma nuvem da hospedagem pretendida. A página diz que os valores são ilustrativos |
 | [Amazon SES](https://aws.amazon.com/ses/pricing/) | De US$ 0,10 a 0,16 por mil, conforme o plano | Outra conta de nuvem |
 | [Resend](https://resend.com/docs/knowledge-base/account-quotas-and-limits) | Gratuito até 3.000 por mês e 100 por dia | Mais simples de começar |
+| [Zoho CPaaS](https://www.zoho.com/cpaas/transactional-email.html), antigo ZeptoMail | Créditos de 10 mil mensagens, válidos por 6 meses; o primeiro é gratuito. Preço atual não confirmado | Aceita SMTP e exige DKIM e CNAME. É outro produto: o Zoho Mail comum tem [limite variável por hora](https://www.zoho.com/mail/help/adminconsole/rates-and-limits.html) e não aceita envio em massa |
 
-### Em aberto
+### Decisões de 23/12/2026
 
-1. **A empresa tem um domínio próprio** que possa enviar e-mails? Sem um, as mensagens tendem a cair no *spam*, e qualquer provedor exigirá comprovar o domínio.
-2. **O link do primeiro proprietário** também vai só por e-mail, ou o terminal continua mostrando? Recomendado: só por e-mail em produção, e no simulador durante o desenvolvimento.
-3. **O Mailpit pode entrar** no `compose.yaml` de desenvolvimento? É uma imagem nova.
-4. **Trocar o e-mail de uma conta** entra agora ou na 4.4? Recomendado: 4.4.
+1. **Domínio:** a empresa já tem um serviço de e-mail. Antes do primeiro envio real, falta confirmar que o endereço usa um domínio próprio e quem pode alterar o DNS dele, onde ficam SPF e DKIM.
+2. **O link do primeiro proprietário** vai só por e-mail em produção. No desenvolvimento, aparece no simulador.
+3. **O Mailpit** entra no `compose.yaml` de desenvolvimento.
+4. **Trocar o e-mail de uma conta** fica para a 4.4.
+
+A escolha do provedor real continua em aberto e não impede a etapa.
 
 ## 4.2.4 — Segundo fator
 

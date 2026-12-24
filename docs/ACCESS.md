@@ -399,8 +399,9 @@ Definidas pelo proprietário do projeto em 23/12/2026. Existem as sessões, o ba
 | --- | --- |
 | Comprovação do e-mail (DT-35) | Tratada na 4.2. Uma conta real só recebe acesso efetivo depois de comprovar que controla o e-mail |
 | Informado e verificado | São estados diferentes: o e-mail digitado por quem convida não é prova de nada |
-| Link de ativação | No fluxo definitivo de produção, quem convida não recebe o link secreto. Ele vai só para o e-mail convidado |
-| Envio de e-mails | Avaliar uma interface de serviço, com um simulador ou captura local no desenvolvimento e um provedor real no futuro. Nenhum serviço será contratado agora |
+| Link de ativação | No fluxo definitivo de produção, quem convida não recebe o link secreto. Ele vai só para o e-mail convidado, inclusive o do primeiro proprietário |
+| Envio de e-mails | Uma interface de serviço, com o Mailpit como simulador no desenvolvimento e um provedor real no futuro. Nenhum serviço será contratado agora |
+| Troca de e-mail | Fica para a 4.4 |
 | Identidade | Continua global: uma pessoa, um e-mail e uma senha, em qualquer empresa |
 | Convite para conta com segundo fator | O aceite também pede o segundo fator. Só a senha não basta |
 | Recuperação de senha (DT-37) | Link individual, temporário e de uso único, para o e-mail comprovado da pessoa. Substitui a entrega manual, decidida no início da entrega 4. Não entra sozinho depois, encerra as sessões anteriores, preserva o segundo fator e avisa o titular |
@@ -416,7 +417,7 @@ Definidas pelo proprietário do projeto em 23/12/2026. Existem as sessões, o ba
 
 Um PR por etapa, com revisão e aceite antes do merge:
 
-1. **4.2.1** — sessões e verificação das rotas. Só infraestrutura. Em revisão; [desenho](SESSIONS.md).
+1. **4.2.1** — sessões e verificação das rotas. Só infraestrutura. Aceita em 23/12/2026, no PR 12; [desenho](SESSIONS.md).
 2. **4.2.2** — login, logout e proteção das rotas. Em revisão; [como funciona](AUTHENTICATION.md) e [critérios](SESSIONS.md#critérios-que-a-422-cumpriu).
 3. **4.2.3** — comprovação do e-mail e convites.
 4. **4.2.4** — segundo fator e códigos de emergência.

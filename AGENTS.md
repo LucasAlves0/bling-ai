@@ -253,8 +253,9 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Em regras `CHECK` com lista de textos, use `coluna::text IN (…)`. Sem isso, o `pg_dump` devolve a regra escrita de outro modo, e a conferência da restauração acusa uma diferença.
 - A pessoa é global e a senha será uma só: um administrador não pode redefinir a de quem é proprietário ou administrador em qualquer empresa.
 
-### Sessões e rotas (entrega 4.2.1, em revisão)
+### Sessões e rotas (entrega 4.2.1)
 
+- **Aceita pelo usuário em 23 de dezembro de 2026, no PR 12, e validada só com dados fictícios.**
 - Desenho, prazos, travas e medições em [docs/SESSIONS.md](docs/SESSIONS.md). O `SessionGuard` é uma dependência global desde a 4.2.2.
 - **Uma rota nova entra em `app/route_rules.py`**, com classe e motivo, ou a API não inicia. Não contorne a verificação. Rota que a página chama sozinha leva `activity=False`.
 - **A etapa de uma sessão é calculada** em `session_step`, nunca guardada. Só `ready` vira `Identity`. Uma etapa nova entra no banco e em `Step`, juntas.
@@ -307,7 +308,7 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 
 1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
 2. 4.1, ativação do proprietário e convites: aceita pelo usuário em 23 de dezembro de 2026, no PR 11.
-3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 e a 4.2.2 estão implementadas e em revisão, sem aceite. A 4.2.3 só começa com a autorização do usuário; a análise dela e das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
+3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. A 4.2.3 já tem as decisões do usuário, mas só começa com a autorização dele; a análise dela e das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
 4. 4.3, perfis e unidades nas rotas.
 5. 4.4, gestão de acesso.
 6. Validação integrada.
