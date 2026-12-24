@@ -34,6 +34,7 @@ test("o código sai do endereço antes de qualquer pedido, e abrir não confirma
   assert.doesNotMatch(document.documentElement.outerHTML, new RegExp(CODE));
   assert.equal(document.getElementById("email-proof-use").hidden, false);
   assert.match(document.getElementById("email-proof-text").textContent, /Falta só confirmar/);
+  assert.equal(document.getElementById("notice").textContent, ""); // já entrou: não há por que pedir que entre
 });
 
 test("o clique usa o link uma vez", async () => {

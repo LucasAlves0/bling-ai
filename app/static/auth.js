@@ -100,6 +100,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
       const identified = step === "company" || step === "ready";
       const useless = state.hasLink && step !== "email";
       update({
+        ...([LINK_HELD, NEW_EMAIL_HELD].includes(state.notice) && { notice: null }), // já entrou
         ...(useless && { ...forgetLink(), notice: ALREADY_PROVEN }),
         step,
         person: { name: view.nome, email: view.email },
