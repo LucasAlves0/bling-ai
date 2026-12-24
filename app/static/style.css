@@ -122,3 +122,10 @@ legend { padding: 0 .25rem; font-weight: 600; }
 .choice { display: flex; align-items: center; min-height: 1.75rem; gap: .5rem; font-weight: 400; }
 .choice input { flex: none; width: auto; margin: 0; }
 input[readonly] { border-color: var(--line); color: var(--muted); }
+
+#enrollment ol { display: grid; gap: .75rem; margin: 1rem 0; padding-left: 1.25rem; }
+/* Sempre escuro sobre branco, também no tema escuro: muitos leitores não aceitam as cores trocadas. */
+#enrollment-qr { display: block; width: min(15rem, 100%); margin: .75rem 0; background: #fff; }
+#enrollment-qr path { fill: #000; }
+code { font: 600 1rem/1.6 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+#codes-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr)); gap: .25rem 1.5rem; margin: 1rem 0; padding: 0; list-style: none; }

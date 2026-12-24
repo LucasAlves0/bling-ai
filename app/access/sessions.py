@@ -33,9 +33,8 @@ class Step(StrEnum):
     ENDED = "ended"  # encerrada pela pessoa ou por uma mudança no acesso
     EXPIRED = "expired"  # prazo total ou inatividade
     EMAIL = "email"  # falta provar que o e-mail da conta é da pessoa
-    # As duas seguintes ainda não existem no banco: chegam na entrega 4.2.4.
-    SECOND_FACTOR = "second_factor"
-    ENROLLMENT = "enrollment"
+    SECOND_FACTOR = "second_factor"  # falta o código do aplicativo autenticador
+    ENROLLMENT = "enrollment"  # o perfil exige o segundo fator, e a pessoa ainda não o cadastrou
     COMPANY = "company"  # falta escolher a empresa
     READY = "ready"
 
@@ -105,6 +104,7 @@ class CurrentSession:
 
     @property
     def password_is_recent(self) -> bool:
+        """Cobre o segundo fator: cada sessão o pede de novo, sempre depois da senha."""
         return self.step.alive and self.since_password is not None and self.since_password <= RECENT_PASSWORD
 
 
@@ -133,7 +133,8 @@ async def confirm_identity(
     """A senha de novo, para quem já entrou: uma sessão nova no lugar desta, com outro código e outro prazo.
 
     A pessoa sai da sessão, nunca do pedido. `company_id` é onde ela quer continuar; se não puder, a etapa
-    é `COMPANY`. Se a sessão for encerrada durante a conferência, nenhuma nova é aberta.
+    é `COMPANY`. Quem tem o segundo fator o apresenta de novo: a etapa é `SECOND_FACTOR`. Se a sessão for
+    encerrada durante a conferência, nenhuma nova é aberta.
     """
     if not is_token(token):
         raise SessionIncomplete(Step.NONE)
@@ -142,7 +143,7 @@ async def confirm_identity(
             statement = text("SELECT * FROM begin_reauthentication(:token, :idle, :seller_idle)")
             attempt = (await session.execute(statement, {"token": hash_token(token), **limits(settings)})).one()
         step = Step(attempt.step)
-        if not step.identified:
+        if not (step.identified or step is Step.ENROLLMENT):
             raise SessionIncomplete(step)
         confirmed = await check_attempt(database, Purpose.REAUTHENTICATION, attempt.email, attempt, password)
     return await _open(database, settings, confirmed, token, renewing=True, company_id=company_id)

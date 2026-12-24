@@ -21,6 +21,7 @@
         <p id="account-email"></p>
         <p id="account-role"></p>
         <button id="switch-company" type="button" class="link">Trocar de empresa</button>
+        <button id="open-security" type="button" class="link">Segurança da conta</button>
         <button id="leave" type="button" class="link">Sair</button>
         <button id="leave-everywhere" type="button" class="link">Sair de todos os aparelhos</button>
       </div>
@@ -28,6 +29,7 @@
   </header>
   <main>
     <p id="notice" class="notice" role="status"></p>
+    <p id="protection" class="notice"></p>
 
     <p id="checking">Verificando sua sessão…</p>
 
@@ -57,6 +59,68 @@
       <p id="email-proof-error" class="warning" role="alert"></p>
       <button id="email-proof-use" type="button" data-label="Confirmar meu e-mail" hidden>Confirmar meu e-mail</button>
       <button id="email-proof-send" type="button" data-label="Enviar o link">Enviar o link</button>
+    </section>
+
+    <form id="second-factor" class="card" method="post" aria-labelledby="second-factor-title" hidden>
+      <h2 id="second-factor-title" tabindex="-1">Confirme que é você</h2>
+      <label id="factor-label" for="factor-code">Código do aplicativo autenticador</label>
+      <input id="factor-code" name="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="40" required>
+      <p id="factor-error" class="warning" role="alert"></p>
+      <button id="factor-send" type="submit" data-label="Confirmar">Confirmar</button>
+      <button id="factor-other" type="button" class="link">Usar um código de emergência</button>
+    </form>
+
+    <section id="enrollment" class="card" aria-labelledby="enrollment-title" hidden>
+      <h2 id="enrollment-title" tabindex="-1">Verificação em duas etapas</h2>
+      <p id="enrollment-why"></p>
+      <button id="enrollment-start" type="button" data-label="Começar">Começar</button>
+      <div id="enrollment-key" hidden>
+        <ol>
+          <li>Instale um aplicativo autenticador no celular, como o Google Authenticator ou o Microsoft Authenticator.</li>
+          <li>
+            Nele, adicione uma conta e leia este código:
+            <svg id="enrollment-qr" role="img" aria-label="QR code para o aplicativo autenticador" viewBox="0 0 1 1"><path id="enrollment-qr-path" d=""></path></svg>
+            <details id="enrollment-manual">
+              <summary>Não consigo ler o código</summary>
+              <p>No aplicativo, escolha digitar a chave: <code id="enrollment-secret"></code></p>
+            </details>
+          </li>
+          <li>Digite os seis números que o aplicativo mostrar.</li>
+        </ol>
+        <form id="enrollment-form" method="post" aria-labelledby="enrollment-title">
+          <label for="enrollment-code">Código do aplicativo</label>
+          <input id="enrollment-code" name="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required>
+          <button id="enrollment-send" type="submit" data-label="Ativar">Ativar</button>
+          <button id="enrollment-cancel" type="button" class="secondary">Cancelar</button>
+        </form>
+      </div>
+      <p id="enrollment-error" class="warning" role="alert"></p>
+    </section>
+
+    <section id="recovery-codes" class="card" aria-labelledby="recovery-codes-title" hidden>
+      <h2 id="recovery-codes-title" tabindex="-1">Guarde seus códigos de emergência</h2>
+      <p>Se você ficar sem o celular, cada um destes códigos permite entrar uma vez. Eles não aparecem de novo. Guarde-os longe do celular e não os envie a ninguém.</p>
+      <ul id="codes-list"></ul>
+      <button id="codes-copy" type="button" class="secondary">Copiar</button>
+      <p id="codes-copied" role="status"></p>
+      <form id="codes-form" method="post" aria-labelledby="recovery-codes-title">
+        <label class="choice"><input id="codes-saved" type="checkbox" required> Guardei os códigos em um lugar seguro</label>
+        <p id="codes-error" class="warning" role="alert"></p>
+        <button id="codes-done" type="submit" data-label="Continuar">Continuar</button>
+      </form>
+    </section>
+
+    <section id="security" class="card" aria-labelledby="security-title" hidden>
+      <h2 id="security-title" tabindex="-1">Segurança da conta</h2>
+      <p id="security-state"></p>
+      <p id="security-required">O seu perfil em uma das empresas exige a verificação em duas etapas. Você pode trocá-la, mas não desativá-la.</p>
+      <p id="security-error" class="warning" role="alert"></p>
+      <div class="options">
+        <button id="security-start" type="button" data-label="Ativar">Ativar</button>
+        <button id="security-codes" type="button" class="secondary" data-label="Gerar novos códigos de emergência">Gerar novos códigos de emergência</button>
+        <button id="security-remove" type="button" class="secondary" data-label="Desativar">Desativar</button>
+      </div>
+      <button id="security-back" type="button" class="link">Voltar</button>
     </section>
 
     <section id="company" class="card" aria-labelledby="company-title" hidden>
@@ -116,6 +180,10 @@
       <label for="confirm-password">Senha</label>
       <input id="confirm-password" name="senha" type="password" autocomplete="current-password" required>
       <label class="choice"><input name="mostrar" type="checkbox"> Mostrar a senha</label>
+      <div id="confirm-code-row" class="field" hidden>
+        <label for="confirm-code">Código do aplicativo autenticador</label>
+        <input id="confirm-code" name="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="40" required disabled>
+      </div>
       <p id="confirm-error" class="warning" role="alert"></p>
       <button id="confirm-send" type="submit" data-label="Confirmar">Confirmar</button>
       <button id="confirm-cancel" type="button" class="secondary">Cancelar</button>

@@ -15,7 +15,8 @@ Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento
 | Regras e cálculo da senha, limite de tentativas | Existe, em uso no login, no aceite e nos comandos |
 | Login na página e proteção de todas as rotas | Existe (4.2.2, em revisão). [Como funciona](AUTHENTICATION.md) |
 | E-mail comprovado | Existe (4.2.3, em revisão). [Como funciona](AUTHENTICATION.md#confirmar-o-e-mail) |
-| Segundo fator e recuperação | 4.2.4 e 4.2.5 |
+| Segundo fator | Existe (4.2.4, em revisão). [Como funciona](ACCOUNT_SECURITY.md) |
+| Recuperação de senha | 4.2.5 |
 | Permissões e unidades aplicadas nas rotas e no chat | 4.3 |
 | Telas de gestão de pessoas | 4.4 |
 
@@ -416,7 +417,7 @@ Definidas pelo proprietário do projeto em 23/12/2026. Existem as sessões, o ba
 | Envio de e-mails | Uma interface de serviço, com o Mailpit como simulador no desenvolvimento e um provedor real no futuro. Nenhum serviço será contratado agora |
 | Troca de e-mail | Fica para a 4.4 |
 | Identidade | Continua global: uma pessoa, um e-mail e uma senha, em qualquer empresa |
-| Convite para conta com segundo fator | O aceite também pede o segundo fator. Só a senha não basta |
+| Convite para conta com segundo fator | [Feito](ACCOUNT_SECURITY.md#convites-e-linha-de-comando). O aceite também pede o código. Só a senha não basta |
 | Recuperação de senha (DT-37) | Link individual, temporário e de uso único, para o e-mail comprovado da pessoa. Substitui a entrega manual, decidida no início da entrega 4. Não entra sozinho depois, encerra as sessões anteriores, preserva o segundo fator e avisa o titular |
 | Perda do segundo fator | Procedimento próprio, com códigos de emergência |
 | Administradores | Nunca consultam senhas nem obtêm links de recuperação de outras pessoas |
@@ -433,7 +434,7 @@ Um PR por etapa, com revisão e aceite antes do merge:
 1. **4.2.1** — sessões e verificação das rotas. Só infraestrutura. Aceita em 23/12/2026, no PR 12; [desenho](SESSIONS.md).
 2. **4.2.2** — login, logout e proteção das rotas. Em revisão; [como funciona](AUTHENTICATION.md) e [critérios](SESSIONS.md#critérios-que-a-422-cumpriu).
 3. **4.2.3** — comprovação do e-mail e convites. Em revisão; [como funciona](AUTHENTICATION.md#confirmar-o-e-mail).
-4. **4.2.4** — segundo fator e códigos de emergência.
+4. **4.2.4** — segundo fator e códigos de emergência. Em revisão; [como funciona](ACCOUNT_SECURITY.md).
 5. **4.2.5** — recuperação e troca de senha.
 6. **4.2.6** — senhas comprometidas, [quarentena depois de restaurar](BACKUP.md#depois-de-restaurar) e validação integrada.
 
@@ -463,6 +464,8 @@ O que cada uma das próximas precisa, com as decisões em aberto, está em [Pron
 | Migração `0007` | Senhas, convites, tentativas e o catálogo ampliado |
 | Migração `0008` | Funções do aceite e do login, e o fim da criação direta de vínculos |
 | `app/access/email_proof.py` | Pedir e usar o link que comprova o e-mail |
+| `app/access/factors.py`, `factor_codes.py`, `factor_keys.py` | Segundo fator: as operações, os códigos e a cifra |
+| `ops/factors.py` | Gerar e conferir a chave da cifra |
 | `app/mail.py`, `app/jobs/mail.py` | As mensagens, o envio por SMTP e a tarefa do worker |
 | Migração `0014` | E-mail comprovado, links por mensagem e a etapa `email` |
 | Migração `0009` | A recusa contada na conclusão e a situação real dos pendentes |

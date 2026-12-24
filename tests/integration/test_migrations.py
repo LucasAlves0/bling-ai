@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0014"
+HEAD = "0015"
 # Uma sessão como a API abriria na versão atual.
 OPENED = (
     "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), NULL, false, "
@@ -68,7 +68,7 @@ class MigrationTests(DatabaseTestCase):
         command.check(alembic_config(self.settings(MigrationDatabase)))
         tables = "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'fila')"
         functions = "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
-        self.assertEqual(self.value(tables), 19)
+        self.assertEqual(self.value(tables), 21)
         command.downgrade(self.config, "base")
         # Sobra só a tabela de controle, vazia.
         self.assertEqual((self.value(tables), self.value(functions)), (1, 0))
@@ -321,7 +321,8 @@ class MigrationTests(DatabaseTestCase):
         # A senha certa já não basta: a conta é antiga, e ninguém provou que o e-mail é dela.
         self.assertEqual(self.query(OPENED + " = %s", "Ana"), [("email",)])
         self.query("UPDATE users SET email_verified_at = now() WHERE name = %s", "Bruno")
-        self.assertEqual(self.query(OPENED + " = %s", "Bruno"), [("ready",)])
+        # Bruno é gerente: comprovado o e-mail, falta cadastrar o segundo fator.
+        self.assertEqual(self.query(OPENED + " = %s", "Bruno"), [("enrollment",)])
 
     async def test_attempts_from_0012_keep_their_waits(self):
         """Atualizar não perdoa quem estava em espera, e não encerra as sessões. Voltar também não."""

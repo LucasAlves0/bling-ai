@@ -5,13 +5,15 @@ import contextlib
 import io
 import re
 import unittest
+from collections.abc import Callable
 from contextlib import ExitStack
 from datetime import timedelta
 from unittest.mock import patch
 
 import psycopg
 from access_support import ANA, REPARO, A, B
-from invitation_support import DAY, NEW_PASSWORD, PASSWORD, InvitationTestCase, sign_in
+from factor_support import FactorTestCase
+from invitation_support import DAY, NEW_PASSWORD, PASSWORD, SETTINGS, InvitationTestCase, sign_in
 from mail_support import PUBLIC_URL, code_for
 from support import PROJECT
 
@@ -19,7 +21,7 @@ import app.access.__main__ as people
 from app.access import invitations
 from app.access.invitations import State
 from app.access.prompt import PromptRefused
-from app.config import AccessSettings, MigrationDatabase, WorkerDatabase
+from app.config import MigrationDatabase, WorkerDatabase
 from ops import access as local
 from ops.server import OpsError, connect
 
@@ -30,19 +32,30 @@ LINK = re.compile(r"http://bling-ai\.localhost:8000/convite#([A-Za-z0-9_-]{43})\
 class CommandTestCase(InvitationTestCase):
     """Os comandos reais, com a configuração do teste e a senha respondida no lugar do teclado."""
 
-    async def run_command(self, module, *arguments: str, password: str = PASSWORD, success: bool = True) -> str:
+    async def run_command(
+        self,
+        module,
+        *arguments: str,
+        password: str = PASSWORD,
+        code: Callable[[], str] | None = None,
+        success: bool = True,
+    ) -> str:
         output = io.StringIO()
+
+        def typed(question: str) -> str:
+            return code() if question.startswith("Código") else password
+
         with ExitStack() as stack:
             for target, value in (
                 ("require_database_settings", self.settings),
-                ("load_access_settings", lambda: AccessSettings(_env_file=None)),
+                ("load_access_settings", lambda: SETTINGS),
             ):
                 stack.enter_context(patch.object(module, target, value))
             if module is local:
                 stack.enter_context(patch.object(local, "Server", lambda settings, _: self.server(MigrationDatabase)))
                 stack.enter_context(patch.object(local, "ask_new_password", lambda: password))
             else:
-                stack.enter_context(patch.object(people, "ask_password", lambda _: password))
+                stack.enter_context(patch.object(people, "ask_password", typed))
             stack.enter_context(contextlib.redirect_stdout(output))
             try:
                 await asyncio.to_thread(module.main, [*arguments])
@@ -82,22 +95,33 @@ class CommandTestCase(InvitationTestCase):
             connection.execute("ALTER TABLE company_memberships ENABLE TRIGGER USER")
 
 
-class FromEmptyTests(CommandTestCase):
+class FromEmptyTests(CommandTestCase, FactorTestCase):
+    """Do banco vazio à equipe, com o segundo fator que os perfis exigem."""
+
     async def asyncSetUp(self) -> None:
         self.database, self.worker = self.open(), self.open(WorkerDatabase)  # sem os dados de demonstração
+
+    async def with_code(self, email: str, *arguments: str) -> str:
+        output = await self.as_person(email, *arguments, code=lambda: self.code(self.person(email)))
+        self.counter += 1
+        return output
 
     async def test_from_an_empty_database_to_a_team(self):
         self.assertEqual(self.value("SELECT count(*) FROM companies"), 0)
         activation = await self.ops("create-company", "Loja Modelo (fictícia)", "--owner", "Dona@Demo.example")
         self.assertEqual(await self.confirm(activation, name="Dona Fictícia"), State.ACCEPTED)
         dona = "dona@demo.example"
+        # O comando não mostra a chave do aplicativo: o cadastro é só pela página.
+        refused = await self.as_person(dona, "create-unit", "Centro", success=False)
+        self.assertIn("pela página", refused)
+        await self.protected(self.person(dona))
         for name in ("Centro", "Norte"):
-            await self.as_person(dona, "create-unit", name)
+            await self.with_code(dona, "create-unit", name)
         for email, role, place in ((IARA, "gerente", "Centro"), (LIA, "vendedor", "Norte")):
-            issued = await self.as_person(dona, "invite", email, "--role", role, "--unit", place)
-            self.assertIn(email, await self.as_person(dona, "pending"))
+            issued = await self.with_code(dona, "invite", email, "--role", role, "--unit", place)
+            self.assertIn(email, await self.with_code(dona, "pending"))
             self.assertEqual(await self.confirm(issued), State.ACCEPTED)
-        self.assertIn("Nenhum convite", await self.as_person(dona, "pending"))
+        self.assertIn("Nenhum convite", await self.with_code(dona, "pending"))
         listed = await self.ops("companies")
         self.assertRegex(listed, r"[0-9a-f-]{36} · .* · com proprietário")
         self.assertIn("ACCESS_BLING_COMPANY", listed)
@@ -121,6 +145,9 @@ class FromEmptyTests(CommandTestCase):
                 * 2,
             ],
         )
+        with self.assertLogs("app.access", "WARNING"):
+            wrong = await self.as_person(dona, "pending", code=lambda: self.wrong(self.person(dona)), success=False)
+        self.assertIn("Código", wrong)
         # Quem não administra não convida, nem pelo comando.
         with self.assertLogs("app.access", "WARNING"):
             refused = await self.as_person(LIA, "invite", "x@demo.example", "--role", "vendedor", success=False)

@@ -20,7 +20,7 @@ As mesmas verificações do GitHub Actions:
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/invitations.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
 
 # Interface
 npm run lint
@@ -99,6 +99,9 @@ npm audit
 | `integration/test_sessions.py` | Abertura, prazos no limite exato, troca de código, revogação, isolamento, trilha e banco fora do ar |
 | `integration/test_sign_in.py` | Tentativas, esperas, interrupções, contas iguais por fora, confirmação da senha, travas e limpeza |
 | `integration/test_email_proof.py` | Comprovar o e-mail, limites, códigos trocados e o que acontece quando o envio falha |
+| `test_factor_codes.py` | Códigos do aplicativo e de emergência, QR code e as chaves que cifram os segredos |
+| `integration/test_factors.py` | Segundo fator: quem precisa, uso único entre conexões, troca, códigos de emergência, chave ausente e convites, com o relógio controlado |
+| `integration/test_factor_routes.py` | O segundo fator pelas rotas e o comando que confere a chave |
 | `integration/test_session_routes.py` | Rotas, guard, cookie, troca de código e banco juntos; conexão com o Bling quando a sessão muda no meio |
 | `integration/test_session_concurrency.py` | Operações simultâneas com a ordem controlada, impasses e dois processos |
 | `integration/test_server_identity.py` | Recusa de outro servidor e de outro banco, sem alterar nada |
@@ -113,6 +116,7 @@ npm audit
 | `ui/sales.test.mjs` | Estado das vendas e chamadas à API |
 | `ui/auth.test.mjs` | Estado de quem entrou: respostas fora de ordem, várias abas, espera e falta de confirmação |
 | `ui/entry.test.mjs` | Página real de entrada: cada etapa, foco, teclado, erros e o que some ao sair |
+| `ui/factor.test.mjs` | Página real do segundo fator: código, cadastro, códigos de emergência, troca e o que some ao perder a sessão |
 | `ui/email-link.test.mjs` | O link de confirmação aberto na página real |
 | `ui/invitation.test.mjs` | Página real do convite: código fora do endereço, os dois caminhos, nova tentativa, espera, foco, erros e HTML hostil |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
@@ -214,3 +218,9 @@ Os 206 testes do experimento do PDV e os 19 da interface dele não mudaram.
 ### E-mail comprovado
 
 Na entrega 4.2.3, em 23/12/2026: 250 testes da API sem banco, 448 de integração e 108 da interface, sem falhas. Cobertura de 99% sem banco, 98% no total e 99% na interface. O caminho inteiro, do pedido à mensagem no Mailpit, passa pela fila, pelo worker e pelo SMTP de verdade, neste computador. Nenhum e-mail real foi enviado.
+
+### Segundo fator
+
+Na entrega 4.2.4, em 24/12/2026: 262 testes da API sem banco, 490 de integração e 123 da interface. Cobertura de 99% sem banco, 97% no total e 99% na interface. Na execução completa, dois testes de concorrência falharam porque não previam duas recusas legítimas quando o computador está ocupado; corrigidos, passaram. O relógio dos códigos é controlado pelos testes, e o aplicativo autenticador é simulado pelo PyOTP.
+
+**Não foi testado:** a leitura do QR code por um celular de verdade.

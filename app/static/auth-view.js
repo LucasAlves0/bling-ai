@@ -1,5 +1,6 @@
 // Desenha a entrada, a confirmação do e-mail, a escolha da empresa, a confirmação da senha e o menu da conta.
 
+import { factorPanel, installFactorView } from "./factor-view.js";
 import { $, ROLES, busy, el, hold, release } from "./ui.js";
 
 const DELIVERIES = {
@@ -11,19 +12,26 @@ const DELIVERIES = {
 };
 const LINK_OPEN = "Você abriu o link recebido. Falta só confirmar que este endereço é seu.";
 
-const PANELS = ["checking", "unavailable", "sign-in", "email-proof", "company", "leaving", "blocked", "sales"];
+const PANELS = [
+  "checking", "unavailable", "sign-in", "email-proof", "second-factor", "enrollment", "recovery-codes", "company",
+  "security", "leaving", "blocked", "sales",
+];
+const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);
 
 function panelFor(state) {
   if (state.step === "signed_out") return "sign-in";
   if (state.step === "email") return "email-proof";
+  const protection = factorPanel(state);
+  if (protection) return protection;
   if (state.step === "company" || (state.step === "ready" && state.switching)) return "company";
   if (state.step === "ready") return state.obstacle ? "blocked" : "sales";
   return state.step;
 }
 
 function clearPassword(form) {
-  const { senha, mostrar } = form.elements;
+  const { senha, mostrar, codigo } = form.elements;
   senha.value = "";
+  if (codigo) codigo.value = "";
   senha.type = "password";
   mostrar.checked = false;
 }
@@ -43,6 +51,7 @@ export function installAuthView(auth) {
     shown = panel;
     // Quem usa teclado ou leitor de tela precisa saber que a tela mudou.
     if (panel === "sign-in") $(first ? "email" : "sign-in-title").focus();
+    else if (panel === "second-factor") $("factor-code").focus();
     else if (!first) $(`${panel}-title`)?.focus();
   }
 
@@ -53,7 +62,8 @@ export function installAuthView(auth) {
       $("account").open = false;
       return;
     }
-    const incomplete = step === "email";
+    const incomplete = INCOMPLETE.has(step);
+    $("open-security").hidden = step !== "ready";
     $("account-name").textContent = person.name ?? person.email;
     $("account-company").textContent = incomplete
       ? "Entrada incompleta"
@@ -62,7 +72,7 @@ export function installAuthView(auth) {
     $("account-email").textContent = person.email;
     $("account-role").textContent = company ? ROLES[company.perfil] : "";
     $("switch-company").hidden = !company || companies.length < 2;
-    for (const id of ["switch-company", "leave", "leave-everywhere"]) $(id).disabled = Boolean(working);
+    for (const id of ["switch-company", "open-security", "leave", "leave-everywhere"]) $(id).disabled = Boolean(working);
   }
 
   // Só refaz a lista quando ela muda: a conferência automática tiraria o foco de quem está escolhendo.
@@ -110,8 +120,10 @@ export function installAuthView(auth) {
     renderButton($("email-proof-send"), working === "requesting_link", "Pedindo…", state);
   }
 
-  function renderConfirming({ confirming, busy: working, error }) {
+  function renderConfirming({ confirming, factor, busy: working, error }) {
     const dialog = $("confirm");
+    $("confirm-code-row").hidden = !factor?.ativo;
+    $("confirm-code").disabled = !factor?.ativo; // um campo escondido e obrigatório travaria o envio
     if (confirming && !dialog.open) {
       $("confirm-text").textContent = confirming.message;
       dialog.showModal();
@@ -134,6 +146,7 @@ export function installAuthView(auth) {
     renderCompanies(state);
     renderConfirming(state);
     renderEmail(state);
+    renderFactor(state);
     $("notice").textContent = state.unconfirmed
       ? "Não foi possível confirmar sua sessão agora. Se continuar assim, os dados sairão da tela."
       : (state.notice ?? "");
@@ -154,10 +167,12 @@ export function installAuthView(auth) {
   async function send(form, action) {
     const { senha } = form.elements;
     if (form.querySelector("[type=submit]").disabled || !senha.value) return;
-    await action(senha.value);
+    await action(senha.value, form.elements.codigo?.value.trim());
     clearPassword(form);
     if (auth.state.error) senha.focus();
   }
+
+  const renderFactor = installFactorView(auth, renderButton);
 
   $("sign-in").addEventListener("submit", (event) => {
     event.preventDefault();

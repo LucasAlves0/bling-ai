@@ -94,6 +94,7 @@ sequenceDiagram
 - **O código nunca é gravado legível.** Só existe na memória do worker e na mensagem. A fila e os logs têm só identificadores.
 - **Fora de produção**, só o simulador, em `127.0.0.1`, e só endereços terminados em `.example`. Um endereço real digitado por engano é recusado.
 - **Em produção**, o simulador é recusado: são exigidos servidor, criptografia, usuário, senha e um remetente real. Nenhum provedor foi contratado nem testado.
+- **Avisos de segurança** usam a mesma tabela e o mesmo envio, mas não têm link nem contam nos limites. São pedidos na mesma transação da mudança que anunciam.
 - **Limites:** uma confirmação por minuto e dez por dia para cada endereço, somando os convites, e cem convites por dia para cada empresa.
 
 As variáveis `MAIL_…` estão no `.env.example`. A tarefa não usa `idempotent_task`, porque um envio não pode ser desfeito com a transação: quem decide se ela ainda vale é `prepare_email`.

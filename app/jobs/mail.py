@@ -44,6 +44,7 @@ async def deliver(database: Database, mailer: Mailer, public_url: str, message: 
         token=token,
         expires_at=found.expires_at,
         company=found.company,
+        requested_at=found.requested_at,
     )
     try:
         await mailer.send(mail)

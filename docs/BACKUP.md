@@ -91,6 +91,8 @@ Antes de aplicar migrações em um banco com dados, encerre a API e o worker, fa
 
 Um backup é uma fotografia do passado. Se alguém foi desligado ontem e o backup é de anteontem, **a restauração devolve o acesso**. O mesmo vale para uma senha que vazou e já tinha sido trocada. As sessões não voltam, mas a pessoa consegue entrar de novo.
 
+**O backup não contém a chave que cifra o segundo fator.** Sem ela, quem tem segundo fator não entra no banco restaurado. Guarde-a [separada do backup](ACCOUNT_SECURITY.md#a-chave-que-cifra-os-segredos) e confira com `ops.factors check`.
+
 Enquanto não há uma proteção automática, antes de usar um banco restaurado compare com o que mudou depois do backup: pessoas desligadas ou bloqueadas, perfis, senhas trocadas e convites cancelados.
 
 **Pendência obrigatória antes de dados reais (DT-38):** um banco restaurado ficará em **quarentena**, sem aceitar logins, até um comando próprio liberá-lo. Entra na 4.2.6, a última etapa do login, porque só então existem todos os itens que ela precisa tratar. Critérios de aceite:

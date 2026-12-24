@@ -129,6 +129,19 @@ test.describe("com um link", () => {
     assert.equal($("password").getAttribute("aria-describedby"), "password-help");
   });
 
+  test("conta com segundo fator: o campo do código só aparece quando o servidor pede", async () => {
+    choose("conta_existente");
+    assert.equal($("factor-row").hidden, true);
+    reply = () => ({ status: 403, body: { detail: "Digite o código.", motivo: "segundo_fator" } });
+    await submit({ password: "a senha atual" });
+    assert.deepEqual([visible(), $("factor-row").hidden, $("error").textContent], [["invitation"], false, "Digite o código."]);
+    assert.equal(document.activeElement.id, "factor");
+    reply = () => ({ status: 200, body: { empresa: "Loja" } });
+    await submit({ password: "a senha atual", factor: " 123456 " });
+    assert.equal(calls.at(-1).sent.codigo_autenticador, "123456");
+    assert.deepEqual([visible(), $("factor").value], [["done"], ""]);
+  });
+
   test("um convite que deixou de valer fecha o formulário", async () => {
     reply = () => ({ status: 410, body: { detail: "Este convite foi cancelado." } });
     await submit(FIRST);

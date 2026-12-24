@@ -106,7 +106,7 @@ test("escolher a empresa, e a promoção que pede a senha de novo", async () => 
 
   routes["POST /sessao/empresa"] = refused(403, "confirmar_senha", "Seu acesso mudou.");
   await auth.chooseCompany("b");
-  assert.deepEqual([state.confirming, state.error], [{ company: "b", message: "Seu acesso mudou." }, null]);
+  assert.deepEqual([state.confirming, state.error], [{ company: "b", message: "Seu acesso mudou.", again: null }, null]);
 
   routes["POST /sessao/confirmacao"] = refused(403, "senha_recusada", "Senha incorreta.");
   await auth.confirmPassword("errada");

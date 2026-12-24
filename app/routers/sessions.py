@@ -1,11 +1,11 @@
-"""Entrar, comprovar o e-mail, escolher a empresa, confirmar a senha e sair.
+"""Entrar, comprovar o e-mail, apresentar o segundo fator, escolher a empresa, confirmar a senha e sair.
 
 O código da sessão só existe no cookie: nunca em uma resposta, em um endereço ou no log. O pedido diz o
 e-mail e a senha, ou a empresa desejada. Quem é a pessoa e o que ela pode vem sempre do banco.
 """
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
@@ -16,6 +16,19 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints
 from app.access.accounts import InvalidEmail, SignInRefused, TooManyAttempts
 from app.access.context import load_profile
 from app.access.email_proof import ProofLimit, ProofRefused, delivery, prove, request_proof
+from app.access.factor_keys import FactorUnavailable
+from app.access.factors import (
+    FactorChange,
+    FactorRefused,
+    ProofNeeded,
+    activate,
+    confirm_saved,
+    factor_state,
+    present,
+    remove,
+    renew_codes,
+    start,
+)
 from app.access.invitations import Delivery
 from app.access.passwords import PasswordsBusy
 from app.access.permissions import AccessDenied, Role
@@ -47,8 +60,15 @@ from app.routers.guard import (
 router = APIRouter(prefix="/sessao", tags=["sessão"])
 
 Password = Annotated[SecretStr, Field(min_length=1, max_length=1000)]
-StepName = Literal["email", "empresa", "pronta"]
-_STEPS: dict[Step, StepName] = {Step.EMAIL: "email", Step.COMPANY: "empresa", Step.READY: "pronta"}
+FactorCode = Annotated[SecretStr, Field(min_length=1, max_length=60)]
+StepName = Literal["email", "segundo_fator", "cadastro_fator", "empresa", "pronta"]
+_STEPS: dict[Step, StepName] = {
+    Step.EMAIL: "email",
+    Step.SECOND_FACTOR: "segundo_fator",
+    Step.ENROLLMENT: "cadastro_fator",
+    Step.COMPANY: "empresa",
+    Step.READY: "pronta",
+}
 
 
 class SignIn(BaseModel):
@@ -63,6 +83,7 @@ class CompanyChoice(BaseModel):
 class PasswordAgain(BaseModel):
     senha: Password
     empresa: UUID | None = Field(None, description="Onde continuar. Sem ela, na empresa atual.")
+    codigo: FactorCode | None = Field(None, description="O segundo fator, de quem o tem.")
 
 
 class Entered(BaseModel):
@@ -83,6 +104,41 @@ class ProofRequested(BaseModel):
     resultado: Literal["pedido"] = "pedido"
 
 
+class FactorAnswer(BaseModel):
+    codigo: FactorCode = Field(description="Seis números do aplicativo ou, ao entrar, um código de emergência.")
+
+
+class FactorView(BaseModel):
+    ativo: bool
+    obrigatorio: bool = Field(description="O perfil em alguma das empresas exige.")
+    codigos_restantes: int
+    codigos_guardados: bool = Field(description="A pessoa disse que guardou os códigos de emergência atuais.")
+
+
+class QrCode(BaseModel):
+    lado: int
+    tracado: str = Field(description="Os quadrados escuros, como o atributo d de um path do SVG.")
+
+
+class FactorKey(BaseModel):
+    """Aparece só nesta resposta. A chave é o mesmo conteúdo do QR, para digitar."""
+
+    chave: str
+    qr: QrCode
+
+
+class RecoveryCodes(BaseModel):
+    codigos: list[str] = Field(description="Só aparecem nesta resposta.")
+
+
+class CodesSaved(BaseModel):
+    resultado: Literal["registrado"] = "registrado"
+
+
+class FactorEnabled(Entered, RecoveryCodes):
+    pass
+
+
 class SessionView(BaseModel):
     """Antes de a pessoa provar quem é, só a etapa, o e-mail que ela digitou e a situação do envio."""
 
@@ -93,6 +149,7 @@ class SessionView(BaseModel):
     nome: str | None = None
     empresa: CompanyLink | None = Field(None, description="A escolhida nesta sessão.")
     empresas: list[CompanyLink] = Field([], description="Todas as da própria pessoa.")
+    fator: FactorView | None = Field(None, description="A verificação em duas etapas da própria pessoa.")
     impedimento: str | None = Field(None, description="Por que esta pessoa não consulta pedidos; null se puder.")
 
 
@@ -127,6 +184,14 @@ def _explained(refused_status: int) -> Iterator[None]:
         raise AccessRefused(429, Reason.WAIT, str(exc)) from None
     except ProofRefused as exc:
         raise AccessRefused(410 if exc.expired else 403, Reason.LINK, str(exc)) from None
+    except FactorRefused as exc:
+        raise AccessRefused(403, Reason.CODE, str(exc), wait=exc.seconds) from None
+    except FactorChange as exc:
+        raise AccessRefused(409, Reason.CONFLICT, str(exc)) from None
+    except ProofNeeded as exc:
+        raise AccessRefused(403, Reason.PASSWORD, str(exc)) from None
+    except FactorUnavailable as exc:
+        raise AccessRefused(503, Reason.UNAVAILABLE, str(exc)) from None
     except PasswordsBusy as exc:
         raise AccessRefused(503, Reason.BUSY, str(exc), wait=5) from None
     except SessionIncomplete as exc:
@@ -150,6 +215,10 @@ def _step_name(step: Step) -> StepName:
     return _STEPS[step]
 
 
+def _token(request: Request) -> str:
+    return request.cookies.get(SESSION_COOKIE, "")
+
+
 @router.post("")
 async def sign_in(answer: SignIn, request: Request, response: Response) -> Entered:
     """Abre uma sessão e encerra a que este navegador já tinha."""
@@ -159,7 +228,7 @@ async def sign_in(answer: SignIn, request: Request, response: Response) -> Enter
             request.app.state.access,
             answer.email,
             answer.senha.get_secret_value(),
-            previous=request.cookies.get(SESSION_COOKIE, ""),
+            previous=_token(request),
         )
     return _enter(response, opened)
 
@@ -177,6 +246,7 @@ async def current(request: Request) -> SessionView:
         return SessionView(
             etapa=_step_name(session.step), email=profile.email, expira_em=session.expires_at, envio=sent
         )
+    protection = await factor_state(database_of(request), session.user_id)
     companies = [CompanyLink(id=row.id, nome=row.name, perfil=row.role) for row in profile.companies]
     chosen = next((company for company in companies if company.id == session.company_id), None)
     if chosen is None and session.step is Step.READY:
@@ -188,6 +258,12 @@ async def current(request: Request) -> SessionView:
         email=profile.email,
         empresa=chosen,
         empresas=companies,
+        fator=FactorView(
+            ativo=protection.enabled,
+            obrigatorio=protection.required,
+            codigos_restantes=protection.codes_left,
+            codigos_guardados=protection.codes_saved,
+        ),
         impedimento=commercial_refusal(request.app.state.access, session) if session.step is Step.READY else None,
         expira_em=session.expires_at,
     )
@@ -197,7 +273,7 @@ async def current(request: Request) -> SessionView:
 async def request_link(request: Request) -> ProofRequested:
     """Pede o link ao endereço da conta desta sessão. A resposta nunca traz o link."""
     with _explained(refused_status=403):
-        await request_proof(database_of(request), request.app.state.access, request.cookies.get(SESSION_COOKIE, ""))
+        await request_proof(database_of(request), request.app.state.access, _token(request))
     return ProofRequested()
 
 
@@ -208,16 +284,66 @@ async def confirm_email(answer: EmailCode, request: Request, response: Response)
         opened = await prove(
             database_of(request),
             request.app.state.access,
-            request.cookies.get(SESSION_COOKIE, ""),
+            _token(request),
             answer.codigo.get_secret_value(),
         )
+    return _enter(response, opened)
+
+
+@router.post("/fator")
+async def present_factor(answer: FactorAnswer, request: Request, response: Response) -> Entered:
+    """O código do aplicativo, ou um de emergência."""
+    with _explained(refused_status=403):
+        opened = await present(
+            database_of(request), request.app.state.access, _token(request), answer.codigo.get_secret_value()
+        )
+    return _enter(response, opened)
+
+
+@router.post("/fator/cadastro")
+async def start_factor(request: Request) -> FactorKey:
+    """Uma chave nova, que só vale depois de confirmada. Recarregar a página pede outra."""
+    session: CurrentSession = request.state.session
+    with _explained(refused_status=403):
+        key = await start(database_of(request), request.app.state.access, _token(request), session.user_id)
+    return FactorKey(chave=key.key, qr=QrCode(lado=key.qr_size, tracado=key.qr_path))
+
+
+@router.post("/fator/ativacao")
+async def activate_factor(answer: FactorAnswer, request: Request, response: Response) -> FactorEnabled:
+    """Encerra as outras sessões da pessoa e devolve os códigos de emergência, uma única vez."""
+    with _explained(refused_status=403):
+        done = await activate(
+            database_of(request), request.app.state.access, _token(request), answer.codigo.get_secret_value()
+        )
+    entered = _enter(response, done.opened)
+    return FactorEnabled(etapa=entered.etapa, codigos=done.recovery_codes)
+
+
+@router.post("/fator/codigos")
+async def new_codes(request: Request) -> RecoveryCodes:
+    with _explained(refused_status=403):
+        return RecoveryCodes(codigos=await renew_codes(database_of(request), request.app.state.access, _token(request)))
+
+
+@router.post("/fator/codigos/guardados")
+async def codes_saved(request: Request) -> CodesSaved:
+    with _explained(refused_status=403):
+        await confirm_saved(database_of(request), request.app.state.access, _token(request))
+    return CodesSaved()
+
+
+@router.post("/fator/remocao")
+async def remove_factor(request: Request, response: Response) -> Entered:
+    with _explained(refused_status=403):
+        opened = await remove(database_of(request), request.app.state.access, _token(request))
     return _enter(response, opened)
 
 
 @router.post("/empresa")
 async def choose(choice: CompanyChoice, request: Request, response: Response) -> Entered:
     """Entra em uma empresa ou troca de empresa. O código da sessão muda; o prazo total, não."""
-    token = request.cookies.get(SESSION_COOKIE, "")
+    token = _token(request)
     with _explained(refused_status=403):
         opened = await choose_company(database_of(request), request.app.state.access, token, choice.empresa)
     if opened is None:
@@ -228,23 +354,31 @@ async def choose(choice: CompanyChoice, request: Request, response: Response) ->
 
 @router.post("/confirmacao")
 async def confirm(answer: PasswordAgain, request: Request, response: Response) -> Entered:
-    """A senha de novo: uma sessão nova no lugar desta. Só a pessoa desta sessão serve."""
+    """A senha de novo: uma sessão nova no lugar desta. Só a pessoa desta sessão serve.
+
+    Com o segundo fator errado, a senha já foi aceita: a sessão nova fica esperando por ele.
+    """
     session: CurrentSession = request.state.session
+    database, settings = database_of(request), request.app.state.access
     with _explained(refused_status=403):
         opened = await confirm_identity(
-            database_of(request),
-            request.app.state.access,
-            request.cookies.get(SESSION_COOKIE, ""),
+            database,
+            settings,
+            _token(request),
             answer.senha.get_secret_value(),
             answer.empresa or session.company_id,
         )
+    if opened.step is Step.SECOND_FACTOR and answer.codigo is not None:
+        # A sessão anterior já terminou. Uma recusa aqui não pode impedir o navegador de receber a nova.
+        with suppress(FactorRefused, FactorUnavailable, TooManyAttempts, SessionIncomplete):
+            opened = await present(database, settings, opened.token, answer.codigo.get_secret_value())
     return _enter(response, opened)
 
 
 @router.post("/saida")
 async def leave(request: Request, response: Response) -> Left:
     """Só apaga o cookie depois de o banco responder: sem isso, a página não poderia tentar de novo."""
-    found = await close_session(database_of(request), request.app.state.access, request.cookies.get(SESSION_COOKIE, ""))
+    found = await close_session(database_of(request), request.app.state.access, _token(request))
     clear_session_cookie(response)
     return Left(resultado=_LEFT[found])
 
@@ -253,8 +387,6 @@ async def leave(request: Request, response: Response) -> Left:
 async def leave_everywhere(request: Request, response: Response) -> LeftEverywhere:
     """Encerra as sessões da pessoa em todos os aparelhos. Sem o código atual, nada muda e a resposta diz."""
     with _explained(refused_status=403):
-        total = await close_all_sessions(
-            database_of(request), request.app.state.access, request.cookies.get(SESSION_COOKIE, "")
-        )
+        total = await close_all_sessions(database_of(request), request.app.state.access, _token(request))
     clear_session_cookie(response)
     return LeftEverywhere(encerradas=total)

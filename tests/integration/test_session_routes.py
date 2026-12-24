@@ -535,7 +535,13 @@ class StepTests(unittest.TestCase):
     def test_every_living_step_has_a_screen_or_a_refusal(self):
         from app.routers.sessions import _step_name
 
-        screens = {Step.EMAIL: "email", Step.COMPANY: "empresa", Step.READY: "pronta"}
+        screens = {
+            Step.EMAIL: "email",
+            Step.SECOND_FACTOR: "segundo_fator",
+            Step.ENROLLMENT: "cadastro_fator",
+            Step.COMPANY: "empresa",
+            Step.READY: "pronta",
+        }
         self.assertEqual({step: _step_name(step) for step in screens}, screens)
         for step in set(Step) - screens.keys():
             with self.assertRaises(Exception) as caught:

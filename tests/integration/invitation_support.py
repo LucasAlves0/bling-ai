@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 from access_support import ANA, AURORA, BRUNO, DAVI, FABIO, HUGO, A, AccessTestCase, identity, unit
 from argon2 import PasswordHasher
+from cryptography.fernet import Fernet
 from mail_support import code_for
 
 from app.access import invitations, passwords, sessions
@@ -21,7 +22,8 @@ PASSWORD = "frase fictícia de teste"
 NEW_PASSWORD = "outra frase fictícia nova"
 WRONG = "frase errada de propósito"
 DAY = timedelta(days=1)
-SETTINGS = AccessSettings(_env_file=None)
+# Uma chave só desta execução, para cifrar os segredos fictícios do segundo fator.
+SETTINGS = AccessSettings(_env_file=None, factor_keys=f"1:{Fernet.generate_key().decode()}")
 NORTE, CENTRO, DEPOSITO = (unit(AURORA, name) for name in ("Norte", "Centro", "Depósito"))
 
 
@@ -39,6 +41,10 @@ class Sent(Issued):
 
 
 class InvitationTestCase(AccessTestCase):
+    # A maioria destes testes fala só de senha, convite e sessão. Neles, o banco descartável não exige o
+    # segundo fator de ninguém. A regra de verdade é testada em test_factors.py e no roteiro do navegador.
+    factor_required = False
+
     def setUp(self) -> None:
         super().setUp()
         cheap = patch.object(passwords, "_HASHER", CHEAP)
@@ -50,6 +56,11 @@ class InvitationTestCase(AccessTestCase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
         self.worker = self.open(WorkerDatabase)
+        if not self.factor_required:
+            self.query(
+                "CREATE OR REPLACE FUNCTION needs_factor(p_user uuid, p_company uuid) RETURNS boolean "
+                "LANGUAGE sql STABLE SET search_path = '' AS 'SELECT false'"
+            )
         for person in (ANA, HUGO, BRUNO, FABIO, DAVI):
             self.give_password(person)
 

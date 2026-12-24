@@ -47,7 +47,38 @@ def _until(moment: datetime) -> str:
     return moment.astimezone(_LOCAL).strftime("%d/%m/%Y às %H:%M")
 
 
-def compose(kind: str, to: str, *, public_url: str, token: str, expires_at: datetime, company: str | None) -> Mail:
+_NOT_YOU = "Se não foi você, avise agora quem administra a empresa: alguém pode ter entrado na sua conta."
+# O que mudou na proteção da conta. Sem link: uma mensagem que pede para clicar parece um golpe.
+_NOTICES = {
+    "factor_enabled": (
+        "Verificação em duas etapas cadastrada no Bling AI",
+        "A verificação em duas etapas da sua conta foi cadastrada em um aplicativo autenticador",
+    ),
+    "factor_disabled": (
+        "Verificação em duas etapas desativada no Bling AI",
+        "A verificação em duas etapas da sua conta foi desativada",
+    ),
+    "codes_renewed": (
+        "Novos códigos de emergência no Bling AI",
+        "Os códigos de emergência da sua conta foram trocados, e os anteriores deixaram de valer",
+    ),
+    "recovery_used": (
+        "Código de emergência usado no Bling AI",
+        "Alguém entrou na sua conta com um código de emergência",
+    ),
+}
+
+
+def compose(
+    kind: str,
+    to: str,
+    *,
+    public_url: str,
+    token: str,
+    expires_at: datetime,
+    company: str | None,
+    requested_at: datetime | None = None,
+) -> Mail:
     """O código vai depois do "#": o navegador não o envia ao servidor, então nenhum log o recebe."""
     if kind == "invitation":
         return Mail(
@@ -73,6 +104,9 @@ def compose(kind: str, to: str, *, public_url: str, token: str, expires_at: date
             f"{public_url}/confirmar-email#{token}",
             "Confirmar meu e-mail",
         )
+    if kind in _NOTICES and requested_at:
+        subject, happened = _NOTICES[kind]
+        return Mail(to, subject, (f"{happened}, em {_until(requested_at)}.", _NOT_YOU))
     raise ValueError("Mensagem desconhecida.")
 
 

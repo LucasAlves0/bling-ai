@@ -10,11 +10,13 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from app.access.accounts import TooManyAttempts
+from app.access.factor_keys import FactorUnavailable
 from app.access.invitations import State, accept, preview
 from app.access.passwords import PasswordRejected, PasswordsBusy
 from app.access.permissions import Role
 from app.database.engine import Database
 from app.database.errors import DatabaseUnavailable
+from app.routers.guard import AccessRefused, Reason
 
 router = APIRouter(prefix="/convites", tags=["convites"])
 
@@ -43,8 +45,13 @@ _CLOSED = {
         "Este convite não vale mais, porque algo mudou na empresa. Peça um novo ao administrador da empresa.",
     ),
     State.REFUSED: (403, _NOT_IDENTIFIED),
+    State.FACTOR_REQUIRED: (403, "Digite também o código do seu aplicativo autenticador."),
+    State.FACTOR_REUSED: (403, "Este código já foi usado. Espere o aplicativo mostrar o próximo."),
+    State.FACTOR_REFUSED: (403, "O código do aplicativo está incorreto. Confira e tente de novo."),
     State.CONFLICT: (409, "Outra confirmação aconteceu ao mesmo tempo. Tente de novo."),
 }
+
+_FACTOR = frozenset({State.FACTOR_REQUIRED, State.FACTOR_REUSED, State.FACTOR_REFUSED})
 
 
 class InvitationLink(BaseModel):
@@ -68,6 +75,9 @@ class FirstAccess(InvitationLink):
 class ExistingAccount(InvitationLink):
     tipo: Literal["conta_existente"]
     senha: Annotated[SecretStr, Field(min_length=1, max_length=1000)]
+    codigo_autenticador: Annotated[
+        SecretStr, Field(SecretStr(""), max_length=20, description="Só para quem usa a verificação em duas etapas.")
+    ]
 
 
 class InvitationAccepted(BaseModel):
@@ -81,8 +91,11 @@ def _database(request: Request) -> Database:
     return database
 
 
-def _explain(state: State) -> HTTPException:
+def _explain(state: State) -> HTTPException | AccessRefused:
     status_code, detail = _CLOSED[state]
+    if state in _FACTOR:
+        # Com um motivo, para a página mostrar o campo do código.
+        return AccessRefused(status_code, Reason.FACTOR, detail)
     return HTTPException(status_code, detail)
 
 
@@ -110,7 +123,12 @@ async def confirm(
         raise HTTPException(422, "O nome tem um caractere que não pode ser usado.")
     try:
         state = await accept(
-            _database(request), answer.codigo.get_secret_value(), answer.senha.get_secret_value(), name
+            _database(request),
+            answer.codigo.get_secret_value(),
+            answer.senha.get_secret_value(),
+            name,
+            keys=request.app.state.access.keys(),
+            code=answer.codigo_autenticador.get_secret_value() if isinstance(answer, ExistingAccount) else "",
         )
     except PasswordRejected as exc:
         raise HTTPException(422, str(exc)) from None
@@ -118,6 +136,8 @@ async def confirm(
         raise HTTPException(429, str(exc), {"Retry-After": str(exc.seconds)}) from None
     except PasswordsBusy as exc:
         raise HTTPException(503, str(exc), {"Retry-After": "5"}) from None
+    except FactorUnavailable as exc:
+        raise HTTPException(503, str(exc), {"Retry-After": "60"}) from None
     if state is not State.ACCEPTED:
         raise _explain(state)
     return InvitationAccepted()

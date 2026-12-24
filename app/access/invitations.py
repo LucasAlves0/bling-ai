@@ -20,6 +20,9 @@ from app.access.accounts import TooManyAttempts, normalize_email
 from app.access.actions import Action
 from app.access.audit import audited
 from app.access.context import Identity, Operation, company_transaction
+from app.access.factor_codes import read_code
+from app.access.factor_keys import FactorKeys
+from app.access.factors import find_counter
 from app.access.permissions import AccessDenied, Permission, Role
 from app.access.tokens import hash_token, is_token
 from app.database.engine import Database
@@ -251,6 +254,10 @@ class State(StrEnum):
     REFUSED = "refused"
     ACCEPTED = "accepted"
     CONFLICT = "conflict"
+    # A senha está certa, e a conta tem o segundo fator. O convite continua valendo.
+    FACTOR_REQUIRED = "factor_required"
+    FACTOR_REUSED = "factor_reused"
+    FACTOR_REFUSED = "factor_refused"
 
 
 @dataclass(frozen=True)
@@ -274,8 +281,17 @@ async def preview(database: Database, token: str) -> Preview:
     return Preview(State.PENDING, row.company, Role(row.role), tuple(row.units), row.email, row.expires_at)
 
 
-async def accept(database: Database, token: str, password: str, name: str | None = None) -> State:
-    """Com `name`, é o primeiro acesso e a senha é nova. Sem ele, a senha é a que a pessoa já usa.
+async def accept(
+    database: Database,
+    token: str,
+    password: str,
+    name: str | None = None,
+    *,
+    keys: FactorKeys | None = None,
+    code: str = "",
+) -> State:
+    """Com `name`, é o primeiro acesso e a senha é nova. Sem ele, a senha é a que a pessoa já usa, e `code`, o
+    código do aplicativo, se ela tiver o segundo fator.
 
     PasswordRejected, TooManyAttempts e PasswordsBusy dizem o que fazer.
     """
@@ -296,16 +312,27 @@ async def accept(database: Database, token: str, password: str, name: str | None
             raise TooManyAttempts(attempt.wait_seconds)
         if attempt.state != "ready":
             return State(attempt.state)
-        new_hash = verified = None
+        new_hash = verified = counter = None
         if name is not None:
             new_hash = await passwords.hash_password(password)
         elif await passwords.verify_password(attempt.password_hash, password):
             verified = attempt.password_hash
+            presented = read_code(code)
+            if attempt.factor and presented and presented.digits:
+                counter = find_counter(keys or FactorKeys({}), attempt, presented)
     try:
         async with database.transaction() as session:
             result = await session.scalar(
-                text("SELECT finish_acceptance(:token, :name, :new_hash, :verified, :correlation)"),
-                {**values, "name": name, "new_hash": new_hash, "verified": verified},
+                text("SELECT finish_acceptance(:token, :name, :new_hash, :verified, :correlation, :factor, :counter)"),
+                {
+                    **values,
+                    "name": name,
+                    "new_hash": new_hash,
+                    "verified": verified,
+                    # Sem um código digitado, o banco responde que ele falta, e só se a senha estiver certa.
+                    "factor": attempt.factor if code else None,
+                    "counter": counter,
+                },
             )
     except DatabaseFailure as exc:
         # A mesma pessoa aceitou dois convites no mesmo instante: nada foi gravado neste.
