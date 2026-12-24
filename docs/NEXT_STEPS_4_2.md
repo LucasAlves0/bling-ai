@@ -47,14 +47,15 @@ Implementada em 24/12/2026 e em revisão. Funcionamento, decisões e limites em 
 
 ## 4.2.6 — Encerramento
 
-| Pendência | Critério para encerrar |
-| --- | --- |
-| Quarentena depois de restaurar (DT-38) | Os sete critérios de [BACKUP.md](BACKUP.md#depois-de-restaurar), inclusive o teste do desligamento |
-| Senhas comprometidas (DT-36) | Lista local escolhida por licença, origem, tamanho e memória. Nenhuma senha sai do servidor |
-| Validação integrada | Duas pessoas de unidades diferentes, do convite à recuperação, no navegador, com quedas no meio |
-| Dívidas | DT-35, DT-36, DT-37 e DT-38 retiradas; DT-40 decidida |
-| Documentação | Um roteiro só, do banco vazio à equipe trabalhando |
+**Implementada, em revisão.** A quarentena está em [BACKUP.md](BACKUP.md#depois-de-restaurar), e a lista de senhas, em [ACCESS.md](ACCESS.md#senhas-muito-usadas). O teste `tests/integration/test_journey.py` percorre a conta inteira pelas rotas. A validação no navegador é feita uma vez só, no fim da entrega 4.
 
-**Em aberto:** a origem da lista de senhas, e quem pode liberar um banco em quarentena.
+| Dívida | Situação |
+| --- | --- |
+| DT-35, comprovar o e-mail | Resolvida na 4.2.3 |
+| DT-36, senhas comuns | Reduzida: de 150 para 22 mil entradas, com origem e licença conhecidas. Continua aberta, com prioridade menor |
+| DT-37, recuperação | Resolvida na 4.2.5 |
+| DT-38, quarentena | Resolvida |
+| DT-39, cookie em outra porta | Continua: só um domínio próprio resolve (16) |
+| DT-40, limite por origem | Continua: o código existe, e falta o proxy confiável (16) |
 
 **Antes de dados reais ainda faltarão**, além da 4.2: perfis nas rotas (4.3), backup cifrado fora do computador (DT-27) e hospedagem com HTTPS (16).

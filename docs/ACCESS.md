@@ -203,7 +203,23 @@ A pessoa não percebe 150 ms, e quem roubar os hashes paga esse custo a cada pal
 - **Dois cálculos por vez, até 16 na espera.** O resto recebe 503. Sem esse limite, muitos pedidos juntos esgotariam a memória. O limite vale por processo.
 - **Conta inexistente custa o mesmo cálculo**, para que o tempo da resposta não diga se ela existe.
 - **A senha não aparece** em logs, trilha, tracebacks, respostas nem mensagens de erro. A resposta 422 padrão do FastAPI repetiria o valor recusado; a aplicação retira esse campo em todas as rotas.
-- **Nenhuma senha sai do computador.** A lista de senhas comuns fica no projeto e é pequena (DT-36).
+- **Nenhuma senha sai do computador.** A lista de senhas comuns [fica no projeto](#senhas-muito-usadas).
+
+### Senhas muito usadas
+
+A política recusa a senha que seja só uma palavra muito usada, mesmo repetida ou com números e sinais nas pontas: `Dragon!2024 !!!!`, por exemplo. Uma frase que contenha a palavra continua valendo. A regra é a mesma ao aceitar um convite, ativar o primeiro proprietário, trocar e redefinir a senha.
+
+| Lista | Conteúdo |
+| --- | --- |
+| `app/access/common_passwords.txt` | 150 palavras em português e do projeto, escritas aqui |
+| `app/access/known_passwords.txt` | 22 mil, tiradas do [zxcvbn 4.5.0](https://github.com/dwolfhub/zxcvbn-python), com licença [MIT](licenses/zxcvbn.txt) |
+
+- **Por que o zxcvbn.** É mantido, tem licença clara e traz só as senhas, sem e-mails nem a origem de cada uma. Listas maiores de vazamentos foram descartadas: são coleções de credenciais de pessoas, sem licença para redistribuir.
+- **O que sobra depois de 15 caracteres.** Das 30 mil senhas da fonte, só 31 têm esse tamanho. Por isso, o que se guarda é a palavra sem enfeites, que é o que a regra compara.
+- **Custo.** 172 KB no projeto, menos de 2 MB na memória e centésimos de milissegundo por senha, contra 150 ms do Argon2id.
+- **Nenhuma consulta à rede.** Um teste falha se a política tentar abrir uma conexão.
+- **Quem já tem uma senha fraca continua entrando.** Recusar no login deixaria a pessoa de fora sem aviso. A regra vale na próxima troca ou redefinição.
+- **Atualizar:** `ops/common_passwords.py` confere o arquivo pelo SHA-256 e refaz a lista, sem executar nada dele.
 
 ### Tentativas
 
@@ -423,7 +439,7 @@ Definidas pelo proprietário do projeto em 23/12/2026. Existem as sessões, o ba
 | Administradores | Nunca consultam senhas nem obtêm links de recuperação de outras pessoas |
 | Tentativas | Espera progressiva e, no máximo, 100 falhas seguidas por conta e autenticador, inclusive na senha, com controle complementar por endereço IP. Interrupções e falhas de infraestrutura não contam. O desenho definitivo é aprovado antes da etapa que o usar, e não pode deixar um proprietário único sem saída enquanto não houver recuperação. O projeto usa o NIST como referência e não declara conformidade |
 | Trava temporária | Da 4.2.2 até a 4.3, só o proprietário ativo da empresa configurada usa Bling, pedidos, totais e chat. Vale no backend |
-| Senhas comprometidas (DT-36) | Lista local, sem enviar senhas a serviços externos. A escolha da lista depende da avaliação de licença, origem, tamanho e memória, na 4.2.6 |
+| Senhas comprometidas (DT-36) | [Lista local](#senhas-muito-usadas), sem enviar senhas a serviços externos |
 | Backup | Sessões e links temporários ficam fora dos dados copiados; a estrutura é mantida e conferida |
 | Dependências | PyOTP, `qrcode` e `cryptography`, aprovadas em conceito. Cada uma entra só na etapa que a usar |
 
@@ -436,7 +452,7 @@ Um PR por etapa, com revisão e aceite antes do merge:
 3. **4.2.3** — comprovação do e-mail e convites. Em revisão; [como funciona](AUTHENTICATION.md#confirmar-o-e-mail).
 4. **4.2.4** — segundo fator e códigos de emergência. Em revisão; [como funciona](ACCOUNT_SECURITY.md).
 5. **4.2.5** — recuperação e troca de senha. Em revisão; [como funciona](ACCOUNT_SECURITY.md#recuperar-o-acesso).
-6. **4.2.6** — senhas comprometidas, [quarentena depois de restaurar](BACKUP.md#depois-de-restaurar) e validação integrada.
+6. **4.2.6** — [senhas muito usadas](#senhas-muito-usadas), [quarentena depois de restaurar](BACKUP.md#depois-de-restaurar) e teste da conta inteira. Em revisão.
 
 O que cada uma das próximas precisa, com as decisões em aberto, está em [Prontidão das próximas etapas](NEXT_STEPS_4_2.md).
 

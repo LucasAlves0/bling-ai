@@ -103,6 +103,9 @@ npm audit
 | `integration/test_factors.py` | Segundo fator: quem precisa, uso único entre conexões, troca, códigos de emergência, chave ausente e convites, com o relógio controlado |
 | `integration/test_factor_routes.py` | O segundo fator pelas rotas e o comando que confere a chave |
 | `integration/test_recovery.py`, `test_recovery_routes.py` | Redefinir e trocar a senha, suspensão com cem recusas, perda do aparelho e o que as respostas revelam |
+| `integration/test_quarantine.py` | Um banco restaurado: fechado em todos os momentos, revisão, liberação, recusa e retorno das pessoas |
+| `integration/test_journey.py` | A conta inteira, do convite à nova entrada depois da recuperação, pelas rotas |
+| `test_common_passwords.py` | A lista de senhas muito usadas só nasce do arquivo conferido |
 | `integration/test_origins.py`, `test_recovery_mail.py` | Limite por origem e os textos das mensagens |
 | `integration/test_session_routes.py` | Rotas, guard, cookie, troca de código e banco juntos; conexão com o Bling quando a sessão muda no meio |
 | `integration/test_session_concurrency.py` | Operações simultâneas com a ordem controlada, impasses e dois processos |
