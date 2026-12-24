@@ -239,7 +239,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 ### Acesso e isolamento (entrega 4, em andamento)
 
-- **Base e 4.1 aceitas em 23 de dezembro de 2026, validadas só com dados fictícios.** As rotas exigem login desde a 4.2.2, mas ainda não aplicam os perfis nem as unidades: isso é da 4.3. Regras, matriz e plano em [docs/ACCESS.md](docs/ACCESS.md).
+- **Base e 4.1 aceitas em 23 de dezembro de 2026, validadas só com dados fictícios.** As rotas exigem login desde a 4.2.2 e aplicam os perfis desde a 4.3. Regras, matriz e plano em [docs/ACCESS.md](docs/ACCESS.md).
 - **Um vínculo só nasce ou volta por um convite aceito**, dentro de `finish_acceptance`, no banco. Nunca devolva à API o `INSERT` em `company_memberships`, nem crie uma função que aceite identificador de pessoa, empresa ou unidade.
 - **Uma interrupção não é uma recusa.** `failed_attempts` só aumenta em `finish_acceptance`, junto com a trilha; a espera é contada antes, em `begin_acceptance`. Não volte a somar na reserva. A página não repete um aceite sozinha, e um defeito do banco nunca vira a mensagem de identidade.
 - Uma regra do aceite muda na migração, em `docs/ACCESS.md` e em `tests/integration/test_acceptance.py`. A conferência que vale é a de dentro da transação, com as linhas bloqueadas na ordem escrita na função.
@@ -277,7 +277,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 ### Entrar, sair e proteção das rotas (entrega 4.2.2, em revisão)
 
 - **Implementada em 23 de dezembro de 2026 e validada só com dados fictícios**, com o Bling e a OpenAI simulados. Funcionamento em [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
-- **Trava provisória até a 4.3:** só o proprietário ativo da empresa em `ACCESS_BLING_COMPANY` usa Bling, pedidos, totais e chat (`commercial_refusal`, em `app/routers/guard.py`). Na dúvida, não. Esconder um botão não protege nada.
+- **Permissões (4.3):** a rota diz a permissão em `app/route_rules.py`, e a matriz fica só em `app/access/permissions.py`. Consultas ao Bling passam por `company_use(request).run(...)`, que confere antes e depois sem transação aberta; o chat usa o mesmo caminho. Gerentes e vendedores seguem sem pedidos até a entrega 6: não invente uma unidade para um pedido. Um recurso com unidade usa `within_reach` dentro da consulta. Esconder um botão não protege nada.
 - **Uma tentativa é reservada antes do cálculo da senha e só vira recusa depois dele.** Não some falhas na reserva: uma queda do banco puniria a pessoa. Também não responda "senha incorreta" antes de gravar a recusa.
 - **Cem recusas seguidas suspendem a senha ou o aplicativo**, nunca os dois sem uma saída (4.2.5).
 - Entrar, confirmar a senha e aceitar convites têm contagens separadas.
@@ -285,7 +285,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Só uma saída confirmada apaga o cookie.** Um 401 comum não apaga: poderia ser de uma consulta que levou o código anterior.
 - **A página nunca diz que saiu sem a confirmação do servidor**, e tira os dados da tela antes de perguntar.
 - Toda operação que muda o cookie passa pela trava do navegador, em `app/static/auth.js`. As vendas só existem depois de uma sessão autorizada, e são descartadas quando a pessoa ou a empresa muda.
-- **A conexão com o Bling guarda a sessão de quem a começou** e confere `session_is_owner` antes de trocar o código e antes de aceitar o acesso. O callback chega em `127.0.0.1`, sem cookie: nunca o use para saber quem é a pessoa.
+- **A conexão com o Bling guarda a sessão de quem a começou** e confere `still_allowed`, com `MANAGE_BLING`, antes de trocar o código e antes de aceitar o acesso. O callback chega em `127.0.0.1`, sem cookie: nunca o use para saber quem é a pessoa.
 - Sair não desconecta o Bling: a conexão é da empresa.
 - Não use cabeçalhos de proxy para identificar o endereço de alguém (DT-40).
 - `app/application.py` monta a API; `app/main.py` lê a configuração. Um teste usa `tests/app_support.py`, e nunca importa `app.main`.

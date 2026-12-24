@@ -14,6 +14,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from app.access.accounts import InvalidEmail, SignInRefused, TooManyAttempts, normalize_email
+from app.access.capabilities import capabilities, refusal
 from app.access.context import load_profile
 from app.access.email_proof import ProofLimit, ProofRefused, delivery, prove, request_proof
 from app.access.factor_keys import FactorUnavailable
@@ -32,7 +33,7 @@ from app.access.factors import (
 from app.access.invitations import Delivery
 from app.access.origins import watched
 from app.access.passwords import PasswordRejected, PasswordsBusy
-from app.access.permissions import AccessDenied, Role
+from app.access.permissions import AccessDenied, Permission, Role
 from app.access.recovery import FactorRequired, ResetRefused, change_password
 from app.access.sessions import (
     CodeReplaced,
@@ -53,7 +54,7 @@ from app.routers.guard import (
     AccessRefused,
     Reason,
     clear_session_cookie,
-    commercial_refusal,
+    company_use,
     database_of,
     refuse_step,
     set_session_cookie,
@@ -166,6 +167,7 @@ class SessionView(BaseModel):
     empresa: CompanyLink | None = Field(None, description="A escolhida nesta sessão.")
     empresas: list[CompanyLink] = Field([], description="Todas as da própria pessoa.")
     fator: FactorView | None = Field(None, description="A verificação em duas etapas da própria pessoa.")
+    pode: list[str] = Field([], description="O que a página deve oferecer. Cada rota confere a permissão de novo.")
     impedimento: str | None = Field(None, description="Por que esta pessoa não consulta pedidos; null se puder.")
 
 
@@ -272,6 +274,11 @@ async def current(request: Request) -> SessionView:
     if chosen is None and session.step is Step.READY:
         # O acesso acabou entre a conferência da sessão e esta leitura. O banco já a encerrou.
         raise refuse_step(Step.ENDED)
+    may, obstacle = [], None
+    if session.step is Step.READY:
+        access, connected = await company_use(request).access(), request.app.state.access.bling_company
+        may = capabilities(access, connected)
+        obstacle = refusal(access, Permission.VIEW_ORDERS, connected)
     return SessionView(
         etapa=_step_name(session.step),
         nome=profile.name,
@@ -284,7 +291,8 @@ async def current(request: Request) -> SessionView:
             codigos_restantes=protection.codes_left,
             codigos_guardados=protection.codes_saved,
         ),
-        impedimento=commercial_refusal(request.app.state.access, session) if session.step is Step.READY else None,
+        pode=may,
+        impedimento=obstacle,
         expira_em=session.expires_at,
     )
 

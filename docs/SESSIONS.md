@@ -226,7 +226,7 @@ sequenceDiagram
 - **`session_step` repete a comparação** a cada leitura, para o dia em que o gatilho de revogação falhar.
 - **Senha digitada no aceite do convite:** não atualiza nenhuma sessão, porque a página do convite não recebe nenhuma. No futuro, poderá abrir uma **nova**, depois do e-mail comprovado e do segundo fator, quando exigidos.
 - **Segundo fator:** a mesma comparação vale para `factor_confirmed_at`, se a empresa de destino exigir o fator. [Exemplos](ACCOUNT_SECURITY.md#obrigação-da-conta-e-sessões-já-abertas).
-- **Para a 4.3:** avaliar a mesma exigência ao conceder custos, margens e administração. Hoje, essas permissões são lidas a cada operação e valem na hora.
+- **Custos e curadoria** não pedem isto a quem os recebe: são lidos a cada operação e valem na hora. A senha recente é exigida de quem concede ([regras](ACCESS.md#quando-uma-mudança-de-acesso-vale)).
 
 ### Vínculos que já existiam
 
@@ -319,7 +319,7 @@ A API não tem **nenhuma** permissão nas duas tabelas. Ela só chama as funçõ
 | `begin_sign_in` | E-mail | A espera, ou o hash guardado e a hora da reserva |
 | `begin_reauthentication` | Hash do código | O mesmo, para quem está naquela sessão, e o e-mail dela |
 | `refuse_password` | Uso, e-mail e a hora da reserva | A nova espera, e se passou de 100 recusas |
-| `session_is_owner` | Sessão, pessoa e empresa guardadas pela conexão com o Bling | Sim ou não |
+| `session_access` | Sessão, pessoa e empresa | Perfil, adicionais e unidades ativas; tudo vazio se a sessão não estiver pronta nessa empresa |
 
 - **`open_session` exige o hash da senha conferida.** Uma rota com defeito não abre uma sessão só com o e-mail de alguém.
 - **`choose_company` é a única que recebe uma empresa do navegador.** Empresa alheia, desativada e inexistente têm a mesma resposta.
@@ -402,7 +402,7 @@ A tabela diz quem pode usar cada rota, e o `SessionGuard` a aplica a cada requis
 | Classe | Rotas |
 | --- | --- |
 | Pública | `/`, `/convite`, `/confirmar-email`, `/static`, `/health`, `/ready`, `/convites/consulta`, `/convites/aceite`, `/auth/bling/callback`, `POST /sessao` |
-| Comercial | `/auth/bling/connect`, `/auth/bling/status`\*, `/auth/bling/tools`, `/pedidos/vendas`, `/pedidos/vendas/situacoes`\*, `/pedidos/vendas/total`, `/pedidos/vendas/{id_pedido}`, `/chat` |
+| Empresa: com a [permissão da rota](ACCESS.md#como-uma-operação-é-autorizada) | `/auth/bling/connect`, `/auth/bling/status`\*, `/auth/bling/tools`, `/pedidos/vendas`, `/pedidos/vendas/situacoes`\*, `/pedidos/vendas/total`, `/pedidos/vendas/{id_pedido}`, `/chat` |
 | Entrada: só nas etapas que a regra lista | `GET /sessao`\* (todas); `/sessao/fator` (`second_factor`); `/sessao/fator/cadastro` e `/ativacao` (`enrollment`, `ready`); `/sessao/fator/codigos` e `/remocao` (`ready`); `/sessao/fator/codigos/guardados` (`company`, `ready`); `/sessao/email/envio` e `/sessao/email/confirmacao` (`email`); `/sessao/empresa` e `/sessao/confirmacao`\*\* (`company`, `ready`) |
 | Saída | `/sessao/saida`, `/sessao/saida-geral` |
 | Desenvolvimento | `/docs`, `/docs/oauth2-redirect`, `/redoc`, `/openapi.json`. Não existem em produção |
@@ -411,7 +411,7 @@ A tabela diz quem pode usar cada rota, e o `SessionGuard` a aplica a cada requis
 \* A página chama sozinha, então não prolonga a sessão.
 \*\* Também não prolonga: uma senha errada não pode dar mais tempo.
 
-**Para criar uma rota:** acrescente-a em `app/route_rules.py`, com a classe e o motivo. Uma rota da entrada também lista as etapas em que serve, para que uma etapa nova não ganhe acesso a nada por engano. Sem isso, a API não inicia e diz qual rota falta.
+**Para criar uma rota:** acrescente-a em `app/route_rules.py`, com a classe e o motivo. Uma rota da empresa diz também a permissão. Uma rota da entrada também lista as etapas em que serve, para que uma etapa nova não ganhe acesso a nada por engano. Sem isso, a API não inicia e diz qual rota falta.
 
 | Também impede o início | Por quê |
 | --- | --- |

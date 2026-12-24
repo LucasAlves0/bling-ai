@@ -4,6 +4,8 @@
 app/route_rules.py disser isso com todas as letras.
 """
 
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
@@ -11,8 +13,9 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.responses import Response
 
-from app.access.permissions import Role
-from app.access.sessions import CurrentSession, SessionIncomplete, Step, read_session
+from app.access.capabilities import refusal
+from app.access.permissions import Access, Permission
+from app.access.sessions import CurrentSession, SessionIncomplete, Step, current_access, read_session
 from app.config import AccessSettings
 from app.database.engine import Database
 from app.database.errors import DatabaseUnavailable
@@ -78,17 +81,56 @@ def refuse_step(step: Step) -> AccessRefused:
     return AccessRefused(403, _UNFINISHED.get(step, Reason.INCOMPLETE), detail)
 
 
-def commercial_refusal(settings: AccessSettings, current: CurrentSession) -> str | None:
-    """Por que esta pessoa não usa pedidos, chat e Bling agora. None se puder.
+@dataclass(frozen=True)
+class CompanyUse:
+    """O uso da empresa por uma sessão, conferido no banco a cada pergunta. Rotas e chat passam por aqui.
 
-    Regra provisória, até os perfis valerem nas rotas (4.3) e cada empresa ter a própria conexão
-    (entrega 6): só o proprietário ativo da empresa indicada no servidor.
+    A resposta nunca é guardada: entre uma consulta e outra, a pessoa pode ter sido desligada.
     """
-    if current.company_id is None or current.company_id != settings.bling_company:
-        return "Esta empresa ainda não está ligada ao Bling neste servidor."
-    if current.role is not Role.OWNER:
-        return "Por enquanto, só o proprietário da empresa pode consultar os pedidos."
-    return None
+
+    database: Database
+    settings: AccessSettings
+    current: CurrentSession
+
+    async def require(self, permission: Permission) -> Access:
+        """Recusa se a sessão acabou ou se o perfil, a unidade ou a conexão da empresa não permitirem."""
+        access = await self.access()
+        if reason := refusal(access, permission, self.settings.bling_company):
+            raise AccessRefused(403, Reason.NOT_ALLOWED, reason)
+        return access
+
+    async def allows(self, permission: Permission) -> bool:
+        return refusal(await self.access(), permission, self.settings.bling_company) is None
+
+    async def run[T](self, permission: Permission, call: Callable[[], Awaitable[T]]) -> T:
+        """Confere, consulta e confere de novo, sem transação aberta durante a espera.
+
+        Sem a segunda conferência, quem fosse desligado enquanto o Bling responde ainda receberia os dados.
+        """
+        await self.require(permission)
+        result = await call()
+        await self.require(permission)
+        return result
+
+    async def access(self) -> Access:
+        access = await current_access(self.database, self.settings, self.current)
+        if access is None:
+            raise refuse_step(Step.ENDED)
+        return access
+
+
+async def still_allowed(
+    database: Database, settings: AccessSettings, current: CurrentSession, permission: Permission
+) -> bool:
+    """O mesmo que `CompanyUse.allows`, para quem já não tem uma requisição a recusar: o fim da sessão é um não."""
+    try:
+        return await CompanyUse(database, settings, current).allows(permission)
+    except AccessRefused:
+        return False
+
+
+def company_use(request: Request) -> CompanyUse:
+    return CompanyUse(database_of(request), request.app.state.access, request.state.session)
 
 
 def set_session_cookie(response: Response, token: str) -> None:
@@ -134,8 +176,8 @@ class SessionGuard:
             raise refuse_step(current.step)
         if rule.recent_password and not current.password_is_recent:
             raise AccessRefused(403, Reason.PASSWORD, "Confirme sua senha para continuar.")
-        if rule.access is RouteAccess.COMMERCIAL and (refusal := commercial_refusal(self._settings, current)):
-            raise AccessRefused(403, Reason.NOT_ALLOWED, refusal)
+        if rule.permission is not None:
+            await CompanyUse(database, self._settings, current).require(rule.permission)
         request.state.session = current
 
 

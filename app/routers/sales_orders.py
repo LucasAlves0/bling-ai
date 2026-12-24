@@ -6,12 +6,20 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Path, Query
+from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, BeforeValidator, Field
 
+from app.access.permissions import Permission
 from app.bling_mcp import describe_failure
 from app.mcp_auth import AuthorizationInProgress, AuthorizationRequired
-from app.sales_orders import SalesModuleNotFound, get_sales_order, list_sales_orders, list_sales_statuses
+from app.routers.guard import company_use
+from app.sales_orders import (
+    SalesModuleNotFound,
+    SalesStatusCatalog,
+    get_sales_order,
+    list_sales_orders,
+    list_sales_statuses,
+)
 from app.sales_totals import (
     INCLUDED_STATUS,
     IncludedStatusNotFound,
@@ -117,6 +125,8 @@ async def get_sales_orders(
     data_final: Annotated[IsoDate, Query(description="Fim do intervalo, em YYYY-MM-DD.")],
     pagina: Annotated[int, Query(ge=1)] = 1,
     limite: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+    *,
+    request: Request,
 ):
     """Lista uma página de pedidos de venda do Bling em um intervalo de datas.
 
@@ -127,7 +137,9 @@ async def get_sales_orders(
     """
     if data_inicial > data_final:
         raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
-    return await fetch_orders_page(data_inicial, data_final, pagina, limite)
+    return await company_use(request).run(
+        Permission.VIEW_ORDERS, lambda: fetch_orders_page(data_inicial, data_final, pagina, limite)
+    )
 
 
 class SalesStatus(BaseModel):
@@ -140,16 +152,20 @@ class SalesStatusesResponse(BaseModel):
     situacoes: list[SalesStatus]
 
 
+async def _fetch_statuses() -> SalesStatusCatalog:
+    with _bling_errors("Consulta de situações"):
+        return await list_sales_statuses()
+
+
 # As rotas fixas precisam vir antes de /pedidos/vendas/{id_pedido}, que também casaria com elas.
 @router.get("/pedidos/vendas/situacoes", response_model=SalesStatusesResponse)
-async def get_sales_statuses():
+async def get_sales_statuses(request: Request):
     """Lista IDs e nomes das situações de pedidos de venda da conta.
 
     O MCP não tem uma ferramenta que liste as situações de um módulo. Elas são reunidas
     das transições, então uma situação sem nenhuma transição configurada não aparece.
     """
-    with _bling_errors("Consulta de situações"):
-        catalog = await list_sales_statuses()
+    catalog = await company_use(request).run(Permission.VIEW_ORDERS, _fetch_statuses)
     return SalesStatusesResponse(id_modulo=catalog.module_id, situacoes=catalog.statuses)
 
 
@@ -220,6 +236,7 @@ async def compute_total(data_inicial: date, data_final: date) -> SalesTotalRespo
 async def get_sales_total(
     data_inicial: Annotated[IsoDate, Query(description="Início do intervalo, em YYYY-MM-DD.")],
     data_final: Annotated[IsoDate, Query(description="Fim do intervalo, em YYYY-MM-DD.")],
+    request: Request,
 ):
     """Quantidade e valor dos pedidos atendidos do período, com todas as lojas somadas.
 
@@ -228,17 +245,22 @@ async def get_sales_total(
     """
     if data_inicial > data_final:
         raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
-    return await compute_total(data_inicial, data_final)
+    return await company_use(request).run(Permission.VIEW_REVENUE, lambda: compute_total(data_inicial, data_final))
 
 
 @router.get("/pedidos/vendas/{id_pedido}")
 async def get_sales_order_detail(
     id_pedido: Annotated[int, Path(ge=1, description="Campo `id` da listagem, não o `numero` do pedido.")],
+    request: Request,
 ) -> dict[str, Any]:
     """Detalha um pedido de venda pelo ID interno, sem dados de contato do cliente.
 
     Em cada item, `valor` é o preço unitário e `desconto` é um percentual. O nome da
     situação está em `GET /pedidos/vendas/situacoes`, pelo `id` de `situacao`.
     """
+    return await company_use(request).run(Permission.VIEW_ORDERS, lambda: _fetch_order(id_pedido))
+
+
+async def _fetch_order(id_pedido: int) -> dict[str, Any]:
     with _bling_errors("Detalhe do pedido"):
         return await get_sales_order(id_pedido)

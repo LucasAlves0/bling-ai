@@ -17,6 +17,7 @@ from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Mount, Route
 
+from app.access.permissions import Permission
 from app.access.sessions import Step
 from app.web import STATIC_DIR
 
@@ -28,8 +29,7 @@ class RouteAccess(StrEnum):
     LEAVING = "leaving"
     ANY_SESSION = "any_session"  # mesmo incompleta, e só nas etapas escritas em `Rule.steps`
     READY = "ready"  # a própria conta, com a entrada concluída
-    # Até a entrega 4.3: só o proprietário ativo da empresa configurada no servidor.
-    COMMERCIAL = "commercial"
+    COMPANY = "company"  # na empresa escolhida, com a permissão escrita em `Rule.permission`
     DEVELOPMENT = "development"  # não existe em produção
 
 
@@ -43,6 +43,7 @@ class Rule:
     activity: bool = True  # False se a página a chama sozinha: não pode prolongar a sessão
     recent_password: bool = False
     steps: frozenset[Step] = frozenset()  # em quais etapas da entrada a rota serve
+    permission: Permission | None = None  # a matriz diz quais perfis a têm (app/access/permissions.py)
 
     def __post_init__(self) -> None:
         if not self.reason.strip():
@@ -51,6 +52,8 @@ class Rule:
             raise ValueError("Só uma rota com sessão pode pedir a senha de novo.")
         if (self.access is RouteAccess.ANY_SESSION) != bool(self.steps):
             raise ValueError("Uma rota da entrada diz em quais etapas vale, e só ela.")
+        if (self.access is RouteAccess.COMPANY) != (self.permission is not None):
+            raise ValueError("Uma rota da empresa diz qual permissão exige, e só ela.")
         if not all(step.alive for step in self.steps):
             raise ValueError("Uma etapa sem sessão aberta não dá acesso a nada.")
 
@@ -64,8 +67,8 @@ def _public(reason: str) -> Rule:
     return Rule(RouteAccess.PUBLIC, reason)
 
 
-def _commercial(reason: str, *, activity: bool = True) -> Rule:
-    return Rule(RouteAccess.COMMERCIAL, reason, activity)
+def _company(permission: Permission, reason: str, *, activity: bool = True, recent_password: bool = False) -> Rule:
+    return Rule(RouteAccess.COMPANY, reason, activity, recent_password, permission=permission)
 
 
 def _entrance(reason: str, *steps: Step, activity: bool = True, recent_password: bool = False) -> Rule:
@@ -119,14 +122,16 @@ RULES: Mapping[str, Rule] = {
     ),
     "POST /sessao/saida": Rule(RouteAccess.LEAVING, "Encerra esta sessão"),
     "POST /sessao/saida-geral": Rule(RouteAccess.LEAVING, "Encerra todas as da pessoa, com o código atual"),
-    "POST /auth/bling/connect": _commercial("Inicia a conexão da empresa"),
-    "GET /auth/bling/status": _commercial("Situação da conexão", activity=False),
-    "GET /auth/bling/tools": _commercial("Ferramentas do Bling"),
-    "GET /pedidos/vendas": _commercial("Pedidos"),
-    "GET /pedidos/vendas/situacoes": _commercial("Nomes das situações", activity=False),
-    "GET /pedidos/vendas/total": _commercial("Totais"),
-    "GET /pedidos/vendas/{id_pedido}": _commercial("Detalhe de um pedido"),
-    "POST /chat": _commercial("Consulta dados e gasta com o modelo"),
+    "POST /auth/bling/connect": _company(Permission.MANAGE_BLING, "Inicia a conexão da empresa"),
+    "GET /auth/bling/status": _company(Permission.MANAGE_BLING, "Situação da conexão", activity=False),
+    "GET /auth/bling/tools": _company(Permission.MANAGE_BLING, "Ferramentas do Bling"),
+    "GET /pedidos/vendas": _company(Permission.VIEW_ORDERS, "Pedidos"),
+    "GET /pedidos/vendas/situacoes": _company(Permission.VIEW_ORDERS, "Nomes das situações", activity=False),
+    "GET /pedidos/vendas/total": _company(Permission.VIEW_REVENUE, "Totais"),
+    "GET /pedidos/vendas/{id_pedido}": _company(Permission.VIEW_ORDERS, "Detalhe de um pedido"),
+    "POST /chat": _company(
+        Permission.USE_CHAT, "Perguntar não dá acesso a dados: cada consulta proposta é conferida de novo"
+    ),
     "GET /docs": _DOCS,
     "GET /docs/oauth2-redirect": _DOCS,
     "GET /redoc": _DOCS,

@@ -5,9 +5,9 @@ from fastapi.responses import RedirectResponse
 from mcp.client.auth import AuthorizationCodeResult
 
 from app import bling_mcp
-from app.access.sessions import still_owner
+from app.access.permissions import Permission
 from app.mcp_auth import AuthorizationDenied, Delivery, deliver_authorization, fail_authorization
-from app.routers.guard import database_of
+from app.routers.guard import database_of, still_allowed
 
 router = APIRouter()
 
@@ -15,7 +15,8 @@ router = APIRouter()
 @router.post("/auth/bling/connect", status_code=202)
 async def bling_connect(request: Request):
     """A tentativa fica presa a esta sessão: se ela acabar antes do fim, a conexão não vale."""
-    allowed = partial(still_owner, database_of(request), request.app.state.access, request.state.session)
+    settings, session = request.app.state.access, request.state.session
+    allowed = partial(still_allowed, database_of(request), settings, session, Permission.MANAGE_BLING)
     if not await bling_mcp.start_connection(allowed):
         raise HTTPException(status_code=409, detail="Já existe uma conexão em andamento.")
     return {"status": "running"}

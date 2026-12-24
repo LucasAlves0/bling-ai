@@ -3,10 +3,13 @@ import re
 from datetime import date
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from app.chat_model import TOTAL_SALES, ModelFailure, propose_query
+from app.access.capabilities import refusal
+from app.access.permissions import Permission
+from app.chat_model import LIST_ORDERS, TOTAL_SALES, ModelFailure, propose_query
+from app.routers.guard import company_use
 from app.routers.sales_orders import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
@@ -28,12 +31,16 @@ ASK_PERIOD = (
 )
 
 
+# A permissão de cada ferramenta do modelo. Poder perguntar não dá acesso a nenhum dado.
+_NEEDS = {LIST_ORDERS: Permission.VIEW_ORDERS, TOTAL_SALES: Permission.VIEW_REVENUE}
+
+
 class ChatRequest(BaseModel):
     mensagem: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
 class ChatResponse(BaseModel):
-    tipo: Literal["pedidos", "total", "periodo_necessario", "parametros_invalidos"]
+    tipo: Literal["pedidos", "total", "periodo_necessario", "parametros_invalidos", "indisponivel"]
     resposta: str = Field(description="Texto curto para exibir ao usuário.")
     consulta: SalesOrdersResponse | None = Field(
         default=None, description="Mesmo conteúdo de `GET /pedidos/vendas`; null se nada foi listado."
@@ -99,14 +106,22 @@ def _describe_total(total: SalesTotalResponse) -> str:
 
 
 @router.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest):
+async def chat(question: ChatRequest, request: Request):
     """Lista os pedidos de venda de um período ou calcula o total dos atendidos.
 
     Cada mensagem é independente. O provedor do modelo recebe só a mensagem e o esquema das
     ferramentas; os pedidos ficam na aplicação, que também escreve a resposta.
+
+    As ferramentas oferecidas são só as que o perfil permite, e a escolha do modelo é conferida de novo.
     """
+    use = company_use(request)
+    access, connected = await use.access(), use.settings.bling_company
+    refusals = {tool: refusal(access, permission, connected) for tool, permission in _NEEDS.items()}
+    allowed = [tool for tool, reason in refusals.items() if reason is None]
+    if not allowed:  # sem gastar uma chamada paga para concluir que não há o que consultar
+        return ChatResponse(tipo="indisponivel", resposta=f"Ainda não posso consultar dados. {refusals[LIST_ORDERS]}")
     try:
-        proposed = await propose_query(request.mensagem)
+        proposed = await propose_query(question.mensagem, allowed)
     except ModelFailure as failure:
         logger.error("Interpretação da pergunta falhou: %s", failure.message)
         raise HTTPException(status_code=failure.status_code, detail=failure.message) from None
@@ -125,7 +140,7 @@ async def chat(request: ChatRequest):
         else:
             text = f"Posso trazer de 1 a {MAX_LIMIT} pedidos por página, a partir da página 1. Ajuste a pergunta."
         return ChatResponse(tipo="parametros_invalidos", resposta=text)
-    if not all(_year_was_informed(day, request.mensagem) for day in (query.data_inicial, query.data_final)):
+    if not all(_year_was_informed(day, question.mensagem) for day in (query.data_inicial, query.data_final)):
         return ChatResponse(tipo="periodo_necessario", resposta=ASK_PERIOD)
     if query.data_inicial > query.data_final:
         return ChatResponse(
@@ -137,7 +152,10 @@ async def chat(request: ChatRequest):
         )
 
     if isinstance(query, _ProposedQuery):
-        page = await fetch_orders_page(query.data_inicial, query.data_final, query.pagina, query.limite)
+        page = await use.run(
+            _NEEDS[LIST_ORDERS],
+            lambda: fetch_orders_page(query.data_inicial, query.data_final, query.pagina, query.limite),
+        )
         return ChatResponse(tipo="pedidos", resposta=_describe_page(page), consulta=page)
-    total = await compute_total(query.data_inicial, query.data_final)
+    total = await use.run(_NEEDS[TOTAL_SALES], lambda: compute_total(query.data_inicial, query.data_final))
     return ChatResponse(tipo="total", resposta=_describe_total(total), total=total)

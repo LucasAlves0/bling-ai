@@ -15,7 +15,7 @@ from sqlalchemy import text
 from app.access import passwords
 from app.access.accounts import ConfirmedPassword, Purpose, SignInRefused, check_attempt, confirm_password
 from app.access.context import Identity
-from app.access.permissions import Role
+from app.access.permissions import Access, Permission, Role
 from app.access.tokens import hash_token, is_token, new_token
 from app.config import AccessSettings
 from app.database.engine import Database
@@ -213,21 +213,34 @@ async def read_session(
     return replace(known, company_id=found.company_id, role=Role(found.role) if found.role else None)
 
 
-async def still_owner(database: Database, settings: AccessSettings, current: CurrentSession) -> bool:
-    """A mesma sessão ainda vale, com a mesma pessoa, na mesma empresa, como proprietária?
+async def current_access(database: Database, settings: AccessSettings, current: CurrentSession) -> Access | None:
+    """O que a pessoa desta sessão pode fazer agora na empresa em que está. None se a sessão já não vale.
 
-    Para uma operação que continua depois da requisição que a começou, como a conexão com o Bling.
+    Pergunta pela sessão, e não pelo cookie: serve também ao que continua depois da requisição que o começou, como
+    a conexão com o Bling, e à conferência depois de uma espera longa.
     """
     async with database.transaction() as session:
-        return await session.scalar(
-            text("SELECT session_is_owner(:session, :user, :company, :idle, :seller_idle)"),
-            {
-                "session": current.session_id,
-                "user": current.user_id,
-                "company": current.company_id,
-                **limits(settings),
-            },
-        )
+        found = (
+            await session.execute(
+                text("SELECT * FROM session_access(:session, :user, :company, :idle, :seller_idle)"),
+                {
+                    "session": current.session_id,
+                    "user": current.user_id,
+                    "company": current.company_id,
+                    **limits(settings),
+                },
+            )
+        ).one()
+    if found.role is None or current.user_id is None or current.company_id is None:
+        return None
+    extras = {Permission.VIEW_COSTS: found.can_view_costs, Permission.CURATE: found.can_curate}
+    return Access(
+        user_id=current.user_id,
+        company_id=current.company_id,
+        role=Role(found.role),
+        units=frozenset(found.units),
+        extras=frozenset(permission for permission, given in extras.items() if given),
+    )
 
 
 async def choose_company(

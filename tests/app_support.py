@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 
-from app.access.permissions import Role
+from app.access.permissions import Access, Role
 from app.access.sessions import CurrentSession, Step
 from app.application import create_app
 from app.config import AccessSettings
@@ -31,6 +31,13 @@ def session(
     return CurrentSession(step, uuid.uuid4(), PERSON, company, role, expires, timedelta(minutes=minutes))
 
 
+async def access_of(_database, _settings, current: CurrentSession) -> Access | None:
+    """O que `session_access` responderia para esta sessão, sem unidades nem permissões adicionais."""
+    if current.user_id is None or current.company_id is None or current.role is None:
+        return None
+    return Access(current.user_id, current.company_id, current.role)
+
+
 def client(**options) -> httpx.AsyncClient:
     return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE, **options)
 
@@ -41,10 +48,11 @@ def sign_in(case: unittest.TestCase, current: CurrentSession | None = None) -> A
     Com o PostgreSQL de verdade, o mesmo caminho está em tests/integration/test_session_routes.py.
     """
     reading = AsyncMock(return_value=current or session())
+    case.access = AsyncMock(side_effect=access_of)  # para um teste mudar o perfil no meio de uma operação
     for changed in (
         patch.object(app.state, "database", object()),
         patch("app.routers.guard.read_session", reading),
-        patch("app.routers.bling_auth.still_owner", AsyncMock(return_value=True)),
+        patch("app.routers.guard.current_access", case.access),
     ):
         changed.start()
         case.addCleanup(changed.stop)

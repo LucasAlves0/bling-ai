@@ -45,7 +45,7 @@ window.fetch = async (path, { method = "GET", body } = {}) => {
   return { ok: httpStatus < 400, status: httpStatus, json: async () => data };
 };
 routes.set("GET /sessao", {
-  etapa: "pronta", nome: "Ana", email: "ana@demo.example", impedimento: null,
+  etapa: "pronta", nome: "Ana", email: "ana@demo.example", pode: ["bling", "pedidos", "faturamento", "chat"], impedimento: null,
   empresa: { id: "a", nome: "Loja Fictícia", perfil: "owner" }, empresas: [{ id: "a", nome: "Loja Fictícia", perfil: "owner" }],
 });
 routes.set("GET /auth/bling/status", { status: "idle", error: null });

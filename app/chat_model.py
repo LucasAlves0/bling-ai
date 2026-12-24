@@ -6,6 +6,7 @@ resultado do Bling não volta para o modelo.
 """
 
 import json
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -84,7 +85,7 @@ SALES_TOTAL_TOOL: dict[str, Any] = {
     },
 }
 
-TOOLS = [SALES_ORDERS_TOOL, SALES_TOTAL_TOOL]
+TOOLS = {tool["name"]: tool for tool in (SALES_ORDERS_TOOL, SALES_TOTAL_TOOL)}
 
 
 @dataclass
@@ -123,8 +124,11 @@ def _describe(exc: openai.OpenAIError) -> ModelFailure:
     return ModelFailure("Falha inesperada ao consultar o modelo de linguagem.")
 
 
-async def propose_query(message: str) -> ToolProposal | None:
-    """Ferramenta e argumentos propostos pelo modelo, ainda não validados; None se ele não chamou a ferramenta."""
+async def propose_query(message: str, allowed: Collection[str]) -> ToolProposal | None:
+    """O modelo só conhece as ferramentas de `allowed`, e uma resposta com outra é recusada.
+
+    Devolve a ferramenta e argumentos propostos pelo modelo, ainda não validados; None se ele não chamou a ferramenta.
+    """
     settings = load_model_settings()
     if settings is None:
         raise ModelFailure("Configure OPENAI_API_KEY e OPENAI_MODEL no .env para usar o chat.", 503)
@@ -139,7 +143,7 @@ async def propose_query(message: str) -> ToolProposal | None:
             response = await client.responses.create(
                 model=settings.openai_model,
                 input=message,
-                tools=TOOLS,
+                tools=[TOOLS[name] for name in allowed],
                 parallel_tool_calls=False,
                 store=False,
             )
@@ -152,7 +156,7 @@ async def propose_query(message: str) -> ToolProposal | None:
     calls = [item for item in response.output if item.type == "function_call"]
     if not calls:
         return None
-    if len(calls) > 1 or calls[0].name not in {tool["name"] for tool in TOOLS}:
+    if len(calls) > 1 or calls[0].name not in allowed:
         raise unexpected
     try:
         arguments = json.loads(calls[0].arguments)

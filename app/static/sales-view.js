@@ -59,12 +59,14 @@ function table(headers, rows) {
     el("tbody", {}, ...rows.map((row) => el("tr", {}, ...row.map((data) => cell("td", data)))))));
 }
 
-function renderPage(sales, page, catalog, busy) {
+function renderPage(sales, { catalog, canTotal }, page, busy) {
   const count = page.quantidade === 1 ? "1 pedido" : `${page.quantidade} pedidos`;
   const heading = el("div", { className: "page-heading" },
     el("h2", { id: "page-title", tabIndex: -1, textContent: `Pedidos de ${formatPeriod(page)}` }),
     el("p", { textContent: `Página ${page.pagina} · ${count} nesta página` }),
-    el("button", { type: "button", className: "secondary", disabled: busy, textContent: "Calcular total do período", onclick: sales.calculateTotal }));
+    canTotal
+      ? el("button", { type: "button", className: "secondary", disabled: busy, textContent: "Calcular total do período", onclick: sales.calculateTotal })
+      : null);
   const orders = page.pedidos.length
     ? table(
       [{ text: "Número" }, { text: "Data" }, { text: "Situação" }, { text: "Total", numeric: true }, { text: "" }],
@@ -94,16 +96,18 @@ async function turnPage(action) {
   $("page-title")?.focus();
 }
 
-function renderResults(sales, { results, catalog, connection }) {
+function renderResults(sales, state) {
+  const { results, connection } = state;
   const { loading, answer, page, total, error } = results;
   $("ask").disabled = Boolean(loading) || connection.status !== "connected";
+  $("example-total").hidden = !state.canTotal;
   $("ask-hint").hidden = connection.status === "connected";
   $("progress").textContent = loading ? LOADING[loading] : "";
   $("answer").textContent = answer ?? "";
   $("error").textContent = error ?? "";
   $("results").replaceChildren(
     ...(total ? [renderTotal(total)] : []),
-    ...(page ? [renderPage(sales, page, catalog, Boolean(loading))] : []));
+    ...(page ? [renderPage(sales, state, page, Boolean(loading))] : []));
 }
 
 function renderDetail({ detail, catalog }) {

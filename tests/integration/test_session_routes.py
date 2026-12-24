@@ -22,6 +22,7 @@ from test_mcp_flow import CODE, ISSUER, FakeBling
 
 from app import bling_mcp, mcp_auth
 from app.access import passwords
+from app.access.capabilities import NO_UNITS_YET
 from app.access.sessions import Step
 from app.access.tokens import hash_token
 from app.database.errors import DatabaseUnavailable
@@ -275,14 +276,14 @@ class LeavingTests(SessionRouteTestCase):
 
 
 class ProtectionTests(SessionRouteTestCase):
-    async def test_only_the_owner_of_the_connected_company_reaches_the_orders(self):
+    async def test_who_reaches_the_orders_of_the_connected_company(self):
         self.query("INSERT INTO company_memberships (company_id, user_id, role) VALUES (%s, %s, 'owner')", B, HUGO)
         self.backdate_links()
         cases = (
             (ANA, A, 409, None),  # passou pela proteção: falta conectar o Bling
-            (HUGO, A, 403, "Por enquanto, só o proprietário da empresa pode consultar os pedidos."),
-            (BRUNO, A, 403, "Por enquanto, só o proprietário da empresa pode consultar os pedidos."),
-            (FABIO, A, 403, "Por enquanto, só o proprietário da empresa pode consultar os pedidos."),
+            (HUGO, A, 409, None),  # administrador
+            (BRUNO, A, 403, NO_UNITS_YET),
+            (FABIO, A, 403, NO_UNITS_YET),
             (DAVI, B, 403, "Esta empresa ainda não está ligada ao Bling neste servidor."),
             (HUGO, B, 403, "Esta empresa ainda não está ligada ao Bling neste servidor."),
         )
@@ -291,7 +292,9 @@ class ProtectionTests(SessionRouteTestCase):
                 browser = await self.signed_in(person, company)
                 answer = await browser.get(ORDERS)
                 self.assertEqual(answer.status_code, status_code, answer.text)
-                self.assertEqual((await browser.get("/sessao")).json()["impedimento"], reason)
+                view = (await browser.get("/sessao")).json()
+                self.assertEqual((view["impedimento"], "pedidos" in view["pode"]), (reason, reason is None))
+                self.assertIn("chat", view["pode"])
                 if reason:
                     self.assertEqual(self.refused(answer, 403, "sem_permissao")["detail"], reason)
 
@@ -412,6 +415,29 @@ class ConnectionOwnerTests(SessionRouteTestCase):
             bling_mcp._task.cancel()
             await asyncio.wait([bling_mcp._task])
 
+    async def test_an_administrator_connects_until_the_profile_changes(self):
+        """O perfil muda em dois momentos: antes de trocar o código e enquanto o acesso chega."""
+        listing = AsyncMock(return_value=[])
+        with patch.object(bling_mcp, "list_tools", listing):
+            browser = await self.signed_in(HUGO)
+            self.assertEqual((await browser.post("/auth/bling/connect")).status_code, 202)
+            await bling_mcp._task
+            self.assertEqual((await browser.get("/auth/bling/status")).json()["status"], "succeeded")
+
+            async def demote(_):
+                self.query("UPDATE company_memberships SET role = 'seller' WHERE user_id = %s", HUGO)
+                return []
+
+            listing.side_effect = demote
+            with self.assertLogs("uvicorn.error", "ERROR") as logs:
+                await browser.post("/auth/bling/connect")
+                await bling_mcp._task
+        self.assertIn("Quem começou a conexão saiu", "".join(logs.output))
+        self.backdate_links()
+        again = await self.signed_in(HUGO)
+        for path in ("status", "tools"):  # quem perdeu o perfil também deixa de ver os dados técnicos
+            self.refused(await again.get(f"/auth/bling/{path}"), 403, "sem_permissao")
+
     async def test_answer_after_losing_the_session_is_not_exchanged(self):
         """O Bling simulado autoriza, mas a sessão mudou enquanto a pessoa estava na página dele."""
         self.query("INSERT INTO company_memberships (company_id, user_id, role) VALUES (%s, %s, 'owner')", A, DAVI)
@@ -456,8 +482,8 @@ class ConnectionOwnerTests(SessionRouteTestCase):
                 self.backdate_links()
 
     async def test_others_cannot_start_or_follow_it(self):
-        for person in (HUGO, BRUNO, FABIO):
-            browser = await self.signed_in(person, A)
+        for person, company in ((BRUNO, A), (FABIO, A), (DAVI, B)):
+            browser = await self.signed_in(person, company)
             for method, path in (("POST", "connect"), ("GET", "status"), ("GET", "tools")):
                 self.refused(await browser.send(method, f"/auth/bling/{path}"), 403, "sem_permissao")
         self.assertIsNone(bling_mcp._task)

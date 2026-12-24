@@ -10,13 +10,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
-from app_support import BASE, COMPANY, SETTINGS, client, session, sign_in
+from app_support import BASE, COMPANY, SETTINGS, access_of, client, session, sign_in
 from app_support import app as real_app
 from fastapi import APIRouter, Depends, FastAPI, Request
 from isolation import block_external_access
 from starlette.responses import Response
 
-from app.access.permissions import Role
+from app.access.permissions import Access, Permission, Role
 from app.access.sessions import CurrentSession, SessionIncomplete, Step, read_session
 from app.database.engine import install_database
 from app.http_security import SESSION_COOKIE, install_http_security
@@ -48,7 +48,7 @@ RULES = {
     "POST /senha": Rule(RouteAccess.READY, "Teste", recent_password=True),
     "HEAD /existe": Rule(RouteAccess.READY, "Teste"),
     "GET /existe": Rule(RouteAccess.PUBLIC, "Teste"),
-    "GET /loja/pedidos/{numero}": Rule(RouteAccess.COMMERCIAL, "Teste"),
+    "GET /loja/pedidos/{numero}": Rule(RouteAccess.COMPANY, "Teste", permission=Permission.VIEW_ORDERS),
 }
 
 
@@ -72,6 +72,9 @@ class GuardTestCase(unittest.IsolatedAsyncioTestCase):
         app.state.database = SimpleNamespace()
         self.read = patch.object(guard, "read_session", AsyncMock(return_value=session(Step.NONE)))
         self.reading = self.read.start()
+        access = patch.object(guard, "current_access", AsyncMock(side_effect=access_of))
+        self.access = access.start()
+        self.addCleanup(access.stop)
         self.addCleanup(self.read.stop)
         self.http = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="https://127.0.0.1"
@@ -102,7 +105,7 @@ class GuardTests(GuardTestCase):
                     expected = 401
                 elif rule.steps and step not in rule.steps:
                     expected = 409 if step is Step.READY else 403  # pronta: a etapa já ficou para trás
-                elif rule.access in (RouteAccess.READY, RouteAccess.COMMERCIAL) and step is not Step.READY:
+                elif rule.access in (RouteAccess.READY, RouteAccess.COMPANY) and step is not Step.READY:
                     expected = 403
                 with self.subTest(step=step, route=name):
                     self.assertEqual(await self.status(name, session(step)), expected)
@@ -127,14 +130,24 @@ class GuardTests(GuardTestCase):
         self.assertIs(Step("etapa_futura"), Step.NONE)
         self.assertEqual(await self.status("GET /conta", session(Step("etapa_futura"))), 401)
 
-    async def test_commercial_routes_also_ask_who_the_person_is(self):
-        """Até a 4.3, só o proprietário da empresa indicada no servidor. O perfil vem do banco a cada vez."""
+    async def test_company_routes_ask_what_the_profile_may_do(self):
+        """O perfil vem do banco a cada vez. Gerentes e vendedores só alcançam unidades, e o Bling não as separa."""
         orders = "GET /loja/pedidos/{numero}"
         for role in Role:
             current = session(role=role)
-            self.assertEqual(await self.status(orders, current), 200 if role is Role.OWNER else 403, role)
+            whole_company = role in (Role.OWNER, Role.ADMIN)
+            self.assertEqual(await self.status(orders, current), 200 if whole_company else 403, role)
             self.assertEqual(await self.status("GET /conta", current), 200)
         self.assertEqual(await self.status(orders, session(company=uuid.uuid4())), 403)
+
+    async def test_what_counts_is_the_access_read_now(self):
+        """A sessão diz proprietário, mas o banco, perguntado em seguida, diz outra coisa."""
+        orders = "GET /loja/pedidos/{numero}"
+        self.access.side_effect = None
+        self.access.return_value = Access(uuid.uuid4(), COMPANY, Role.SELLER)
+        self.assertEqual(await self.status(orders, session()), 403)
+        self.access.return_value = None
+        self.assertEqual(await self.status(orders, session()), 401)
 
     async def test_no_company_is_commercial_until_the_server_says_which(self):
         open_settings = SETTINGS.model_copy(update={"bling_company": None})
@@ -274,7 +287,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_nothing_private_answers_without_a_session(self):
         reading = sign_in(self, session(Step.NONE))
-        private = self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION, RouteAccess.READY)
+        private = self.routes(RouteAccess.COMPANY, RouteAccess.ANY_SESSION, RouteAccess.READY)
         self.assertEqual(len(private), 20)
         for step, reason in (
             (Step.NONE, "sem_sessao"),
@@ -293,19 +306,29 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(answer.status_code, expected, body)
         self.assertEqual(model.mock_calls, [])
 
-    async def test_business_data_needs_the_company_and_the_owner(self):
+    async def test_matrix_on_every_company_route(self):
+        """Repetida por extenso: a tabela de permissões não pode ser a única a dizer o que está certo."""
+        bling = {"/auth/bling/connect", "/auth/bling/status", "/auth/bling/tools"}
+        orders = {"/pedidos/vendas", "/pedidos/vendas/situacoes", "/pedidos/vendas/1001", "/pedidos/vendas/total"}
         reading = sign_in(self, session(Step.COMPANY))
-        business = self.routes(RouteAccess.COMMERCIAL)
-        self.assertEqual(len(business), 8)
+        business = self.routes(RouteAccess.COMPANY)
+        self.assertEqual({path for _, path in business}, bling | orders | {"/chat"})
         await self.refused(business, 403, "escolher_empresa")
-        others = [session(role=role) for role in Role if role is not Role.OWNER]
-        for current in (*others, session(company=uuid.uuid4())):
-            reading.return_value = current
-            await self.refused(business, 403, "sem_permissao")
+        for role in (Role.MANAGER, Role.SELLER):
+            reading.return_value = session(role=role)
+            await self.refused([route for route in business if route[1] != "/chat"], 403, "sem_permissao")
+        reading.return_value = session(company=uuid.uuid4())  # a proprietária de outra empresa
+        await self.refused([route for route in business if route[1] != "/chat"], 403, "sem_permissao")
+        for role in (Role.OWNER, Role.ADMIN):
+            reading.return_value = session(role=role)
+            for method, path in business:
+                if path not in ("/auth/bling/connect", "/chat"):  # estes fazem algo; têm testes próprios
+                    answer = await self.http.request(method, path)
+                    self.assertNotIn(answer.status_code, (401, 403), path)
 
     async def test_an_unfinished_entrance_only_reaches_its_own_step(self):
         reading = sign_in(self)
-        everything = self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION, RouteAccess.READY)
+        everything = self.routes(RouteAccess.COMPANY, RouteAccess.ANY_SESSION, RouteAccess.READY)
         for step, reason, own in (
             (Step.EMAIL, "confirmar_email", {"/email/envio", "/email/confirmacao"}),
             (Step.SECOND_FACTOR, "segundo_fator", {"/fator"}),
@@ -321,7 +344,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
     async def test_nothing_answers_when_the_sessions_cannot_be_read(self):
         self.assertIsNone(real_app.state.database)
         for method, path in self.routes(
-            RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION, RouteAccess.READY, RouteAccess.LEAVING
+            RouteAccess.COMPANY, RouteAccess.ANY_SESSION, RouteAccess.READY, RouteAccess.LEAVING
         ):
             self.assertEqual((await self.http.request(method, path)).status_code, 503, path)
 

@@ -41,7 +41,8 @@ const OUT = {
   person: null,
   company: null,
   companies: [],
-  obstacle: null, // por que esta pessoa não consulta pedidos
+  can: [], // o que o servidor diz que esta pessoa pode usar aqui; ele confere de novo em cada pedido
+  obstacle: null, // por que ela não consulta pedidos
   switching: false, // escolhendo outra empresa sem ter saído da atual
   delivery: null, // o último link de confirmação pedido: waiting | sent | failed | unknown
   factor: null, // a verificação em duas etapas da pessoa, como o servidor a descreve
@@ -98,6 +99,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
         person: { name: view.nome, email: view.email },
         company: view.empresa,
         companies: view.empresas,
+        can: view.pode ?? [],
         obstacle: view.impedimento,
         delivery: view.envio ?? null,
         factor: view.fator ?? null,

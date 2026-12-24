@@ -19,6 +19,7 @@ export function createSales({
     catalog: NO_CATALOG,
     results: NO_RESULTS,
     detail: NO_DETAIL,
+    canTotal: true, // o faturamento é uma permissão à parte dos pedidos
   };
   // Número da conexão atual. Toda resposta confere se ainda pertence a ela antes de mudar o estado.
   let connection = 0;
@@ -38,6 +39,10 @@ export function createSales({
     update("catalog", NO_CATALOG);
     update("results", NO_RESULTS);
     update("detail", NO_DETAIL);
+  }
+
+  function allow(can) {
+    state.canTotal = can.includes("faturamento");
   }
 
   // Outra pessoa, outra empresa ou ninguém: nada do que estava na tela pode continuar, nem chegar depois.
@@ -201,7 +206,7 @@ export function createSales({
     update("detail", NO_DETAIL);
   }
 
-  return { state, start: poll, reset, connect, ask, nextPage, previousPage, calculateTotal, openDetail, closeDetail };
+  return { state, start: poll, allow, reset, connect, ask, nextPage, previousPage, calculateTotal, openDetail, closeDetail };
 }
 
 export function statusLabel(catalog, situacao) {

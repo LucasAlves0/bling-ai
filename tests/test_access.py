@@ -6,6 +6,7 @@ import uuid
 from isolation import block_external_access
 
 from app.access.actions import Action, Resource, require_known
+from app.access.capabilities import capabilities
 from app.access.permissions import GRANTED, OPTIONAL, Access, AccessDenied, Permission, Role
 
 block_external_access()
@@ -50,6 +51,35 @@ class MatrixTests(unittest.TestCase):
         # Mesmo que o dado chegue errado, um vendedor não vê custos nem ganha uma permissão que não é opcional.
         self.assertFalse(access(Role.SELLER, P.VIEW_COSTS).allows(P.VIEW_COSTS, MINE))
         self.assertFalse(access(Role.SELLER, P.MANAGE_PEOPLE).allows(P.MANAGE_PEOPLE))
+
+    def test_reach_of_a_query(self):
+        """O filtro de uma consulta: a empresa toda, algumas unidades, nenhuma ou uma recusa."""
+        for role, (company, units) in MATRIX.items():
+            person = access(role)
+            for permission in Permission:
+                with self.subTest(role=role, permission=permission):
+                    if permission in company | units:
+                        self.assertEqual(person.units_for(permission), None if permission in company else {MINE})
+                    else:
+                        self.assertRaises(AccessDenied, person.units_for, permission)
+        nowhere = Access(uuid.uuid4(), uuid.uuid4(), Role.SELLER)
+        self.assertEqual(nowhere.units_for(P.VIEW_STOCK), frozenset())
+
+    def test_what_the_page_offers_follows_the_matrix(self):
+        """Escrito por extenso: o Bling serve só à empresa ligada, e só a quem alcança a empresa toda."""
+        local = {
+            Role.OWNER: {"chat", "pessoas", "unidades", "auditoria"},
+            Role.ADMIN: {"chat", "pessoas", "auditoria"},
+            Role.MANAGER: {"chat"},
+            Role.SELLER: {"chat"},
+        }
+        bling = {"bling", "pedidos", "faturamento"}
+        for role, expected in local.items():
+            person = access(role)
+            whole = bling if role in (Role.OWNER, Role.ADMIN) else set()
+            self.assertEqual(set(capabilities(person, person.company_id)), expected | whole, role)
+            for other in (None, uuid.uuid4()):
+                self.assertEqual(set(capabilities(person, other)), expected, role)
 
     def test_refusal_does_not_explain_what_exists(self):
         access(Role.SELLER).require(P.VIEW_ORDERS, MINE)
