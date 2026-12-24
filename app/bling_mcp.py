@@ -1,7 +1,7 @@
 import asyncio
 import logging
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -9,18 +9,27 @@ from typing import Any
 
 import httpx2
 from mcp.client import Client
-from mcp.client.auth import OAuthClientProvider, OAuthFlowError, OAuthRegistrationError, OAuthTokenError
+from mcp.client.auth import (
+    AuthorizationCodeResult,
+    OAuthClientProvider,
+    OAuthFlowError,
+    OAuthRegistrationError,
+    OAuthTokenError,
+)
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.auth import OAuthClientMetadata
 from mcp.shared.exceptions import MCPError
 from mcp_types import REQUEST_TIMEOUT, CallToolResult, Tool
 
+from app.database.errors import DatabaseError
 from app.mcp_auth import (
     AuthorizationDenied,
     AuthorizationInProgress,
     AuthorizationRequired,
     AuthorizationTimeout,
     BrowserUnavailable,
+    ConnectionNotAllowed,
+    ConnectionNotConfirmed,
     InMemoryTokenStorage,
     InvalidAuthorizationUrl,
     redirect_to_authorization,
@@ -67,6 +76,24 @@ class _AuthorizationMode:
     interactive: bool
     required: bool = False
     provider: OAuthClientProvider | None = None  # o que esta operação está usando
+    allowed: "StillAllowed | None" = None  # só na conexão: quem a começou ainda pode?
+    authorized: bool = False  # esta operação recebeu uma autorização nova
+
+    async def confirm(self) -> None:
+        """Na dúvida, não: sem o banco, ninguém garante que a pessoa ainda pode."""
+        if self.allowed is None:
+            raise ConnectionNotAllowed()
+        try:
+            allowed = await self.allowed()
+        except DatabaseError:
+            raise ConnectionNotConfirmed() from None
+        if not allowed:
+            raise ConnectionNotAllowed()
+
+
+# Pergunta ao banco se a sessão que começou a conexão ainda vale, com a mesma pessoa, empresa e perfil.
+# O retorno do Bling chega em outro endereço, sem o cookie, e não diz quem é.
+StillAllowed = Callable[[], Awaitable[bool]]
 
 
 # Modo da operação atual. Só a conexão explícita pode abrir o navegador.
@@ -84,6 +111,15 @@ async def _on_authorization_needed(authorization_url: str) -> None:
             _discard_authorization()
         raise AuthorizationRequired()
     await redirect_to_authorization(authorization_url)
+
+
+async def _wait_for_owner() -> AuthorizationCodeResult:
+    """Antes de trocar o código do retorno por um acesso ao Bling."""
+    result = await wait_for_authorization()
+    mode = _mode.get()
+    await mode.confirm()
+    mode.authorized = True
+    return result
 
 
 def _discard_authorization() -> None:
@@ -111,7 +147,7 @@ def _get_provider() -> OAuthClientProvider:
             client_metadata=_client_metadata(),
             storage=_storage,
             redirect_handler=_on_authorization_needed,
-            callback_handler=wait_for_authorization,
+            callback_handler=_wait_for_owner,
         )
     return _provider
 
@@ -131,10 +167,10 @@ async def _open_session(mode: _AuthorizationMode, read_timeout: float | None = N
         _mode.reset(token)
 
 
-async def list_tools() -> list[Tool]:
+async def list_tools(mode: _AuthorizationMode) -> list[Tool]:
     """Autoriza (se necessário), inicializa a sessão MCP e lista as ferramentas, sem executá-las."""
     tools: list[Tool] = []
-    async with _open_session(_AuthorizationMode(interactive=True)) as client:
+    async with _open_session(mode) as client:
         cursor: str | None = None
         while True:
             result = await client.list_tools(cursor=cursor)
@@ -203,7 +239,7 @@ def describe_failure(exc: BaseException) -> Failure:
         return Failure("authorization", "Tempo esgotado aguardando a autorização no navegador.")
     if isinstance(leaf, AuthorizationInProgress):
         return Failure("authorization", "Já existe uma autorização em andamento.")
-    if isinstance(leaf, AuthorizationRequired):
+    if isinstance(leaf, (AuthorizationRequired, ConnectionNotAllowed, ConnectionNotConfirmed)):
         return Failure("authorization", str(leaf))
     if isinstance(leaf, BrowserUnavailable):
         return Failure("authorization", "Não foi possível abrir o navegador.")
@@ -249,6 +285,7 @@ class ConnectionStatus:
 _status = ConnectionStatus()
 _catalog: list[Tool] = []  # contratos lidos na última conexão concluída
 _task: asyncio.Task[None] | None = None
+_starter: _AuthorizationMode | None = None  # a conexão em andamento, e quem a começou
 
 
 def _connecting() -> bool:
@@ -263,26 +300,65 @@ def get_catalog() -> list[Tool]:
     return _catalog
 
 
-async def _run() -> None:
+async def _run(mode: _AuthorizationMode) -> None:
     global _status, _catalog
+    finished = False
     try:
-        tools = await list_tools()
+        tools = await list_tools(mode)
+        # De novo: a pessoa pode ter saído enquanto o Bling respondia. Até aqui, `_connecting` impede
+        # qualquer consulta com o acesso novo.
+        await mode.confirm()
+        finished = True
     except Exception as exc:
         failure = describe_failure(exc)
-        _status = ConnectionStatus(status="failed", error=failure)
+        result = ConnectionStatus(status="failed", error=failure)
         logger.error("Conexão MCP falhou na etapa %s: %s", failure.stage, failure.message)
     else:
-        _status = ConnectionStatus(status="succeeded", tools=[tool.name for tool in tools])
-        _catalog = tools
+        result = ConnectionStatus(status="succeeded", tools=[tool.name for tool in tools])
         logger.info("Conexão MCP concluída: %d ferramentas listadas.", len(tools))
+    finally:
+        if mode.authorized and not finished:
+            # Também ao ser cancelada: um acesso que ninguém confirmou não pode ficar guardado.
+            _discard_authorization()
+    _status = result
+    if finished:
+        _catalog = tools
 
 
-def start_connection() -> bool:
+async def _still_running() -> bool:
+    """Uma conexão em andamento só segura a vez enquanto quem a começou ainda puder concluí-la."""
+    global _status
+    task, starter = _task, _starter
+    if task is None or task.done() or starter is None:
+        return False
+    try:
+        await starter.confirm()
+    except ConnectionNotAllowed as exc:
+        # `task`, e não `_task`: durante a espera, outra tentativa pode ter começado, e ela continua.
+        if not task.done():
+            task.cancel()
+            await asyncio.wait([task])
+            if _task is task:
+                _status = ConnectionStatus(status="failed", error=describe_failure(exc))
+    except ConnectionNotConfirmed:
+        pass
+    return _connecting()
+
+
+async def current_status() -> ConnectionStatus:
+    """Sem conferir quem começou, a página de quem saiu e voltou esperaria uma autorização que já não vale."""
+    await _still_running()
+    return _status
+
+
+async def start_connection(allowed: StillAllowed) -> bool:
     """Inicia a conexão em segundo plano. Retorna False se já houver uma em andamento."""
-    global _status, _catalog, _task
-    if _connecting():
+    global _status, _catalog, _task, _starter
+    # Depois da espera, outra requisição pode ter começado a dela: por isso a segunda pergunta, sem espera.
+    if await _still_running() or _connecting():
         return False
     _status = ConnectionStatus(status="running")
     _catalog = []  # se a tentativa falhar, o catálogo anterior não é apresentado como atual
-    _task = asyncio.create_task(_run())
+    _starter = _AuthorizationMode(interactive=True, allowed=allowed)
+    _task = asyncio.create_task(_run(_starter))
     return True

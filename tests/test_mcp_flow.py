@@ -15,14 +15,14 @@ import unittest
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
 
-import httpx
 import httpx2
+from app_support import CALLBACK_BASE, client, sign_in
 from isolation import block_external_access
 
 from app import bling_mcp, mcp_auth
+from app.database.errors import DatabaseUnavailable
 from app.log_safety import install_sdk_log_redaction
-from app.main import app
-from app.mcp_auth import InMemoryTokenStorage
+from app.mcp_auth import ConnectionNotAllowed, InMemoryTokenStorage
 
 block_external_access()
 
@@ -151,7 +151,8 @@ class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(install_sdk_log_redaction)  # volta a escrever no stderr
         handler.setLevel(logging.DEBUG)
 
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8000")
+        self.reading = sign_in(self)
+        self.http = client()
         self.addAsyncCleanup(self.http.aclose)
 
     def use(self, fake: FakeBling) -> FakeBling:
@@ -162,18 +163,17 @@ class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
         for _ in range(500):
             if self.browser.await_args is not None:
                 return self.browser.await_args.args[0]
-            if (await self.http.get("/auth/bling/status")).json()["status"] != "running":
+            if bling_mcp.get_status().status != "running":
                 self.fail("O fluxo terminou antes de abrir o navegador.")
             await asyncio.sleep(0.01)
         self.fail("O SDK não chamou o redirect_handler.")
 
     async def finished_status(self) -> dict:
-        for _ in range(500):
-            body = (await self.http.get("/auth/bling/status")).json()
-            if body["status"] != "running":
-                return body
-            await asyncio.sleep(0.01)
-        self.fail("A conexão não terminou.")
+        # Espera a tentativa, e não a resposta: cada consulta em andamento pergunta de novo por quem a começou.
+        await asyncio.wait([bling_mcp._task], timeout=5)
+        body = (await self.http.get("/auth/bling/status")).json()
+        self.assertNotEqual(body["status"], "running")
+        return body
 
     async def start_and_authorize(self, fake: FakeBling, **callback_extra: str) -> dict:
         self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 202)
@@ -181,7 +181,7 @@ class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
         query = parse_qs(urlparse(url).query)
         fake.code_challenge = query["code_challenge"][0]
         params = {"code": CODE, "state": query["state"][0], **callback_extra}
-        callback = await self.http.get("/auth/bling/callback", params=params)
+        callback = await self.http.get(f"{CALLBACK_BASE}/auth/bling/callback", params=params)
         self.callback_status = callback.status_code
         return query
 
@@ -193,7 +193,7 @@ class EndToEndTests(McpFlowTestCase):
             query = await self.start_and_authorize(fake, iss=ISSUER)
             body = await self.finished_status()
 
-        self.assertEqual(self.callback_status, 200)
+        self.assertEqual(self.callback_status, 303)
         self.assertEqual(body, {
             "status": "succeeded",
             "tools": ["pedidos_listar", "pedidos_obter", "situacoes_listar"],
@@ -281,10 +281,10 @@ class FailureReportingTests(McpFlowTestCase):
         fake = self.use(FakeBling())
         self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 202)
         state = parse_qs(urlparse(await self.authorization_url()).query)["state"][0]
-        response = await self.http.get("/auth/bling/callback", params={
+        response = await self.http.get(f"{CALLBACK_BASE}/auth/bling/callback", params={
             "error": "access_denied", "error_description": LONG_SECRET, "state": state,
         })
-        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.status_code, 303)
         body = await self.finished_status()
         self.assertEqual(body["error"], {
             "stage": "authorization", "message": "Autorização recusada pelo provedor (access_denied).",
@@ -349,6 +349,128 @@ class SdkLogRedactionTests(unittest.TestCase):
         self.assertIn("(exceção: ValueError)", text)
         for value in (SHORT_SECRET, LONG_SECRET, "?code"):
             self.assertNotIn(value, text)
+
+
+class ConnectionOwnerTests(McpFlowTestCase):
+    """A conexão vale só enquanto a sessão que a começou valer. O retorno do Bling não diz quem é."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.fake = self.use(FakeBling())
+        self.still_owner = AsyncMock(return_value=True)
+        changed = patch("app.routers.bling_auth.still_owner", self.still_owner)
+        changed.start()
+        self.addCleanup(changed.stop)
+
+    async def failed(self, answers: object, message: str) -> None:
+        self.still_owner.side_effect = answers
+        with self.assertLogs("uvicorn.error", "ERROR"):
+            await self.start_and_authorize(self.fake, iss=ISSUER)
+            body = await self.finished_status()
+        self.assertEqual((body["status"], body["error"]["message"]), ("failed", message))
+        self.assertEqual(self.callback_status, 303)  # a volta não conta nada a quem a trouxe
+        self.assertIsNone(await bling_mcp._storage.get_tokens())
+        orders = "/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-02"
+        self.assertEqual((await self.http.get(orders)).status_code, 409)
+
+    async def test_code_is_not_exchanged_for_who_already_left(self):
+        await self.failed([False], "Quem começou a conexão saiu ou não tem mais esse acesso. Conecte de novo.")
+        self.assertEqual(self.fake.token_requests, [])
+
+    async def test_access_obtained_meanwhile_is_thrown_away(self):
+        await self.failed([True, False], "Quem começou a conexão saiu ou não tem mais esse acesso. Conecte de novo.")
+        self.assertEqual(len(self.fake.token_requests), 1)
+        self.assertIsNone(bling_mcp._provider)  # o provedor do SDK guarda uma cópia dos tokens
+
+    async def test_without_the_database_nobody_is_trusted(self):
+        for answers in ([DatabaseUnavailable()], [True, DatabaseUnavailable()]):
+            await self.failed(answers, "Não foi possível confirmar quem começou a conexão. Tente de novo.")
+            self.browser.reset_mock()
+
+    async def test_question_is_about_the_session_that_started_it(self):
+        await self.start_and_authorize(self.fake, iss=ISSUER)
+        self.assertEqual((await self.finished_status())["status"], "succeeded")
+        self.assertEqual(self.still_owner.await_count, 2)
+        for call in self.still_owner.await_args_list:
+            self.assertEqual(call.args[2], self.reading.return_value)
+
+    async def test_abandoned_attempt_gives_way_and_its_answer_is_useless(self):
+        await self.http.post("/auth/bling/connect")
+        first = parse_qs(urlparse(await self.authorization_url()).query)["state"][0]
+        self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 409)  # ainda é de alguém
+        self.still_owner.side_effect = [DatabaseUnavailable()]
+        self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 409)  # na dúvida, espera
+        self.assertEqual(bling_mcp._task.cancelling(), 0)  # e a tentativa continua de pé
+
+        self.browser.reset_mock()
+        self.still_owner.side_effect = [False, True, True]
+        self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 202)
+        second = parse_qs(urlparse(await self.authorization_url()).query)
+        callback = f"{CALLBACK_BASE}/auth/bling/callback"
+        late = await self.http.get(callback, params={"code": CODE, "state": first})
+        self.assertEqual(late.status_code, 400)
+        self.fake.code_challenge = second["code_challenge"][0]
+        answer = {"code": CODE, "state": second["state"][0], "iss": ISSUER}
+        self.assertEqual((await self.http.get(callback, params=answer)).status_code, 303)
+        self.assertEqual((await self.finished_status())["status"], "succeeded")
+        self.assertEqual((await self.http.get(callback, params=answer)).status_code, 409)  # o mesmo retorno, de novo
+        self.assertEqual(len(self.fake.token_requests), 1)
+
+    async def test_two_people_at_once_start_one_connection(self):
+        async def slowly(*_):
+            await asyncio.sleep(0.01)
+            return False
+
+        await self.http.post("/auth/bling/connect")
+        await self.authorization_url()
+        self.still_owner.side_effect = slowly
+        answers = await asyncio.gather(*(self.http.post("/auth/bling/connect") for _ in range(3)))
+        self.assertEqual(sorted(answer.status_code for answer in answers), [202, 409, 409])
+        self.assertEqual(bling_mcp.get_status().status, "running")  # é a situação da nova, e não a da trocada
+
+    async def test_late_doubt_about_the_old_attempt_does_not_stop_the_new_one(self):
+        """Duas pessoas ao mesmo tempo: a resposta mais lenta ainda fala da tentativa que já foi trocada."""
+        delays = iter((0.01, 0.1))
+
+        async def at_different_times(*_):
+            await asyncio.sleep(next(delays))
+            return False
+
+        await self.http.post("/auth/bling/connect")
+        await self.authorization_url()
+        self.still_owner.side_effect = at_different_times
+        answers = await asyncio.gather(*(self.http.post("/auth/bling/connect") for _ in range(2)))
+        self.assertEqual([answer.status_code for answer in answers], [202, 409])
+        self.assertEqual((bling_mcp._task.cancelling(), bling_mcp.get_status().status), (0, "running"))
+
+    async def test_status_does_not_hold_the_page_for_who_already_left(self):
+        """A página só oferece o botão de conectar se a situação disser que a tentativa acabou."""
+        await self.http.post("/auth/bling/connect")
+        await self.authorization_url()
+        self.assertEqual((await self.http.get("/auth/bling/status")).json()["status"], "running")
+        self.still_owner.side_effect = [DatabaseUnavailable()]
+        self.assertEqual((await self.http.get("/auth/bling/status")).json()["status"], "running")  # na dúvida, espera
+        self.still_owner.side_effect = [False]
+        body = (await self.http.get("/auth/bling/status")).json()
+        self.assertEqual(body["status"], "failed")
+        self.assertIn("Quem começou a conexão saiu", body["error"]["message"])
+        self.assertTrue(bling_mcp._task.cancelled())
+        self.still_owner.side_effect = None
+        self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 202)
+
+    async def test_company_keeps_the_access_it_already_had(self):
+        """Quem sai no meio de uma nova leitura não desfaz a autorização anterior, que é da empresa."""
+        await self.start_and_authorize(self.fake, iss=ISSUER)
+        await self.finished_status()
+        self.still_owner.side_effect = [False]
+        with self.assertLogs("uvicorn.error", "ERROR"):
+            await self.http.post("/auth/bling/connect")
+            self.assertEqual((await self.finished_status())["status"], "failed")
+        self.assertIsNotNone(await bling_mcp._storage.get_tokens())
+
+    async def test_connection_without_an_owner_is_impossible(self):
+        with self.assertRaises(ConnectionNotAllowed):
+            await bling_mcp._AuthorizationMode(interactive=True).confirm()
 
 
 if __name__ == "__main__":
