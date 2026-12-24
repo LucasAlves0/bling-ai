@@ -55,7 +55,7 @@ COLUMNS = {
         "outcome",
         "correlation_id",
     },
-    # Sem token_hash, failed_attempts e accepted_by na leitura, nem status na criação.
+    # Sem failed_attempts e accepted_by na leitura, nem status na criação.
     ("bling_ai_api", "public.invitations", "SELECT"): {
         "id",
         "company_id",
@@ -75,7 +75,6 @@ COLUMNS = {
         "role",
         "invited_by",
         "replaces_id",
-        "token_hash",
         "expires_at",
     },
     ("bling_ai_api", "public.invitations", "UPDATE"): {"status", "closed_at"},
@@ -102,7 +101,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 18)
+        self.assertEqual(len(tables), 19)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -135,7 +134,7 @@ class PermissionTests(DatabaseTestCase):
             "WHERE has_function_privilege(role, p.oid, 'EXECUTE')) "
             "FROM pg_proc p WHERE p.pronamespace = 'public'::regnamespace ORDER BY 1"
         )
-        safe_path, api = ['search_path=""'], ["bling_ai_api"]
+        safe_path, api, worker = ['search_path=""'], ["bling_ai_api"], ["bling_ai_worker"]
         self.assertEqual(
             self.query(query, ["bling_ai_api", "bling_ai_worker", "bling_ai_backup", "pg_monitor"]),
             [
@@ -149,26 +148,39 @@ class PermissionTests(DatabaseTestCase):
                 ("clear_attempts", False, safe_path, []),
                 ("clear_password_refusals", False, safe_path, []),
                 ("close_all_sessions", True, safe_path, api),
+                ("close_invitation_email", True, safe_path, []),
+                ("close_person_emails", True, safe_path, []),
                 ("close_session", True, safe_path, api),
+                ("delivery_state", False, safe_path, []),
+                ("email_of_code", False, safe_path, []),
                 ("end_sessions", False, safe_path, []),
                 ("finish_acceptance", True, safe_path, api),
-                ("finish_sign_in", True, safe_path, api),
+                ("forget_email_proof", False, safe_path, []),
                 ("guard_extra_permissions", False, safe_path, []),
+                ("invitation_of_code", False, safe_path, []),
                 ("invitation_state", False, safe_path, []),
                 ("keep_an_owner", True, safe_path, []),
                 ("mark_access_change", False, safe_path, []),
                 ("open_session", True, safe_path, api),
                 ("pending_states", True, safe_path, api),
                 ("person_choosing", True, safe_path, api),
+                ("prepare_email", True, safe_path, worker),
+                ("proof_delivery", True, safe_path, api),
+                ("prove_email", True, safe_path, api),
+                ("queue_email", False, safe_path, []),
                 ("read_session", True, safe_path, api),
                 ("record_account_event", False, safe_path, []),
+                ("record_delivery", True, safe_path, worker),
                 ("record_event", False, safe_path, []),
                 ("record_withdrawn", False, safe_path, []),
                 ("refuse_change", False, safe_path, []),
                 ("refuse_password", True, safe_path, api),
+                ("request_email_proof", True, safe_path, api),
+                ("request_invitation_email", True, safe_path, api),
                 ("reserve_attempt", False, safe_path, []),
                 ("reserve_password", False, safe_path, []),
                 ("revoke_sessions", True, safe_path, []),
+                ("rotate_session", False, safe_path, []),
                 ("session_is_idle", False, safe_path, []),
                 ("session_is_owner", True, safe_path, api),
                 ("session_step", False, safe_path, []),
@@ -235,7 +247,8 @@ class PermissionTests(DatabaseTestCase):
             "UPDATE user_credentials SET password_hash = 'x'",
             "SELECT * FROM password_attempts",
             "DELETE FROM password_attempts",
-            "SELECT token_hash FROM invitations",
+            "SELECT failed_attempts FROM invitations",
+            "SELECT id FROM outgoing_emails",
             "UPDATE invitations SET expires_at = now()",
             "UPDATE invitations SET accepted_by = gen_random_uuid()",
             "SELECT clear_attempts('invitation', 'x@demo.example')",

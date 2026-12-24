@@ -14,17 +14,17 @@ from unittest.mock import patch
 
 import psycopg
 from access_support import ANA, DAVI, A, B
-from invitation_support import CHEAP, PASSWORD
+from invitation_support import CHEAP, PASSWORD, sign_in
+from mail_support import code_for
 from psycopg import sql
 from session_support import SETTINGS
 from sqlalchemy import insert, select
 from support import PROJECT, DatabaseTestCase, admin, create_database, test_settings
 
 from app.access import invitations, passwords, sessions
-from app.access.accounts import sign_in
 from app.access.context import Identity, company_transaction
 from app.access.permissions import AccessDenied, Role
-from app.config import AdminDatabase, ApiDatabase, BackupDatabase, MigrationDatabase
+from app.config import AdminDatabase, ApiDatabase, BackupDatabase, MigrationDatabase, WorkerDatabase
 from app.database.engine import Database
 from app.database.errors import DatabaseFailure
 from app.database.models import CompanyMembership, Unit
@@ -205,8 +205,10 @@ class IsolationTests(BackupTestCase):
             database, ana = self.open(), Identity(ANA, A)
             for name in ("aceita", "pendente"):
                 issued = await invitations.issue(database, ana, f"{name}@demo.example", Role.SELLER, ["Norte"], day)
+                message = self.value("SELECT id FROM outgoing_emails WHERE invitation_id = %s", issued.id)
+                link = await code_for(self.open(WorkerDatabase), message)
                 if name == "aceita":
-                    self.assertEqual(await invitations.accept(database, issued.token, password, "Aceita"), "accepted")
+                    self.assertEqual(await invitations.accept(database, link, password, "Aceita"), "accepted")
             self.assertEqual(self.restore(self.create()), [])
 
             restored = Database(test_settings(ApiDatabase, self.target))
@@ -214,7 +216,16 @@ class IsolationTests(BackupTestCase):
             person = await sign_in(restored, "aceita@demo.example", password)
             async with company_transaction(restored, Identity(person, A)) as operation:
                 self.assertEqual(operation.access.role, "seller")
-            self.assertEqual(await invitations.accept(restored, issued.token, password, "Pendente"), "accepted")
+            # Os links não voltam: quem tinha um convite pendente precisa de outro.
+            worker = self.open(WorkerDatabase, db=self.target)
+            self.assertEqual(await invitations.accept(restored, link, password, "Pendente"), "invalid")
+            (pending,) = await invitations.list_pending(restored, ana)
+            self.assertEqual((pending.email, pending.delivery), ("pendente@demo.example", "failed"))
+            self.assertEqual(await code_for(worker, message), "")  # a tarefa antiga, se voltar, não envia nada
+            await invitations.reissue(restored, ana, "pendente@demo.example", day)
+            again = self.query_in(self.target, "SELECT id FROM outgoing_emails WHERE closed_at IS NULL")
+            link = await code_for(worker, again)
+            self.assertEqual(await invitations.accept(restored, link, password, "Pendente"), "accepted")
         with self.assertRaises(DatabaseFailure) as caught:
             async with company_transaction(restored, ana) as operation:
                 await operation.session.execute(
@@ -256,10 +267,11 @@ class IsolationTests(BackupTestCase):
         with patch.object(passwords, "_HASHER", CHEAP):
             stored = passwords.compute_hash(PASSWORD)
             self.query("INSERT INTO user_credentials (user_id, password_hash) VALUES (%s, %s)", ANA, stored)
+            self.query("UPDATE users SET email_verified_at = now() WHERE id = %s", ANA)
             opened = await sessions.open_session(self.open(), SETTINGS, "ana@demo.example", PASSWORD)
             path = self.create()
             manifest = json.loads((path / backup.MANIFEST).read_text(encoding="utf-8"))
-            self.assertEqual(manifest["sem_dados"], ["public.sessions"])
+            self.assertEqual(manifest["sem_dados"], ["public.outgoing_emails", "public.sessions"])
             self.assertEqual(manifest["conteudo"]["tabelas"]["public.sessions"], {"linhas": 0, "resumo": "0"})
             self.assertEqual(self.restore(path), [])
             self.assertEqual(self.value("SELECT count(*) FROM sessions"), 1)  # a origem não muda
@@ -291,6 +303,7 @@ class IsolationTests(BackupTestCase):
         with patch.object(passwords, "_HASHER", CHEAP):
             stored = passwords.compute_hash(PASSWORD)
             self.query("INSERT INTO user_credentials (user_id, password_hash) VALUES (%s, %s)", ANA, stored)
+            self.query("UPDATE users SET email_verified_at = now() WHERE id = %s", ANA)
             await sessions.open_session(self.open(), SETTINGS, "ana@demo.example", PASSWORD)
         tool = backup.Server.tool
 
@@ -304,10 +317,12 @@ class IsolationTests(BackupTestCase):
             self.assertEqual(self.restore(path), ["dados temporários: public.sessions deveria voltar vazia"])
 
     async def test_backup_of_a_previous_version_has_no_sessions_table(self):
-        self.query("DROP TABLE sessions CASCADE")  # com a função que recebe uma linha dela
-        path = self.create()
-        manifest = json.loads((path / backup.MANIFEST).read_text(encoding="utf-8"))
-        self.assertEqual((manifest["sem_dados"], self.restore(path)), ([], []))
+        for table, without in (("outgoing_emails", ["public.sessions"]), ("sessions", [])):
+            self.query(f"DROP TABLE {table} CASCADE")  # com as funções que recebem uma linha dela
+            path, self.target = self.create(), self.new_name()
+            manifest = json.loads((path / backup.MANIFEST).read_text(encoding="utf-8"))
+            with self.subTest(table=table):
+                self.assertEqual((manifest["sem_dados"], self.restore(path)), (without, []))
 
     async def test_missing_protection_is_a_difference(self):
         before = self.snapshot(self.name)

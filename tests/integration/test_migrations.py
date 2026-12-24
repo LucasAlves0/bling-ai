@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0013"
+HEAD = "0014"
 # Uma sessão como a API abriria na versão atual.
 OPENED = (
     "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), NULL, false, "
@@ -68,7 +68,7 @@ class MigrationTests(DatabaseTestCase):
         command.check(alembic_config(self.settings(MigrationDatabase)))
         tables = "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'fila')"
         functions = "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
-        self.assertEqual(self.value(tables), 18)
+        self.assertEqual(self.value(tables), 19)
         command.downgrade(self.config, "base")
         # Sobra só a tabela de controle, vazia.
         self.assertEqual((self.value(tables), self.value(functions)), (1, 0))
@@ -220,8 +220,8 @@ class MigrationTests(DatabaseTestCase):
         command.upgrade(self.config, HEAD)
         password = "INSERT INTO user_credentials SELECT id, '$argon2id$ficticio' FROM users LIMIT 1"
         invitation = (
-            "INSERT INTO invitations (company_id, email, role, token_hash, expires_at) "
-            "SELECT id, 'x@demo.example', 'owner', sha256('x'), now() + interval '1 day' FROM companies LIMIT 1"
+            "INSERT INTO invitations (company_id, email, role, expires_at) "
+            "SELECT id, 'x@demo.example', 'owner', now() + interval '1 day' FROM companies LIMIT 1"
         )
         event = (
             "INSERT INTO audit_events (company_id, action, resource_type, outcome, correlation_id) "
@@ -254,7 +254,7 @@ class MigrationTests(DatabaseTestCase):
         command.upgrade(self.config, HEAD)
         after = self.snapshot()["tabelas"]
         # Estas tabelas ganham colunas, então a volta é que confere o conteúdo delas.
-        changed = {"public.alembic_version", "public.company_memberships", "public.user_credentials"}
+        changed = {f"public.{name}" for name in ("alembic_version", "company_memberships", "user_credentials", "users")}
         self.assertEqual(
             {name: after[name] for name in before["tabelas"].keys() - changed},
             {name: before["tabelas"][name] for name in before["tabelas"].keys() - changed},
@@ -318,7 +318,10 @@ class MigrationTests(DatabaseTestCase):
 
         command.upgrade(self.config, HEAD)
         self.query("DELETE FROM sessions WHERE %s", True)
-        self.assertEqual(self.query(OPENED + " = %s", "Ana"), [("ready",)])
+        # A senha certa já não basta: a conta é antiga, e ninguém provou que o e-mail é dela.
+        self.assertEqual(self.query(OPENED + " = %s", "Ana"), [("email",)])
+        self.query("UPDATE users SET email_verified_at = now() WHERE name = %s", "Bruno")
+        self.assertEqual(self.query(OPENED + " = %s", "Bruno"), [("ready",)])
 
     async def test_attempts_from_0012_keep_their_waits(self):
         """Atualizar não perdoa quem estava em espera, e não encerra as sessões. Voltar também não."""
@@ -342,6 +345,46 @@ class MigrationTests(DatabaseTestCase):
         self.assertEqual(self.value("SELECT sum(consecutive_refusals) FROM user_credentials"), 0)
         self.query("INSERT INTO password_attempts VALUES ('reauthentication', sha256('y'), 1, now())")
         command.downgrade(self.config, "0012")
+        self.assertEqual(differences(before, self.snapshot()), [])
+
+    async def test_links_known_by_who_invited_stop_working(self):
+        """Até a 0013, quem convidava recebia o link: aceitá-lo não provaria nada sobre o e-mail."""
+        command.upgrade(self.config, "0013")
+        self.query(FORMER_RECORDS)
+        self.query(
+            "INSERT INTO invitations (company_id, email, role, token_hash, expires_at, invited_by) "
+            "SELECT m.company_id, 'x' || lower(u.name) || '@demo.example', 'owner', sha256(u.email::bytea), "
+            "now() + interval '1 day', CASE u.name WHEN 'Ana' THEN u.id END "
+            "FROM users u JOIN company_memberships m ON m.user_id = u.id WHERE u.name IN ('Ana', 'Bruno')"
+        )
+        command.upgrade(self.config, HEAD)
+        self.assertEqual(self.query("SELECT DISTINCT status FROM invitations"), [("cancelled",)])
+        told = "SELECT action, resource_type FROM audit_events ORDER BY 1"
+        self.assertEqual(
+            self.query(told), [("activation.cancelled", "activation"), ("invitation.cancelled", "invitation")]
+        )
+        self.assertEqual(self.value("SELECT count(*) FROM users WHERE email_verified_at IS NOT NULL"), 0)
+        self.assertEqual(self.value("SELECT count(*) FROM outgoing_emails"), 0)
+
+        before = self.snapshot()
+        command.downgrade(self.config, "0013")
+        self.assertEqual(self.value("SELECT count(DISTINCT token_hash) FROM invitations"), 2)
+        command.upgrade(self.config, HEAD)
+        self.assertEqual(differences(before, self.snapshot()), [])
+
+    async def test_reversal_that_would_forget_proven_emails_is_refused(self):
+        command.upgrade(self.config, HEAD)
+        self.query("INSERT INTO users (name, email, email_verified_at) VALUES ('Ana', 'ana@demo.example', now())")
+        with self.assertRaisesRegex(RuntimeError, "e-mails comprovados"):
+            command.downgrade(self.config, "0013")
+        self.assertEqual(self.version(), HEAD)
+
+    async def test_reversal_to_0013_leaves_everything_as_it_was(self):
+        command.upgrade(self.config, "0013")
+        self.query(FORMER_RECORDS)
+        before = self.snapshot()
+        command.upgrade(self.config, HEAD)
+        command.downgrade(self.config, "0013")
         self.assertEqual(differences(before, self.snapshot()), [])
 
     async def test_reversal_waits_for_whoever_is_writing(self):

@@ -39,9 +39,9 @@ _FORMAT = 4  # muda quando a conferência passa a cobrir mais coisas
 # O nome avisa quem lê que o banco é uma cópia. Ele não prova nada: a prova é a marca de procedência.
 _RESTORED = re.compile(r"[a-z][a-z0-9_]{0,30}_restore_[a-z0-9_]{1,20}")
 _SCHEMAS = ["public", "fila"]
-# Tabelas copiadas sem os dados: uma sessão antiga não pode voltar a valer em um banco restaurado. A
+# Tabelas copiadas sem os dados: uma sessão ou um link antigo não pode voltar a valer em um banco restaurado. A
 # lista é fechada. Outro nome no manifesto é recusado, porque esconderia a falta de dados de verdade.
-TRANSIENT = frozenset({"public.sessions"})
+TRANSIENT = frozenset({"public.sessions", "public.outgoing_emails"})
 _EMPTY = {"linhas": 0, "resumo": "0"}
 _MIGRATION_LOCK = 7_303_001  # o mesmo de app/database/migrations/env.py
 
