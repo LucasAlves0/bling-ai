@@ -13,7 +13,7 @@ O ciclo de vida da sessão, os prazos e as travas do banco estão em [SESSIONS.m
 | [Segundo fator](ACCOUNT_SECURITY.md), obrigatório para proprietário, administrador e gerente | — |
 | Todas as rotas exigem o que a [tabela](SESSIONS.md#classificação-das-rotas) diz | — |
 | Pedidos, totais, chat e Bling [conforme o perfil](ACCESS.md#como-uma-operação-é-autorizada) (4.3) | Pedidos por unidade, para gerentes e vendedores (6) |
-| [Uma conexão com o Bling por empresa](BLING.md), presa à sessão que a começou (6.1) | A autorização guardada no banco (6.2) |
+| [Uma conexão com o Bling por empresa](BLING.md), presa à sessão que a começou (6.1), com a autorização cifrada no banco (6.2) | — |
 
 ## O endereço
 

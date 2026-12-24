@@ -28,6 +28,7 @@ Instruções comuns a todas as IAs que colaboram neste repositório público. Lo
 | Sessões e rotas | [docs/SESSIONS.md](docs/SESSIONS.md) |
 | Conexão com o Bling | [docs/BLING.md](docs/BLING.md) |
 | Lojas, vendedores e computadores | [docs/LINKS.md](docs/LINKS.md) |
+| Situação, falhas e ritmo das integrações | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) |
 | Segundo fator e recuperação | [docs/ACCOUNT_SECURITY.md](docs/ACCOUNT_SECURITY.md) |
 | Gestão da equipe | [docs/TEAM.md](docs/TEAM.md) |
 | Banco, fila e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
@@ -84,4 +85,4 @@ O roadmap representa o planejamento e os aceites; Issues representam execução;
 
 ## 7. Estado de referência
 
-Em 24/12/2026, as entregas 1–5 estão aceitas (a 2 com validação real parcial; 3–5 com dados fictícios). A entrega 5 está integrada à `main` em `de9c35f`, com CI aprovado, e a migração `0021` foi validada em bancos descartáveis. Leitor de tela real, computador de vendedor e celular físico permanecem pendentes; o seletor de unidade ficou para a 6.3. Consulte o [registro de aceite](docs/ROADMAP.md#5-interface-moderna-e-perfil-pessoal) e o estado remoto/local. A entrega 6 é a próxima, não iniciada nem autorizada por este documento.
+Em 24/12/2026, as entregas 1–5 estão aceitas (a 2 com validação real parcial; 3–5 com dados fictícios). A entrega 5 está integrada à `main` em `de9c35f`, com CI aprovado, e a migração `0021` foi validada em bancos descartáveis. Leitor de tela real, computador de vendedor e celular físico permanecem pendentes; o seletor de unidade ficou para a 6.3. Consulte o [registro de aceite](docs/ROADMAP.md#5-interface-moderna-e-perfil-pessoal) e o estado remoto/local. A entrega 6 foi autorizada em 24/12/2026 e está implementada em quatro PRs, em revisão e sem aceite, só com o Bling simulado.

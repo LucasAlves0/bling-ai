@@ -36,7 +36,7 @@ flowchart LR
 | `app/bling_mcp.py` | As conexões MCP, uma por empresa, e a lista de ferramentas permitidas. [Detalhes](BLING.md) |
 | `app/mcp_auth.py` | Uma tentativa de autorização: o endereço, o `state` e a volta |
 | `app/bling_failures.py` | Falhas do Bling com dois textos fixos: o do log e o da pessoa |
-| `app/integrations/` | O que uma conexão guarda e informa (`contracts.py`), a cifra (`secrets.py`) e o armazenamento no banco (`storage.py`). [Detalhes](BLING.md#onde-o-acesso-fica). `destination.py` escolhe o computador de um aviso, para as entregas 8 e 9 |
+| `app/integrations/` | O que uma conexão guarda e informa (`contracts.py`), a cifra (`secrets.py`) e o armazenamento no banco (`storage.py`). [Detalhes](BLING.md#onde-o-acesso-fica). `catalog.py` confere o contrato das ferramentas, e `resilience.py`, o ritmo e as novas tentativas ([detalhes](INTEGRATIONS.md)). `destination.py` escolhe o computador de um aviso, para as entregas 8 e 9 |
 | `app/keyring.py` | Chaves com versão, fora do banco. Usado pelo segundo fator e pelo Bling, cada um com a sua |
 | `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP |
 | `app/sales_orders.py` | Listagem, detalhe e situações: parâmetros e seleção de campos |
@@ -164,7 +164,7 @@ As mensagens são escritas pela aplicação, sem códigos nem nomes de protocolo
 Esta seção relaciona as entregas concluídas que fundamentam a evolução e o que ainda é planejado; o roadmap distingue o que já existe parcialmente. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
 
 - **Entregas 4 e 5 (aceitas em 24/12/2026):** perfis, isolamento, convites, sessões, login, segundo fator, recuperação, permissões e gestão de acesso, interface responsiva e preferências pessoais implementados e validados com dados fictícios. [Acesso](ACCESS.md), [gestão](TEAM.md), [interface](INTERFACE.md) e [perfil](PROFILE.md). As validações físicas e os riscos antes de dados reais continuam no [roadmap](ROADMAP.md#5-interface-moderna-e-perfil-pessoal) e em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
-- **Entrega 6 (em desenvolvimento):** a conexão por empresa e a autorização cifrada no banco estão implementadas, sem aceite ainda. Faltam os vínculos e a tela de integrações.
+- **Entrega 6 (em desenvolvimento):** a conexão por empresa, a autorização cifrada no banco, os vínculos e a tela de integrações estão implementados, sem aceite ainda. [Conexão](BLING.md), [vínculos](LINKS.md) e [integrações](INTEGRATIONS.md).
 - **Entregas 10 e 11:** histórico, memória e um contrato comum para vários provedores de IA.
 - **Entrega 16:** empacotamento, ambientes separados e hospedagem. A Azure é o destino pretendido.
 

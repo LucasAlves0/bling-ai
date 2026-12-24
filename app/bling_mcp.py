@@ -29,6 +29,7 @@ from mcp_types import CallToolResult, Tool
 from pydantic import PrivateAttr, ValidationError
 
 from app.access.context import Identity
+from app.access.permissions import AccessDenied
 from app.bling_failures import (
     Failure,
     RenewalFailed,
@@ -38,18 +39,29 @@ from app.bling_failures import (
 )
 from app.config import BlingSettings
 from app.database.errors import DatabaseError
+from app.integrations.catalog import Catalog, ContractChanged, read_catalog
 from app.integrations.codes import FailureCode, SecretsUnavailable
 from app.integrations.contracts import (
     AccessState,
     AccountMismatch,
     Authorization,
+    Call,
     ConnectionState,
     ConnectionStore,
+    Health,
     Link,
     RemoteRevocation,
     RenewalUnresolved,
     StarterLost,
     Superseded,
+)
+from app.integrations.resilience import (
+    LONGEST_WAIT_SECONDS,
+    BlingLimited,
+    Lane,
+    Pace,
+    Patience,
+    Refused,
 )
 from app.mcp_auth import (
     Attempt,
@@ -64,11 +76,12 @@ from app.mcp_auth import (
     Starter,
     from_bling,
 )
+from app.tool_response import is_not_found
 
 logger = logging.getLogger("uvicorn.error")
 
 BLING_MCP_URL = "https://mcp.bling.com.br/mcp"
-QUERY_TIMEOUT_SECONDS = 60
+QUERY_TIMEOUT_SECONDS = 60  # a consulta inteira, com as repetições
 RENEWAL_TIMEOUT_SECONDS = 30
 REVOCATION_TIMEOUT_SECONDS = 10
 FOLLOW_SECONDS = 1.0  # de quanto em quanto tempo uma tentativa dá sinal e procura o retorno
@@ -122,11 +135,13 @@ class _Bearer(httpx2.Auth):
     def __init__(self, connection: "BlingConnection", authorization: Authorization) -> None:
         self._connection, self._authorization = connection, authorization
         self.failure: Exception | None = None  # a causa real: o SDK pode embrulhar ou trocar a exceção
+        self.refused: Refused | None = None  # a última resposta de erro, com o status que o SDK não conta
 
     async def async_auth_flow(self, request: httpx2.Request) -> AsyncGenerator[httpx2.Request, httpx2.Response]:
         used = self._authorization
         self._sign(request)
         response = yield request
+        self._see(request, response)
         # Depois da primeira falha, as outras requisições da consulta, como a que a encerra, só a repetiriam.
         if response.status_code != 401 or self.failure is not None:
             return
@@ -139,9 +154,15 @@ class _Bearer(httpx2.Auth):
             return
         self._sign(request)
         response = yield request
+        self._see(request, response)
         if response.status_code == 401:  # recém-renovado, e ainda assim recusado
             self.failure = AuthorizationRequired()
             await self._connection.refused(self._authorization)
+
+    def _see(self, request: httpx2.Request, response: httpx2.Response) -> None:
+        # Abrir e encerrar a sessão podem ser recusados sem que a consulta falhe.
+        if request.method == "POST" and response.status_code >= 400:
+            self.refused = Refused.read(response)
 
     def _sign(self, request: httpx2.Request) -> None:
         request.headers["Authorization"] = f"Bearer {self._authorization.access_token}"
@@ -157,6 +178,10 @@ class ConnectionView:
     tools: list[str] = field(default_factory=list)
     error: Failure | None = None
     account_proven: bool = False
+    connected_at: datetime | None = None
+    ended_at: datetime | None = None
+    scopes: frozenset[str] = frozenset()  # os que vieram com o acesso em uso; vazio se não houver um
+    health: Health = field(default_factory=Health)
     remote_revocation: RemoteRevocation | None = None
     # Só para a sessão que começou a conexão, e só enquanto ela precisa abri-lo.
     authorization_url: str | None = field(default=None, repr=False)
@@ -189,6 +214,28 @@ class BlingConnection:
             raise AuthorizationInProgress() if self.running else AuthorizationRequired()
         return authorization
 
+    @property
+    def pace(self) -> Pace:
+        return self._hub.pace
+
+    async def wait_turn(self) -> None:
+        turn = await self._store.turn(self.who, Lane.COMMON)
+        if not turn.granted:
+            raise BlingLimited(turn.seconds)
+        if turn.seconds > 0:
+            await self.pace.sleep(turn.seconds)
+
+    async def hold(self, seconds: float) -> None:
+        with suppress(DatabaseError):  # a pausa protege as outras consultas; esta já tem o que responder
+            await self._store.hold(self.who, seconds)
+
+    async def note(self, call: Call) -> None:
+        """Anotar é secundário: se o banco oscilar, a consulta que deu certo continua valendo."""
+        try:
+            await self._store.note(self.who, call)
+        except DatabaseError:
+            logger.warning("Não foi possível anotar a última comunicação com o Bling.")
+
     async def generation(self) -> int:
         link = await self._store.link(self.who)
         return link.generation if link else 0
@@ -206,8 +253,9 @@ class BlingConnection:
             async with self._session(bearer, read_timeout) as client:
                 return await call(client)
         except Exception:
-            if bearer.failure is not None:
-                raise bearer.failure from None
+            cause = bearer.failure or (bearer.refused and bearer.refused.error())
+            if cause is not None:
+                raise cause from None
             raise
 
     @asynccontextmanager
@@ -342,6 +390,8 @@ class BlingConnection:
         link, attempt = await self._store.link(self.who), await self._store.attempt(self.who, session_id)
         access = await self._access_state(link)
         generation = link.generation if link else 0
+        active = link is not None and link.active
+        health = await self._store.health(self.who)
         failed = attempt.failure is not None and (link is None or attempt.ended_at > link.changed_at)
         state, error = ConnectionState.IDLE, None
         if attempt.running:
@@ -350,17 +400,21 @@ class BlingConnection:
             state, error = ConnectionState.FAILED, recall_failure(attempt.failure)
         elif access is AccessState.UNAVAILABLE:
             state, error = ConnectionState.FAILED, describe_failure(SecretsUnavailable())
-        elif access in (AccessState.VALID, AccessState.EXPIRED):
+        elif access in (AccessState.VALID, AccessState.EXPIRED, AccessState.RENEWING):
             state = ConnectionState.SUCCEEDED
         return ConnectionView(
             state,
             access,
             generation,
-            self._tools(generation) if state is ConnectionState.SUCCEEDED else [],
+            list(health.tools) if state is ConnectionState.SUCCEEDED else [],
             error,
-            link is not None and link.active and link.account_id is not None,
-            link.remote_revocation if link else None,
-            attempt.url,
+            account_proven=active and link.account_id is not None,
+            connected_at=link.connected_at if link else None,
+            ended_at=link.changed_at if link and not active else None,
+            scopes=link.scopes if active else frozenset(),
+            health=health,
+            remote_revocation=link.remote_revocation if link else None,
+            authorization_url=attempt.url,
         )
 
     async def _access_state(self, link: Link | None) -> AccessState:
@@ -374,11 +428,9 @@ class BlingConnection:
             return AccessState.UNAVAILABLE
         if current is None:
             return AccessState.RECONNECT
+        if link.renewing:
+            return AccessState.RENEWING
         return AccessState.EXPIRED if current.expired else AccessState.VALID
-
-    def _tools(self, generation: int) -> list[str]:
-        known, tools = self._local.catalog
-        return [tool.name for tool in tools] if known == generation else []
 
     async def catalog(self) -> list[Tool]:
         """Contratos lidos ao conectar, neste processo, se a autorização daquela leitura ainda for a atual."""
@@ -403,6 +455,7 @@ class BlingConnection:
             logger.error("Conexão MCP falhou na etapa %s: %s", found.stage, found.message)
         else:
             self._local.catalog = (generation, tools)
+            await self.note(Call(generation, None, 0, 1, catalog=read_catalog(tools)))
             logger.info("Conexão MCP concluída: %d ferramentas listadas.", len(tools))
         finally:
             attempt.watch.cancel()
@@ -525,24 +578,96 @@ def _deadline(tokens: OAuthToken) -> datetime | None:
     return datetime.now(UTC) + timedelta(seconds=tokens.expires_in)
 
 
+# Falhas daqui, e não da comunicação: não dizem nada sobre o Bling.
+_NOT_COMMUNICATION = (
+    AccessDenied,
+    DatabaseError,
+    SecretsUnavailable,
+    AuthorizationInProgress,
+    AuthorizationRequired,
+    ConnectionChanged,
+)
+
+
 class BlingReading:
     """Uma operação de consulta, do começo ao fim na mesma autorização, mesmo que leia várias páginas."""
 
     def __init__(self, connection: BlingConnection) -> None:
         self._connection = connection
         self._generation: int | None = None
+        self._patience = Patience(connection.pace)
 
     async def call_read_tool(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         """Executa uma ferramenta de leitura permitida, sem nunca começar um login."""
         if name not in READ_TOOLS:
             raise ValueError("Ferramenta não permitida.")
-        authorization = await self._connection.usable()
-        if self._generation not in (None, authorization.generation):
-            raise ConnectionChanged()
-        self._generation = authorization.generation
-        result = await self._connection.use(
-            authorization, lambda client: client.call_tool(name, arguments), read_timeout=QUERY_TIMEOUT_SECONDS
-        )
+
+        async def call(client: Client, catalog: Catalog) -> CallToolResult:
+            if name in catalog.broken:
+                raise ContractChanged()
+            try:
+                return await client.call_tool(name, arguments)
+            except RuntimeError:  # o SDK conferiu a resposta com o contrato, e ela não o segue
+                raise ContractChanged() from None
+
+        return await self._perform(call)
+
+    async def verify(self) -> None:
+        """Confirma que o Bling responde e lê os contratos de novo, sem consultar nenhum dado da empresa."""
+
+        async def nothing(_: Client, __: Catalog) -> None: ...
+
+        await self._perform(nothing)
+
+    async def _perform[T](self, call: Callable[[Client, Catalog], Awaitable[T]]) -> T:
+        """Espera a vez, consulta e, em uma falha passageira, repete dentro do mesmo prazo.
+
+        O prazo é da consulta inteira, com esperas e repetições: insistir nunca a deixa mais longa do que uma que
+        travou. Cancelar funciona em qualquer ponto, e o que já foi reservado só deixa um horário vazio.
+        """
+        pace = self._connection.pace
+        started, attempt, limited = pace.clock(), 0, False
+        catalog: Catalog | None = None
+
+        async def checked(client: Client) -> T:
+            nonlocal catalog
+            # O SDK leria o catálogo de qualquer jeito, para conferir a resposta. Antes, serve também ao pedido.
+            catalog = read_catalog(await list_tools(client))
+            return await call(client, catalog)
+
+        def left() -> float:
+            return QUERY_TIMEOUT_SECONDS - (pace.clock() - started)
+
+        def note(failure: FailureCode | None) -> Awaitable[None]:
+            taken = pace.clock() - started
+            return self._connection.note(Call(self._generation, failure, taken, attempt, limited, catalog))
+
+        while True:
+            authorization = await self._connection.usable()
+            if self._generation not in (None, authorization.generation):
+                raise ConnectionChanged()
+            self._generation = authorization.generation
+            try:
+                await self._connection.wait_turn()
+                attempt += 1
+                async with asyncio.timeout(max(left(), 0)):
+                    result = await self._connection.use(authorization, checked, read_timeout=QUERY_TIMEOUT_SECONDS)
+            except _NOT_COMMUNICATION:
+                raise
+            except Exception as exc:
+                again = self._patience.wait(exc, attempt, left()) if attempt else None
+                if isinstance(exc, BlingLimited):
+                    limited = True
+                    if attempt:  # foi o Bling que pediu, e não a fila daqui
+                        await self._connection.hold(exc.seconds or again or LONGEST_WAIT_SECONDS)
+                if again is None:
+                    await note(describe_failure(exc).code)
+                    raise
+                await pace.sleep(again)
+            else:
+                break
+        failed = isinstance(result, CallToolResult) and result.is_error and not is_not_found(result)
+        await note(FailureCode.TOOL if failed else None)
         # Desconectada, ou ligada a outra conta, enquanto o Bling respondia: o resultado é da anterior.
         if await self._connection.generation() != self._generation:
             raise ConnectionChanged()
@@ -578,7 +703,9 @@ class BlingConnections:
         *,
         transport: httpx2.AsyncBaseTransport | None = None,
         probe: AccountProbe | None = None,
+        pace: Pace | None = None,
     ) -> None:
+        self.pace = pace or Pace()
         self.settings, self.store, self.transport, self.probe = settings, store, transport, probe
         self._local: defaultdict[uuid.UUID, _Local] = defaultdict(_Local)
 

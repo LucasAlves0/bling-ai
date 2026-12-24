@@ -28,6 +28,8 @@ PUBLIC_API = {
     ("POST", "/auth/bling/disconnect"),
     ("GET", "/auth/bling/status"),
     ("GET", "/auth/bling/tools"),
+    ("GET", "/integracoes"),
+    ("POST", "/integracoes/bling/verificacao"),
     ("GET", "/auth/bling/callback"),
     ("GET", "/pedidos/vendas"),
     ("GET", "/pedidos/vendas/situacoes"),

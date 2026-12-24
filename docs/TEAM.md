@@ -13,6 +13,7 @@ Quem pode o quê está em [ACCESS.md](ACCESS.md#quem-pode-o-quê). Aqui está co
 | Administração › Unidades | Os mesmos; só o proprietário muda | Criar, renomear e desativar |
 | Administração › Vínculos | Os mesmos; só o proprietário liga lojas | Dizer qual loja é qual unidade e quem é cada vendedor ([como](LINKS.md)) |
 | Administração › Computadores | Os mesmos | Autorizar e retirar o computador de uma pessoa |
+| Administração › Integrações | Os mesmos | Ver a situação do Bling, verificar, conectar e desconectar ([como](INTEGRATIONS.md)) |
 | Administração › Registro | Os mesmos | Consultar a [trilha administrativa](ACCESS.md#trilha-administrativa) |
 | Configurações, Segurança | Cada pessoa, sobre si | Ver e encerrar as próprias sessões, pedir a autorização do computador e trocar o próprio e-mail |
 

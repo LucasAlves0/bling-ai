@@ -4,12 +4,13 @@
 // certo, o servidor recusa o segundo e nada acontece duas vezes.
 
 const SECONDS = 20;
+const VERIFY_SECONDS = 75; // o servidor insiste por até 60
 const UNSURE = "Não sabemos se a mudança foi feita, porque a resposta não chegou. Confira a situação atual antes de repetir.";
 
 const FILTER = { busca: "", perfil: "", situacao: "active", unidade: "" };
 const TRAIL = { de: "", ate: "", acao: "", resultado: "" };
 const EMPTY = {
-  section: "people", // people | invitations | units | links | computers | trail
+  section: "people", // people | invitations | units | links | computers | integrations | trail
   people: null, // a resposta do servidor: pessoas, página e o que esta pessoa concede
   filter: FILTER,
   page: 1,
@@ -17,6 +18,7 @@ const EMPTY = {
   units: null,
   links: null, // as lojas e pessoas ligadas ao Bling, e a conexão em que foram vistas
   computers: null,
+  integrations: null, // a situação de cada conector
   trail: null, // { registros, continua }
   trailFilter: TRAIL,
   dialog: null, // { kind: "access" | "invite" | "rename" | "authorize" | "confirm", … }
@@ -36,7 +38,7 @@ export function startOfDay(day, days = 0) {
 
 const filled = (values) => Object.fromEntries(Object.entries(values).filter(([, value]) => value));
 
-export function createTeam({ request, askProof, onChange = () => {} }) {
+export function createTeam({ request, askProof, onChange = () => {}, onDisconnect = () => {} }) {
   const state = { ...EMPTY, open: false };
   let turn = 0; // muda quando a pessoa ou a empresa muda: respostas do turno anterior são ignoradas
   let reading = 0;
@@ -67,6 +69,7 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
     units: async () => ({ units: await request("/equipe/unidades", { seconds: SECONDS }) }),
     links: async () => ({ links: await request("/equipe/vinculos", { seconds: SECONDS }) }),
     computers: async () => ({ computers: await request("/equipe/computadores", { seconds: SECONDS }) }),
+    integrations: async () => ({ integrations: await request("/integracoes", { seconds: SECONDS }) }),
     trail: async () => ({ trail: await readTrail() }),
   };
 
@@ -113,6 +116,21 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
     if (current !== turn) return;
     update({ busy: null, dialog: null, notice: message(answer) });
     return load();
+  }
+
+  // Não muda nada: se falhar, a frase do servidor basta, e a situação lida em seguida mostra a falha anotada.
+  async function verify() {
+    if (state.busy) return;
+    const current = turn;
+    update({ busy: "verifying", error: null, notice: null });
+    try {
+      const integrations = await request("/integracoes/bling/verificacao", { method: "POST", seconds: VERIFY_SECONDS });
+      if (current === turn) update({ busy: null, integrations, notice: "O Bling respondeu agora." });
+    } catch (failure) {
+      if (current !== turn) return;
+      update({ busy: null, error: failure.message });
+      await load();
+    }
   }
 
   function show(section) {
@@ -170,6 +188,11 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
         if (mine === reading && current === turn) update({ failed: failure.message, loading: false });
       }
     },
+    verify,
+    disconnect: () => act("confirming", "/auth/bling/disconnect", undefined, () => {
+      onDisconnect(); // os pedidos na tela eram da conexão que acabou
+      return "A empresa foi desconectada do Bling.";
+    }),
     changeAccess: ({ id, nome, versao }, wanted) =>
       act("saving", `/equipe/pessoas/${id}/acesso`, { versao, ...wanted }, done(`Acesso de ${nome} atualizado.`)),
     dismiss: ({ id, nome, versao }) =>

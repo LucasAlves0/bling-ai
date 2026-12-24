@@ -1,4 +1,5 @@
 import logging
+import math
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -43,7 +44,7 @@ MAX_TOTAL_PAGES = 200
 
 
 @contextmanager
-def _bling_errors(operation: str) -> Iterator[None]:
+def bling_errors(operation: str) -> Iterator[None]:
     """Traduz falhas da consulta em respostas HTTP e logs com mensagens controladas."""
     try:
         yield
@@ -76,8 +77,10 @@ def _bling_errors(operation: str) -> Iterator[None]:
     except Exception as exc:
         failure = describe_failure(exc)
         logger.error("%s falhou na etapa %s: %s", operation, failure.stage, failure.message)
-        status_code = {"timeout": 504, "storage": 503}.get(failure.stage, 502)
-        raise HTTPException(status_code=status_code, detail=failure.shown) from None
+        status_code = {"timeout": 504, "storage": 503, "limited": 503}.get(failure.stage, 502)
+        pause = getattr(exc, "seconds", None)
+        headers = {"Retry-After": str(math.ceil(pause))} if pause else None
+        raise HTTPException(status_code=status_code, detail=failure.shown, headers=headers) from None
 
 
 def _parse_iso_date(value: Any) -> date:
@@ -113,7 +116,7 @@ async def fetch_orders_page(
     bling: BlingReader, data_inicial: date, data_final: date, pagina: int, limite: int
 ) -> SalesOrdersResponse:
     """Consulta uma página com parâmetros já validados; usada também pelo chat."""
-    with _bling_errors("Consulta de pedidos"):
+    with bling_errors("Consulta de pedidos"):
         page = await list_sales_orders(bling, data_inicial, data_final, pagina, limite)
 
     # Sem o indicador do Bling, uma página com pedidos ainda pode ter continuação.
@@ -167,7 +170,7 @@ class SalesStatusesResponse(BaseModel):
 
 
 async def _fetch_statuses(bling: BlingReader) -> SalesStatusCatalog:
-    with _bling_errors("Consulta de situações"):
+    with bling_errors("Consulta de situações"):
         return await list_sales_statuses(bling)
 
 
@@ -208,7 +211,7 @@ async def compute_total(bling: BlingReader, data_inicial: date, data_final: date
     Uma falha antes de somar a primeira página é um erro comum da consulta. Depois dela, o
     resultado parcial é devolvido com `completo` falso.
     """
-    with _bling_errors("Total do período"):
+    with bling_errors("Total do período"):
         status_ids = included_status_ids((await list_sales_statuses(bling)).statuses)
     accumulator = TotalAccumulator(data_inicial, data_final, status_ids)
 
@@ -284,5 +287,5 @@ async def get_sales_order_detail(
 
 
 async def _fetch_order(bling: BlingReader, id_pedido: int) -> dict[str, Any]:
-    with _bling_errors("Detalhe do pedido"):
+    with bling_errors("Detalhe do pedido"):
         return await get_sales_order(bling, id_pedido)

@@ -92,9 +92,9 @@ export function installAuthView(auth) {
       if (area === panel) $(`area-${area}`).setAttribute("aria-current", "page");
       else $(`area-${area}`).removeAttribute("aria-current");
     }
-    const selling = panel === "chat" || panel === "sales";
-    $("connection").hidden = !selling || !can.includes("bling");
-    $("connection-help").hidden = !selling || !$("connection-help").textContent;
+    const working = inside && panel !== "settings";
+    $("connection").hidden = !working || !can.includes("bling");
+    $("connection-help").hidden = !working || !$("connection-help").textContent;
   }
 
   function renderAccount({ step, person, company, companies, units, busy: working }) {

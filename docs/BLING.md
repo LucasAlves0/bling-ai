@@ -10,6 +10,8 @@ Como cada empresa se liga ao Bling, o que é conferido e o que ainda não foi pr
 | Conector | O caminho até o Bling: `bling_mcp`, ou `bling_rest`, previsto para a entrega 8 | Do código |
 | Conta do Bling | O que está do outro lado | Só do próprio conector. O MCP não informa, então fica **não provada** |
 
+A situação, as falhas e o ritmo das consultas estão em [INTEGRATIONS.md](INTEGRATIONS.md).
+
 Cada empresa tem a sua conexão: estado, ferramentas, tentativa e autorização. Uma empresa sem conexão recebe "conecte ao Bling", nunca os dados de outra.
 
 ```mermaid
@@ -52,6 +54,7 @@ flowchart LR
 | `none` | Nunca conectada | Conectar |
 | `valid` | Em uso | Nada |
 | `expired` | Venceu. A próxima consulta o renova sozinha | Nada |
+| `renewing` | Uma consulta o está renovando agora | Nada |
 | `reconnect` | O Bling não o aceita mais, ou o banco foi restaurado | Conectar de novo |
 | `disconnected` | Alguém da empresa desconectou | Conectar, se quiser voltar |
 | `unavailable` | Está guardado, mas este servidor não tem a chave que o abre | Configurar a chave certa ou conectar de novo |
@@ -122,7 +125,7 @@ Nenhuma transação fica aberta enquanto o Bling responde. Parar a API espera as
 
 ## Desconectar
 
-`POST /auth/bling/disconnect`, para proprietários e administradores, com a senha digitada há menos de 10 minutos. O botão vem na 6.4; até lá, use a [documentação interativa](http://bling-ai.localhost:8000/docs).
+`POST /auth/bling/disconnect`, para proprietários e administradores, com a senha digitada há menos de 10 minutos. O botão fica em [Administração › Integrações](INTEGRATIONS.md#a-tela).
 
 São duas coisas, e a resposta diz qual delas aconteceu:
 
@@ -170,7 +173,7 @@ O endereço de autorização também é conferido: precisa ser HTTPS e de `bling
 
 ## Limites
 
-- **Os contratos das ferramentas ficam no processo que conectou.** Depois de reiniciar, `tools` vem vazio e `/auth/bling/tools` responde 409, mas as consultas funcionam (6.4).
+- **Os contratos completos ficam no processo que conectou.** Depois de reiniciar, `/auth/bling/tools` responde 409. Os nomes, em `tools`, e as consultas continuam, porque [a conferência](INTEGRATIONS.md#quando-o-bling-muda-uma-consulta) é feita a cada uso.
 - **Quem tem o `.env` e o banco tem o acesso.** A cifra protege cópias do banco, não este computador.
 - **A renovação e a revogação só foram testadas com um Bling simulado.**
 - **A conta não é provada.** Se alguém autorizar a conta errada, a aplicação não percebe.

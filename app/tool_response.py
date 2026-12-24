@@ -50,9 +50,13 @@ def describe_shape(result: CallToolResult) -> str:
     return f"blocos={blocks}; json={kinds}"
 
 
-def _raise_tool_error(result: CallToolResult) -> None:
+def is_not_found(result: CallToolResult) -> bool:
     text = " ".join(block.text for block in result.content if isinstance(block, TextContent))
-    if "RESOURCE_NOT_FOUND" in text:
+    return bool(result.is_error) and "RESOURCE_NOT_FOUND" in text
+
+
+def _raise_tool_error(result: CallToolResult) -> None:
+    if is_not_found(result):
         raise ResourceNotFound()
     raise ToolCallFailed()
 

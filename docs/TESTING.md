@@ -76,6 +76,9 @@ npm audit
 | `test_bling_auth.py` | Callback, `state`, `iss`, endereço de autorização, cancelamento e tempo esgotado |
 | `test_bling_isolation.py` | Duas empresas ao mesmo tempo, geração, renovação simultânea, conta não provada, permissões pedidas ao Bling e configuração |
 | `integration/test_bling_storage.py` | O acesso no banco: cifra, isolamento, renovação única, tentativa entre processos, desconexão e troca da chave |
+| `test_resilience.py` | Novas tentativas, pausa pedida, prazo, cancelamento, contrato alterado e as rotas de integrações, com relógio simulado |
+| `integration/test_bling_health.py` | O ritmo dividido entre conexões, contas e vias, a pausa para todos e o que se anota de cada consulta |
+| `integration/test_bling_journey.py` | A entrega 6 inteira: duas empresas, do login à revogação e à queda do Bling |
 | `bling_support.py`, `connection_store.py`, `chat_support.py` | O Bling, o armazenamento e o modelo simulados, usados por vários arquivos. Não têm testes próprios |
 | `test_mcp_flow.py` | OAuth e sessão MCP de ponta a ponta contra o Bling simulado; conexão presa a quem a começou; logs sem segredos |
 | `test_sales_orders.py` | Listagem, detalhe, situações, privacidade, renovação e revogação do acesso |

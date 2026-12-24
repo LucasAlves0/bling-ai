@@ -251,6 +251,7 @@
         <button id="show-units" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Unidades</button>
         <button id="show-links" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Vínculos</button>
         <button id="show-computers" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#computer"></use></svg>Computadores</button>
+        <button id="show-integrations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sliders"></use></svg>Integrações</button>
         <button id="show-trail" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>Registro</button>
       </nav>
       <p id="team-notice" class="message" role="status"></p>
@@ -343,6 +344,14 @@
           <p id="computers-empty" class="empty" hidden>Nenhum computador autorizado e nenhum pedido em aberto.</p>
           <ul id="computers-list" class="rows"></ul>
         </div>
+      </div>
+
+      <div id="team-integrations" hidden>
+        <div class="heading">
+          <p>O que o Teseu consulta fora daqui. Abrir esta tela não fala com o Bling.</p>
+          <button id="integrations-refresh" type="button" class="secondary">Atualizar</button>
+        </div>
+        <div id="integrations-results" hidden><ul id="integrations-list" class="rows"></ul></div>
       </div>
 
       <div id="team-trail" hidden>

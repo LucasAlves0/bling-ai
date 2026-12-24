@@ -119,6 +119,15 @@ tbody tr { border-top: 1px solid var(--edge); }
 .rows > li > div:first-child { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
 .rows p { color: var(--muted); font-size: var(--small); }
 
+/* A situação vem sempre por escrito; a cor só reforça. */
+.rows > .connector { display: grid; justify-content: stretch; gap: .75rem; padding: 1.25rem 0; }
+.rows > .connector p.warning { color: var(--alert); }
+.connector-title { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
+.status-tag { padding: .125rem .625rem; border-radius: var(--radius-pill); background: var(--hover); color: var(--muted); font-size: var(--small); font-weight: 700; }
+.status-tag[data-tone="on"] { background: var(--indicate); color: var(--accent-text); }
+.status-tag[data-tone="bad"] { color: var(--alert); }
+.status-tag[data-tone="wait"] { color: var(--ink); }
+
 .tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--edge); overflow-x: auto; }
 .tabs button { flex: none; min-height: var(--touch); padding: .5rem .875rem; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--muted); font-weight: 400; }
 .tabs button:hover:not(:disabled) { background: none; color: var(--ink); }

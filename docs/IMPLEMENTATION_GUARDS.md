@@ -34,6 +34,11 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - Uma tabela com acesso ao Bling entra em `TRANSIENT`, e a quarentena fecha as conexões restauradas.
 - **A conta do Bling é "não provada"** até o próprio conector informá-la. Não a deduza de nome, e-mail, loja ou pedidos.
 - **Vínculos são confirmados por uma pessoa** (6.3), nunca deduzidos de nome ou e-mail, e valem só na geração em que foram confirmados. Na dúvida, `resolve_destination` recusa. Regras em [LINKS.md](LINKS.md).
+- **Só leituras se repetem** (6.4), dentro do prazo da consulta e com `Patience`. Nunca crie um laço de tentativas próprio. Regras em [INTEGRATIONS.md](INTEGRATIONS.md).
+- **Toda conversa com uma ferramenta passa por `BlingReading._perform`:** é ele que espera a vez, confere o contrato antes de executar e anota o resultado.
+- Uma ferramenta nova, ou um parâmetro novo, entra também em `USES` e `CAPABILITIES`. Um contrato em dúvida para a consulta; não afrouxe a conferência.
+- **A última resposta não é a última tentativa.** Uma falha nunca atualiza `answered_at`.
+- `GET /integracoes` não fala com o Bling. Só um clique em **Verificar agora** fala.
 - **Não simule um filtro por unidade.** `SEPARATES_UNITS` só recebe um conector com filtro de loja provado. Buscar tudo e esconder uma parte revela o resto.
 - Peça só `bling:read` e recuse o que vier a mais. `BLING_SCOPE=read_write` é uma decisão do proprietário.
 - Status e logs usam mensagens fixas por etapa. Não registre textos de exceções, corpos de resposta ou URLs de autorização.

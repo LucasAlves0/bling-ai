@@ -31,6 +31,8 @@ COMPANY = {
     "POST /auth/bling/disconnect": Permission.MANAGE_BLING,
     "GET /auth/bling/status": Permission.MANAGE_BLING,
     "GET /auth/bling/tools": Permission.MANAGE_BLING,
+    "GET /integracoes": Permission.MANAGE_BLING,
+    "POST /integracoes/bling/verificacao": Permission.MANAGE_BLING,
     "GET /pedidos/vendas": Permission.VIEW_ORDERS,
     "GET /pedidos/vendas/situacoes": Permission.VIEW_ORDERS,
     "GET /pedidos/vendas/total": Permission.VIEW_REVENUE,
@@ -145,9 +147,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (76, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (78, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 76 + 4)
+        self.assertEqual(len(check_routes(app)), 78 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         address = "https://loja.example"
@@ -195,7 +197,13 @@ class TableTests(unittest.TestCase):
         confirming = {"POST /sessao/confirmacao", "POST /sessao/senha"}
         self.assertEqual(
             automatic,
-            {"GET /auth/bling/status", "GET /pedidos/vendas/situacoes", "GET /sessao", "POST /sessao/computador"}
+            {
+                "GET /auth/bling/status",
+                "GET /integracoes",
+                "GET /pedidos/vendas/situacoes",
+                "GET /sessao",
+                "POST /sessao/computador",
+            }
             | confirming,
         )
         page = "".join(path.read_text(encoding="utf-8") for path in STATIC_DIR.glob("*.js"))
