@@ -53,6 +53,8 @@ class AccessSettings(BaseSettings):
     )
     # Até a entrega 6, só esta empresa usa a conexão com o Bling. Sem ela, ninguém usa.
     bling_company: UUID | None = None
+    # Validade do link que comprova o e-mail de quem já tem conta.
+    email_link_hours: int = Field(24, ge=1, le=24)
     environment: Literal["development", "test", "production"] = Field("development", validation_alias="APP_ENV")
 
     model_config = SettingsConfigDict(
@@ -76,6 +78,61 @@ def load_access_settings(env_file: str | Path | None = ".env") -> AccessSettings
         fields = {str(error["loc"][0]) for error in exc.errors(include_input=False)}
         names = sorted(name if name.isupper() else f"ACCESS_{name.upper()}" for name in fields)
     raise AccessConfigurationError(f"configuração inválida ({', '.join(names)}).")
+
+
+class MailConfigurationError(Exception):
+    """Diz o que está errado na configuração do envio, nunca o valor lido."""
+
+
+class MailSettings(BaseSettings):
+    """Por onde o worker envia e-mails. Sem configuração, o simulador do compose.yaml.
+
+    Um simulador em produção perderia convites em silêncio, e um provedor de verdade no desenvolvimento
+    escreveria para pessoas. Por isso cada ambiente recusa o do outro.
+    """
+
+    environment: Literal["development", "test", "production"] = Field("development", validation_alias="APP_ENV")
+    host: str = Field("127.0.0.1", min_length=1)
+    port: int = Field(1025, ge=1, le=65535)
+    security: Literal["none", "starttls", "tls"] = "none"
+    user: str = ""
+    password: SecretStr = SecretStr("")
+    sender: str = Field("nao-responda@bling-ai.example", pattern=r"^[^@\s<>\"]+@[^@\s<>\"]+$")
+    timeout_seconds: int = Field(20, ge=1, le=60)
+
+    model_config = SettingsConfigDict(
+        env_prefix="MAIL_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
+    )
+
+    @property
+    def simulated(self) -> bool:
+        return self.environment != "production"
+
+    @model_validator(mode="after")
+    def _match_the_environment(self) -> Self:
+        local = self.host in ("127.0.0.1", "localhost", "::1")
+        if self.simulated:
+            if not local or self.user or self.password.get_secret_value():
+                raise ValueError("fora de produção, só o simulador deste computador, sem usuário nem senha")
+        elif local or self.security == "none" or not self.user or not self.password.get_secret_value():
+            raise ValueError("em produção, um provedor real, com TLS, usuário e senha")
+        elif self.sender.endswith(".example"):
+            raise ValueError("em produção, um remetente de verdade")
+        return self
+
+
+def load_mail_settings(env_file: str | Path | None = ".env") -> MailSettings:
+    try:
+        return MailSettings(_env_file=env_file)
+    except ValidationError as exc:
+        errors = exc.errors(include_input=False, include_url=False, include_context=False)
+    reasons = sorted({f"MAIL_{str(error['loc'][0]).upper()}" if error["loc"] else error["msg"] for error in errors})
+    raise MailConfigurationError(f"configuração inválida ({', '.join(reasons)}).")
 
 
 class DatabaseConfigurationError(Exception):

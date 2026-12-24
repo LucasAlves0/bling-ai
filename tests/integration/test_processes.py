@@ -5,9 +5,11 @@ import signal
 import socket
 import sys
 import unittest
+import uuid
 
 import httpx
-from support import ProcessTestCase, eventually
+from mail_support import simulator_messages
+from support import PROJECT, VARIABLES, ProcessTestCase, eventually
 
 RESULTS = "SELECT count(*) FROM task_results"
 STATUS = "SELECT status::text FROM fila.procrastinate_jobs ORDER BY id"
@@ -72,6 +74,49 @@ class WorkerProcessTests(ProcessTestCase):
     async def test_seed_command(self):
         self.assertIn("34 registros", self.run_command("app.database.seed"))
         self.assertIn("já existiam", self.run_command("app.database.seed"))
+
+
+class MailProcessTests(ProcessTestCase):
+    """O comando, a fila, o worker e o SMTP de verdade, até a caixa do simulador."""
+
+    async def activate(self) -> str:
+        owner = f"dona-{uuid.uuid4().hex[:8]}@demo.example"
+        shown = self.run_command("ops.access", "--project", PROJECT, "create-company", "Loja", "--owner", owner)
+        self.assertNotIn("convite#", shown)
+        return owner
+
+    async def test_activation_reaches_the_simulator(self):
+        owner = await self.activate()
+        _, log = self.start("app.jobs", "worker")
+        await eventually(lambda: self.query("SELECT delivery FROM outgoing_emails") == [("sent",)], 40)
+        (mail,) = simulator_messages(owner)
+        found = re.findall(r"http://bling-ai\.localhost:8000/convite#([\w-]{43})", mail["Text"])
+        self.assertEqual(len(found), 1)
+        self.assertIn(found[0], mail["HTML"])
+        self.assertIn("Loja", mail["Text"])
+        states = "SELECT state FROM view_invitation(sha256(%s))"
+        self.assertEqual(self.query(states, found[0].encode()), [("pending",)])
+        for secret in (found[0], owner):
+            self.assertNotIn(secret, log())
+
+    async def test_worker_killed_before_the_mail_sends_it_later(self):
+        self.environment["MAIL_PORT"] = "1"  # ninguém responde
+        owner = await self.activate()
+        first, log = self.start("app.jobs", "worker", "--stalled", "2")
+        await eventually(lambda: "DeliveryFailed" in log(), 40)
+        self.kill(first)
+        self.assertEqual(self.query("SELECT delivery FROM outgoing_emails"), [("waiting",)])
+        self.query("UPDATE fila.procrastinate_jobs SET scheduled_at = now()")
+        self.environment["MAIL_PORT"] = VARIABLES["MAIL_PORT"]
+        self.start("app.jobs", "worker", "--stalled", "2")
+        await eventually(lambda: self.query("SELECT delivery FROM outgoing_emails") == [("sent",)], 40)
+        self.assertEqual(len(simulator_messages(owner)), 1)
+
+    async def test_worker_without_a_valid_sender_does_not_start(self):
+        self.environment["MAIL_HOST"] = "smtp.provedor.example"
+        shown = self.run_command("app.jobs", "worker", success=False)
+        self.assertIn("só o simulador", shown)
+        self.assertNotRegex(shown, "Traceback|provedor.example")
 
 
 class ApiProcessTests(ProcessTestCase):
