@@ -14,7 +14,7 @@ const LINK_OPEN = "Você abriu o link recebido. Falta só confirmar que este end
 
 const PANELS = [
   "checking", "unavailable", "sign-in", "email-proof", "second-factor", "enrollment", "recovery-codes", "company",
-  "security", "leaving", "blocked", "sales",
+  "security", "new-password", "leaving", "blocked", "sales",
 ];
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);
 

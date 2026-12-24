@@ -90,6 +90,8 @@ async def _signed_in(
         if current.step is Step.SECOND_FACTOR:
             token = (await present(database, settings, token, ask_password("Código do aplicativo"))).token
             current = await read_session(database, settings, token)
+        if current.step is Step.ENROLLMENT:  # entrou com um código de emergência, e o aplicativo está suspenso
+            raise CommandRefused(_ON_THE_PAGE[current.step])
         company = await _choose(database, current, options.company)
         if company != current.company_id:
             opened = await choose_company(database, settings, token, company)

@@ -41,7 +41,7 @@ _RESTORED = re.compile(r"[a-z][a-z0-9_]{0,30}_restore_[a-z0-9_]{1,20}")
 _SCHEMAS = ["public", "fila"]
 # Tabelas copiadas sem os dados: uma sessão ou um link antigo não pode voltar a valer em um banco restaurado. A
 # lista é fechada. Outro nome no manifesto é recusado, porque esconderia a falta de dados de verdade.
-TRANSIENT = frozenset({"public.sessions", "public.outgoing_emails"})
+TRANSIENT = frozenset({"public.sessions", "public.outgoing_emails", "public.origin_attempts"})
 _EMPTY = {"linhas": 0, "resumo": "0"}
 _MIGRATION_LOCK = 7_303_001  # o mesmo de app/database/migrations/env.py
 

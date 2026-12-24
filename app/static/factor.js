@@ -3,6 +3,7 @@
 // A chave e os códigos de emergência ficam só em `state`, e só enquanto a tela deles está aberta.
 
 const SECONDS = 15;
+const PASSWORD_SECONDS = 60; // dois cálculos de senha, com a fila
 const NOTHING = { securing: false, enrollment: null, codes: null };
 
 export function createFactor({ request, update, change, look, lookAgain, explain, askProof }) {
@@ -13,10 +14,12 @@ export function createFactor({ request, update, change, look, lookAgain, explain
     return failure.temporary;
   }
 
-  function present(codigo) {
+  // `lost`: com um código de emergência, o servidor suspende o aplicativo antigo e pede outro cadastro.
+  function present(codigo, lost = false) {
     return change("presenting", async () => {
+      const body = { codigo, ...(lost && { perdi_o_aparelho: true }) };
       try {
-        await request("/sessao/fator", { method: "POST", body: { codigo }, seconds: SECONDS });
+        await request("/sessao/fator", { method: "POST", body, seconds: SECONDS });
       } catch (failure) {
         const told = refused(failure);
         // Sem resposta, o código pode ter sido aceito; com 401, a sessão terminou.
@@ -100,8 +103,31 @@ export function createFactor({ request, update, change, look, lookAgain, explain
     });
   }
 
+  // O servidor confere a senha atual e o código antes de trocar. Se só o código falhar, a sessão espera por ele.
+  function changePassword(senha, nova_senha, codigo) {
+    return change("changing_password", async () => {
+      let done;
+      try {
+        const body = { senha, nova_senha, ...(codigo && { codigo }) };
+        done = await request("/sessao/senha", { method: "POST", body, seconds: PASSWORD_SECONDS });
+      } catch (failure) {
+        if (failure.temporary || failure.status === 401) await look();
+        return refused(failure);
+      }
+      update({
+        securing: false,
+        notice: done.trocada
+          ? "Senha trocada. Suas outras sessões foram encerradas."
+          : "A senha não foi trocada, porque o código não conferiu. Confirme o segundo fator e tente de novo.",
+      });
+      await lookAgain();
+      return true;
+    });
+  }
+
+  // `securing`: false, true ou "password", a troca da senha.
   const secure = (securing) => update({ ...NOTHING, securing, error: null, notice: null, wait: 0 });
   const cancelEnrollment = () => update({ enrollment: null, error: null });
 
-  return { present, start, activate, renewCodes, codesSaved, remove, secure, cancelEnrollment };
+  return { present, start, activate, renewCodes, codesSaved, remove, changePassword, secure, cancelEnrollment };
 }

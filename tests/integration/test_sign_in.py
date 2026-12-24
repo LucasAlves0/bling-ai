@@ -145,16 +145,17 @@ class AttemptTests(SignInTestCase):
         self.assertEqual(self.refusals(), 4)
         self.assertEqual(self.value("SELECT count(*) FROM password_attempts"), 1)  # a de ninguém foi apagada
 
-    async def test_hundred_refusals_warn_and_do_not_lock_the_owner_out(self):
+    async def test_hundred_refusals_warn_and_leave_only_the_recovery(self):
         self.query("UPDATE user_credentials SET consecutive_refusals = 98 WHERE user_id = %s", ANA)
         for expected in (False, True, True):
             with self.assertLogs("app.access", "WARNING") as logs, self.assertRaises(SignInRefused):
                 await self.log_in(ANA, WRONG)
             self.assertEqual("100 recusas" in "".join(logs.output), expected)
             self.assertNotIn("ana", "".join(logs.output).lower().replace("ana ", ""))
+        # A senha certa também não serve mais. Redefinir pelo e-mail a devolve (test_recovery.py).
         self.forget_the_wait()
-        self.assertEqual((await self.log_in()).step, Step.READY)
-        self.assertEqual(self.refusals(), 0)
+        with self.assertRaises(SignInRefused):
+            await self.log_in()
 
     async def test_commands_use_the_same_count(self):
         with self.assertLogs("app.access", "WARNING"), self.assertRaises(SignInRefused):

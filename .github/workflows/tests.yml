@@ -37,7 +37,7 @@ jobs:
         run: coverage run -m unittest discover -s tests -v
       # Os testes com banco não podem esconder uma queda na cobertura do que já existia.
       - name: Piso sem banco
-        run: coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
+        run: coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/recovery.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/passwords.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
       # O compose.yaml do projeto, e não um serviço do Actions: as mesmas imagens e os mesmos healthchecks
       # do uso local, com a senha fictícia dos testes.
       - name: PostgreSQL e simulador de e-mail

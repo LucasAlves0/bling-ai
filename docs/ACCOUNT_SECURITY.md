@@ -1,6 +1,6 @@
 # Segurança da conta
 
-Como o segundo fator protege a conta de uma pessoa. É da entrega 4.2.4, validada só com dados fictícios. A recuperação e a troca de senha entram na 4.2.5.
+Como o segundo fator protege a conta de uma pessoa (4.2.4) e como ela recupera o acesso (4.2.5). Tudo validado só com dados fictícios.
 
 Entrar e sair estão em [AUTHENTICATION.md](AUTHENTICATION.md); as etapas da sessão, em [SESSIONS.md](SESSIONS.md).
 
@@ -124,6 +124,84 @@ O comando tenta abrir cada segredo e mostra só quantos abriram, por versão. Fa
 
 **A falta da chave nunca libera a entrada só com a senha.**
 
+## Recuperar o acesso
+
+A regra de fundo: **quem usa o segundo fator precisa sempre de duas provas independentes**, também para se recuperar. Se bastasse uma, a recuperação seria o caminho mais fácil para um invasor.
+
+| O que a pessoa perdeu | Como volta | O que precisa ter |
+| --- | --- | --- |
+| A senha | "Esqueci minha senha", na entrada | O e-mail da conta. Com segundo fator, também um código do aplicativo ou de emergência |
+| O celular | Entra com a senha e um código de emergência, e marca "Perdi o celular" | A senha e um código de emergência |
+| A senha e o celular | Redefine a senha com o link e um código de emergência; entra com outro | O e-mail e dois códigos de emergência |
+| O celular **e** todos os códigos | Não há caminho pela aplicação. [Ver abaixo](#quando-não-sobra-nenhuma-prova) | — |
+
+### Redefinir a senha
+
+```mermaid
+sequenceDiagram
+    actor P as Pessoa
+    participant A as API
+    participant B as Banco
+    participant W as Worker
+    P->>A: e-mail da conta
+    A->>B: há conta ativa com este e-mail comprovado?
+    A-->>P: a mesma resposta, haja ou não
+    B-->>W: mensagem a enviar
+    W->>P: link de uma hora, só por e-mail
+    P->>A: código do link, senha nova e segundo fator
+    A->>B: troca a senha e encerra tudo, em uma transação
+    W->>P: aviso de que a senha foi trocada
+```
+
+- **Pedir não muda nada na conta.** Qualquer um pode digitar o e-mail de outra pessoa.
+- **A resposta não revela quem tem conta:** mesmo texto e tempo mínimo igual. O limite de um pedido por minuto e dez por dia também é silencioso.
+- **O link vale uma hora e uma vez.** Pedir outro, trocar o endereço ou ter a conta bloqueada o inutiliza. Quem administra a empresa nunca o vê.
+- **Trocar a senha encerra todas as sessões**, em todas as empresas e aparelhos, e apaga um cadastro de segundo fator que tenha ficado pela metade.
+- **Não entra sozinho depois**, e o segundo fator continua ativo.
+- **Conta sem e-mail comprovado não recebe link.** O endereço dela pode ter sido digitado errado.
+
+### Trocar a senha já dentro
+
+Em "Segurança da conta". Pede a senha atual e, de quem o tem, o segundo fator, mesmo digitados há pouco: um computador esquecido aberto não pode trocar a senha do dono. As outras sessões terminam, e esta continua com um código novo.
+
+Trocar é diferente de recalcular. Quando o custo do Argon2id aumenta, o hash é refeito na entrada, com a mesma senha: só `updated_at` muda, sem aviso nem trilha. `changed_at` guarda a última troca de verdade.
+
+### Perder o celular
+
+Marcar "Perdi o celular" ao usar um código de emergência suspende o aplicativo antigo e encerra as outras sessões na hora. A pessoa cai na etapa de cadastro e **não vê nenhuma empresa antes de cadastrar outro aparelho**. Se parar no meio, o antigo continua sem valer.
+
+### Quando não sobra nenhuma prova
+
+Sem o celular e sem códigos de emergência, a aplicação recusa, **mesmo que a pessoa seja a única proprietária**. Não existe senha mestra nem comando que devolva o acesso: ele serviria igualmente a quem tomasse o computador do servidor.
+
+O que restaria é uma decisão humana, fora da aplicação: confirmar a identidade por outro meio, registrar quem decidiu e por quê, e só então alterar o banco com o papel administrador. **Isso não foi implementado, e o procedimento precisa ser decidido antes do uso real.**
+
+Para não chegar lá: guarde os códigos longe do celular e tenha **duas pessoas como proprietárias**.
+
+## Tentativas demais
+
+| Situação | O que acontece | Como volta |
+| --- | --- | --- |
+| Três erros seguidos | Espera de 15 segundos, dobrando até 15 minutos | Esperando |
+| **Cem senhas erradas** desde a última certa | A senha é suspensa. A resposta continua a mesma, e o titular é avisado por e-mail | Redefinindo a senha |
+| **Cem códigos errados** desde o último certo | O aplicativo é suspenso | Código de emergência e novo cadastro |
+| Cem códigos errados, sem códigos de emergência | A **senha** é suspensa no lugar | Link e código do aplicativo |
+
+- **O tempo não devolve o que foi suspenso.** Do contrário, bastaria ao invasor ter paciência.
+- **Por que suspender a senha no último caso:** quem errou cem códigos já sabia a senha. Suspender o aplicativo de quem não tem códigos trancaria a pessoa para sempre.
+- **Conta sem e-mail comprovado não é suspensa**, porque não teria como voltar. A senha dela só alcança a tela que pede a comprovação.
+- **Quem já está dentro continua.** Um estranho errando de propósito não derruba quem está trabalhando.
+
+### Limite por origem
+
+A espera é por conta, e não percebe quem tenta uma senha comum em muitas contas. `ACCESS_ORIGIN_LIMIT` define quantas **contas diferentes** podem ser recusadas a partir de um mesmo endereço em 15 minutos. Vale para a entrada, o segundo fator e a recuperação.
+
+- **Desligado por padrão, e sem efeito neste computador:** aqui, todos chegam de `127.0.0.1`.
+- **Errar muitas vezes a própria senha não conta**, para não bloquear os colegas da mesma rede.
+- **Cabeçalhos como `X-Forwarded-For` são ignorados**, porque qualquer um os escreve. Atrás de um proxy, o endereço visto é o dele, e o limite bloquearia todos juntos: não o ligue até a entrega 16 definir o proxy confiável.
+
+O NIST SP 800-63B-4 é a referência destas regras. O projeto não declara conformidade.
+
 ## Decisões
 
 | Escolha | Motivo | Alternativa e custo |
@@ -132,14 +210,19 @@ O comando tenta abrir cada segredo e mostra só quantos abriram, por versão. Fa
 | PyOTP, `cryptography` e `qrcode` | Nenhuma criptografia própria. Licenças MIT, Apache 2.0 ou BSD, e BSD | Escrever o TOTP seria curto, mas um erro ali não aparece nos testes comuns |
 | QR desenhado como traçado SVG | A chave não vira imagem, arquivo nem endereço, e a política de segurança da página não muda | Um serviço externo de QR receberia a chave |
 | Fernet com número da versão | Cifra e detecta alterações, e permite trocar a chave aos poucos | Cifrar dentro do PostgreSQL colocaria a chave nos logs e na memória do banco |
+| Perda do celular só com senha e código de emergência | Duas provas independentes | Aceitar senha e link do e-mail ajudaria quem perdeu os códigos, mas muita gente deixa o e-mail aberto no mesmo celular. **Pode ser revista** |
+| Suspender em 100, e não bloquear a conta | Só o que foi atacado para de valer, e a pessoa se recupera sozinha | Só esperar daria palpites sem fim |
+| Recuperação sem comando em `ops` | Um atalho administrativo vira a porta mais fraca | Um comando registrado na trilha resolveria a perda total. **Precisa de decisão** |
 | Sem "confiar neste aparelho" | Seria mais um código de longa duração para proteger | Digitar o código a cada entrada, no máximo a cada 12 horas |
 
 ## Limites
 
 - **O TOTP não protege contra uma página falsa** que peça a senha e o código e os use na hora. *Passkeys* protegem.
 - **Quem tem o banco e a chave** consegue gerar códigos. A proteção é a separação das duas.
-- **Cem erros seguidos só geram um aviso no log.** A suspensão do autenticador depende da recuperação e entra na 4.2.5.
-- **Perder o celular e todos os códigos de emergência** ainda não tem saída. Também é da 4.2.5.
+- **Perder o celular e todos os códigos de emergência** não tem saída pela aplicação.
+- **Quem controla o e-mail de um vendedor sem segundo fator** consegue redefinir a senha dele. Ativar o fator evita isso.
+- **Alguém que saiba o e-mail de uma pessoa pode suspender a senha dela**, errando cem vezes. Com as esperas, isso leva cerca de um dia, e ela é avisada e se recupera pelo link.
+- **O limite por origem não foi testado atrás de um proxy** (entrega 16).
 
 ## Conceitos
 

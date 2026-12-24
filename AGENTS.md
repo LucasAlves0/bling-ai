@@ -279,7 +279,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Implementada em 23 de dezembro de 2026 e validada só com dados fictícios**, com o Bling e a OpenAI simulados. Funcionamento em [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
 - **Trava provisória até a 4.3:** só o proprietário ativo da empresa em `ACCESS_BLING_COMPANY` usa Bling, pedidos, totais e chat (`commercial_refusal`, em `app/routers/guard.py`). Na dúvida, não. Esconder um botão não protege nada.
 - **Uma tentativa é reservada antes do cálculo da senha e só vira recusa depois dele.** Não some falhas na reserva: uma queda do banco puniria a pessoa. Também não responda "senha incorreta" antes de gravar a recusa.
-- **Cem recusas seguidas só geram um aviso no log.** Não bloqueie a conta antes de existir recuperação (4.2.5).
+- **Cem recusas seguidas suspendem a senha ou o aplicativo**, nunca os dois sem uma saída (4.2.5).
 - Entrar, confirmar a senha e aceitar convites têm contagens separadas.
 - **A confirmação da senha exige que a sessão ainda esteja aberta** ao gravar. Sem isso, uma resposta atrasada reabre a sessão de quem saiu.
 - **Só uma saída confirmada apaga o cookie.** Um 401 comum não apaga: poderia ser de uma consulta que levou o código anterior.
@@ -309,6 +309,15 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Um caminho novo que confere a senha também confere o fator**, inclusive comandos. Sem isso, ele vira um desvio.
 - Os testes comuns usam `factor_required = False`; os do segundo fator herdam de `FactorTestCase`, com a regra real e o relógio controlado.
 
+### Recuperação (entrega 4.2.5, em revisão)
+
+- **Implementada em 24/12/2026 e validada só com dados fictícios.** Funcionamento e decisões em [docs/ACCOUNT_SECURITY.md](docs/ACCOUNT_SECURITY.md#recuperar-o-acesso).
+- **Quem tem segundo fator precisa sempre de duas provas independentes**, também para se recuperar. Não crie senha mestra, comando em `ops` ou atalho administrativo que devolva o acesso.
+- **`POST /senha/recuperacao` responde igual para qualquer endereço**, com tempo mínimo. Não acrescente mensagens que diferenciem.
+- **Redefinir não abre sessão nem desativa o fator.** Só `store_password` troca uma senha, e `changed_at` muda só ali.
+- **O teto não pode trancar ninguém para sempre:** sem e-mail comprovado, nada é suspenso; sem códigos de emergência, a senha é suspensa no lugar do aplicativo.
+- O limite por origem usa só a ponta da conexão, fica desligado e ignora o loopback.
+
 ### Ainda não confirmado
 
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
@@ -329,7 +338,7 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 
 1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
 2. 4.1, ativação do proprietário e convites: aceita pelo usuário em 23 de dezembro de 2026, no PR 11.
-3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; a 4.2.3 e a 4.2.4 estão em revisão. A análise das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
+3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; a 4.2.3, a 4.2.4 e a 4.2.5 estão em revisão. A análise das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
 4. 4.3, perfis e unidades nas rotas.
 5. 4.4, gestão de acesso.
 6. Validação integrada.

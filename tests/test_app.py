@@ -34,6 +34,9 @@ PUBLIC_API = {
     ("POST", "/chat"),
     ("POST", "/convites/consulta"),
     ("POST", "/convites/aceite"),
+    ("POST", "/senha/recuperacao"),
+    ("POST", "/senha/consulta"),
+    ("POST", "/senha/redefinicao"),
     ("POST", "/sessao"),
     ("GET", "/sessao"),
     ("POST", "/sessao/email/envio"),
@@ -46,6 +49,7 @@ PUBLIC_API = {
     ("POST", "/sessao/fator/remocao"),
     ("POST", "/sessao/empresa"),
     ("POST", "/sessao/confirmacao"),
+    ("POST", "/sessao/senha"),
     ("POST", "/sessao/saida"),
     ("POST", "/sessao/saida-geral"),
 }

@@ -81,7 +81,7 @@ Com a API em execução, <http://127.0.0.1:8000/ready> responde `OK` quando o ba
 
 ## Cadastrar a equipe
 
-Use só pessoas fictícias por enquanto: faltam recuperação de senha e backup cifrado. Os e-mails vão para um simulador deste computador, que só aceita endereços terminados em `.example`.
+Use só pessoas fictícias por enquanto: falta o backup externo cifrado. Os e-mails vão para um simulador deste computador, que só aceita endereços terminados em `.example`.
 
 Proprietários, administradores e gerentes usam um segundo fator: um aplicativo autenticador no celular. O segredo dele é cifrado com uma chave sua. Gere a linha, coloque-a em `ACCESS_FACTOR_KEYS`, no `.env`, guarde uma cópia em outro lugar e reinicie a API:
 

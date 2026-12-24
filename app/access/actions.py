@@ -65,6 +65,10 @@ class AccountAction(StrEnum):
     FACTOR_CONFIRMED = "factor.confirmed"  # apresentado em uma entrada, com sucesso ou não
     CODES_RENEWED = "factor.codes_renewed"
     RECOVERY_CODE_USED = "factor.recovery_used"
+    FACTOR_SUSPENDED = "factor.suspended"  # cem recusas seguidas, ou a pessoa perdeu o aparelho
+    PASSWORD_CHANGED = "password.changed"  # noqa: S105 (não é uma senha); pela própria pessoa, já dentro
+    PASSWORD_RESET = "password.reset"  # noqa: S105 (idem); pelo link de recuperação, com sucesso ou não
+    PASSWORD_SUSPENDED = "password.suspended"  # noqa: S105 (idem); cem recusas seguidas
 
 
 def require_known(action: Action) -> None:

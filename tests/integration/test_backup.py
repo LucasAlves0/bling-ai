@@ -274,7 +274,8 @@ class IsolationTests(BackupTestCase):
             opened = await sessions.open_session(self.open(), SETTINGS, "elisa@demo.example", PASSWORD)
             path = self.create()
             manifest = json.loads((path / backup.MANIFEST).read_text(encoding="utf-8"))
-            self.assertEqual(manifest["sem_dados"], ["public.outgoing_emails", "public.sessions"])
+            without = ["public.origin_attempts", "public.outgoing_emails", "public.sessions"]
+            self.assertEqual(manifest["sem_dados"], without)
             self.assertEqual(manifest["conteudo"]["tabelas"]["public.sessions"], {"linhas": 0, "resumo": "0"})
             self.assertEqual(self.restore(path), [])
             self.assertEqual(self.value("SELECT count(*) FROM sessions"), 1)  # a origem não muda
@@ -320,7 +321,11 @@ class IsolationTests(BackupTestCase):
             self.assertEqual(self.restore(path), ["dados temporários: public.sessions deveria voltar vazia"])
 
     async def test_backup_of_a_previous_version_has_no_sessions_table(self):
-        for table, without in (("outgoing_emails", ["public.sessions"]), ("sessions", [])):
+        for table, without in (
+            ("origin_attempts", ["public.outgoing_emails", "public.sessions"]),
+            ("outgoing_emails", ["public.sessions"]),
+            ("sessions", []),
+        ):
             self.query(f"DROP TABLE {table} CASCADE")  # com as funções que recebem uma linha dela
             path, self.target = self.create(), self.new_name()
             manifest = json.loads((path / backup.MANIFEST).read_text(encoding="utf-8"))

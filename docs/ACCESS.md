@@ -16,7 +16,7 @@ Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento
 | Login na página e proteção de todas as rotas | Existe (4.2.2, em revisão). [Como funciona](AUTHENTICATION.md) |
 | E-mail comprovado | Existe (4.2.3, em revisão). [Como funciona](AUTHENTICATION.md#confirmar-o-e-mail) |
 | Segundo fator | Existe (4.2.4, em revisão). [Como funciona](ACCOUNT_SECURITY.md) |
-| Recuperação de senha | 4.2.5 |
+| Recuperação de senha | Existe (4.2.5, em revisão). [Como funciona](ACCOUNT_SECURITY.md#recuperar-o-acesso) |
 | Permissões e unidades aplicadas nas rotas e no chat | 4.3 |
 | Telas de gestão de pessoas | 4.4 |
 
@@ -435,7 +435,7 @@ Um PR por etapa, com revisão e aceite antes do merge:
 2. **4.2.2** — login, logout e proteção das rotas. Em revisão; [como funciona](AUTHENTICATION.md) e [critérios](SESSIONS.md#critérios-que-a-422-cumpriu).
 3. **4.2.3** — comprovação do e-mail e convites. Em revisão; [como funciona](AUTHENTICATION.md#confirmar-o-e-mail).
 4. **4.2.4** — segundo fator e códigos de emergência. Em revisão; [como funciona](ACCOUNT_SECURITY.md).
-5. **4.2.5** — recuperação e troca de senha.
+5. **4.2.5** — recuperação e troca de senha. Em revisão; [como funciona](ACCOUNT_SECURITY.md#recuperar-o-acesso).
 6. **4.2.6** — senhas comprometidas, [quarentena depois de restaurar](BACKUP.md#depois-de-restaurar) e validação integrada.
 
 O que cada uma das próximas precisa, com as decisões em aberto, está em [Prontidão das próximas etapas](NEXT_STEPS_4_2.md).

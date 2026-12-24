@@ -32,6 +32,11 @@ from app.jobs.mail import queue_mail
 logger = logging.getLogger("app.access")
 
 
+SUSPENDED = (
+    "O aplicativo foi suspenso depois de muitas tentativas. Entre com um código de emergência e cadastre-o de novo."
+)
+
+
 class FactorRefused(Exception):
     """O código não serve. `seconds` é a espera antes da próxima tentativa."""
 
@@ -92,16 +97,29 @@ def find_counter(keys: FactorKeys, attempt: Row, presented: Presented) -> int | 
     return matching_counter(secret, presented.digits, counter_at(attempt.started_at))
 
 
-async def present(database: Database, settings: AccessSettings, token: str, typed: str) -> OpenedSession:
-    """O código do aplicativo, ou um de emergência, na etapa SECOND_FACTOR. O código da sessão muda."""
+async def present(
+    database: Database, settings: AccessSettings, token: str, typed: str, *, lost: bool = False
+) -> OpenedSession:
+    """O código do aplicativo, ou um de emergência, na etapa SECOND_FACTOR. O código da sessão muda.
+
+    `lost`: a pessoa perdeu o aparelho. Com um código de emergência, o aplicativo antigo é suspenso, as outras
+    sessões terminam, e esta vai para `ENROLLMENT`: nada da empresa aparece antes do novo cadastro.
+    """
     _require_token(token)
     presented = read_code(typed)
     if presented is None:
         raise FactorRefused("Digite os seis números do aplicativo ou um código de emergência completo.")
+    if lost and presented.recovery is None:
+        raise FactorRefused("Para cadastrar outro aparelho, digite um código de emergência.")
+    kind = "app" if presented.digits else "recovery"
     async with database.transaction() as session:
-        attempt = await _call(session, "begin_factor_check(:token, :idle, :seller_idle)", token, settings)
+        attempt = await _call(
+            session, "begin_factor_check(:token, :typed, :idle, :seller_idle)", token, settings, typed=kind
+        )
     if attempt.wait_seconds is None:
         raise SessionIncomplete(Step(attempt.step))
+    if attempt.suspended:
+        raise FactorRefused(SUSPENDED)
     if attempt.wait_seconds > 0:
         raise TooManyAttempts(attempt.wait_seconds)
     # Sem a chave, a tentativa reservada vence sozinha: um defeito do servidor não conta como erro da pessoa.
@@ -111,7 +129,7 @@ async def present(database: Database, settings: AccessSettings, token: str, type
     async with database.transaction() as session:
         found = await _call(
             session,
-            "finish_factor_check(:token, :new, :factor, :counter, :recovery, :started, :idle, :seller_idle, "
+            "finish_factor_check(:token, :new, :factor, :counter, :recovery, :lost, :started, :idle, :seller_idle, "
             ":correlation)",
             token,
             settings,
@@ -119,6 +137,7 @@ async def present(database: Database, settings: AccessSettings, token: str, type
             factor=attempt.factor,
             counter=counter,
             recovery=presented.recovery,
+            lost=lost,
             started=attempt.started_at,
             correlation=correlation,
         )
@@ -126,6 +145,8 @@ async def present(database: Database, settings: AccessSettings, token: str, type
             await queue_mail(session, found.message)
     if found.outcome == "reused":
         raise CodeAlreadyUsed()
+    if found.outcome == "suspended":
+        raise FactorRefused(SUSPENDED)
     if found.outcome != "proven":
         logger.warning("Segundo fator recusado: correlacao=%s", correlation)
         if found.limit_reached:
