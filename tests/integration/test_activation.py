@@ -24,7 +24,7 @@ from ops import access as local
 from ops.server import OpsError, connect
 
 IARA, LIA = "iara@demo.example", "lia@demo.example"
-LINK = re.compile(r"http://127\.0\.0\.1:8000/convite#([A-Za-z0-9_-]{43})\s")
+LINK = re.compile(r"http://bling-ai\.localhost:8000/convite#([A-Za-z0-9_-]{43})\s")
 
 
 class CommandTestCase(InvitationTestCase):
@@ -91,7 +91,9 @@ class FromEmptyTests(CommandTestCase):
             self.assertIn(email, await self.as_person(dona, "pending"))
             self.assertEqual(await self.confirm(issued), State.ACCEPTED)
         self.assertIn("Nenhum convite", await self.as_person(dona, "pending"))
-        self.assertIn("Nenhuma empresa", await self.ops("companies"))
+        listed = await self.ops("companies")
+        self.assertRegex(listed, r"[0-9a-f-]{36} · .* · com proprietário")
+        self.assertIn("ACCESS_BLING_COMPANY", listed)
         self.assertEqual(
             self.query(
                 "SELECT u.email, m.role, coalesce(string_agg(n.name, ','), '') FROM company_memberships m "

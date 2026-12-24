@@ -9,10 +9,12 @@ import re
 import unittest
 from contextlib import asynccontextmanager
 from unittest.mock import patch
+from urllib.parse import urlsplit
 
 import httpx
 import psycopg
 from access_support import ANA, DAVI, GABI, HUGO, B, identity
+from app_support import BASE, app
 from invitation_support import PASSWORD, WRONG, InvitationTestCase
 from sqlalchemy import text
 from support import ProcessTestCase, eventually
@@ -23,7 +25,6 @@ from app.access.invitations import State
 from app.access.permissions import Role
 from app.config import AdminDatabase
 from app.database.errors import DatabaseUnavailable
-from app.main import app
 
 EMAIL = "davi@demo.example"
 IARA = "iara@demo.example"
@@ -276,7 +277,7 @@ class RouteTests(InterruptionTestCase):
         issued = await self.issue(EMAIL)
         body = {"codigo": issued.token, "tipo": "conta_existente", "senha": PASSWORD}
         transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8000") as http:
+        async with httpx.AsyncClient(transport=transport, base_url=BASE) as http:
             with patch.object(passwords, "verify_password", side_effect=DatabaseUnavailable()):
                 lost = await http.post("/convites/aceite", json=body)
             self.query("ALTER TABLE unit_memberships ADD CONSTRAINT quebra CHECK (unit_id IS NULL) NOT VALID")
@@ -323,7 +324,9 @@ class RestartTests(ProcessTestCase, InterruptionTestCase):
         address = re.compile(r"Uvicorn running on (http://127\.0\.0\.1:\d+)")
         await eventually(lambda: address.search(log()) or process.poll() is not None, 40)
         self.assertIsNone(process.poll(), log())
-        http = httpx.AsyncClient(base_url=address.search(log())[1], timeout=20, trust_env=False)
+        # O endereço público, como o navegador o enviaria; a porta de verdade é a que o sistema escolheu.
+        host = {"host": urlsplit(BASE).netloc}
+        http = httpx.AsyncClient(base_url=address.search(log())[1], headers=host, timeout=20, trust_env=False)
         self.addAsyncCleanup(http.aclose)
         return process, http
 

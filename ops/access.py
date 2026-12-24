@@ -28,15 +28,20 @@ from app.config import (
 from app.database.errors import translate
 from ops.server import OpsError, Server, add_project_option, connect
 
-_WITHOUT_OWNER = """
-SELECT c.id, c.name, i.expires_at, i.expires_at <= now() AS expired
+_COMPANIES = """
+SELECT c.id, c.name, i.expires_at, i.expires_at <= now() AS expired, EXISTS (
+    SELECT FROM company_memberships m JOIN users u ON u.id = m.user_id
+    WHERE m.company_id = c.id AND m.role = 'owner' AND m.deactivated_at IS NULL AND u.deactivated_at IS NULL) AS owned
 FROM companies c LEFT JOIN invitations i
     ON i.company_id = c.id AND i.status = 'pending' AND i.invited_by IS NULL
-WHERE c.deactivated_at IS NULL AND NOT EXISTS (
-    SELECT FROM company_memberships m JOIN users u ON u.id = m.user_id
-    WHERE m.company_id = c.id AND m.role = 'owner' AND m.deactivated_at IS NULL AND u.deactivated_at IS NULL)
+WHERE c.deactivated_at IS NULL
 ORDER BY c.name, c.id
 """
+
+
+_CONNECTED_COMPANY = (
+    "Para ligar uma delas ao Bling neste servidor, ponha o identificador em ACCESS_BLING_COMPANY e reinicie a API."
+)
 
 
 def _record(connection: psycopg.Connection, company: uuid.UUID, action: Action, resource: uuid.UUID) -> None:
@@ -48,8 +53,8 @@ def _record(connection: psycopg.Connection, company: uuid.UUID, action: Action, 
     )
 
 
-def companies_without_owner(connection: psycopg.Connection) -> list[tuple[uuid.UUID, str, datetime | None, bool]]:
-    return connection.execute(_WITHOUT_OWNER).fetchall()
+def active_companies(connection: psycopg.Connection) -> list[tuple[uuid.UUID, str, datetime | None, bool, bool]]:
+    return connection.execute(_COMPANIES).fetchall()
 
 
 def _select_company(connection: psycopg.Connection, wanted: str) -> uuid.UUID:
@@ -64,7 +69,7 @@ def _select_company(connection: psycopg.Connection, wanted: str) -> uuid.UUID:
         raise OpsError("Empresa não encontrada. Veja as que podem ser ativadas com: companies")
     company = found[0][0]
     connection.execute("SELECT FROM companies WHERE id = %s FOR NO KEY UPDATE", [company])
-    if company not in {row[0] for row in companies_without_owner(connection)}:
+    if company not in {found for found, *_, owned in active_companies(connection) if not owned}:
         raise OpsError("Essa empresa está desativada ou já tem proprietário ativo. Nada foi alterado.")
     return company
 
@@ -175,7 +180,7 @@ def parse(arguments: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m ops.access", description="Primeiro proprietário e primeira senha.")
     add_project_option(parser)
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("companies", help="empresas sem proprietário ativo")
+    commands.add_parser("companies", help="empresas ativas, com o identificador de cada uma")
     creating = commands.add_parser("create-company", help="cria uma empresa e o link de ativação")
     creating.add_argument("company", metavar="nome")
     activating = commands.add_parser("activate", help="link de ativação para uma empresa sem proprietário ativo")
@@ -208,12 +213,13 @@ def execute(server: Server, options: argparse.Namespace) -> None:
     with connect(server.settings) as connection:
         server.confirm(connection)
         if options.command == "companies":
-            rows = companies_without_owner(connection)
-            for company, name, expires_at, expired in rows:
-                state = "sem ativação" if expires_at is None else "ativação vencida" if expired else "ativação pendente"
-                print(f"{company} · {name} · {state}")
-            if not rows:
-                print("Nenhuma empresa ativa está sem proprietário.")
+            rows = active_companies(connection)
+            for company, name, expires_at, expired, owned in rows:
+                activation = (
+                    "sem ativação" if expires_at is None else f"ativação {'vencida' if expired else 'pendente'}"
+                )
+                print(f"{company} · {name} · {'com proprietário' if owned else activation}")
+            print(_CONNECTED_COMPANY if rows else "Nenhuma empresa ativa.")
         elif options.command == "create-company":
             issued = create_company(connection, options.company, normalize_email(options.owner), lifetime)
         elif options.command == "activate":

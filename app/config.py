@@ -1,7 +1,9 @@
 from pathlib import Path
 from typing import ClassVar, Literal, Self
+from urllib.parse import urlsplit
+from uuid import UUID
 
-from pydantic import Field, SecretStr, ValidationError, model_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -36,7 +38,7 @@ class AccessConfigurationError(Exception):
 
 
 class AccessSettings(BaseSettings):
-    """Prazos dos convites e das sessões, e o endereço que vai no link."""
+    """Prazos dos convites e das sessões, o endereço da página e a empresa ligada ao Bling."""
 
     activation_hours: int = Field(24, ge=1, le=168)
     invitation_hours: int = Field(72, ge=1, le=720)
@@ -44,18 +46,35 @@ class AccessSettings(BaseSettings):
     session_hours: int = Field(12, ge=1, le=12)
     idle_minutes: int = Field(30, ge=5, le=60)
     seller_idle_minutes: int = Field(60, ge=5, le=60)
+    # Um nome só desta aplicação, que o navegador resolve sozinho para este computador. Com 127.0.0.1 ou
+    # localhost, o cookie da sessão iria também para outros programas locais.
     public_url: str = Field(
-        "http://127.0.0.1:8000", pattern=r"^(https://[^/?#\s]+|http://(127\.0\.0\.1|localhost)(:\d+)?)$"
+        "http://bling-ai.localhost:8000", pattern=r"^(https://[a-z0-9.-]+|http://[a-z0-9-]+\.localhost)(:\d+)?$"
+    )
+    # Até a entrega 6, só esta empresa usa a conexão com o Bling. Sem ela, ninguém usa.
+    bling_company: UUID | None = None
+    environment: Literal["development", "test", "production"] = Field("development", validation_alias="APP_ENV")
+
+    model_config = SettingsConfigDict(
+        env_prefix="ACCESS_", env_file=".env", env_file_encoding="utf-8", extra="ignore", env_ignore_empty=True
     )
 
-    model_config = SettingsConfigDict(env_prefix="ACCESS_", env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    @field_validator("public_url")
+    @classmethod
+    def _as_the_browser_sends_it(cls, value: str) -> str:
+        """O navegador omite a porta padrão: com ela aqui, o endereço certo nunca seria reconhecido."""
+        address = urlsplit(value)
+        if address.port == {"http": 80, "https": 443}[address.scheme]:  # .port recusa números acima de 65535
+            raise ValueError("retire a porta padrão")
+        return value
 
 
 def load_access_settings(env_file: str | Path | None = ".env") -> AccessSettings:
     try:
         return AccessSettings(_env_file=env_file)
     except ValidationError as exc:
-        names = sorted({f"ACCESS_{str(error['loc'][0]).upper()}" for error in exc.errors(include_input=False)})
+        fields = {str(error["loc"][0]) for error in exc.errors(include_input=False)}
+        names = sorted(name if name.isupper() else f"ACCESS_{name.upper()}" for name in fields)
     raise AccessConfigurationError(f"configuração inválida ({', '.join(names)}).")
 
 

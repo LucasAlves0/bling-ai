@@ -153,6 +153,17 @@ class LinkTests(unittest.TestCase):
                     load_access_settings(None)
                 self.assertNotIn("loja", str(caught.exception))
 
+    def test_public_address_is_written_as_the_browser_sends_it(self):
+        """O navegador omite a porta padrão. Com ela na configuração, nenhum endereço seria o certo."""
+        for address in ("https://loja.example:443", "http://bling-ai.localhost:80", "https://loja.example:99999"):
+            with (
+                patch.dict("os.environ", {"ACCESS_PUBLIC_URL": address}),
+                self.assertRaisesRegex(AccessConfigurationError, "ACCESS_PUBLIC_URL", msg=address),
+            ):
+                load_access_settings(None)
+        for address in ("https://loja.example", "https://loja.example:8443", "http://bling-ai.localhost:443"):
+            self.assertEqual(AccessSettings(_env_file=None, public_url=address).public_url, address)
+
     def test_email_is_normalized_and_not_repeated_in_the_error(self):
         self.assertEqual(normalize_email(" Ana@Demo.EXAMPLE "), "ana@demo.example")
         with self.assertRaises(InvalidEmail) as caught:
