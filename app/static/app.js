@@ -18,6 +18,7 @@ const fetch = window.fetch.bind(window);
 
 let owner = null;
 let manager = null;
+let seated = null;
 let renderAuth = () => {};
 let renderSales = () => {};
 let teamView = { render() {}, allow() {}, forget() {} };
@@ -52,16 +53,21 @@ function takeLink() {
 // As vendas pertencem a uma pessoa, em uma empresa, com um perfil. Mudou um deles, a tela é limpa antes de qualquer pedido.
 function follow(state) {
   // As capacidades entram na comparação: quem perdeu uma delas não continua vendo o que ela mostrou.
-  const { step, person, company, can } = state;
-  const next = step === "ready" && can.includes("pedidos") ? [person.email, company.id, company.perfil, ...can].join(" ") : null;
+  const { step, person, company, can, scope } = state;
+  const next = step === "ready" && can.includes("pedidos") ? [person.email, company.id, company.perfil, ...can, JSON.stringify(scope)].join(" ") : null;
   const changed = next !== owner;
   if (changed) {
     owner = next;
-    sales.allow(can);
+    sales.allow(can, scope);
     sales.reset(); // antes de desenhar: com o detalhe de um pedido aberto, a tela nova não receberia o foco
     $("question").value = "";
   }
   const managing = followTeam(state);
+  const here = step === "ready" ? `${person.email} ${company.id}` : null;
+  if (here !== seated) {
+    seated = here;
+    if (here) void auth.own.present(); // diz ao servidor em qual computador esta sessão está
+  }
   renderAuth(state);
   if (changed && owner) void sales.start();
   if (managing) void team.start();

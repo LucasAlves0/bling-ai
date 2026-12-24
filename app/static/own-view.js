@@ -1,7 +1,7 @@
 // Desenha as sessões abertas e a troca do e-mail, em Configurações, Segurança.
 
 import { settingsPanel } from "./settings-view.js";
-import { $, el, moment } from "./ui.js";
+import { $, el, moment, spaced } from "./ui.js";
 
 // Os códigos de emergência só aparecem uma vez: vêm antes.
 export const ownPanel = ({ step, hasNewEmail, codes }) => (step === "ready" && hasNewEmail && !codes ? "use-email" : null);
@@ -48,6 +48,22 @@ export function installOwnView(auth, renderButton) {
       item.esta ? null : button);
   }
 
+  function renderComputer({ computer, busy }) {
+    const { situacao, nome, conferencia, unidade, vale_ate: until } = computer ?? {};
+    const unknown = situacao === "unknown";
+    $("own-computer").hidden = !computer;
+    $("own-computer-form").hidden = !unknown;
+    $("own-computer-remove").hidden = !computer || unknown;
+    $("own-computer-remove").dataset.label = situacao === "pending" ? "Cancelar o pedido" : "Retirar este computador";
+    $("own-computer-text").textContent = {
+      unknown: "Este computador não está autorizado para você.",
+      pending: `Pedido de ${nome} em aberto. Mostre o número ${spaced(conferencia)} a quem administra a empresa.`,
+      authorized: `${nome} está autorizado${unidade ? ` em ${unidade}` : ""} até ${until && moment(until)}.`,
+    }[situacao] ?? "";
+    renderButton($("own-computer-ask"), busy === "asking_computer", "Pedindo…", { wait: 0 });
+    renderButton($("own-computer-remove"), busy === "leaving_computer", "Retirando…", { wait: 0 });
+  }
+
   function render(state) {
     const { sessions, busy, error, person, pendingEmail } = state;
     const panel = ownPanel(state) ?? settingsPanel(state);
@@ -62,6 +78,7 @@ export function installOwnView(auth, renderButton) {
       : (busy ? "Carregando…" : "");
     $("own-sessions-error").textContent = shown("own-sessions");
     renderLabel(state);
+    renderComputer(state);
     renderButton($("end-session-send"), busy === "ending_session", "Encerrando…", { wait: 0 });
     if (panel !== "own-sessions" && $("end-session").open) $("end-session").close();
 
@@ -84,6 +101,18 @@ export function installOwnView(auth, renderButton) {
   $("label-form").addEventListener("submit", (event) => {
     event.preventDefault();
     if (!$("label-send").disabled) void own.nameSession($("label-name").value.trim());
+  });
+  $("own-computer-form").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if ($("own-computer-ask").disabled) return;
+    await own.askComputer($("own-computer-name").value.trim());
+    if (auth.state.computer?.situacao === "unknown") return;
+    $("own-computer-name").value = "";
+    $("own-computer-title").focus(); // o formulário que tinha o foco saiu da tela
+  });
+  $("own-computer-remove").addEventListener("click", async () => {
+    await own.leaveComputer();
+    if ($("own-computer-remove").hidden) $("own-computer-title").focus();
   });
   $("end-session-cancel").addEventListener("click", () => $("end-session").close());
   $("end-session-send").addEventListener("click", async () => {

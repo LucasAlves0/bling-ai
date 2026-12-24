@@ -1,8 +1,8 @@
 // Desenha a equipe: pessoas, convites, unidades e o registro do que foi feito.
 
-import { $, ROLES, el, icon, initials, moment, release, busy as wait } from "./ui.js";
+import { $, ROLES, el, icon, initials, moment, release, spaced, busy as wait } from "./ui.js";
 
-const SECTIONS = ["people", "invitations", "units", "trail"];
+const SECTIONS = ["people", "invitations", "units", "links", "computers", "trail"];
 const NEEDS_UNIT = new Set(["manager", "seller"]);
 const PROTECTED = new Set(["owner", "admin", "manager"]); // perfis que exigem a verificação em duas etapas
 const EXTRAS = { custos: new Set(["admin", "manager"]), curadoria: new Set(["admin", "manager", "seller"]) };
@@ -43,7 +43,15 @@ export const ACTIONS = {
   "account.activated": "Primeira senha definida no servidor",
   "connection.established": "Empresa conectada ao Bling",
   "connection.revoked": "Empresa desconectada do Bling",
+  "store_link.confirmed": "Loja do Bling ligada a uma unidade",
+  "store_link.removed": "Loja do Bling desligada",
+  "person_link.confirmed": "Vendedor ou operador ligado a uma pessoa",
+  "person_link.removed": "Vendedor ou operador desligado",
+  "computer.authorized": "Computador autorizado",
+  "computer.removed": "Computador retirado",
 };
+const KINDS = { seller: "Vendedor", operator: "Operador" };
+const OUTDATED = "Confirme de novo: a empresa conectou ao Bling depois deste vínculo, e a conta pode ser outra.";
 const OUTCOMES = { succeeded: "Feito", denied: "Recusado por falta de permissão", failed: "Não foi concluído" };
 
 const list = (names) => new Intl.ListFormat("pt-BR").format(names);
@@ -177,6 +185,57 @@ export function installTeamView(team) {
       ] : []))));
   }
 
+  const options = (items, first) => [
+    el("option", { value: "", textContent: first }),
+    ...items.map(({ id, nome }) => el("option", { value: id, textContent: nome })),
+  ];
+
+  function linkActions(kind, link, about, again, mine) {
+    if (!mine) return [];
+    return [
+      ...(link.vale || !team.state.links.conexao.ativa ? [] : [button("Confirmar de novo", about, again)]),
+      button("Desligar", about, () => ask(
+        `Desligar ${about}?`, ["O Teseu deixa de saber a que este código se refere. Você pode ligar de novo depois."],
+        "Desligar", () => team.unlink(kind, link)), "danger"),
+    ];
+  }
+
+  function drawLinks({ links }) {
+    const { conexao, lojas, pessoas, unidades, candidatos, pode_ligar_lojas: mine } = links;
+    $("links-state").hidden = conexao.ativa;
+    $("links-state").textContent = conexao.ativa ? "" : "A empresa não está conectada ao Bling. Conecte antes de ligar ou confirmar um código.";
+    $("store-link-form").hidden = !mine;
+    $("links-only-owner").hidden = mine;
+    $("store-link-unit").replaceChildren(...options(unidades, "Escolha"));
+    $("person-link-person").replaceChildren(...options(candidatos, "Escolha"));
+    for (const form of ["store-link-form", "person-link-form"]) $(form).querySelector("button").disabled = !conexao.ativa;
+    const state = (link) => (link.vale ? `Confirmado em ${moment(link.confirmado_em)}` : conexao.ativa ? OUTDATED : "Sem efeito enquanto a empresa não estiver conectada.");
+    $("stores-empty").hidden = lojas.length > 0;
+    $("links-list").replaceChildren(...lojas.map((link) => line(`Loja ${link.codigo}: ${link.unidade.nome}`, [state(link)],
+      ...linkActions("lojas", link, `a loja ${link.codigo}`, () => team.linkStore(link.codigo, link.unidade), mine))));
+    $("sellers-empty").hidden = pessoas.length > 0;
+    $("links-people").replaceChildren(...pessoas.map((link) => line(`${KINDS[link.tipo]} ${link.codigo}: ${link.pessoa}`, [state(link)],
+      ...linkActions("pessoas", link, `${KINDS[link.tipo].toLowerCase()} ${link.codigo}`,
+        () => team.linkPerson(link.tipo, link.codigo, { id: link.id_pessoa, nome: link.pessoa }), link.pode_alterar))));
+  }
+
+  function drawComputers({ computers }) {
+    $("computers-empty").hidden = computers.length > 0;
+    $("computers-list").replaceChildren(...computers.map((item) => {
+      const waiting = item.situacao === "pending";
+      const about = `${item.nome}, de ${item.pessoa}`;
+      return line(`${item.nome} · ${item.pessoa}`, waiting
+        ? [`Pedido em aberto · Número ${spaced(item.conferencia)}`, `Vale até ${moment(item.vale_ate)}`]
+        : [`Autorizado${item.unidade ? ` em ${item.unidade.nome}` : ""}`, `Visto em ${moment(item.visto_em)} · vale até ${moment(item.vale_ate)}`],
+      ...(item.pode_alterar ? [
+        waiting ? button("Autorizar", about, () => team.open({ kind: "authorize", computer: item }), "") : null,
+        button(waiting ? "Recusar" : "Retirar", about, () => ask(
+          `${waiting ? "Recusar" : "Retirar"} ${item.nome}?`, ["A pessoa continua com o acesso dela, e pode fazer outro pedido."],
+          waiting ? "Recusar" : "Retirar", () => team.removeComputer(item)), "danger"),
+      ].filter(Boolean) : []));
+    }));
+  }
+
   function drawTrail({ trail }) {
     $("trail-empty").hidden = trail.registros.length > 0;
     $("trail-more").hidden = !trail.continua;
@@ -185,7 +244,7 @@ export function installTeamView(team) {
       [`${moment(item.quando)} · ${item.pessoa ?? "Comando local"} · ${OUTCOMES[item.resultado]}`, `Código do registro: ${item.correlacao}`])));
   }
 
-  const DRAW = { people: drawPeople, invitations: drawInvitations, units: drawUnits, trail: drawTrail };
+  const DRAW = { people: drawPeople, invitations: drawInvitations, units: drawUnits, links: drawLinks, computers: drawComputers, trail: drawTrail };
 
   // Só refaz a lista quando chegam dados novos: redesenhar sempre tiraria o foco de quem usa o teclado.
   function drawSection(state) {
@@ -280,6 +339,16 @@ export function installTeamView(team) {
     access: { id: "access", fill: openAccess, first: "access-role" },
     invite: { id: "access", fill: openAccess, first: "access-email" },
     confirm: { id: "team-confirm", fill: openConfirm, first: "team-confirm-cancel" },
+    authorize: {
+      id: "authorize",
+      first: "authorize-unit",
+      fill({ computer }) {
+        $("authorize-title").textContent = `Autorizar ${computer.nome}, de ${computer.pessoa}`;
+        $("authorize-check").textContent = spaced(computer.conferencia);
+        const only = computer.unidades.length === 1;
+        $("authorize-unit").replaceChildren(...options(computer.unidades, "Escolha").slice(only ? 1 : 0));
+      },
+    },
     rename: {
       id: "rename",
       first: "rename-name",
@@ -303,7 +372,7 @@ export function installTeamView(team) {
       } else if (!document.activeElement || document.activeElement === document.body) $("team-title").focus();
     }
     const current = dialog && DIALOGS[dialog.kind].id;
-    for (const id of ["access", "rename", "team-confirm"]) {
+    for (const id of ["access", "rename", "authorize", "team-confirm"]) {
       $(`${id}-error`).textContent = current === id && !busy ? (error ?? "") : "";
       const send = $(`${id}-send`);
       if (current === id && busy) wait(send, "Enviando…");
@@ -345,6 +414,17 @@ export function installTeamView(team) {
     await team.addUnit(name);
     if (team.state.notice) elements.nome.value = "";
   });
+  $("computers-refresh").addEventListener("click", team.load);
+  // O que foi digitado só sai do formulário se tiver sido gravado.
+  const link = (id, action) => submit(id, async (form) => {
+    await action(form.elements);
+    if (team.state.notice) form.reset();
+  });
+  link("store-link-form", ({ codigo, unidade }) =>
+    team.linkStore(codigo.value.trim(), team.state.links.unidades.find(({ id }) => id === unidade.value)));
+  link("person-link-form", ({ tipo, codigo, pessoa }) =>
+    team.linkPerson(tipo.value, codigo.value.trim(), team.state.links.candidatos.find(({ id }) => id === pessoa.value)));
+  submit("authorize-form", () => team.authorize(team.state.dialog.computer, $("authorize-unit").value));
   submit("trail-form", ({ elements }) => team.filterTrail({
     de: elements.de.value, ate: elements.ate.value, acao: elements.acao.value, resultado: elements.resultado.value,
   }));
@@ -360,7 +440,7 @@ export function installTeamView(team) {
   });
   submit("rename-form", () => team.renameUnit(team.state.dialog.unit, $("rename-name").value.trim()));
   $("team-confirm-send").addEventListener("click", () => team.state.busy || team.state.dialog.act());
-  for (const id of ["access", "rename", "team-confirm"]) {
+  for (const id of ["access", "rename", "authorize", "team-confirm"]) {
     $(`${id}-cancel`).addEventListener("click", team.close);
     $(id).addEventListener("cancel", (event) => team.state.busy && event.preventDefault());
     $(id).addEventListener("close", () => team.state.dialog && DIALOGS[team.state.dialog.kind].id === id && team.close());
@@ -372,7 +452,8 @@ export function installTeamView(team) {
       can = next;
     },
     forget() {
-      for (const id of ["people-form", "unit-form", "trail-form", "access-form", "rename-form"]) $(id).reset();
+      for (const id of ["people-form", "unit-form", "trail-form", "access-form", "rename-form", "store-link-form", "person-link-form"]) $(id).reset();
+      for (const id of ["links-people", "store-link-unit", "person-link-person", "authorize-unit"]) $(id).replaceChildren();
       for (const name of SECTIONS) {
         $(`${name}-list`).replaceChildren();
         drawn[name] = null;
