@@ -32,7 +32,7 @@ from app.access.factors import (
 )
 from app.access.invitations import Delivery
 from app.access.origins import watched
-from app.access.own_account import EmailTaken, SameEmail
+from app.access.own_account import EmailTaken, SameEmail, read_preferences
 from app.access.passwords import PasswordRejected, PasswordsBusy
 from app.access.permissions import Access, AccessDenied, Permission, Reach, Role
 from app.access.recovery import FactorRequired, ResetRefused, change_password
@@ -66,6 +66,7 @@ router = APIRouter(prefix="/sessao", tags=["sessão"])
 
 Password = Annotated[SecretStr, Field(min_length=1, max_length=1000)]
 FactorCode = Annotated[SecretStr, Field(min_length=1, max_length=60)]
+Theme = Literal["light", "dark", "auto"]
 StepName = Literal["email", "segundo_fator", "cadastro_fator", "empresa", "pronta"]
 _STEPS: dict[Step, StepName] = {
     Step.EMAIL: "email",
@@ -158,6 +159,13 @@ class FactorEnabled(Entered, RecoveryCodes):
     pass
 
 
+class PreferencesView(BaseModel):
+    """Como a própria pessoa prefere usar a página, em qualquer aparelho."""
+
+    tema: Theme
+    enter_envia: bool
+
+
 class SessionView(BaseModel):
     """Antes de a pessoa provar quem é, só a etapa, o e-mail que ela digitou e a situação do envio."""
 
@@ -170,6 +178,7 @@ class SessionView(BaseModel):
     unidades: list[str] = Field([], description="Onde a pessoa atua. Vazia para quem alcança a empresa toda.")
     empresas: list[CompanyLink] = Field([], description="Todas as da própria pessoa.")
     fator: FactorView | None = Field(None, description="A verificação em duas etapas da própria pessoa.")
+    preferencias: PreferencesView | None = Field(None, description="Só depois de a pessoa provar quem é.")
     pode: list[str] = Field([], description="O que a página deve oferecer. Cada rota confere a permissão de novo.")
     impedimento: str | None = Field(None, description="Por que esta pessoa não consulta pedidos; null se puder.")
 
@@ -286,6 +295,7 @@ async def current(request: Request) -> SessionView:
     if chosen is None and session.step is Step.READY:
         # O acesso acabou entre a conferência da sessão e esta leitura. O banco já a encerrou.
         raise refuse_step(Step.ENDED)
+    chosen_ways = await read_preferences(database_of(request), request.app.state.access, _token(request))
     may, obstacle, places = [], None, []
     if session.step is Step.READY:
         access, connected = await company_use(request).access(), request.app.state.access.bling_company
@@ -305,6 +315,7 @@ async def current(request: Request) -> SessionView:
             codigos_restantes=protection.codes_left,
             codigos_guardados=protection.codes_saved,
         ),
+        preferencias=PreferencesView(tema=chosen_ways.theme, enter_envia=chosen_ways.enter_sends),
         pode=may,
         impedimento=obstacle,
         expira_em=session.expires_at,

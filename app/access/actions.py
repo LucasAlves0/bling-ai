@@ -77,6 +77,7 @@ class AccountAction(StrEnum):
     PASSWORD_RESET = "password.reset"  # noqa: S105 (idem); pelo link de recuperação, com sucesso ou não
     PASSWORD_SUSPENDED = "password.suspended"  # noqa: S105 (idem); recusas demais da senha ou do código
     RESET_SUSPENDED = "password.reset_suspended"  # recusas demais do código, pelo link de recuperação
+    NAME_CHANGED = "profile.name_changed"  # pela própria pessoa; os nomes não são gravados
 
 
 def require_known(action: Action) -> None:

@@ -12,7 +12,7 @@ Quem pode o quê está em [ACCESS.md](ACCESS.md#quem-pode-o-quê). Aqui está co
 | Administração › Convites | Os mesmos | Convidar, acompanhar o envio, reenviar e cancelar |
 | Administração › Unidades | Os mesmos; só o proprietário muda | Criar, renomear e desativar |
 | Administração › Registro | Os mesmos | Consultar a [trilha administrativa](ACCESS.md#trilha-administrativa) |
-| Segurança da conta | Cada pessoa, sobre si | Ver e encerrar as próprias sessões, e trocar o próprio e-mail |
+| Configurações, Segurança | Cada pessoa, sobre si | Ver e encerrar as próprias sessões, e trocar o próprio e-mail |
 
 A área existe em qualquer empresa, ligada ao Bling ou não. Um administrador vê todas as pessoas da empresa, mas só muda gerentes e vendedores. **Ninguém muda o próprio acesso pela página**, nem o proprietário.
 

@@ -140,6 +140,16 @@ dialog h2 { font-size: 1.375rem; overflow-wrap: anywhere; }
 .form-dialog ul { margin: .25rem 0 0; padding-left: 1.25rem; }
 .dialog-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
 
+.tag { display: inline-block; margin-left: .5rem; padding: .125rem .5rem; border-radius: var(--radius-pill); background: var(--tint); color: var(--accent-text); font-size: var(--tiny); font-weight: 700; }
+.saved { color: var(--accent-text); font-size: var(--small); }
+.saved:empty { display: none; }
+
+/* Liga e desliga. A posição do botão e o texto ao lado dizem o estado, não só a cor. */
+.switch { appearance: none; flex: none; position: relative; width: 2.75rem; height: 1.5rem; min-height: 0; margin: 0; padding: 0; border: 1px solid var(--field); border-radius: var(--radius-pill); background: var(--paper); cursor: pointer; transition: background-color var(--quick); }
+.switch::before { content: ""; position: absolute; top: .1875rem; left: .1875rem; width: 1rem; height: 1rem; border-radius: 50%; background: var(--field); transition: transform var(--quick); }
+.switch:checked { border-color: var(--accent); background: var(--accent); }
+.switch:checked::before { background: var(--on-accent); transform: translateX(1.25rem); }
+
 /* --- tema --- */
 
 .theme { display: inline-flex; gap: .125rem; width: max-content; padding: .1875rem; border: 1px solid var(--border); border-radius: var(--radius-pill); }
@@ -157,5 +167,7 @@ dialog h2 { font-size: 1.375rem; overflow-wrap: anywhere; }
 @media (forced-colors: active) {
   :is(button, .menu button, .notice, .avatar) { border: 1px solid; }
   :is(.theme label, .reveal):has(:checked), [aria-current] { outline: 2px solid Highlight; outline-offset: -2px; }
-  .status::before, .loading::before { forced-color-adjust: none; }
+  .status::before, .loading::before, .switch::before { forced-color-adjust: none; }
+  .switch:checked { outline: 2px solid Highlight; }
+  .theme-cards label:has(:checked) { outline: 2px solid Highlight; }
 }

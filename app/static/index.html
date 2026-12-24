@@ -53,8 +53,9 @@
         <summary><span id="account-initials" class="avatar" aria-hidden="true"></span><span><span id="account-name"></span><span id="account-role"></span></span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#more"></use></svg></summary>
         <div class="menu">
           <p id="account-email"></p>
+          <button id="open-profile" type="button">Meu perfil</button>
+          <button id="open-settings" type="button">Configurações</button>
           <button id="switch-company" type="button">Trocar de empresa</button>
-          <button id="open-security" type="button">Segurança da conta</button>
           <button id="leave" type="button">Sair</button>
           <button id="leave-everywhere" type="button">Sair de todos os aparelhos</button>
         </div>
@@ -153,64 +154,6 @@
         <button id="codes-done" type="submit" data-label="Continuar">Continuar</button>
       </form>
     </section>
-
-    <section id="security" class="card" aria-labelledby="security-title" hidden>
-      <h2 id="security-title" tabindex="-1">Segurança da conta</h2>
-      <p id="security-state"></p>
-      <p id="security-required">O seu perfil em uma das empresas exige a verificação em duas etapas. Você pode trocá-la, mas não desativá-la.</p>
-      <p id="security-error" class="warning" role="alert"></p>
-      <div class="card">
-        <button id="security-start" type="button" data-label="Ativar">Ativar</button>
-        <button id="security-codes" type="button" class="secondary" data-label="Gerar novos códigos de emergência">Gerar novos códigos de emergência</button>
-        <button id="security-remove" type="button" class="danger" data-label="Desativar">Desativar</button>
-      </div>
-      <button id="security-password" type="button" class="secondary">Trocar a senha</button>
-      <button id="security-email" type="button" class="secondary">Trocar o e-mail</button>
-      <button id="security-sessions" type="button" class="secondary">Ver sessões abertas</button>
-      <button id="security-back" type="button" class="link">Voltar</button>
-    </section>
-
-    <form id="new-password" class="card" method="post" aria-labelledby="new-password-title" hidden>
-      <h2 id="new-password-title" tabindex="-1">Trocar a senha</h2>
-      <p>Suas outras sessões serão encerradas. Esta continua aberta.</p>
-      <label for="old-password">Senha atual</label>
-      <input id="old-password" type="password" autocomplete="current-password" required>
-      <label for="next-password">Senha nova</label>
-      <input id="next-password" type="password" autocomplete="new-password" required aria-describedby="next-password-help" data-min="15" data-max="128">
-      <p id="next-password-help" class="help">Use de 15 a 128 caracteres. Você pode utilizar uma frase com espaços.</p>
-      <label for="next-repeat">Repita a senha nova</label>
-      <input id="next-repeat" type="password" autocomplete="new-password" required>
-      <div id="next-code-row" class="field" hidden>
-        <label for="next-code">Código do aplicativo autenticador</label>
-        <input id="next-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="40" required disabled>
-      </div>
-      <p id="new-password-error" class="warning" role="alert"></p>
-      <button id="new-password-send" type="submit" data-label="Trocar a senha">Trocar a senha</button>
-      <button id="new-password-cancel" type="button" class="secondary">Cancelar</button>
-    </form>
-
-    <section id="own-sessions" class="card" aria-labelledby="own-sessions-title" hidden>
-      <h2 id="own-sessions-title" tabindex="-1">Sessões abertas</h2>
-      <p id="own-sessions-text" role="status"></p>
-      <ul id="own-sessions-list" class="rows"></ul>
-      <p id="own-sessions-error" class="warning" role="alert"></p>
-      <button id="own-sessions-back" type="button" class="link">Voltar</button>
-    </section>
-
-    <form id="own-email" class="card" method="post" aria-labelledby="own-email-title" hidden>
-      <h2 id="own-email-title" tabindex="-1">Trocar o e-mail</h2>
-      <p>Hoje você entra com <strong id="own-email-current"></strong>. Ele continua valendo até você confirmar o novo.</p>
-      <div id="own-email-pending" class="field" hidden>
-        <p role="status">Pedido registrado para <strong id="own-email-address"></strong>. Abra o link que chegar nesse endereço, neste navegador, e confirme. Se nada chegar, confira o endereço e a caixa de spam.</p>
-        <button id="own-email-cancel" type="button" class="secondary" data-label="Cancelar a troca">Cancelar a troca</button>
-      </div>
-      <label for="own-email-new">Novo e-mail</label>
-      <input id="own-email-new" type="email" autocomplete="email" maxlength="254" required aria-describedby="own-email-help">
-      <p id="own-email-help" class="help">Ao concluir, suas outras sessões são encerradas, e o endereço anterior recebe um aviso.</p>
-      <p id="own-email-error" class="warning" role="alert"></p>
-      <button id="own-email-send" type="submit" data-label="Enviar o link">Enviar o link</button>
-      <button id="own-email-back" type="button" class="link">Voltar</button>
-    </form>
 
     <section id="use-email" class="card" aria-labelledby="use-email-title" hidden>
       <h2 id="use-email-title" tabindex="-1">Trocar o e-mail da sua conta?</h2>
@@ -375,6 +318,141 @@
     </section>
   </main>
   </div>
+
+  <dialog id="settings" class="settings" aria-labelledby="settings-title">
+    <div class="dialog-heading">
+      <h2 id="settings-title">Configurações</h2>
+      <button id="settings-close" type="button" class="icon-button" aria-label="Fechar as configurações"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"></use></svg></button>
+    </div>
+    <nav class="settings-areas" aria-label="Categorias">
+      <button id="settings-general" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sliders"></use></svg>Geral</button>
+      <button id="settings-profile" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>Perfil</button>
+      <button id="settings-security" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#shield"></use></svg>Segurança</button>
+    </nav>
+    <div class="settings-choose field">
+      <label for="settings-area">Categoria</label>
+      <select id="settings-area"><option value="general">Geral</option><option value="profile">Perfil</option><option value="security">Segurança</option></select>
+    </div>
+    <div class="settings-body">
+    <p id="settings-notice" class="notice" role="status"></p>
+
+    <section id="general" class="card" aria-labelledby="general-title" hidden>
+      <h3 id="general-title" tabindex="-1">Geral</h3>
+      <fieldset id="theme-cards">
+        <legend>Tema</legend>
+        <div class="theme-cards">
+          <label><input type="radio" name="tema-da-conta" value="light"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sun"></use></svg><span>Claro</span></label>
+          <label><input type="radio" name="tema-da-conta" value="dark"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#moon"></use></svg><span>Escuro</span></label>
+          <label><input type="radio" name="tema-da-conta" value="auto"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#computer"></use></svg><span>Sistema</span></label>
+        </div>
+      </fieldset>
+      <dl class="setting"><dt>Idioma</dt><dd>Português (Brasil)</dd></dl>
+      <div class="setting">
+        <div>
+          <label for="enter-sends">Enviar com Enter</label>
+          <p id="enter-help" class="help"></p>
+        </div>
+        <input id="enter-sends" type="checkbox" role="switch" class="switch" aria-describedby="enter-help">
+      </div>
+      <p id="general-status" class="saved" role="status"></p>
+      <p id="general-error" class="warning" role="alert"></p>
+    </section>
+
+    <form id="profile" class="card" method="post" aria-labelledby="profile-title" hidden>
+      <h3 id="profile-title" tabindex="-1">Perfil</h3>
+      <div class="who">
+        <span id="profile-initials" class="avatar" aria-hidden="true"></span>
+        <div><strong id="profile-current"></strong><p id="profile-role" class="help"></p></div>
+      </div>
+      <label for="profile-name">Nome de exibição</label>
+      <input id="profile-name" type="text" autocomplete="name" minlength="2" maxlength="120" required aria-describedby="profile-help profile-error">
+      <p id="profile-help" class="help">É o nome que aparece para você e para quem administra a empresa.</p>
+      <p id="profile-error" class="warning" role="alert"></p>
+      <dl>
+        <div><dt>E-mail</dt><dd id="profile-email"></dd></div>
+        <div><dt>Empresa</dt><dd id="profile-company"></dd></div>
+        <div><dt>Unidades</dt><dd id="profile-units"></dd></div>
+      </dl>
+      <button id="profile-change-email" type="button" class="link">Trocar o e-mail</button>
+      <p id="profile-status" class="saved" role="status"></p>
+      <button id="profile-send" type="submit" data-label="Salvar alterações">Salvar alterações</button>
+    </form>
+
+    <section id="security" class="card" aria-labelledby="security-title" hidden>
+      <h3 id="security-title" tabindex="-1">Segurança</h3>
+      <p id="security-state"></p>
+      <p id="security-required">O seu perfil em uma das empresas exige a verificação em duas etapas. Você pode trocá-la, mas não desativá-la.</p>
+      <p id="security-error" class="warning" role="alert"></p>
+      <div class="card">
+        <button id="security-start" type="button" data-label="Ativar">Ativar</button>
+        <button id="security-codes" type="button" class="secondary" data-label="Gerar novos códigos de emergência">Gerar novos códigos de emergência</button>
+        <button id="security-remove" type="button" class="danger" data-label="Desativar">Desativar</button>
+      </div>
+      <button id="security-password" type="button" class="secondary">Trocar a senha</button>
+      <button id="security-email" type="button" class="secondary">Trocar o e-mail</button>
+      <button id="security-sessions" type="button" class="secondary">Dispositivos e sessões</button>
+    </section>
+
+    <form id="new-password" class="card" method="post" aria-labelledby="new-password-title" hidden>
+      <h3 id="new-password-title" tabindex="-1">Trocar a senha</h3>
+      <p>Suas outras sessões serão encerradas. Esta continua aberta.</p>
+      <label for="old-password">Senha atual</label>
+      <input id="old-password" type="password" autocomplete="current-password" required>
+      <label for="next-password">Senha nova</label>
+      <input id="next-password" type="password" autocomplete="new-password" required aria-describedby="next-password-help" data-min="15" data-max="128">
+      <p id="next-password-help" class="help">Use de 15 a 128 caracteres. Você pode utilizar uma frase com espaços.</p>
+      <label for="next-repeat">Repita a senha nova</label>
+      <input id="next-repeat" type="password" autocomplete="new-password" required>
+      <div id="next-code-row" class="field" hidden>
+        <label for="next-code">Código do aplicativo autenticador</label>
+        <input id="next-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="40" required disabled>
+      </div>
+      <p id="new-password-error" class="warning" role="alert"></p>
+      <button id="new-password-send" type="submit" data-label="Trocar a senha">Trocar a senha</button>
+      <button id="new-password-cancel" type="button" class="secondary">Cancelar</button>
+    </form>
+
+    <section id="own-sessions" class="card" aria-labelledby="own-sessions-title" hidden>
+      <h3 id="own-sessions-title" tabindex="-1">Dispositivos e sessões</h3>
+      <p id="own-sessions-text" role="status"></p>
+      <div id="label-row" class="field" hidden>
+        <form id="label-form" class="inline" method="post">
+          <label for="label-name">Apelido deste acesso</label>
+          <input id="label-name" type="text" maxlength="40" autocomplete="off" aria-describedby="label-help">
+          <button id="label-send" type="submit" class="secondary" data-label="Salvar apelido">Salvar apelido</button>
+        </form>
+        <p id="label-help" class="help">Por exemplo, “Caixa 1” ou “Notebook pessoal”. Serve só para você reconhecer este acesso na lista abaixo. Vale até ele terminar: ao entrar de novo, você escolhe outro.</p>
+      </div>
+      <ul id="own-sessions-list" class="rows"></ul>
+      <p id="own-sessions-error" class="warning" role="alert"></p>
+      <button id="own-sessions-back" type="button" class="link">Voltar</button>
+    </section>
+
+    <form id="own-email" class="card" method="post" aria-labelledby="own-email-title" hidden>
+      <h3 id="own-email-title" tabindex="-1">Trocar o e-mail</h3>
+      <p>Hoje você entra com <strong id="own-email-current"></strong>. Ele continua valendo até você confirmar o novo.</p>
+      <div id="own-email-pending" class="field" hidden>
+        <p role="status">Pedido registrado para <strong id="own-email-address"></strong>. Abra o link que chegar nesse endereço, neste navegador, e confirme. Se nada chegar, confira o endereço e a caixa de spam.</p>
+        <button id="own-email-cancel" type="button" class="secondary" data-label="Cancelar a troca">Cancelar a troca</button>
+      </div>
+      <label for="own-email-new">Novo e-mail</label>
+      <input id="own-email-new" type="email" autocomplete="email" maxlength="254" required aria-describedby="own-email-help">
+      <p id="own-email-help" class="help">Ao concluir, suas outras sessões são encerradas, e o endereço anterior recebe um aviso.</p>
+      <p id="own-email-error" class="warning" role="alert"></p>
+      <button id="own-email-send" type="submit" data-label="Enviar o link">Enviar o link</button>
+      <button id="own-email-back" type="button" class="link">Voltar</button>
+    </form>
+    </div>
+  </dialog>
+
+  <dialog id="end-session" class="form-dialog" aria-labelledby="end-session-title" aria-describedby="end-session-text">
+    <div class="card">
+      <h2 id="end-session-title">Encerrar esta sessão?</h2>
+      <p id="end-session-text"></p>
+      <button id="end-session-send" type="button" data-label="Encerrar a sessão">Encerrar a sessão</button>
+      <button id="end-session-cancel" type="button" class="secondary">Voltar</button>
+    </div>
+  </dialog>
 
   <dialog id="access" class="form-dialog" aria-labelledby="access-title">
     <form id="access-form" method="post">

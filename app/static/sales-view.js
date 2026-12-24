@@ -176,7 +176,7 @@ function writtenPeriod() {
 // Um dia do calendário deste computador, no formato do campo. O toISOString usaria outro fuso.
 const fieldDate = (date) => [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
 
-function installQuestion(sales) {
+function installQuestion(sales, enterSends) {
   const field = $("question");
   const left = () => {
     const rest = LIMIT - field.value.length;
@@ -187,6 +187,7 @@ function installQuestion(sales) {
   field.addEventListener("keydown", (event) => {
     // Quem escreve com composição de caracteres usa o Enter para aceitar a sugestão, e não para enviar.
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.keyCode === 229) return;
+    if (!enterSends()) return; // a pessoa preferiu que o Enter pule uma linha
     event.preventDefault();
     $("question-form").requestSubmit();
   });
@@ -227,10 +228,10 @@ function installPeriod(sales) {
   });
 }
 
-export function installSalesView(sales, { openChat }) {
+export function installSalesView(sales, { openChat, enterSends }) {
   $("connect").addEventListener("click", () =>
     sales.state.connection.status === "offline" ? sales.start() : sales.connect());
-  installQuestion(sales);
+  installQuestion(sales, enterSends);
   installPeriod(sales);
   $("new-question").addEventListener("click", () => {
     openChat();

@@ -82,7 +82,7 @@ function followTeam({ step, person, company, can, area }) {
 installThemeControl();
 installMenus();
 installSidebar();
-renderSales = installSalesView(sales, { openChat: () => auth.openArea("chat") });
+renderSales = installSalesView(sales, { openChat: () => auth.openArea("chat"), enterSends: () => auth.state.preferences?.enter_envia ?? true });
 renderAuth = installAuthView(auth);
 teamView = installTeamView(team);
 renderSales(sales.state);

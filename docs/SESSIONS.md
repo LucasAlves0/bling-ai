@@ -97,7 +97,7 @@ stateDiagram-v2
 | Empresa desativada | As de todos naquela empresa |
 | Pessoa bloqueada | Todas as dela |
 | Quem administra encerra as sessões de alguém | As da pessoa **naquela** empresa e as que ainda não escolheram empresa |
-| A pessoa encerra uma sessão, em "Segurança da conta" | Aquela |
+| A pessoa encerra uma sessão, em Configurações, Segurança | Aquela |
 | A pessoa troca o próprio e-mail | Todas as dela, menos a atual |
 | Unidades ou permissões adicionais alteradas | Nenhuma: `Access` lê os valores atuais a cada operação |
 
@@ -323,7 +323,8 @@ A API não tem **nenhuma** permissão nas duas tabelas. Ela só chama as funçõ
 | `begin_sign_in` | E-mail | A espera, ou o hash guardado e a hora da reserva |
 | `begin_reauthentication` | Hash do código | O mesmo, para quem está naquela sessão, e o e-mail dela |
 | `refuse_password` | Uso, e-mail e a hora da reserva | A nova espera, e se passou de 100 recusas |
-| `own_sessions` | Hash do código | As sessões abertas da pessoa, sem código nem hash |
+| `own_sessions` | Hash do código | As sessões abertas da pessoa, com o [apelido](PROFILE.md#o-apelido-identifica-a-sessão-e-não-o-aparelho) e sem código nem hash |
+| `label_session` | Hash do código e o apelido | A etapa. Só muda a sessão que pede, se estiver `ready` |
 | `close_own_session` | Hash do código e o identificador de outra sessão da mesma pessoa | `closed` ou `gone`, a mesma resposta para uma sessão alheia |
 | `close_member_sessions` | Pessoa. A empresa e quem pede vêm do contexto da transação | Quantas foram encerradas nesta empresa |
 | `session_access` | Sessão, pessoa e empresa | Perfil, adicionais e unidades ativas; tudo vazio se a sessão não estiver pronta nessa empresa |

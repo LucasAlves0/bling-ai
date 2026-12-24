@@ -79,6 +79,9 @@ ENTRANCE = {
     "POST /sessao/fator/codigos/guardados": INSIDE,
 }
 OWN_ACCOUNT = {
+    "POST /sessao/nome",
+    "POST /sessao/preferencias",
+    "POST /sessao/apelido",
     "POST /sessao/fator/codigos",
     "POST /sessao/fator/remocao",
     "GET /sessao/abertas",
@@ -122,9 +125,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (60, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (63, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 60 + 4)
+        self.assertEqual(len(check_routes(app)), 63 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         production = create_app(SETTINGS.model_copy(update={"environment": "production"}))

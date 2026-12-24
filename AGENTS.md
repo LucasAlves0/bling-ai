@@ -15,6 +15,7 @@ Estado de referência: 24 de dezembro de 2026. Os arquivos locais e as decisões
 | Banco, tarefas em segundo plano e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
 | O que está pronto e com qual evidência | [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md) |
 | O que precisa melhorar | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) |
+| Nome, preferências e apelido da sessão | [docs/PROFILE.md](docs/PROFILE.md) |
 | Como as páginas são organizadas e o que preservar nelas | [docs/INTERFACE.md](docs/INTERFACE.md) |
 | Marca, cores, peças e temas | [docs/design/README.md](docs/design/README.md) |
 | Como testar | [docs/TESTING.md](docs/TESTING.md) |
@@ -370,6 +371,8 @@ Decisões do usuário para a entrega 5:
 - Símbolo Fio de Ariadne, DM Sans, #008266 no claro e #49D4AB no escuro. Tema inicial claro. Não invente cores nem peças: o guia está em [docs/design/README.md](docs/design/README.md).
 - HTML, CSS e JavaScript sem framework, com a política de conteúdo intacta.
 - Preferências guardadas na conta. Sessões identificadas por um apelido que a própria pessoa escreve.
+- **Nenhuma rota da própria conta aceita dizer de quem é a mudança:** a pessoa vem do código da sessão, dentro do banco. O apelido termina com a sessão e nunca autoriza nada; não crie um identificador permanente de aparelho.
+- O tema da conta e o do navegador ficam separados. Só `theme.js` grava no navegador, e só palavras de tema.
 - O seletor de unidade espera a entrega 6. Até lá, as unidades aparecem só como informação.
 - Nada de botões para o que ainda não existe: biblioteca, alertas, histórico, anexos ou sugestões.
 
