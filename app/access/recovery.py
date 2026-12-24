@@ -33,6 +33,14 @@ from app.jobs.mail import queue_mail
 logger = logging.getLogger("app.access")
 
 
+_LINK_SUSPENDED = (
+    "A recuperação por e-mail desta conta foi suspensa depois de muitos códigos errados. A senha atual continua "
+    "valendo: entre com ela e com o aplicativo, e a recuperação volta a funcionar."
+)
+# O que já não aceita tentativas, com o que a pessoa pode fazer. O código não é conferido, nem conta como erro.
+_SUSPENSIONS = {"factor_suspended": SUSPENDED, "reset_suspended": _LINK_SUSPENDED}
+
+
 class ResetRefused(Exception):
     """O link não serve. `expired` diz se ele já foi bom."""
 
@@ -105,8 +113,8 @@ async def reset_password(
         _require_pending(attempt.state)
         if attempt.state == "factor_required":
             raise FactorRequired()
-        if attempt.state == "factor_suspended":
-            raise FactorRefused(SUSPENDED)
+        if attempt.state in _SUSPENSIONS:
+            raise FactorRefused(_SUSPENSIONS[attempt.state])
         if attempt.wait_seconds:
             raise TooManyAttempts(attempt.wait_seconds)
         passwords.check_policy(password, attempt.email, attempt.name)
@@ -138,8 +146,8 @@ async def reset_password(
         raise FactorRequired()
     if found.outcome == "factor_reused":
         raise CodeAlreadyUsed()
-    if found.outcome == "factor_suspended":
-        raise FactorRefused(SUSPENDED)
+    if found.outcome in _SUSPENSIONS:
+        raise FactorRefused(_SUSPENSIONS[found.outcome])
     if found.outcome != "changed":
         logger.warning("Redefinição de senha recusada: correlacao=%s limite=%s", correlation, found.limit_reached)
         raise FactorRefused("Código incorreto. Confira e tente de novo.", found.wait_seconds)

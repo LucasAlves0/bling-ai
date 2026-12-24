@@ -33,7 +33,8 @@ logger = logging.getLogger("app.access")
 
 
 SUSPENDED = (
-    "O aplicativo foi suspenso depois de muitas tentativas. Entre com um código de emergência e cadastre-o de novo."
+    "O aplicativo foi suspenso depois de muitas tentativas. Entre com um código de emergência e cadastre-o de novo. "
+    "Se não tiver mais nenhum, fale com quem administra a empresa."
 )
 
 

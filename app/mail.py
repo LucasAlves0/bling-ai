@@ -71,7 +71,14 @@ _NOTICES = {
     "factor_locked": (
         "Aplicativo autenticador suspenso no Bling AI",
         "O aplicativo autenticador da sua conta foi suspenso depois de muitos códigos errados. Entre com um código de "
-        "emergência e cadastre-o de novo. Alguém pode saber a sua senha: troque-a também",
+        "emergência e cadastre-o de novo; se não tiver mais nenhum, fale com quem administra a empresa. Alguém pode "
+        "saber a sua senha ou ler o seu e-mail: troque as duas senhas",
+    ),
+    "reset_locked": (
+        "Recuperação de senha suspensa no Bling AI",
+        "Alguém abriu um link de recuperação da sua conta e errou o código do aplicativo muitas vezes. A recuperação "
+        "por e-mail foi suspensa, e a sua senha continua valendo. Entre com ela e com o aplicativo para a recuperação "
+        "voltar a funcionar, e troque a senha do seu e-mail",
     ),
     "email_changed": (
         "E-mail da conta trocado no Bling AI",

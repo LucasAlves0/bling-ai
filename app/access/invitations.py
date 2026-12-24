@@ -274,6 +274,7 @@ class State(StrEnum):
     FACTOR_REQUIRED = "factor_required"
     FACTOR_REUSED = "factor_reused"
     FACTOR_REFUSED = "factor_refused"
+    FACTOR_SUSPENDED = "factor_suspended"
 
 
 @dataclass(frozen=True)
@@ -338,18 +339,21 @@ async def accept(
                 counter = find_counter(keys or FactorKeys({}), attempt, presented)
     try:
         async with database.transaction() as session:
-            result = await session.scalar(
-                text("SELECT finish_acceptance(:token, :name, :new_hash, :verified, :correlation, :factor, :counter)"),
-                {
-                    **values,
-                    "name": name,
-                    "new_hash": new_hash,
-                    "verified": verified,
-                    # Sem um código digitado, o banco responde que ele falta, e só se a senha estiver certa.
-                    "factor": attempt.factor if code else None,
-                    "counter": counter,
-                },
+            statement = text(
+                "SELECT * FROM accept_invitation(:token, :name, :new_hash, :verified, :correlation, :factor, :counter)"
             )
+            given = {
+                **values,
+                "name": name,
+                "new_hash": new_hash,
+                "verified": verified,
+                # Sem um código digitado, o banco responde que ele falta, e só se a senha estiver certa.
+                "factor": attempt.factor if code else None,
+                "counter": counter,
+            }
+            found = (await session.execute(statement, given)).one()
+            for message in found.messages:  # a senha ou o aplicativo chegou ao teto de recusas: o titular é avisado
+                await queue_mail(session, message)
     except DatabaseFailure as exc:
         # A mesma pessoa aceitou dois convites no mesmo instante: nada foi gravado neste.
         if exc.sqlstate in ("23505", "40P01"):
@@ -357,6 +361,7 @@ async def accept(
         # Tudo já foi validado: o que sobra é um defeito, e não algo que a pessoa possa corrigir.
         exc.internal = True
         raise
-    if result != State.ACCEPTED:
-        logger.warning("Convite não aceito: %s correlacao=%s", State(result), correlation)
-    return State(result)
+    result = State(found.outcome)
+    if result is not State.ACCEPTED:
+        logger.warning("Convite não aceito: %s correlacao=%s", result, correlation)
+    return result
