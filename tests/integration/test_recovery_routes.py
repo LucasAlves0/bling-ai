@@ -12,7 +12,7 @@ from test_recovery import RecoveryTestCase
 from test_session_routes import ORDERS, SessionRouteTestCase
 
 
-class RecoveryRouteTests(SessionRouteTestCase, RecoveryTestCase):
+class RouteRecoveryTestCase(SessionRouteTestCase, RecoveryTestCase):
     use = test_factor_routes.FactorRouteTests.use  # importar a classe repetiria os testes dela aqui
     enrolled = test_factor_routes.FactorRouteTests.enrolled
 
@@ -20,6 +20,8 @@ class RecoveryRouteTests(SessionRouteTestCase, RecoveryTestCase):
         await super().asyncSetUp()
         self.use(SETTINGS)
 
+
+class RecoveryRouteTests(RouteRecoveryTestCase):
     async def test_answer_is_the_same_with_or_without_an_account(self):
         """Mesmo código, mesmo corpo, mesmos cabeçalhos e quase o mesmo tempo."""
         answers, times = [], []
