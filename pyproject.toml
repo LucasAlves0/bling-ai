@@ -15,16 +15,6 @@ ignore = ["ASYNC109"]
 "tests/*" = ["S105", "S106"]
 "experiments/*/tests/*" = ["S105", "S106"]
 
-[tool.ruff.format]
-# Arquivos anteriores ao formatador: mudariam centenas de linhas sem alterar comportamento.
-# Ao mexer bastante em um deles, retire-o daqui e formate-o em um commit só de estilo.
-exclude = [
-    "tests/test_chat.py",
-    "tests/test_mcp_flow.py",
-    "tests/test_sales_orders.py",
-    "tests/test_sales_totals.py",
-]
-
 [tool.coverage.run]
 branch = true
 source = ["app", "ops"]

@@ -14,11 +14,11 @@ from urllib.parse import parse_qs, urlparse
 import httpx
 from access_support import BRUNO, DAVI, HUGO
 from app_support import BASE, CALLBACK_BASE, app
+from bling_support import CODE, ISSUER, FakeBling
 from invitation_support import PASSWORD, WRONG
 from mail_support import code_for
 from session_support import ANA, FABIO, A, B, SessionTestCase
 from support import eventually
-from test_mcp_flow import CODE, ISSUER, FakeBling
 
 from app import bling_mcp, mcp_auth
 from app.access import passwords

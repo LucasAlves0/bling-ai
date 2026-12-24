@@ -6,9 +6,8 @@ import unittest
 from unittest.mock import AsyncMock, patch
 
 import httpx2
-from mcp.client.auth import OAuthFlowError
-from test_mcp_flow import ACCESS_TOKEN
-from test_sales_orders import (
+from bling_support import (
+    ACCESS_TOKEN,
     CUSTOMER,
     DETAIL_PATH,
     PERIOD,
@@ -21,6 +20,7 @@ from test_sales_orders import (
     text_result,
     transition,
 )
+from mcp.client.auth import OAuthFlowError
 
 from app import bling_mcp, mcp_auth
 
