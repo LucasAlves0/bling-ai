@@ -225,6 +225,8 @@ class ResetWithFactorTests(RecoveryTestCase):
         emergency = (await self.protected(ANA)).recovery_codes
         await self.reset(await self.link(ANA), emergency[0])
         self.assertEqual(self.notices(ANA)[-2:], ["recovery_used", "password_changed"])
+        # Trocar a senha fecha links, e não os avisos: este foi pedido na mesma transação e ainda precisa sair.
+        self.assertEqual(self.value("SELECT count(*) FROM outgoing_emails WHERE closed_at IS NOT NULL"), 1)
         with self.assertLogs("app.access", "WARNING"), self.assertRaises(FactorRefused):
             await self.reset(await self.link(ANA), emergency[0], "outra senha bem comprida")
 
@@ -324,8 +326,8 @@ class LimitTests(RecoveryTestCase):
         with self.assertLogs("app.access", "WARNING"), self.assertRaises(SignInRefused):
             await sessions.open_session(self.database, SETTINGS, self.email(person), "não é a senha dela")
 
-    async def exhaust_factor(self, person: uuid.UUID) -> None:
-        self.refusals("totp_factors", person, 99)
+    async def exhaust_factor(self, person: uuid.UUID, before: int = 99) -> None:
+        self.refusals("totp_factors", person, before)
         with self.assertLogs("app.access", "WARNING"), self.assertRaises(FactorRefused):
             await self.present((await self.open_session(person)).token, self.wrong(person))
         self.lose_the_wait()
@@ -391,10 +393,10 @@ class LimitTests(RecoveryTestCase):
         self.assertEqual(self.value("SELECT count(*) FROM totp_factors WHERE user_id = %s", ANA), 1)
 
     async def test_without_emergency_codes_the_password_is_what_stops(self):
-        """Suspender o aplicativo de quem não tem mais códigos trancaria o proprietário para sempre."""
+        """Antes do teto, para as últimas tentativas ficarem com o link. Os outros casos estão em test_limits.py."""
         await self.protected(ANA)
         self.query("UPDATE recovery_codes SET used_at = now() WHERE user_id = %s", ANA)
-        await self.exhaust_factor(ANA)
+        await self.exhaust_factor(ANA, before=89)
         self.assertEqual((self.suspended("user_credentials", ANA), self.suspended("totp_factors", ANA)), (True, False))
         await self.reset(await self.link(ANA), self.code(ANA))
         self.assertIs(await self.sign_in(ANA, NEW_PASSWORD), Step.SECOND_FACTOR)

@@ -187,14 +187,28 @@ Também em "Segurança da conta". A pessoa vê onde está conectada, encerra o q
 | Situação | O que acontece | Como volta |
 | --- | --- | --- |
 | Três erros seguidos | Espera de 15 segundos, dobrando até 15 minutos | Esperando |
-| **Cem senhas erradas** desde a última certa | A senha é suspensa. A resposta continua a mesma, e o titular é avisado por e-mail | Redefinindo a senha |
-| **Cem códigos errados** desde o último certo | O aplicativo é suspenso | Código de emergência e novo cadastro |
-| Cem códigos errados, sem códigos de emergência | A **senha** é suspensa no lugar | Link e código do aplicativo |
+| **Cem senhas erradas** desde a última certa | A senha é suspensa, também quando os erros são em um convite. A resposta continua a mesma, e o titular é avisado por e-mail | Redefinindo a senha |
+| **Cem códigos errados** desde o último certo, em qualquer caminho | O aplicativo é suspenso, sempre | Código de emergência e novo cadastro. Sem nenhum, [não há caminho pela aplicação](#quando-não-sobra-nenhuma-prova) |
+| Noventa códigos errados, sem códigos de emergência, depois de acertar a senha | A **senha** é suspensa. As dez tentativas que restam ficam para o link | Link e código do aplicativo |
+| Noventa códigos errados, sem códigos de emergência, pelo link de recuperação | O **link** deixa de valer, e a senha continua. As dez que restam ficam para a entrada | Entrando com a senha e o aplicativo |
 
+- **A contagem é uma só.** Entrar, confirmar a identidade, redefinir a senha e aceitar um convite somam na mesma conta, no banco. Trocar de caminho, de aparelho ou de processo não devolve tentativas; só um código certo, do aplicativo ou de emergência, zera.
 - **O tempo não devolve o que foi suspenso.** Do contrário, bastaria ao invasor ter paciência.
-- **Por que suspender a senha no último caso:** quem errou cem códigos já sabia a senha. Suspender o aplicativo de quem não tem códigos trancaria a pessoa para sempre.
-- **Conta sem e-mail comprovado não é suspensa**, porque não teria como voltar. A senha dela só alcança a tela que pede a comprovação.
-- **Quem já está dentro continua.** Um estranho errando de propósito não derruba quem está trabalhando.
+- **Quem estava no meio da entrada para também.** Com a senha suspensa, uma sessão que ainda não apresentou o segundo fator termina, inclusive a de quem ia cadastrá-lo. Quem já tinha terminado de entrar continua: um estranho errando de propósito não derruba quem está trabalhando.
+- **Só uma recusa gravada conta.** Uma queda do banco, a falta da chave ou uma página fechada no meio não somam.
+- **Conta sem e-mail comprovado não tem a senha suspensa**, porque não teria como voltar. A senha dela só alcança a tela que pede a comprovação.
+
+#### Por que noventa e cem
+
+O teto e a recuperação puxam para lados opostos. Suspender o aplicativo de quem não tem códigos de emergência tranca a pessoa; não suspender deixa o invasor tentar sem fim. As escolhas:
+
+| Situação de quem não tem códigos | Resultado |
+| --- | --- |
+| O invasor sabe a senha | Para na nonagésima. A pessoa redefine a senha com o link e o aplicativo |
+| O invasor lê o e-mail | Para na nonagésima. A pessoa entra com a senha e o aplicativo, e isso reabre o link |
+| O invasor tem **os dois** | Chega à centésima, e o aplicativo é suspenso. A pessoa fica sem saída pela aplicação |
+
+O último caso é o preço do limite: quem já tem as outras duas provas ficaria a um acerto de tomar a conta. Os dois caminhos nunca ficam fechados juntos antes disso: suspender a senha reabre o link, sem devolver as tentativas gastas. **Guardar os códigos de emergência evita os três casos.**
 
 ### Limite por origem
 
@@ -204,7 +218,22 @@ A espera é por conta, e não percebe quem tenta uma senha comum em muitas conta
 - **Errar muitas vezes a própria senha não conta**, para não bloquear os colegas da mesma rede.
 - **Cabeçalhos como `X-Forwarded-For` são ignorados**, porque qualquer um os escreve. Atrás de um proxy, o endereço visto é o dele, e o limite bloquearia todos juntos: não o ligue até a entrega 16 definir o proxy confiável.
 
-O NIST SP 800-63B-4 é a referência destas regras. O projeto não declara conformidade.
+As referências são o [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html), seções 3.2.2 (no máximo cem falhas seguidas por autenticador, que então é desativado) e 4.2 (recuperação), e as folhas da OWASP sobre [autenticação](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) e [recuperação de senha](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html). O projeto não declara conformidade.
+
+## Que links cada mudança inutiliza
+
+| O que aconteceu | Recuperação | Comprovação do e-mail | Troca de e-mail | Convites que a pessoa recebeu | Avisos sem link |
+| --- | --- | --- | --- | --- | --- |
+| Senha redefinida ou trocada | Sim | Não se aplica: só existe antes de o e-mail ser comprovado | Sim | Não | Não |
+| E-mail trocado | Sim | Sim | Sim | Só valem para o endereço convidado | Não |
+| Conta bloqueada | Enquanto durar | Sim | Enquanto durar | Não podem ser aceitos com essa conta | Não |
+| Pedido novo do mesmo tipo | O anterior | O anterior | O anterior | O anterior, ao reenviar | Não |
+| Segundo fator trocado, sessões encerradas | Não | Não | Não: sem uma sessão da pessoa, o link não faz nada | Não | Não |
+| Banco restaurado | Sim | Sim | Sim | Sim | Sim |
+
+- **Por que a senha nova cancela a troca de e-mail:** o pedido pode ser de quem sabia a senha antiga. Sozinho ele não toma a conta, porque só vale em uma sessão da própria pessoa. Mas o link iria para a caixa do invasor, que poderia mandá-lo ao titular e esperar um clique.
+- **Por que um convite não é cancelado:** ele é da empresa e prova só o endereço convidado. Aceitá-lo com uma conta existente já pede a senha atual.
+- **Uma mensagem ainda na fila é conferida de novo ao enviar.** Se o pedido foi cancelado, ela não sai.
 
 ## Decisões
 
@@ -215,7 +244,7 @@ O NIST SP 800-63B-4 é a referência destas regras. O projeto não declara confo
 | QR desenhado como traçado SVG | A chave não vira imagem, arquivo nem endereço, e a política de segurança da página não muda | Um serviço externo de QR receberia a chave |
 | Fernet com número da versão | Cifra e detecta alterações, e permite trocar a chave aos poucos | Cifrar dentro do PostgreSQL colocaria a chave nos logs e na memória do banco |
 | Perda do celular só com senha e código de emergência | Duas provas independentes | Aceitar senha e link do e-mail ajudaria quem perdeu os códigos, mas muita gente deixa o e-mail aberto no mesmo celular. **Pode ser revista** |
-| Suspender em 100, e não bloquear a conta | Só o que foi atacado para de valer, e a pessoa se recupera sozinha | Só esperar daria palpites sem fim |
+| Suspender em 100, reservando as dez últimas tentativas a quem não tem códigos | Só o que foi atacado para de valer, e a pessoa se recupera sozinha | Só esperar daria palpites sem fim |
 | Recuperação sem comando em `ops` | Um atalho administrativo vira a porta mais fraca | Um comando registrado na trilha resolveria a perda total. **Precisa de decisão** |
 | Sem "confiar neste aparelho" | Seria mais um código de longa duração para proteger | Digitar o código a cada entrada, no máximo a cada 12 horas |
 
@@ -223,7 +252,7 @@ O NIST SP 800-63B-4 é a referência destas regras. O projeto não declara confo
 
 - **O TOTP não protege contra uma página falsa** que peça a senha e o código e os use na hora. *Passkeys* protegem.
 - **Quem tem o banco e a chave** consegue gerar códigos. A proteção é a separação das duas.
-- **Perder o celular e todos os códigos de emergência** não tem saída pela aplicação.
+- **Perder o celular e todos os códigos de emergência** não tem saída pela aplicação. O mesmo vale para quem não tem códigos e tem a senha **e** o e-mail nas mãos de outra pessoa que erre cem vezes (DT-41).
 - **Quem controla o e-mail de um vendedor sem segundo fator** consegue redefinir a senha dele. Ativar o fator evita isso.
 - **Alguém que saiba o e-mail de uma pessoa pode suspender a senha dela**, errando cem vezes. Com as esperas, isso leva cerca de um dia, e ela é avisada e se recupera pelo link.
 - **O limite por origem não foi testado atrás de um proxy** (entrega 16).

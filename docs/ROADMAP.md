@@ -122,8 +122,9 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 | --- | --- | --- | --- |
 | 4.2.2 a 4.2.6 | 13 a 17 | [Entrada e saída](AUTHENTICATION.md), [segundo fator e recuperação](ACCOUNT_SECURITY.md) e [quarentena](BACKUP.md#depois-de-restaurar) | `test_session_routes.py`, `test_mail.py`, `test_factors.py`, `test_recovery.py`, `test_quarantine.py` |
 | 4.3 | 18 | [Como uma operação é autorizada](ACCESS.md#como-uma-operação-é-autorizada) | `test_scope.py` |
-| 4.4 | seguinte ao 18 | [Gestão da equipe](TEAM.md) | `test_team.py`, `test_own_account.py` |
-| Aceite do tópico | o mesmo | — | `test_journey.py`: duas pessoas de unidades diferentes, antes e depois da revogação |
+| 4.4 | 19 | [Gestão da equipe](TEAM.md) | `test_team.py`, `test_own_account.py` |
+| Correções da revisão final | 20 | [Teto do segundo fator e links](ACCOUNT_SECURITY.md#tentativas-demais) e [restauração sem a origem](BACKUP.md#sem-o-banco-de-origem) | `test_limits.py`, `test_quarantine.py` |
+| Aceite do tópico | o da 4.4 | — | `test_journey.py`: duas pessoas de unidades diferentes, antes e depois da revogação |
 
 A ordem de revisão está em [GIT_WORKFLOW.md](GIT_WORKFLOW.md#revisar-uma-pilha-de-prs).
 

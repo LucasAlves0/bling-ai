@@ -48,10 +48,15 @@ _CLOSED = {
     State.FACTOR_REQUIRED: (403, "Digite também o código do seu aplicativo autenticador."),
     State.FACTOR_REUSED: (403, "Este código já foi usado. Espere o aplicativo mostrar o próximo."),
     State.FACTOR_REFUSED: (403, "O código do aplicativo está incorreto. Confira e tente de novo."),
+    State.FACTOR_SUSPENDED: (
+        403,
+        "O aplicativo desta conta foi suspenso depois de muitas tentativas. Entre no Bling AI com um código de "
+        "emergência, cadastre-o de novo e volte a este convite.",
+    ),
     State.CONFLICT: (409, "Outra confirmação aconteceu ao mesmo tempo. Tente de novo."),
 }
 
-_FACTOR = frozenset({State.FACTOR_REQUIRED, State.FACTOR_REUSED, State.FACTOR_REFUSED})
+_FACTOR = frozenset({State.FACTOR_REQUIRED, State.FACTOR_REUSED, State.FACTOR_REFUSED, State.FACTOR_SUSPENDED})
 
 
 class InvitationLink(BaseModel):

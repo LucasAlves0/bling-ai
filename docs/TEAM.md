@@ -52,10 +52,12 @@ sequenceDiagram
 | Gerente ou vendedor sem unidade | Recusado, no código e no banco |
 | Remover o acesso | Perde unidades e adicionais, e as sessões desta empresa terminam. A conta e as outras empresas continuam |
 | Voltar | Só com um [convite novo](ACCESS.md#quem-volta-à-empresa), que não devolve nada do que a pessoa tinha |
-| Encerrar sessões | Só as desta empresa e as que ainda não escolheram uma. Uma sessão aberta em outra empresa continua lá, mas precisa da senha de novo para entrar nesta. O acesso não muda |
+| Encerrar sessões | Só as desta empresa e as que ainda não escolheram uma. Uma sessão aberta em outra empresa continua lá, mas precisa da senha de novo para entrar nesta. O acesso não muda. **Não pede a senha recente de quem encerra** |
 | Desativar uma unidade | Recusado se ela for a única de alguém. A tela diz de quem; mude a pessoa de unidade ou remova o acesso antes |
 | Convite para uma unidade desativada | Deixa de valer |
 | Último proprietário | Não pode sair nem ser rebaixado |
+
+**Por que encerrar sessões não espera a senha.** O que amplia ou retira um acesso pede a senha digitada há pouco. Encerrar sessões só contém um problema, como um computador esquecido aberto: cada segundo conta, e o pior que um uso indevido causa é a pessoa entrar de novo. É ela, a atingida, que digita a senha para voltar a esta empresa. O perfil de quem pede é conferido do mesmo jeito, e a ação entra no registro. Cancelar um convite segue a mesma regra.
 
 **Não há suspensão temporária.** Remover o acesso e convidar de novo tem o mesmo efeito, com uma prova nova de identidade. **Também não há bloqueio da conta inteira na tela:** a conta é da pessoa, e quem administra uma empresa não decide sobre as outras.
 
@@ -89,7 +91,8 @@ sequenceDiagram
 - **Se o endereço já é de outra conta**, a resposta é a mesma e nenhuma mensagem sai. Dizer "já existe" revelaria quem tem conta.
 - **Limites:** um pedido por minuto e dez por dia, por pessoa e por endereço. Um pedido novo inutiliza o anterior. Eles não gastam a cota de convites do endereço, para ninguém impedir o convite de outra pessoa.
 - **Depois da troca**, a sessão que confirmou continua com um código novo, e o segundo fator não muda.
-- **Em um [backup restaurado](BACKUP.md#depois-de-restaurar)**, vale o endereço de hoje, se o banco de origem existir. Sem ele, volta o endereço antigo: confira cada um antes de liberar.
+- **Em um [backup restaurado](BACKUP.md#depois-de-restaurar)**, vale o endereço de hoje, se o banco de origem existir. Sem ele, volta o endereço antigo, e [cada um precisa ser confirmado](BACKUP.md#sem-o-banco-de-origem) antes de liberar.
+- **Redefinir ou trocar a senha cancela um pedido em aberto**, que pode ser de quem sabia a senha antiga. [O que cada mudança cancela](ACCOUNT_SECURITY.md#que-links-cada-mudança-inutiliza).
 
 ## Registro
 

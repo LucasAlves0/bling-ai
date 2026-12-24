@@ -26,7 +26,7 @@ Use **Create a merge commit** enquanto houver branches empilhadas. Com branches 
 
 ## Revisar uma pilha de PRs
 
-Em uma pilha, cada PR tem como base a branch do anterior e mostra só a própria parte. A entrega 4 está assim, do PR 13 ao da 4.4. Revise e integre na ordem, um de cada vez:
+Em uma pilha, cada PR tem como base a branch do anterior e mostra só a própria parte. A entrega 4 está assim, do PR 13 ao 20, que traz as correções da revisão final. Revise e integre na ordem, um de cada vez:
 
 1. Confira que o PR mais antigo tem `main` como base e verificações aprovadas no commit mais recente. Revise, dê o aceite e use **Create a merge commit**.
 2. No PR seguinte, troque a base para `main`, em **Edit**, ao lado do título. Ele deve continuar mostrando só a própria parte.
@@ -36,6 +36,7 @@ Em uma pilha, cada PR tem como base a branch do anterior e mostra só a própria
 - **Não apague uma branch** enquanto outro PR a usar como base.
 - **Não use *squash* nem *rebase*:** os commits mudariam de identificador, e o PR seguinte mostraria tudo de novo, com conflitos.
 - **Achou um defeito em um PR do meio?** Corrija na branch dele e leve a correção às seguintes com `git merge`, na ordem.
+- **O defeito atravessa vários PRs, ou está em uma migração já publicada?** Abra um PR de correção no fim da pilha, com uma migração nova. Foi o caso da revisão final da entrega 4: editar a `0016` mudaria o que já foi aplicado, e a correção toca a recuperação, a quarentena e a gestão de acesso. **Só use a `main` com dados depois de integrar também esse PR.**
 - **O banco acompanha.** Depois de cada merge que traga uma migração, repita `ops.provision` e `alembic upgrade head`.
 
 ## Situação atual

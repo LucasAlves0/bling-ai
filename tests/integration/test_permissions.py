@@ -138,6 +138,7 @@ class PermissionTests(DatabaseTestCase):
         self.assertEqual(
             self.query(query, ["bling_ai_api", "bling_ai_worker", "bling_ai_backup", "pg_monitor"]),
             [
+                ("accept_invitation", True, safe_path, api),
                 ("activate_factor", True, safe_path, api),
                 ("actor_company", True, safe_path, api),
                 ("actor_role", True, safe_path, api),
@@ -166,7 +167,7 @@ class PermissionTests(DatabaseTestCase):
                 ("email_of_code", False, safe_path, []),
                 ("end_sessions", False, safe_path, []),
                 ("factor_state", True, safe_path, api),
-                ("finish_acceptance", True, safe_path, api),
+                ("finish_acceptance", True, safe_path, []),
                 ("finish_factor_check", True, safe_path, api),
                 ("finish_password_reset", True, safe_path, api),
                 ("forget_email_proof", False, safe_path, []),

@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0019"
+HEAD = "0020"
 # Uma sessão como a API abriria na versão atual.
 OPENED = (
     "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), NULL, false, "
@@ -380,6 +380,17 @@ class MigrationTests(DatabaseTestCase):
             command.downgrade(self.config, "0013")
         self.assertEqual(self.version(), HEAD)
 
+    async def test_reversal_that_would_reopen_a_recovery_is_refused(self):
+        command.upgrade(self.config, HEAD)
+        self.query(FORMER_RECORDS)
+        self.query(
+            "INSERT INTO totp_factors (user_id, secret, key_version, activated_at, last_counter, reset_suspended_at) "
+            "SELECT id, sha512('x') || sha512('y'), 1, now(), 1, now() FROM users WHERE name = 'Ana'"
+        )
+        with self.assertRaisesRegex(RuntimeError, "recuperações por link suspensas"):
+            command.downgrade(self.config, "0019")
+        self.assertEqual(self.version(), HEAD)
+
     async def test_reversal_to_0013_leaves_everything_as_it_was(self):
         command.upgrade(self.config, "0013")
         self.query(FORMER_RECORDS)
@@ -392,7 +403,7 @@ class MigrationTests(DatabaseTestCase):
         """Quem parou em qualquer versão da entrega 4 chega à atual e, se nada novo foi gravado, volta igual."""
         command.upgrade(self.config, "0012")
         self.query(FORMER_RECORDS)
-        for revision in ("0014", "0015", "0016", "0017", "0018"):
+        for revision in ("0014", "0015", "0016", "0017", "0018", "0019"):
             with self.subTest(revision=revision):
                 command.upgrade(self.config, revision)
                 before = self.snapshot()

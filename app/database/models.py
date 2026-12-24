@@ -277,7 +277,8 @@ class OutgoingEmail(Base):
         # `carries_link`, no banco, diz quais levam um link. As outras só avisam.
         CheckConstraint(
             "kind::text IN ('invitation', 'verify', 'reset', 'factor_enabled', 'factor_disabled', 'codes_renewed', "
-            "'recovery_used', 'password_changed', 'password_locked', 'factor_locked', 'change_email', 'email_changed')",
+            "'recovery_used', 'password_changed', 'password_locked', 'factor_locked', 'change_email', 'email_changed', "
+            "'reset_locked')",
             name="kind_known",
         ),
         CheckConstraint(
@@ -479,6 +480,7 @@ class TotpFactor(Base):
         CheckConstraint("key_version >= 1", name="key_version_positive"),
         CheckConstraint("consecutive_refusals >= 0", name="refusals_counted"),
         CheckConstraint("suspended_at IS NULL OR activated_at IS NOT NULL", name="only_active_suspended"),
+        CheckConstraint("reset_suspended_at IS NULL OR activated_at IS NOT NULL", name="only_active_reset_suspended"),
         Index("uq_totp_factors_one_active", "user_id", unique=True, postgresql_where=text("activated_at IS NOT NULL")),
         Index("uq_totp_factors_one_pending", "user_id", unique=True, postgresql_where=text("activated_at IS NULL")),
     )
@@ -493,6 +495,7 @@ class TotpFactor(Base):
     consecutive_refusals: Mapped[int] = mapped_column(server_default="0")
     codes_saved_at: Mapped[datetime | None]  # a pessoa disse que guardou os códigos de emergência
     suspended_at: Mapped[datetime | None]  # não prova mais nada: só um código de emergência e um novo cadastro
+    reset_suspended_at: Mapped[datetime | None]  # recusas demais pelo link: ele não vale até o fator ser provado
 
 
 class RecoveryCode(Base):

@@ -35,6 +35,7 @@ from ops.server import OpsError, Server, add_project_option, connect, is_quarant
 
 _ROLES = {"owner": "Proprietário", "admin": "Administrador", "manager": "Gerente", "seller": "Vendedor"}
 _NO_WAY_BACK = "não conseguiria entrar"
+_PROCEDURE = "Veja o procedimento em docs/BACKUP.md."
 
 _ACCESSES = """
 SELECT c.id, c.name, u.id, u.name, u.email, m.role, m.can_view_costs, m.can_curate,
@@ -85,6 +86,7 @@ class State:
 class Review:
     lines: list[tuple[Access, str, bool]]  # acesso, observação e se pode ser confirmado
     people: set[uuid.UUID]
+    protected: set[uuid.UUID]  # quem tem segundo fator no backup
     reference: State | None
     source: str
     keys: str
@@ -149,6 +151,12 @@ def _factor_problem(factor: tuple[Any, ...] | None, person: uuid.UUID, keys: Fac
     return None
 
 
+def _describe_proofs(verified: datetime | None, factor: tuple[Any, ...] | None) -> str:
+    """De quando são as provas do backup, para quem confirma saber se elas ainda são as de hoje."""
+    email = f"e-mail comprovado em {verified:%d/%m/%Y}" if verified else "e-mail sem comprovação"
+    return f"{email}; segundo fator de {factor[4]:%d/%m/%Y}" if factor else f"{email}; sem segundo fator no backup"
+
+
 def _look(server: Server, connection: psycopg.Connection, source: str, keys: FactorKeys, trust: bool) -> Review:
     versions = [version for (version,) in connection.execute("SELECT version_num FROM public.alembic_version")]
     newest = max(path.stem.split("_")[0] for path in REVISIONS.glob("[0-9]*.py"))
@@ -164,7 +172,11 @@ def _look(server: Server, connection: psycopg.Connection, source: str, keys: Fac
     for access in restored.accesses:
         if reference is not None and reference.closed["companies"][access.company] is not None:
             continue  # a empresa foi desativada depois do backup, e volta desativada
-        note, allowed = _compare(access, now) if reference else ("sem comparação", True)
+        if reference:
+            note, allowed = _compare(access, now)
+        else:
+            _, verified = restored.emails[access.person]
+            note, allowed = _describe_proofs(verified, restored.factors.get(access.person)), True
         factors = reference.factors if reference and access.person in reference.emails else restored.factors
         problem = _factor_problem(factors.get(access.person), access.person, keys)
         if allowed and problem:
@@ -176,7 +188,7 @@ def _look(server: Server, connection: psycopg.Connection, source: str, keys: Fac
     shown = [[str(item.company), str(item.person), item.email, item.describe(), *rest] for item, *rest in lines]
     content = json.dumps([connection.info.dbname, reference is not None, summary, shown])
     code = hashlib.sha256(content.encode()).hexdigest()[:12]
-    return Review(lines, set(restored.emails), reference, source, summary, code)
+    return Review(lines, set(restored.emails), set(restored.factors), reference, source, summary, code)
 
 
 def _enter(server: Server, name: str) -> tuple[psycopg.Connection, dict[str, Any]]:
@@ -240,24 +252,63 @@ def _adopt_today(connection: psycopg.Connection, restored: set[uuid.UUID], today
                     [moment, item],
                 )
     connection.execute("ALTER TABLE users ENABLE TRIGGER keep_an_owner")
-    _check_owners(connection)
 
 
 def _check_owners(connection: psycopg.Connection) -> None:
+    """Uma empresa criada e ainda não ativada não tem vínculo nenhum: ela só espera outro convite de ativação."""
     alone = connection.execute(
         "SELECT c.name FROM companies c WHERE c.deactivated_at IS NULL "
+        "AND EXISTS (SELECT FROM company_memberships m WHERE m.company_id = c.id) "
         "AND NOT EXISTS (SELECT FROM company_memberships m "
         "JOIN users u ON u.id = m.user_id WHERE m.company_id = c.id AND m.role = 'owner' "
         "AND m.deactivated_at IS NULL AND u.deactivated_at IS NULL)"
     ).fetchone()
     if alone:
-        raise OpsError(f"{alone[0]} ficaria sem proprietário. Veja o procedimento em docs/BACKUP.md.")
+        raise OpsError(f"{alone[0]} ficaria sem proprietário. {_PROCEDURE}")
+
+
+def _list(items: set[int]) -> str:
+    return ", ".join(map(str, sorted(items)))
+
+
+def _check_confirmations(found: Review, keep: set[int], emails: set[int], factors: set[int]) -> None:
+    """Sem a origem, saber que alguém trabalha na empresa não diz se o e-mail e o celular do backup ainda são os dela.
+
+    Quem tiver ficado com um endereço ou um aparelho antigo se recuperaria no lugar da pessoa.
+    """
+    if extra := (emails | factors) - keep:
+        raise OpsError(f"Só se confirma o e-mail ou o segundo fator de um acesso que fica: {_list(extra)}.")
+    if missing := keep - emails:
+        raise OpsError(
+            f"Falta confirmar o e-mail destes acessos: {_list(missing)}. Se o endereço não é mais o da pessoa, "
+            "deixe o acesso de fora e envie um convite depois."
+        )
+    protected = {number for number in keep if found.lines[number - 1][0].person in found.protected}
+    if missing := protected - factors:
+        raise OpsError(
+            f"Falta confirmar o segundo fator destes acessos: {_list(missing)}. Se o aparelho não é mais o da pessoa, "
+            f"deixe o acesso de fora. {_PROCEDURE}"
+        )
+    if extra := factors - protected:
+        raise OpsError(f"Estes acessos não têm segundo fator no backup: {_list(extra)}.")
 
 
 def release(
-    server: Server, name: str, keys: FactorKeys, code: str, keep: set[int], *, trust: bool = True
+    server: Server,
+    name: str,
+    keys: FactorKeys,
+    code: str,
+    keep: set[int],
+    *,
+    trust: bool = True,
+    emails: set[int] = frozenset(),
+    factors: set[int] = frozenset(),
 ) -> tuple[int, int, list[str]]:
-    """Devolve quantos acessos ficaram, quantos foram desativados e quem precisa de uma primeira senha."""
+    """Devolve quantos acessos ficaram, quantos foram desativados e quem precisa de uma primeira senha.
+
+    `emails` e `factors` são de quem a pessoa que opera confirmou, por fora, o endereço e o aparelho. Só sem a origem:
+    com ela, valem os de hoje.
+    """
     connection, mark = _enter(server, name)
     with connection:  # uma transação: ou o banco abre com tudo revisado, ou continua como estava
         connection.execute("SELECT pg_advisory_xact_lock(%s)", [MIGRATION_LOCK])
@@ -269,16 +320,20 @@ def release(
                 "Não há um banco de origem confiável para comparar. Confirme os acessos por outro meio e repita, "
                 "no review e no release, com --without-reference."
             )
+        if trust and (emails or factors):
+            raise OpsError("Com o banco de origem, valem o e-mail e o segundo fator de hoje: não há o que confirmar.")
         refused = sorted(number for number in keep if not 1 <= number <= len(found.lines))
         refused += sorted(number for number in keep - set(refused) if not found.lines[number - 1][2])
         if refused:
             raise OpsError(f"Estes números não podem ser confirmados: {', '.join(map(str, refused))}.")
+        if not trust:
+            _check_confirmations(found, keep, emails, factors)
         kept = [access for number, (access, *_) in enumerate(found.lines, 1) if number in keep]
         dropped = [access for number, (access, *_) in enumerate(found.lines, 1) if number not in keep]
         companies = {access.company: access.company_name for access, *_ in found.lines}
         for company, title in companies.items():
             if not any(access.company == company and access.role == "owner" for access in kept):
-                raise OpsError(f"{title} ficaria sem proprietário. Veja o procedimento em docs/BACKUP.md.")
+                raise OpsError(f"{title} ficaria sem proprietário. {_PROCEDURE}")
         group = str(uuid.uuid4())
         for access in dropped:
             who = [access.company, access.person]
@@ -291,6 +346,15 @@ def release(
             _record(connection, access.company, Action.MEMBERSHIP_DEACTIVATED, access.person, group)
         if found.reference is not None:
             _adopt_today(connection, found.people, found.reference)
+            confirmed = found.people & found.reference.emails.keys()
+        else:
+            confirmed = {access.person for access in kept}
+        _check_owners(connection)
+        # O endereço de quem não foi confirmado pode ser hoje de outra pessoa: ele não recupera mais a conta.
+        connection.execute(
+            "UPDATE users SET email_verified_at = NULL WHERE NOT id = ANY(%s) AND email_verified_at IS NOT NULL",
+            [list(confirmed)],
+        )
         without_password = _close_old_proofs(connection, group)
         active = connection.execute("SELECT id FROM companies WHERE deactivated_at IS NULL").fetchall()
         for (company,) in active:
@@ -307,7 +371,8 @@ def _close_old_proofs(connection: psycopg.Connection, group: str) -> list[str]:
     for table in ("sessions", "outgoing_emails", "recovery_codes"):
         connection.execute(f"DELETE FROM {table}")  # noqa: S608 (lista fixa)
     connection.execute("DELETE FROM totp_factors WHERE activated_at IS NULL")
-    connection.execute("UPDATE totp_factors SET codes_saved_at = NULL")
+    # Todas as senhas serão suspensas: o link é o único caminho, e as recusas já contadas continuam contando.
+    connection.execute("UPDATE totp_factors SET codes_saved_at = NULL, reset_suspended_at = NULL")
     cancelled = connection.execute(
         "UPDATE invitations SET status = 'cancelled', closed_at = clock_timestamp() WHERE status = 'pending' "
         "RETURNING company_id, id, invited_by IS NULL"
@@ -359,6 +424,8 @@ def _show(name: str, found: Review, trust: bool) -> None:
             "SEM COMPARAÇÃO com o banco de origem. Um acesso listado aqui pode já ter sido retirado: confirme cada um"
         )
         print("com quem responde pela empresa, por outro meio que não uma conta deste banco.")
+        print("O e-mail e o segundo fator também são os do dia do backup. Confirme com a própria pessoa, à parte, se o")
+        print("endereço ainda é dela e se o celular é o mesmo. Na dúvida, deixe o acesso de fora.")
     else:
         print("Comparado com o banco de origem, como está agora. Só o que é igual a hoje pode ser confirmado.")
     print(f"Segundo fator: a chave configurada abre {found.keys} cadastros.")
@@ -368,7 +435,7 @@ def _show(name: str, found: Review, trust: bool) -> None:
             company = access.company
             print(f"\n{access.company_name} · {company}")
         print(f"  {number if allowed else '-':>3}. {access.name} <{access.email}> · {access.describe()} · {note}")
-    option = "" if trust else " --without-reference"
+    option = "" if trust else " --confirm-email NÚMEROS --confirm-factor NÚMEROS --without-reference"
     print("\nPara liberar, informe os números dos acessos que continuam. Os outros ficam desativados:")
     print(f"  python -m ops.quarantine release {name} --review {found.code} --keep NÚMEROS{option}")
 
@@ -381,6 +448,10 @@ def main(arguments: list[str] | None = None) -> None:
     releasing = commands.add_parser("release", help="libera, mantendo só os acessos confirmados")
     releasing.add_argument("--review", required=True, metavar="CÓDIGO", help="o código mostrado por review")
     releasing.add_argument("--keep", required=True, type=numbers, metavar="NÚMEROS", help="por exemplo: 1,3,5-8")
+    for name, what in (("email", "o endereço ainda é da pessoa"), ("factor", "o celular ainda é o da pessoa")):
+        releasing.add_argument(
+            f"--confirm-{name}", type=numbers, default=set(), metavar="NÚMEROS", help=f"sem a origem: {what}"
+        )
     for command in (looking, releasing):
         command.add_argument("database")
         command.add_argument(
@@ -396,7 +467,16 @@ def main(arguments: list[str] | None = None) -> None:
         if options.command == "review":
             _show(options.database, review(server, options.database, keys, trust=trust), trust)
             return
-        kept, dropped, lost = release(server, options.database, keys, options.review, options.keep, trust=trust)
+        kept, dropped, lost = release(
+            server,
+            options.database,
+            keys,
+            options.review,
+            options.keep,
+            trust=trust,
+            emails=options.confirm_email,
+            factors=options.confirm_factor,
+        )
     except (AccessConfigurationError, DatabaseConfigurationError, OpsError) as exc:
         raise SystemExit(str(exc)) from None
     except psycopg.Error as exc:
