@@ -2,6 +2,7 @@
 
 import { factorPanel, installFactorView } from "./factor-view.js";
 import { installOwnView, ownPanel } from "./own-view.js";
+import { installSettingsView, settingsPanel } from "./settings-view.js";
 import { showSidebar } from "./sidebar.js";
 import { $, ROLES, busy, el, hold, initials, release } from "./ui.js";
 
@@ -16,7 +17,7 @@ const LINK_OPEN = "Você abriu o link recebido. Falta só confirmar que este end
 
 const PANELS = [
   "checking", "unavailable", "sign-in", "email-proof", "second-factor", "enrollment", "recovery-codes", "company",
-  "security", "new-password", "own-sessions", "own-email", "use-email", "leaving", "blocked", "chat", "sales", "team",
+  "use-email", "leaving", "blocked", "chat", "sales", "team",
 ];
 // As áreas da lateral e o que o servidor precisa permitir para cada uma. Uma área nova entra aqui e no HTML.
 const AREAS = { chat: "pedidos", sales: "pedidos", team: "pessoas" };
@@ -98,7 +99,7 @@ export function installAuthView(auth) {
       return;
     }
     const incomplete = INCOMPLETE.has(step);
-    $("open-security").hidden = step !== "ready";
+    for (const id of ["open-profile", "open-settings"]) $(id).hidden = step !== "ready";
     $("account-name").textContent = person.name ?? person.email;
     $("account-initials").textContent = initials(person.name ?? person.email);
     $("account-role").textContent = incomplete
@@ -111,7 +112,7 @@ export function installAuthView(auth) {
     $("account-email").textContent = person.email;
     $("account-units").textContent = places(units) || (["owner", "admin"].includes(company?.perfil) ? "Todas as unidades" : "");
     $("switch-company").hidden = !company || companies.length < 2;
-    for (const id of ["switch-company", "open-security", "leave", "leave-everywhere"]) $(id).disabled = Boolean(working);
+    for (const id of ["open-profile", "open-settings", "switch-company", "leave", "leave-everywhere"]) $(id).disabled = Boolean(working);
   }
 
   // Só refaz a lista quando ela muda: a conferência automática tiraria o foco de quem está escolhendo.
@@ -173,6 +174,13 @@ export function installAuthView(auth) {
     $("confirm-error").textContent = confirming && !working ? (error ?? "") : "";
   }
 
+  // Enquanto não se sabe quem está aqui, o tema não muda. O controle do topo é só de quem não entrou.
+  function renderTheme({ step, preferences, trying }) {
+    const settled = !["checking", "unavailable", "leaving"].includes(step);
+    if (settled) window.teseuTheme?.follow(trying?.tema ?? preferences?.tema ?? null);
+    $("theme").hidden = !window.teseuTheme || !settled || preferences !== null;
+  }
+
   // O botão de enviar mostra o andamento e a espera pedida pelo servidor.
   function renderButton(button, working, label, state) {
     if (working) return busy(button, label);
@@ -186,10 +194,10 @@ export function installAuthView(auth) {
     renderConfirming(state);
     renderEmail(state);
     renderFactor(state);
-    renderOwn(state);
+    renderTheme(state);
     $("notice").textContent = state.unconfirmed
       ? "Não foi possível confirmar sua sessão agora. Se continuar assim, os dados sairão da tela."
-      : (state.notice ?? "");
+      : ((!settingsPanel(state) && state.notice) || ""); // com a janela aberta, o aviso aparece nela
     $("sign-in-error").textContent = state.step === "signed_out" ? (state.error ?? "") : "";
     $("sign-in").setAttribute("aria-busy", String(state.busy === "entering"));
     renderButton($("enter"), state.busy === "entering", "Entrando…", state);
@@ -202,6 +210,9 @@ export function installAuthView(auth) {
     $("leaving-title").textContent = state.error ? "Sua saída não foi confirmada" : "Saindo…";
     $("leaving-options").hidden = !state.error;
     show(state);
+    // Depois da página: a janela abre por cima dela, e o foco fica na janela.
+    renderSettings(state);
+    renderOwn(state);
   }
 
   // Aceita ou recusada, a senha sai do campo assim que o servidor responde.
@@ -214,6 +225,7 @@ export function installAuthView(auth) {
   }
 
   const renderFactor = installFactorView(auth, renderButton);
+  const renderSettings = installSettingsView(auth, renderButton);
   const renderOwn = installOwnView(auth, renderButton);
 
   $("sign-in").addEventListener("submit", (event) => {

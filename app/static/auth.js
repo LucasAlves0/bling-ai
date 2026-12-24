@@ -5,6 +5,7 @@
 
 import { createFactor } from "./factor.js";
 import { createOwn } from "./own.js";
+import { createProfile } from "./profile.js";
 
 const LOCK = "bling-ai-sessao";
 const CHECK_EVERY_MS = 60_000;
@@ -49,7 +50,9 @@ const OUT = {
   switching: false, // escolhendo outra empresa sem ter saído da atual
   delivery: null, // o último link de confirmação pedido: waiting | sent | failed | unknown
   factor: null, // a verificação em duas etapas da pessoa, como o servidor a descreve
-  securing: false, // true, com a tela de segurança aberta; "password", "email" ou "sessions", em uma parte dela
+  preferences: null, // tema e enter_envia, como o servidor os guardou
+  trying: null, // uma preferência escolhida que ele ainda não confirmou
+  securing: false, // a parte aberta das configurações: "general", "profile", true (segurança), "password", "email" ou "sessions"
   sessions: null, // as sessões abertas da pessoa, enquanto a tela delas está aberta
   pendingEmail: null, // o endereço novo que ainda não foi confirmado
   area: "chat", // chat | sales | team
@@ -111,6 +114,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
         units: view.unidades ?? [],
         delivery: view.envio ?? null,
         factor: view.fator ?? null,
+        preferences: view.preferencias ?? null,
         securing: step === "ready" && !moved ? state.securing : false,
         area: moved ? OUT.area : state.area,
         ...(!STARTING.has(step) && { enrollment: null }),
@@ -311,12 +315,14 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
 
   const tools = { request, update, change, look, lookAgain, explain, askProof };
   const factor = createFactor(tools);
-  const own = createOwn({ ...tools, secure: factor.secure });
+  const own = createOwn({ ...tools, state, secure: factor.secure });
+  const profile = createProfile({ ...tools, state });
 
   return {
     state,
     factor,
     own,
+    profile,
     askProof,
     start,
     check,

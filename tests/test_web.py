@@ -63,10 +63,10 @@ class WebInterfaceTests(unittest.IsolatedAsyncioTestCase):
             stored = r"localStorage|sessionStorage|indexedDB|document\.cookie|https?://|console\."
             text = file.read_text(encoding="utf-8")
             if file.name == "theme.js":
-                # A única exceção: uma de três palavras. tests/ui/theme.test.mjs confere o que é gravado.
+                # A única exceção: uma de três palavras, em dois nomes. tests/ui/theme.test.mjs confere o que é gravado.
                 self.assertEqual(text.count("setItem("), 1)
                 self.assertIn('const CHOICES = ["light", "dark", "auto"];', text)
-                self.assertIn("setItem(KEY, valid(value))", text)
+                self.assertIn("setItem(key, valid(value))", text)
                 stored = stored.removeprefix("localStorage|")
             if file.name == "ui.js":  # o nome do formato SVG, que nada busca na rede
                 text = text.replace('"http://www.w3.org/2000/svg"', "")

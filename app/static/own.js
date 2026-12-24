@@ -2,7 +2,7 @@
 
 const SECONDS = 15;
 
-export function createOwn({ request, update, change, look, lookAgain, explain, askProof, secure }) {
+export function createOwn({ request, state, update, change, look, lookAgain, explain, askProof, secure }) {
   async function refused(failure, again) {
     if (failure.temporary || failure.status === 401) await look();
     if (askProof(failure, again)) return false;
@@ -26,18 +26,43 @@ export function createOwn({ request, update, change, look, lookAgain, explain, a
     return loadSessions();
   }
 
+  // Sem resposta, a lista nova diz se a sessão ainda está aberta. A página não repete o pedido sozinha.
   async function endSession(id) {
     let notice = null;
+    let unknown = false;
     await change("ending_session", async () => {
       try {
         const { encerrada } = await request(`/sessao/abertas/${id}/encerramento`, { method: "POST", seconds: SECONDS });
         notice = encerrada ? "Sessão encerrada." : "Essa sessão já tinha terminado.";
       } catch (failure) {
+        unknown = failure.temporary;
         return refused(failure);
       }
       return false; // o outro aparelho descobre sozinho, na próxima consulta dele
     });
     if (notice) await loadSessions("ending_session", notice);
+    if (!unknown || state.step !== "ready") return;
+    await loadSessions("ending_session");
+    if (state.error || state.step !== "ready") return;
+    const open = state.sessions?.some((item) => item.id === id);
+    update(open ? { error: "Não foi possível encerrar, e a sessão continua aberta. Tente de novo." } : { notice: "A sessão não está mais aberta." });
+  }
+
+  // Só o acesso em uso recebe um apelido: é o único que a pessoa sabe onde está.
+  function nameSession(apelido) {
+    return change("naming_session", async () => {
+      let saved;
+      try {
+        saved = await request("/sessao/apelido", { method: "POST", body: { apelido }, seconds: SECONDS });
+      } catch (failure) {
+        return refused(failure);
+      }
+      update({
+        sessions: state.sessions?.map((item) => (item.esta ? { ...item, apelido: saved.apelido } : item)) ?? null,
+        notice: saved.apelido ? "Apelido salvo." : "Apelido retirado.",
+      });
+      return false;
+    });
   }
 
   function openEmail() {
@@ -99,5 +124,5 @@ export function createOwn({ request, update, change, look, lookAgain, explain, a
     });
   }
 
-  return { openSessions, endSession, openEmail, requestEmail, cancelEmail, useEmail };
+  return { openSessions, endSession, nameSession, openEmail, requestEmail, cancelEmail, useEmail };
 }
