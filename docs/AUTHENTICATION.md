@@ -287,8 +287,8 @@ sequenceDiagram
 - **Os dados comerciais somem** quando a pessoa sai, a sessão vence, o perfil muda, a empresa muda, a página vai para o histórico do navegador ou o servidor fica 5 minutos sem confirmar a sessão.
 - **A página pergunta sozinha a cada minuto** quem está ali. Isso não conta como atividade: uma aba esquecida vence por inatividade.
 - **A senha sai do campo depois de cada resposta**, certa ou errada. Um segundo clique não envia de novo.
-- **Teclado e leitor de tela:** todos os campos têm rótulo, o foco vai para o que mudou, e mensagens são anunciadas. O menu fecha com Escape.
-- **Gerenciadores de senha funcionam**, com `autocomplete` de usuário e senha atual.
+- **Teclado:** o foco vai para o que mudou, e o menu fecha com Escape. Todos os campos têm rótulo, e as mensagens são marcadas para leitores de tela, que não foram testados.
+- **Gerenciadores de senha:** os campos se identificam com `autocomplete`. Nenhum foi testado.
 
 O visual definitivo é da entrega 5. Aqui só há o necessário para funcionar.
 
@@ -324,7 +324,7 @@ Tomadas durante a implementação, em pontos que o desenho aprovado deixava em a
 - **A recusa de uma conta existente grava uma linha a mais na trilha**, então pode demorar um pouco mais. A espera a partir da terceira tentativa limita quantas medições alguém consegue fazer.
 - **Voltar pelo histórico perde o resultado da consulta**, porque a página é guardada sem dados.
 - **O e-mail ainda não é comprovado** (DT-35), e não há segundo fator nem recuperação. Por isso, só pessoas fictícias.
-- **Foi testado só no Chrome.**
+- **Foi testado só no Chrome**, sem leitor de tela nem gerenciador de senhas.
 
 ## Validar no navegador
 
