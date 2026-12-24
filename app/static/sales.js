@@ -17,7 +17,9 @@ export function createSales({
     connection: { status: "checking", message: null },
     // idle | loading | ready | unavailable
     catalog: NO_CATALOG,
-    results: NO_RESULTS,
+    asked: null, // a última pergunta enviada. Não há histórico: a próxima toma o lugar dela
+    results: NO_RESULTS, // do chat
+    listing: NO_RESULTS, // da consulta direta
     detail: NO_DETAIL,
     canTotal: true, // o faturamento é uma permissão à parte dos pedidos
   };
@@ -37,8 +39,17 @@ export function createSales({
     connection += 1;
     detailRequest += 1;
     update("catalog", NO_CATALOG);
+    state.asked = null;
     update("results", NO_RESULTS);
+    update("listing", NO_RESULTS);
     update("detail", NO_DETAIL);
+  }
+
+  // Recomeçar o chat não mexe na consulta direta. Com uma resposta a caminho, espera por ela.
+  function clearChat() {
+    if (state.results.loading) return;
+    state.asked = null;
+    update("results", NO_RESULTS);
   }
 
   function allow(can) {
@@ -54,7 +65,7 @@ export function createSales({
 
   // Mensagem de uma falha, ou null se ela já não interessa. Um 409 numa consulta significa falta
   // de autorização ou conexão ainda em andamento.
-  async function explain(error, origin) {
+  async function explain(error, origin, place = "results") {
     if (origin !== connection) return null;
     if (error.status !== 409) return error.message;
     let status = null;
@@ -68,7 +79,7 @@ export function createSales({
       // A conexão foi iniciada fora desta página. O aviso vale até ela terminar.
       discardConnectionData();
       update("connection", { status: "running", message: null });
-      update("results", { error: "A conexão com o Bling está em andamento. Conclua a autorização e repita a ação." });
+      update(place, { error: "A conexão com o Bling está em andamento. Conclua a autorização e repita a ação." });
       void poll();
       return null;
     }
@@ -134,38 +145,40 @@ export function createSales({
     }
   }
 
-  // Executa uma consulta por vez. `keep` mantém o resultado atual na tela até a resposta chegar.
-  async function run(loading, keep, action) {
-    if (state.results.loading) return;
+  // Executa uma consulta por vez, no chat (`results`) ou na consulta direta (`listing`).
+  // `keep` mantém o resultado atual na tela até a resposta chegar.
+  async function run(place, loading, keep, action) {
+    if (state.results.loading || state.listing.loading) return;
     const origin = connection;
     const cleared = keep ? {} : { answer: null, page: null, total: null };
-    update("results", { ...cleared, loading, error: null });
+    update(place, { ...cleared, loading, error: null });
     try {
       const changes = await action();
       if (origin !== connection) return;
-      update("results", { ...changes, loading: null });
+      update(place, { ...changes, loading: null });
       if (changes.page) void loadCatalog();
       if (changes.total?.precisa_reconectar) update("connection", { status: "reconnect", message: null });
     } catch (error) {
-      const message = await explain(error, origin);
-      if (origin === connection) update("results", { loading: null, error: message });
+      const message = await explain(error, origin, place);
+      if (origin === connection) update(place, { loading: null, error: message });
     }
   }
 
   async function ask(question) {
     const mensagem = question.trim();
-    if (!mensagem) return;
-    await run("question", false, async () => {
+    if (!mensagem || state.results.loading || state.listing.loading) return;
+    state.asked = mensagem;
+    await run("results", "question", false, async () => {
       const answer = await request("/chat", { method: "POST", body: { mensagem } });
       return { answer: answer.resposta, page: answer.consulta, total: answer.total };
     });
   }
 
   // Período e limite vêm da consulta exibida, então a pergunta não passa de novo pelo modelo.
-  async function goToPage(number) {
-    const { page } = state.results;
+  async function goToPage(place, number) {
+    const { page } = state[place];
     if (!page || !number) return;
-    await run("page", true, async () => {
+    await run(place, "page", true, async () => {
       const query = new URLSearchParams({
         data_inicial: page.data_inicial,
         data_final: page.data_final,
@@ -176,13 +189,22 @@ export function createSales({
     });
   }
 
-  const nextPage = () => goToPage(state.results.page?.proxima_pagina);
-  const previousPage = () => goToPage((state.results.page?.pagina ?? 1) - 1);
+  const nextPage = (place = "results") => goToPage(place, state[place].page?.proxima_pagina);
+  const previousPage = (place = "results") => goToPage(place, (state[place].page?.pagina ?? 1) - 1);
 
-  async function calculateTotal() {
-    const period = state.results.page ?? state.results.total;
+  // A consulta direta: um período escolhido no formulário, sem passar pelo modelo.
+  const listOrders = (period) => run("listing", "orders", false, async () => {
+    const query = new URLSearchParams(period);
+    return { page: await request(`/pedidos/vendas?${query}`) };
+  });
+
+  async function calculateTotal(place = "results", chosen = null) {
+    const period = chosen ?? state[place].page ?? state[place].total;
     if (!period) return;
-    await run("total", true, async () => {
+    // Os pedidos na tela só continuam se forem do mesmo período do total.
+    const { page } = state[place];
+    const same = !chosen || (page?.data_inicial === chosen.data_inicial && page?.data_final === chosen.data_final);
+    await run(place, "total", same, async () => {
       const query = new URLSearchParams({ data_inicial: period.data_inicial, data_final: period.data_final });
       return { total: await request(`/pedidos/vendas/total?${query}`), answer: null };
     });
@@ -206,7 +228,7 @@ export function createSales({
     update("detail", NO_DETAIL);
   }
 
-  return { state, start: poll, allow, reset, connect, ask, nextPage, previousPage, calculateTotal, openDetail, closeDetail };
+  return { state, start: poll, allow, reset, connect, ask, clearChat, listOrders, nextPage, previousPage, calculateTotal, openDetail, closeDetail };
 }
 
 export function statusLabel(catalog, situacao) {

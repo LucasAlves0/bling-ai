@@ -52,7 +52,7 @@ globalThis.setInterval = (...options) => every(...options).unref();
 await import("../../app/static/app.js");
 
 const $ = (id) => document.getElementById(id);
-const PANELS = ["checking", "unavailable", "sign-in", "email-proof", "company", "leaving", "blocked", "sales"];
+const PANELS = ["checking", "unavailable", "sign-in", "email-proof", "company", "leaving", "blocked", "chat", "sales"];
 const visible = () => PANELS.filter((id) => !$(id).hidden).join();
 const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 // A contagem é de um segundo, mas uma máquina ocupada atrasa o relógio: espera pelo botão, com um prazo.
@@ -159,11 +159,11 @@ test.describe("a cada vez", () => {
 
   test("entrar mostra quem é e a empresa, sem interpretar os nomes como HTML", async () => {
     await enter();
-    assert.equal(visible(), "sales");
-    assert.equal(document.activeElement.id, "sales-title");
+    assert.equal(visible(), "chat");
+    assert.equal(document.activeElement.id, "chat-title");
     assert.deepEqual([$("account-name").textContent, $("account-company").textContent], ["Ana", HOSTILE]);
     assert.deepEqual([$("account-email").textContent, $("account-role").textContent], ["ana@demo.example", "Proprietário"]);
-    assert.equal($("account-units").textContent, ""); // alcança a empresa toda
+    assert.equal($("account-units").textContent, "Todas as unidades");
     assert.equal(document.querySelectorAll("img").length, 0);
     assert.equal($("password").value, "");
     assert.doesNotMatch(document.documentElement.outerHTML, new RegExp(SECRET));
@@ -177,7 +177,7 @@ test.describe("a cada vez", () => {
     assert.deepEqual([visible(), document.activeElement.id], ["email-proof", "email-proof-title"]);
     assert.equal($("email-proof-address").textContent, HOSTILE);
     assert.equal(document.querySelectorAll("img").length, 0);
-    assert.deepEqual([$("account-name").textContent, $("account-company").textContent], [HOSTILE, "Entrada incompleta"]);
+    assert.deepEqual([$("account-name").textContent, $("account-role").textContent], [HOSTILE, "Entrada incompleta"]);
     assert.deepEqual([$("leave").disabled, $("leave-everywhere").hidden, $("email-proof-use").hidden], [false, true, true]);
     for (const [envio, shown] of [["waiting", /em instantes/], ["sent", /foi enviada/], ["failed", /não pôde/], ["unknown", /Não sabemos/]]) {
       routes.set("POST /sessao/email/envio", { resultado: "pedido" });
@@ -213,14 +213,14 @@ test.describe("a cada vez", () => {
     routes.set("GET /sessao", ANA);
     options()[0].click();
     await settle();
-    assert.equal(visible(), "sales");
+    assert.equal(visible(), "chat");
     await ask();
 
     await click("switch-company");
     assert.equal(visible(), "company");
     assert.deepEqual(options().map((node) => node.disabled), [true, false]); // já está na primeira
     await click("company-back");
-    assert.equal(visible(), "sales");
+    assert.equal(visible(), "chat");
     await click("switch-company");
     routes.set("GET /sessao", { ...ANA, empresa: B, pode: ["chat"], impedimento: "Só o proprietário consulta os pedidos." });
     options()[1].click();
@@ -268,7 +268,7 @@ test.describe("a cada vez", () => {
     routes.set("GET /sessao", { ...ANA, empresa: B });
     $("company-list").querySelectorAll("button")[1].click();
     await settle();
-    assert.equal(visible(), "sales");
+    assert.equal(visible(), "chat");
     assert.equal($("results").textContent + $("answer").textContent + $("question").value, "");
   });
 
@@ -282,7 +282,7 @@ test.describe("a cada vez", () => {
   test("a tela oferece só o que o servidor diz que a pessoa pode", async () => {
     await enter({ ...ANA, pode: ["bling", "pedidos", "chat"] });
     await ask();
-    assert.deepEqual([visible(), $("connection").hidden, $("example-total").hidden], ["sales", false, true]);
+    assert.deepEqual([visible(), $("connection").hidden, $("example-total").hidden], ["chat", false, true]);
     assert.match($("results").textContent, /Pedidos de/);
     assert.doesNotMatch($("results").textContent, /Calcular total/);
 
@@ -300,7 +300,7 @@ test.describe("a cada vez", () => {
   test("quem não está em nenhuma empresa sabe o que fazer e consegue sair", async () => {
     await enter({ ...CHOOSING, empresas: [] });
     assert.match($("company-title").textContent, /não está em uma empresa/);
-    assert.equal($("account-company").textContent, "Sem empresa");
+    assert.equal($("account-role").textContent, "Sem empresa");
     assert.equal($("company-none").hidden, false);
     assert.deepEqual([$("account").hidden, $("switch-company").hidden], [false, true]);
     routes.set("POST /sessao/saida", { resultado: "encerrada" });
@@ -336,7 +336,7 @@ test.describe("a cada vez", () => {
     routes.set("GET /sessao", ANA);
     $("confirm-password").value = SECRET;
     await submit("confirm-form");
-    assert.deepEqual([$("confirm").open, visible()], [false, "sales"]);
+    assert.deepEqual([$("confirm").open, visible()], [false, "chat"]);
   });
 
   test("durante a confirmação, Escape não fecha a janela", async () => {
@@ -383,7 +383,7 @@ test.describe("a cada vez", () => {
     assert.equal($("leaving-options").hidden, false);
     assertNoData();
     await click("stay");
-    assert.equal(visible(), "sales");
+    assert.equal(visible(), "chat");
     await click("leave");
     routes.set("POST /sessao/saida", { resultado: "encerrada" });
     await click("leave-again");
@@ -445,7 +445,7 @@ test.describe("a cada vez", () => {
     routes.set("GET /sessao", "offline");
     document.dispatchEvent(new window.Event("visibilitychange"));
     await settle();
-    assert.equal(visible(), "sales");
+    assert.equal(visible(), "chat");
     assert.match($("notice").textContent, /Não foi possível confirmar sua sessão/);
     routes.set("GET /sessao", ANA);
     document.dispatchEvent(new window.Event("visibilitychange"));

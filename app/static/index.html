@@ -15,11 +15,32 @@
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
+  <a class="skip" href="#content">Pular para o conteúdo</a>
+  <aside id="sidebar" class="sidebar" aria-label="Navegação" hidden>
+    <div class="sidebar-top">
+      <span class="brand"><svg class="fio fio-menu" aria-hidden="true"><use href="/static/icons.svg#fio-menu"></use></svg>Teseu</span>
+      <button id="close-sidebar" type="button" class="icon-button" aria-label="Recolher a navegação"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#panel"></use></svg></button>
+    </div>
+    <button id="new-question" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>Nova pergunta</button>
+    <nav id="areas" aria-label="Áreas">
+      <button id="area-chat" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Chat</button>
+      <button id="area-sales" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Vendas</button>
+      <button id="area-team" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Administração</button>
+    </nav>
+    <div id="sidebar-account"></div>
+  </aside>
+  <div id="veil" class="veil" hidden></div>
+  <div id="page" class="page">
   <header class="topbar">
+    <button id="open-sidebar" type="button" class="icon-button" aria-label="Abrir a navegação" aria-controls="sidebar" aria-expanded="false" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#panel"></use></svg></button>
     <h1 class="brand"><svg class="fio fio-menu" aria-hidden="true"><use href="/static/icons.svg#fio-menu"></use></svg><svg class="fio fio-login" aria-hidden="true"><use href="/static/icons.svg#fio-login"></use></svg>Teseu</h1>
+    <div id="where" hidden>
+      <strong id="account-company"></strong>
+      <span id="account-units"></span>
+    </div>
     <div id="connection" data-status="checking" hidden>
       <span id="connection-text" class="status" role="status">Verificando a conexão…</span>
-      <button id="connect" type="button" hidden></button>
+      <button id="connect" type="button" class="secondary" hidden></button>
     </div>
     <fieldset id="theme" class="theme" hidden>
       <legend class="visually-hidden">Tema</legend>
@@ -27,27 +48,24 @@
       <label title="Escuro"><input type="radio" name="tema" value="dark"><span class="visually-hidden">Escuro</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#moon"></use></svg></label>
       <label title="Igual ao sistema"><input type="radio" name="tema" value="auto"><span class="visually-hidden">Igual ao sistema</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#computer"></use></svg></label>
     </fieldset>
-    <details id="account" class="menu-holder" hidden>
-      <summary><span><span id="account-name"></span><span id="account-company"></span></span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#down"></use></svg></summary>
-      <div class="menu">
-        <p id="account-email"></p>
-        <p id="account-role"></p>
-        <p id="account-units"></p>
-        <button id="switch-company" type="button">Trocar de empresa</button>
-        <button id="open-security" type="button">Segurança da conta</button>
-        <button id="leave" type="button">Sair</button>
-        <button id="leave-everywhere" type="button">Sair de todos os aparelhos</button>
-      </div>
-    </details>
+    <div id="top-account">
+      <details id="account" class="menu-holder" hidden>
+        <summary><span id="account-initials" class="avatar" aria-hidden="true"></span><span><span id="account-name"></span><span id="account-role"></span></span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#more"></use></svg></summary>
+        <div class="menu">
+          <p id="account-email"></p>
+          <button id="switch-company" type="button">Trocar de empresa</button>
+          <button id="open-security" type="button">Segurança da conta</button>
+          <button id="leave" type="button">Sair</button>
+          <button id="leave-everywhere" type="button">Sair de todos os aparelhos</button>
+        </div>
+      </details>
+    </div>
   </header>
-  <main>
+  <main id="content" tabindex="-1">
     <p id="notice" class="notice" role="status"></p>
     <p id="protection" class="notice"></p>
 
-    <nav id="areas" class="tabs" aria-label="Áreas" hidden>
-      <button id="area-sales" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Pedidos</button>
-      <button id="area-team" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Equipe</button>
-    </nav>
+    <p id="connection-help" class="notice" hidden></p>
 
     <p id="checking" class="loading">Verificando sua sessão…</p>
 
@@ -226,35 +244,57 @@
       <p id="blocked-units"></p>
     </section>
 
-    <div id="sales" hidden>
-      <h2 id="sales-title" class="visually-hidden" tabindex="-1">Pedidos de venda</h2>
-      <p id="connection-help" class="notice" hidden></p>
-
-      <form id="question-form" class="panel card">
-        <label for="question">Pergunte sobre os pedidos de venda</label>
-        <div class="ask-row">
-          <input id="question" type="text" maxlength="1000" autocomplete="off" required
-                 aria-describedby="question-help">
-          <button id="ask" type="submit" disabled>Perguntar</button>
+    <section id="chat" class="chat" data-empty="true" aria-labelledby="chat-title" hidden>
+      <div class="exchange">
+        <svg class="fio fio-inicio" aria-hidden="true"><use href="/static/icons.svg#fio-inicio"></use></svg>
+        <h2 id="chat-title" tabindex="-1">Olá!</h2>
+        <p class="lead">Como posso ajudar com sua loja hoje?</p>
+        <p id="asked" class="asked"></p>
+        <div class="reply">
+          <svg class="fio fio-chat" aria-hidden="true"><use href="/static/icons.svg#fio-chat"></use></svg>
+          <div class="reply-body">
+            <p id="progress" class="message loading" role="status"></p>
+            <p id="error" class="message warning" role="alert"></p>
+            <p id="answer" class="message" role="status"></p>
+            <div id="results" class="results"></div>
+          </div>
         </div>
-        <p id="question-help" class="help">Informe as datas com o ano. Evite escrever dados de clientes: a pergunta é enviada à OpenAI; os pedidos, não.</p>
+      </div>
+      <form id="question-form" class="composer" method="post">
+        <label for="question" class="visually-hidden">Mensagem para o Teseu</label>
+        <div class="composer-box">
+          <textarea id="question" rows="1" maxlength="1000" autocomplete="off" required placeholder="Mensagem para o Teseu" aria-describedby="question-help"></textarea>
+          <button id="ask" type="submit" aria-label="Enviar a pergunta" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#send"></use></svg></button>
+        </div>
+        <p id="question-left" class="help" hidden></p>
         <p id="ask-hint" class="help">Conecte ao Bling para perguntar.</p>
-        <div class="examples">
-          <span>Exemplos dos últimos 7 dias:</span>
-          <button id="example-orders" type="button" class="link">Pedidos registrados</button>
-          <button id="example-total" type="button" class="link">Total de vendas</button>
+        <div class="examples" role="group" aria-label="Exemplos dos últimos 7 dias">
+          <button id="example-orders" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Pedidos registrados</button>
+          <button id="example-total" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sales"></use></svg>Total de vendas</button>
         </div>
+        <p id="question-help" class="help">Informe as datas com o ano. A pergunta é enviada à OpenAI, e os pedidos, não: evite escrever dados de clientes.</p>
       </form>
+    </section>
 
-      <p id="progress" class="message loading" role="status"></p>
-      <p id="error" class="message warning" role="alert"></p>
-      <p id="answer" class="message" role="status"></p>
-      <div id="results"></div>
-    </div>
+    <section id="sales" aria-labelledby="sales-title" hidden>
+      <div class="title">
+        <h2 id="sales-title" tabindex="-1">Vendas</h2>
+        <p class="hint">Consulta direta ao Bling pela data do pedido, sem passar pela IA.</p>
+      </div>
+      <form id="period-form" class="filters period" method="post" aria-label="Consultar um período">
+        <label>De <input id="period-start" name="de" type="date" min="2000-01-01" max="2099-12-31" required></label>
+        <label>Até <input id="period-end" name="ate" type="date" min="2000-01-01" max="2099-12-31" required></label>
+        <button id="list-orders" type="submit" disabled>Ver pedidos</button>
+        <button id="period-total" type="button" class="secondary" disabled>Calcular total</button>
+      </form>
+      <p id="listing-progress" class="message loading" role="status"></p>
+      <p id="listing-error" class="message warning" role="alert"></p>
+      <div id="listing-results" class="results"></div>
+    </section>
 
     <section id="team" aria-labelledby="team-title" hidden>
-      <h2 id="team-title" tabindex="-1">Equipe</h2>
-      <nav class="tabs" aria-label="Partes da equipe">
+      <h2 id="team-title" tabindex="-1">Administração</h2>
+      <nav class="tabs" aria-label="Partes da administração">
         <button id="show-people" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Pessoas</button>
         <button id="show-invitations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Convites</button>
         <button id="show-units" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Unidades</button>
@@ -334,6 +374,7 @@
       </div>
     </section>
   </main>
+  </div>
 
   <dialog id="access" class="form-dialog" aria-labelledby="access-title">
     <form id="access-form" method="post">

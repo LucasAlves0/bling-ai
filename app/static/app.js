@@ -8,6 +8,7 @@ import { installSalesView } from "./sales-view.js";
 import { createSales } from "./sales.js";
 import { installTeamView } from "./team-view.js";
 import { createTeam } from "./team.js";
+import { installSidebar } from "./sidebar.js";
 import { installThemeControl } from "./theme-control.js";
 import { $ } from "./ui.js";
 
@@ -80,7 +81,8 @@ function followTeam({ step, person, company, can, area }) {
 
 installThemeControl();
 installMenus();
-renderSales = installSalesView(sales);
+installSidebar();
+renderSales = installSalesView(sales, { openChat: () => auth.openArea("chat") });
 renderAuth = installAuthView(auth);
 teamView = installTeamView(team);
 renderSales(sales.state);

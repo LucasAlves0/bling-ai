@@ -348,7 +348,8 @@ test.describe("equipe", () => {
   test("sem o Bling, a área é só a equipe; sem gerir pessoas, ela não existe", async () => {
     routes.set("GET /sessao", { ...ANA, pode: ["pessoas", "unidades", "auditoria"], impedimento: "Sem conexão." });
     await recheck();
-    assert.deepEqual([$("team").hidden, $("areas").hidden, $("people-list").children.length], [false, true, 3]);
+    assert.deepEqual([$("team").hidden, $("people-list").children.length], [false, 3]);
+    assert.deepEqual(["area-chat", "area-sales", "area-team", "new-question"].map((id) => $(id).hidden), [true, true, false, true]);
     routes.set("GET /sessao", { ...ANA, empresa: { ...A, perfil: "seller" }, pode: ["chat"], impedimento: "Sem pedidos." });
     await recheck();
     assert.deepEqual([$("team").hidden, $("blocked").hidden, $("people-list").children.length], [true, false, 0]);
