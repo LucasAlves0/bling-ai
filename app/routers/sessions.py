@@ -1,4 +1,4 @@
-"""Entrar, escolher a empresa, confirmar a senha e sair.
+"""Entrar, comprovar o e-mail, escolher a empresa, confirmar a senha e sair.
 
 O código da sessão só existe no cookie: nunca em uma resposta, em um endereço ou no log. O pedido diz o
 e-mail e a senha, ou a empresa desejada. Quem é a pessoa e o que ela pode vem sempre do banco.
@@ -15,6 +15,8 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from app.access.accounts import InvalidEmail, SignInRefused, TooManyAttempts
 from app.access.context import load_profile
+from app.access.email_proof import ProofLimit, ProofRefused, delivery, prove, request_proof
+from app.access.invitations import Delivery
 from app.access.passwords import PasswordsBusy
 from app.access.permissions import AccessDenied, Role
 from app.access.sessions import (
@@ -45,7 +47,8 @@ from app.routers.guard import (
 router = APIRouter(prefix="/sessao", tags=["sessão"])
 
 Password = Annotated[SecretStr, Field(min_length=1, max_length=1000)]
-StepName = Literal["empresa", "pronta"]
+StepName = Literal["email", "empresa", "pronta"]
+_STEPS: dict[Step, StepName] = {Step.EMAIL: "email", Step.COMPANY: "empresa", Step.READY: "pronta"}
 
 
 class SignIn(BaseModel):
@@ -72,14 +75,25 @@ class CompanyLink(BaseModel):
     perfil: Role
 
 
+class EmailCode(BaseModel):
+    codigo: Annotated[SecretStr, Field(max_length=200)]
+
+
+class ProofRequested(BaseModel):
+    resultado: Literal["pedido"] = "pedido"
+
+
 class SessionView(BaseModel):
+    """Antes de a pessoa provar quem é, só a etapa, o e-mail que ela digitou e a situação do envio."""
+
     etapa: StepName
-    nome: str
     email: str
-    empresa: CompanyLink | None = Field(description="A escolhida nesta sessão.")
-    empresas: list[CompanyLink] = Field(description="Todas as da própria pessoa.")
-    impedimento: str | None = Field(description="Por que esta pessoa não consulta pedidos; null se puder.")
     expira_em: datetime
+    envio: Delivery | None = Field(None, description="Do último link pedido, na etapa do e-mail.")
+    nome: str | None = None
+    empresa: CompanyLink | None = Field(None, description="A escolhida nesta sessão.")
+    empresas: list[CompanyLink] = Field([], description="Todas as da própria pessoa.")
+    impedimento: str | None = Field(None, description="Por que esta pessoa não consulta pedidos; null se puder.")
 
 
 class Left(BaseModel):
@@ -109,6 +123,10 @@ def _explained(refused_status: int) -> Iterator[None]:
         raise AccessRefused(refused_status, Reason.REFUSED, str(exc), wait=exc.seconds) from None
     except TooManyAttempts as exc:
         raise AccessRefused(429, Reason.WAIT, str(exc), wait=exc.seconds) from None
+    except ProofLimit as exc:
+        raise AccessRefused(429, Reason.WAIT, str(exc)) from None
+    except ProofRefused as exc:
+        raise AccessRefused(410 if exc.expired else 403, Reason.LINK, str(exc)) from None
     except PasswordsBusy as exc:
         raise AccessRefused(503, Reason.BUSY, str(exc), wait=5) from None
     except SessionIncomplete as exc:
@@ -127,9 +145,9 @@ def _enter(response: Response, opened: OpenedSession) -> Entered:
 
 
 def _step_name(step: Step) -> StepName:
-    if step not in (Step.COMPANY, Step.READY):
+    if step not in _STEPS:
         raise refuse_step(step)  # uma etapa de uma entrega futura: não há tela para ela
-    return "pronta" if step is Step.READY else "empresa"
+    return _STEPS[step]
 
 
 @router.post("")
@@ -154,6 +172,11 @@ async def current(request: Request) -> SessionView:
         profile = await load_profile(database_of(request), session.user_id)
     except AccessDenied:
         raise refuse_step(Step.ENDED) from None
+    if not session.step.identified:
+        sent = await delivery(database_of(request), session.user_id) if session.step is Step.EMAIL else None
+        return SessionView(
+            etapa=_step_name(session.step), email=profile.email, expira_em=session.expires_at, envio=sent
+        )
     companies = [CompanyLink(id=row.id, nome=row.name, perfil=row.role) for row in profile.companies]
     chosen = next((company for company in companies if company.id == session.company_id), None)
     if chosen is None and session.step is Step.READY:
@@ -168,6 +191,27 @@ async def current(request: Request) -> SessionView:
         impedimento=commercial_refusal(request.app.state.access, session) if session.step is Step.READY else None,
         expira_em=session.expires_at,
     )
+
+
+@router.post("/email/envio", status_code=202)
+async def request_link(request: Request) -> ProofRequested:
+    """Pede o link ao endereço da conta desta sessão. A resposta nunca traz o link."""
+    with _explained(refused_status=403):
+        await request_proof(database_of(request), request.app.state.access, request.cookies.get(SESSION_COOKIE, ""))
+    return ProofRequested()
+
+
+@router.post("/email/confirmacao")
+async def confirm_email(answer: EmailCode, request: Request, response: Response) -> Entered:
+    """O código vem no corpo, depois de um clique: abrir o link, sozinho, não confirma nada."""
+    with _explained(refused_status=403):
+        opened = await prove(
+            database_of(request),
+            request.app.state.access,
+            request.cookies.get(SESSION_COOKIE, ""),
+            answer.codigo.get_secret_value(),
+        )
+    return _enter(response, opened)
 
 
 @router.post("/empresa")

@@ -43,7 +43,7 @@ class HierarchyTests(AccessTestCase):
             access = Access(actor, A, actor_role)
             async with self.raw(actor, A) as session:
                 for role in Role:
-                    values = {"email": "novata@demo.example", "token_hash": b"0" * 32, "expires_at": tomorrow}
+                    values = {"email": "novata@demo.example", "expires_at": tomorrow}
                     invitation = insert(Invitation).inline().values(company_id=A, invited_by=actor, role=role, **values)
                     with self.subTest(actor=actor_role, invites=role):
                         self.assertEqual(await self.accepted(session, invitation), access.manages(role))

@@ -5,6 +5,7 @@
 
 const LOCK = "bling-ai-sessao";
 const CHECK_EVERY_MS = 60_000;
+const DELIVERY_EVERY_MS = 5_000; // enquanto o e-mail pedido não sai
 // Sem conseguir confirmar a sessão por este tempo, os dados saem da tela.
 const TRUST_MS = 5 * 60_000;
 const ENTER_SECONDS = 40; // o banco e a fila de senhas desistem antes disso
@@ -22,19 +23,26 @@ function explain({ status, reason, message }) {
   return status >= 500 && !reason ? `${message} Tente de novo em instantes.` : message;
 }
 
+const STEPS = { email: "email", empresa: "company", pronta: "ready" };
+const LINK_HELD = "Entre na sua conta para confirmar o e-mail com o link que você abriu.";
+const ALREADY_PROVEN = "O e-mail desta conta já está confirmado. Não é preciso usar o link.";
+
 const OUT = {
-  step: "signed_out", // checking | unavailable | signed_out | company | ready | leaving
+  step: "signed_out", // checking | unavailable | signed_out | email | company | ready | leaving
   person: null,
   company: null,
   companies: [],
   obstacle: null, // por que esta pessoa não consulta pedidos
   switching: false, // escolhendo outra empresa sem ter saído da atual
+  delivery: null, // o último link de confirmação pedido: waiting | sent | failed | unknown
   confirming: null, // { company, message }: falta digitar a senha de novo
   unconfirmed: false, // o servidor não respondeu à última pergunta
 };
 
 export function createAuth({ request, onChange = () => {}, locks, channel, now = () => Date.now() }) {
-  const state = { ...OUT, step: "checking", busy: null, notice: null, error: null, wait: 0 };
+  // `hasLink`: a pessoa abriu um link de confirmação. O código fica só em `link`, fora do que é desenhado.
+  const state = { ...OUT, step: "checking", busy: null, notice: null, error: null, wait: 0, hasLink: false };
+  let link = "";
   let confirmedAt = 0;
   let asking = null;
 
@@ -54,7 +62,12 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
 
   const signedOut = (notice = null) => update({ ...OUT, notice, error: null, wait: 0 });
 
-  const entered = () => state.step === "company" || state.step === "ready";
+  const entered = () => Object.values(STEPS).includes(state.step);
+
+  function forgetLink() {
+    link = "";
+    return { hasLink: false };
+  }
 
   async function look() {
     try {
@@ -62,14 +75,17 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
       // Quem pediu para sair não volta para dentro porque uma conferência terminou depois.
       if (state.step === "leaving") return;
       confirmedAt = now();
-      const step = view.etapa === "pronta" ? "ready" : "company";
+      const step = STEPS[view.etapa];
       const moved = state.company?.id !== view.empresa?.id || state.person?.email !== view.email;
+      const useless = state.hasLink && step !== "email";
       update({
+        ...(useless && { ...forgetLink(), notice: ALREADY_PROVEN }),
         step,
         person: { name: view.nome, email: view.email },
         company: view.empresa,
         companies: view.empresas,
         obstacle: view.impedimento,
+        delivery: view.envio ?? null,
         switching: state.switching && step === "ready" && !moved,
         confirming: moved ? null : state.confirming,
         unconfirmed: false,
@@ -146,6 +162,38 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
     });
   }
 
+  // Pede o link ao endereço da conta. O servidor nunca o devolve aqui.
+  function requestLink() {
+    return change("requesting_link", async () => {
+      try {
+        await request("/sessao/email/envio", { method: "POST", seconds: LEAVE_SECONDS });
+      } catch (failure) {
+        update({ error: explain(failure), wait: failure.wait });
+      }
+      await look();
+      return true;
+    });
+  }
+
+  // Só com um clique: abrir o link, ou a prévia que um programa de e-mail faz dele, não confirma nada.
+  function confirmEmail() {
+    return change("confirming_email", async () => {
+      try {
+        const body = { codigo: link };
+        await request("/sessao/email/confirmacao", { method: "POST", body, seconds: LEAVE_SECONDS });
+      } catch (failure) {
+        // Sem resposta, o link pode ter sido usado: quem diz é a conferência a seguir.
+        update({ error: explain(failure), ...(failure.reason === "link_recusado" && forgetLink()) });
+        await look();
+        return failure.temporary;
+      }
+      forgetLink();
+      update({ hasLink: false, notice: "E-mail confirmado." });
+      await lookAgain();
+      return true;
+    });
+  }
+
   function confirmPassword(senha) {
     const { company } = state.confirming;
     return change("confirming", async () => {
@@ -198,15 +246,18 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
     });
   }
 
-  function start() {
+  function start(code = "") {
+    link = code;
+    if (code) update({ hasLink: true, notice: LINK_HELD });
     channel?.addEventListener("message", () => void check());
     const worthAsking = () => (entered() || state.step === "unavailable") && !state.busy;
     setInterval(() => worthAsking() && void check(), CHECK_EVERY_MS);
+    setInterval(() => state.delivery === "waiting" && worthAsking() && void check(), DELIVERY_EVERY_MS);
     return check();
   }
 
   // A página foi para o histórico do navegador, que a guarda inteira: ela vai sem dados.
-  const suspend = () => update({ ...OUT, step: "checking", notice: null, error: null });
+  const suspend = () => update({ ...OUT, ...forgetLink(), step: "checking", notice: null, error: null });
 
   function recheck() {
     suspend();
@@ -220,6 +271,8 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
     suspend,
     recheck,
     signIn,
+    requestLink,
+    confirmEmail,
     chooseCompany,
     confirmPassword,
     leave,

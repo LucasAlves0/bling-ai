@@ -94,6 +94,9 @@ class User(_Record, Base):
     id: Mapped[uuid.UUID] = _new_id()
     email: Mapped[str] = mapped_column(String(254))
     name: Mapped[str] = mapped_column(String(120))
+    # Quando a pessoa provou que lê esta caixa. Vazio: o endereço foi só digitado, por ela ou por outra. Um
+    # gatilho o esvazia se o endereço mudar.
+    email_verified_at: Mapped[datetime | None]
 
 
 class CompanyMembership(_Record, Base):
@@ -172,8 +175,8 @@ class UserCredential(Base):
 class Invitation(Base):
     """Convite para participar de uma empresa. Sem `invited_by`, é a ativação do primeiro proprietário.
 
-    A API não pode ler `token_hash`, `failed_attempts` e `accepted_by`: consulte colunas, e não o
-    objeto inteiro.
+    O link não está aqui: ele nasce no envio e fica em `OutgoingEmail`. A API não pode ler `failed_attempts`
+    e `accepted_by`: consulte colunas, e não o objeto inteiro.
     """
 
     __tablename__ = "invitations"
@@ -184,7 +187,6 @@ class Invitation(Base):
             "status::text IN ('pending', 'accepted', 'cancelled', 'replaced', 'expired', 'locked')",
             name="status_known",
         ),
-        CheckConstraint("octet_length(token_hash) = 32", name="token_is_hashed"),
         CheckConstraint(
             "expires_at > created_at AND expires_at <= created_at + interval '31 days'", name="expires_soon"
         ),
@@ -212,7 +214,6 @@ class Invitation(Base):
             ondelete="RESTRICT",
         ),
         UniqueConstraint("company_id", "id"),
-        UniqueConstraint("token_hash"),
         # Um convite vencido continua "pending" até alguém emitir outro: um índice não sabe que horas são.
         Index(
             "uq_invitations_one_pending",
@@ -235,7 +236,6 @@ class Invitation(Base):
     role: Mapped[str] = mapped_column(String(16))
     invited_by: Mapped[uuid.UUID | None]
     replaces_id: Mapped[uuid.UUID | None]  # o convite que este substituiu, na reemissão
-    token_hash: Mapped[bytes] = mapped_column(LargeBinary)
     status: Mapped[str] = mapped_column(String(16), server_default=text("'pending'"))
     failed_attempts: Mapped[int] = mapped_column(SmallInteger, server_default=text("0"))
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
@@ -258,6 +258,71 @@ class InvitationUnit(Base):
     invitation_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     unit_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     company_id: Mapped[uuid.UUID]
+
+
+class OutgoingEmail(Base):
+    """Uma mensagem pedida, com o link dela, se houver. Uma linha é uma geração: pedir de novo cria outra.
+
+    O código só existe na mensagem. O worker o sorteia ao enviar e grava o hash; se o envio se repetir, o
+    anterior continua valendo até o mesmo prazo. Ninguém tem permissão nesta tabela, só nas funções da 0014.
+    Os dados ficam fora do backup.
+    """
+
+    __tablename__ = "outgoing_emails"
+    __table_args__ = (
+        CheckConstraint("kind::text IN ('invitation', 'verify')", name="kind_known"),
+        CheckConstraint(
+            "(kind = 'invitation') = (invitation_id IS NOT NULL) AND (kind = 'invitation') = (user_id IS NULL)",
+            name="one_subject",
+        ),
+        CheckConstraint("email = lower(btrim(email)) AND position('@' in email) > 1", name="email_normalized"),
+        CheckConstraint("octet_length(token_hash) = 32", name="token_is_hashed"),
+        CheckConstraint(
+            "octet_length(previous_token_hash) = 32 AND previous_token_hash <> token_hash", name="previous_is_hashed"
+        ),
+        CheckConstraint(
+            "expires_at > created_at AND expires_at <= created_at + interval '31 days'", name="expires_soon"
+        ),
+        CheckConstraint("(closed_at IS NULL) = (close_reason IS NULL)", name="closed_with_reason"),
+        CheckConstraint("close_reason::text IN ('used', 'replaced', 'cancelled')", name="reason_known"),
+        CheckConstraint("delivery::text IN ('waiting', 'sent', 'failed')", name="delivery_known"),
+        CheckConstraint("(delivery = 'waiting') = (delivered_at IS NULL)", name="delivery_with_time"),
+        UniqueConstraint("token_hash"),
+        UniqueConstraint("previous_token_hash"),
+        Index(
+            "uq_outgoing_emails_open_user_id",
+            "kind",
+            "user_id",
+            unique=True,
+            postgresql_where=text("closed_at IS NULL"),
+        ),
+        Index(
+            "uq_outgoing_emails_open_invitation_id",
+            "kind",
+            "invitation_id",
+            unique=True,
+            postgresql_where=text("closed_at IS NULL"),
+        ),
+        Index(None, "email", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    kind: Mapped[str] = mapped_column(String(16))
+    user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    invitation_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("invitations.id", ondelete="RESTRICT"), index=True
+    )
+    # O destino no dia do pedido. Se a pessoa trocar de endereço, a mensagem antiga não vale para o novo.
+    email: Mapped[str] = mapped_column(String(254))
+    token_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
+    previous_token_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
+    created_at: Mapped[datetime] = mapped_column(server_default=text("clock_timestamp()"))
+    expires_at: Mapped[datetime]
+    closed_at: Mapped[datetime | None]
+    close_reason: Mapped[str | None] = mapped_column(String(16))
+    # Aceita pelo servidor de e-mail, e não lida nem recebida.
+    delivery: Mapped[str] = mapped_column(String(16), server_default=text("'waiting'"))
+    delivered_at: Mapped[datetime | None]
 
 
 class PasswordAttempt(Base):

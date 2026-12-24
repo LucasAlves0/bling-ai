@@ -41,7 +41,8 @@ RULES = {
     "GET /aberta": Rule(RouteAccess.PUBLIC, "Teste"),
     "GET /dev": Rule(RouteAccess.DEVELOPMENT, "Teste"),
     "POST /sair": Rule(RouteAccess.LEAVING, "Teste"),
-    "GET /entrada": Rule(RouteAccess.ANY_SESSION, "Teste"),
+    "GET /entrada": Rule(RouteAccess.ANY_SESSION, "Teste", steps=frozenset(LIVE)),
+    "POST /email": Rule(RouteAccess.ANY_SESSION, "Teste", steps=frozenset({Step.EMAIL})),
     "GET /conta": Rule(RouteAccess.READY, "Teste"),
     "GET /situacao": Rule(RouteAccess.READY, "Teste", activity=False),
     "POST /senha": Rule(RouteAccess.READY, "Teste", recent_password=True),
@@ -99,6 +100,8 @@ class GuardTests(GuardTestCase):
                     pass  # quem confere o código é a operação de sair
                 elif rule.needs_session and step in DEAD:
                     expected = 401
+                elif rule.steps and step not in rule.steps:
+                    expected = 409 if step is Step.READY else 403  # pronta: a etapa já ficou para trás
                 elif rule.access in (RouteAccess.READY, RouteAccess.COMMERCIAL) and step is not Step.READY:
                     expected = 403
                 with self.subTest(step=step, route=name):
@@ -271,6 +274,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
     async def test_nothing_private_answers_without_a_session(self):
         reading = sign_in(self, session(Step.NONE))
         private = self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION)
+        self.assertEqual(len(private), 13)
         for step, reason in (
             (Step.NONE, "sem_sessao"),
             (Step.EXPIRED, "sessao_vencida"),
@@ -297,6 +301,13 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         for current in (*others, session(company=uuid.uuid4())):
             reading.return_value = current
             await self.refused(business, 403, "sem_permissao")
+
+    async def test_unproven_email_only_reaches_its_own_step(self):
+        sign_in(self, session(Step.EMAIL))
+        own = {("GET", "/sessao"), ("POST", "/sessao/email/envio"), ("POST", "/sessao/email/confirmacao")}
+        others = {tuple(route) for route in self.routes(RouteAccess.COMMERCIAL, RouteAccess.ANY_SESSION)} - own
+        self.assertEqual(len(others), 10)
+        await self.refused(others, 403, "confirmar_email")
 
     async def test_nothing_answers_when_the_sessions_cannot_be_read(self):
         self.assertIsNone(real_app.state.database)

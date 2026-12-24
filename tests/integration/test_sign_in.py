@@ -7,13 +7,13 @@ from unittest.mock import patch
 
 import psycopg
 from access_support import BRUNO, DAVI
-from invitation_support import NEW_PASSWORD, PASSWORD, WRONG
+from invitation_support import NEW_PASSWORD, PASSWORD, WRONG, sign_in
 from session_support import ANA, FABIO, SETTINGS, A, B, SessionTestCase
 from support import eventually
 from test_session_concurrency import DISMISS, ConcurrencyTestCase
 
 from app.access import passwords, sessions
-from app.access.accounts import SignInRefused, TooManyAttempts, sign_in
+from app.access.accounts import SignInRefused, TooManyAttempts
 from app.access.sessions import CurrentSession, OpenedSession, SessionIncomplete, Step
 from app.access.tokens import hash_token
 from app.config import AdminDatabase, ApiDatabase

@@ -36,6 +36,8 @@ PUBLIC_API = {
     ("POST", "/convites/aceite"),
     ("POST", "/sessao"),
     ("GET", "/sessao"),
+    ("POST", "/sessao/email/envio"),
+    ("POST", "/sessao/email/confirmacao"),
     ("POST", "/sessao/empresa"),
     ("POST", "/sessao/confirmacao"),
     ("POST", "/sessao/saida"),

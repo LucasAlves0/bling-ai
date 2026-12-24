@@ -6,22 +6,30 @@ import logging
 import signal
 import sys
 import uuid
+from collections.abc import Callable
 
+from procrastinate import App
 from sqlalchemy import text
 
 from app.config import (
+    AccessConfigurationError,
     ApiDatabase,
     DatabaseConfigurationError,
     DatabaseSettings,
+    MailConfigurationError,
     WorkerDatabase,
+    load_access_settings,
+    load_mail_settings,
     require_database_settings,
 )
 from app.database.engine import Database
 from app.database.errors import DatabaseError, DatabaseFailure
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
+from app.jobs.mail import register_mail_tasks
 from app.jobs.queue import create_queue, enqueue
 from app.jobs.worker import Worker, WorkerOptions
 from app.log_safety import install_sdk_log_redaction
+from app.mail import SmtpMailer
 from app.runtime import run
 
 _SIGNALS = [signal.SIGINT, signal.SIGTERM, *([signal.SIGBREAK] if sys.platform == "win32" else [])]
@@ -37,13 +45,15 @@ ORDER BY id DESC LIMIT 10
 """
 
 
-def _queue(settings: DatabaseSettings, connections: int = 4):
+def _queue(settings: DatabaseSettings, *registrars: Callable[[App], None], connections: int = 4) -> App:
     demo = [] if settings.environment == "production" else [register_demo_tasks]
-    return create_queue(settings, *demo, max_connections=connections)
+    return create_queue(settings, *demo, *registrars, max_connections=connections)
 
 
 async def work(settings: DatabaseSettings, database: Database, options: WorkerOptions) -> None:
-    worker = Worker(database, _queue(settings, options.concurrency + 3), options)
+    # Antes de pegar qualquer tarefa: sem um envio válido, o worker não inicia, em vez de perder convites.
+    mail = register_mail_tasks(database, SmtpMailer(load_mail_settings()), load_access_settings().public_url)
+    worker = Worker(database, _queue(settings, mail, connections=options.concurrency + 3), options)
     stopped = False
 
     def stop(*_: object) -> None:
@@ -157,6 +167,8 @@ def main(arguments: list[str] | None = None) -> None:
         run(execute(settings, options))
     except DatabaseConfigurationError as exc:
         raise SystemExit(f"Banco de dados: {exc}") from None
+    except (AccessConfigurationError, MailConfigurationError) as exc:
+        raise SystemExit(f"Envio de e-mails: {exc}") from None
     except DatabaseError as exc:
         hint = ""
         if isinstance(exc, DatabaseFailure) and exc.needs_setup:

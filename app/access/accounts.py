@@ -92,17 +92,3 @@ async def confirm_password(database: Database, email: str, password: str) -> Con
         async with database.transaction() as session:
             attempt = (await session.execute(text("SELECT * FROM begin_sign_in(:email)"), {"email": email})).one()
         return await check_attempt(database, Purpose.SIGN_IN, email, attempt, password)
-
-
-async def sign_in(database: Database, email: str, password: str) -> uuid.UUID:
-    """O identificador da pessoa, sem abrir uma sessão: para os comandos locais."""
-    confirmed = await confirm_password(database, email, password)
-    async with database.transaction() as session:
-        # Se a senha ou a conta mudou durante o cálculo, não há mais quem entrar.
-        person = await session.scalar(
-            text("SELECT finish_sign_in(:email, :verified, :renewed)"),
-            {"email": confirmed.email, "verified": confirmed.verified, "renewed": confirmed.renewed},
-        )
-    if person is None:
-        raise SignInRefused()
-    return person

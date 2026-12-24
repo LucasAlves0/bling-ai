@@ -40,12 +40,17 @@ sequenceDiagram
 | `none` | Nenhuma linha com aquele hash | 4.2.1 |
 | `ended` | `ended_at` preenchido, ou pessoa, vínculo ou empresa inativos | 4.2.1 |
 | `expired` | Passou de `expires_at`, ou inatividade | 4.2.1 |
-| `email`, `second_factor`, `enrollment` | Falta comprovar o e-mail, o segundo fator ou cadastrá-lo | 4.2.3 e 4.2.4 |
+| `email` | Senha conferida, e-mail ainda não comprovado | 4.2.3 |
+| `second_factor`, `enrollment` | Falta o segundo fator, ou cadastrá-lo | 4.2.4 |
 | `company` | Senha conferida, sem empresa escolhida | 4.2.1 |
 | `ready` | Nenhuma pendência e vínculo ativo | 4.2.1 |
 
 ```mermaid
 stateDiagram-v2
+    [*] --> Email: senha certa, e-mail não comprovado
+    Email --> Pendente: comprova, código novo
+    Email --> Pronta: comprova, uma empresa
+    Email --> Encerrada
     [*] --> Pendente: senha certa, várias empresas
     [*] --> Pronta: senha certa, uma empresa
     Pendente --> Pronta: escolhe a empresa, código novo
@@ -60,6 +65,8 @@ stateDiagram-v2
 ```
 
 **Uma sessão incompleta nunca alcança dados de uma empresa.** Só `ready` produz uma `Identity`, e sem ela `company_transaction` não abre. O Python já conhece as etapas futuras, e um valor desconhecido vira `none`. Quem não tem nenhuma empresa ativa entra, mas nunca passa de `company`.
+
+**A etapa `email` nem mostra nome, empresas ou perfil.** Até ali, só se sabe que alguém conhece uma senha. A tabela `sessions` guarda a empresa única da pessoa, mas `read_session` não a devolve, e a rota responde só o e-mail e a situação do envio.
 
 ### Prazos
 
@@ -390,9 +397,9 @@ A tabela diz quem pode usar cada rota, e o `SessionGuard` a aplica a cada requis
 
 | Classe | Rotas |
 | --- | --- |
-| Pública | `/`, `/convite`, `/static`, `/health`, `/ready`, `/convites/consulta`, `/convites/aceite`, `/auth/bling/callback`, `POST /sessao` |
+| Pública | `/`, `/convite`, `/confirmar-email`, `/static`, `/health`, `/ready`, `/convites/consulta`, `/convites/aceite`, `/auth/bling/callback`, `POST /sessao` |
 | Comercial | `/auth/bling/connect`, `/auth/bling/status`\*, `/auth/bling/tools`, `/pedidos/vendas`, `/pedidos/vendas/situacoes`\*, `/pedidos/vendas/total`, `/pedidos/vendas/{id_pedido}`, `/chat` |
-| Qualquer sessão | `GET /sessao`\*, `/sessao/empresa`, `/sessao/confirmacao`\*\* |
+| Entrada: só nas etapas que a regra lista | `GET /sessao`\* (`email`, `company`, `ready`); `/sessao/email/envio` e `/sessao/email/confirmacao` (`email`); `/sessao/empresa` e `/sessao/confirmacao`\*\* (`company`, `ready`) |
 | Saída | `/sessao/saida`, `/sessao/saida-geral` |
 | Desenvolvimento | `/docs`, `/docs/oauth2-redirect`, `/redoc`, `/openapi.json`. Não existem em produção |
 | Sessão pronta | Nenhuma ainda |
@@ -400,7 +407,7 @@ A tabela diz quem pode usar cada rota, e o `SessionGuard` a aplica a cada requis
 \* A página chama sozinha, então não prolonga a sessão.
 \*\* Também não prolonga: uma senha errada não pode dar mais tempo.
 
-**Para criar uma rota:** acrescente-a em `app/route_rules.py`, com a classe e o motivo. Sem isso, a API não inicia e diz qual rota falta.
+**Para criar uma rota:** acrescente-a em `app/route_rules.py`, com a classe e o motivo. Uma rota da entrada também lista as etapas em que serve, para que uma etapa nova não ganhe acesso a nada por engano. Sem isso, a API não inicia e diz qual rota falta.
 
 | Também impede o início | Por quê |
 | --- | --- |

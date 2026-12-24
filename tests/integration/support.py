@@ -174,7 +174,7 @@ class ProcessTestCase(DatabaseTestCase):
         inherited = {
             k: v
             for k, v in os.environ.items()
-            if not k.upper().startswith(("POSTGRES_", "OPENAI_", "BLING_", "ACCESS_", "APP_ENV"))
+            if not k.upper().startswith(("POSTGRES_", "OPENAI_", "BLING_", "ACCESS_", "MAIL_", "APP_ENV"))
         }
         self.environment = inherited | {
             **VARIABLES,

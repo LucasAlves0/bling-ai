@@ -8,6 +8,7 @@ import { createSales } from "./sales.js";
 import { $ } from "./ui.js";
 
 const CHANNEL = "bling-ai-sessao";
+const EMAIL_LINK = "/confirmar-email";
 const fetch = window.fetch.bind(window);
 
 let owner = null;
@@ -26,6 +27,14 @@ const sales = createSales({
   onChange: (state) => renderSales(state),
 });
 
+// O link do e-mail traz um código depois do "#". Ele sai do endereço antes de qualquer outra coisa.
+function takeLink() {
+  const { pathname, hash } = window.location;
+  if (pathname !== EMAIL_LINK) return "";
+  window.history.replaceState(null, "", "/");
+  return hash.slice(1);
+}
+
 // As vendas pertencem a uma pessoa em uma empresa. Mudou um dos dois, a tela é limpa antes de qualquer pedido.
 function follow(state) {
   const next = state.step === "ready" && !state.obstacle ? `${state.person.email} ${state.company.id}` : null;
@@ -43,4 +52,4 @@ renderSales = installSalesView(sales);
 renderAuth = installAuthView(auth);
 renderSales(sales.state);
 renderAuth(auth.state);
-void auth.start();
+void auth.start(takeLink());

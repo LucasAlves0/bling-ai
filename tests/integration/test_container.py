@@ -1,6 +1,7 @@
 """O compose.yaml real, em um projeto descartável: exposição, persistência, queda e volta do banco."""
 
 import asyncio
+import contextlib
 import copy
 import json
 import os
@@ -35,9 +36,11 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         # Nome sorteado: os comandos abaixo, inclusive o que apaga o volume, só alcançam este projeto.
         self.project = f"bling-ai-descartavel-{uuid.uuid4().hex[:8]}"
-        with socket.socket() as server:
-            server.bind(("127.0.0.1", 0))
-            self.port = server.getsockname()[1]
+        with contextlib.ExitStack() as stack:  # abertas juntas, para o sistema não sortear a mesma duas vezes
+            servers = [stack.enter_context(socket.socket()) for _ in range(3)]
+            for server in servers:
+                server.bind(("127.0.0.1", 0))
+            self.port, *self.mail_ports = (server.getsockname()[1] for server in servers)
         self.addCleanup(self.compose, "down", "--volumes")
         self.compose("up", "--wait", "--wait-timeout", "90")
 
@@ -45,8 +48,11 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
         return test_settings(kind, port=self.port, **changes)
 
     def compose(self, *arguments: str, check: bool = True, **variables: str) -> subprocess.CompletedProcess:
-        inherited = {k: v for k, v in os.environ.items() if not k.upper().startswith(("POSTGRES_", "COMPOSE_"))}
-        values = {**VARIABLES, "POSTGRES_PORT": str(self.port), **variables}
+        inherited = {
+            k: v for k, v in os.environ.items() if not k.upper().startswith(("POSTGRES_", "MAIL_", "COMPOSE_"))
+        }
+        ports = dict(zip(("POSTGRES_PORT", "MAIL_PORT", "MAIL_UI_PORT"), (self.port, *self.mail_ports), strict=True))
+        values = {**VARIABLES, **{name: str(port) for name, port in ports.items()}, **variables}
         return subprocess.run(  # noqa: S603
             # Pasta de testes como projeto: o Compose não procura o .env da raiz.
             [
@@ -163,9 +169,13 @@ class ContainerTests(unittest.IsolatedAsyncioTestCase):
             return connection.execute("SELECT count(*) FROM task_results").fetchone()[0]
 
     def check_exposure(self) -> None:
-        container = json.loads(self.compose("ps", "--format", "json").stdout)
-        self.assertEqual(container["Health"], "healthy")
-        self.assertEqual({port["URL"] for port in container["Publishers"] if port["PublishedPort"]}, {"127.0.0.1"})
+        containers = [json.loads(line) for line in self.compose("ps", "--format", "json").stdout.splitlines()]
+        self.assertEqual({container["Service"] for container in containers}, {"postgres", "mail"})
+        for container in containers:
+            with self.subTest(service=container["Service"]):
+                self.assertEqual(container["Health"], "healthy")
+                published = {port["URL"] for port in container["Publishers"] if port["PublishedPort"]}
+                self.assertEqual(published, {"127.0.0.1"})
         refused = self.compose("config", check=False, POSTGRES_PASSWORD="")
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("preencha POSTGRES_PASSWORD", refused.stderr)

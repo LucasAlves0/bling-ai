@@ -86,7 +86,7 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 | argon2-cffi 25.1 | Cálculo das senhas (Argon2id); parâmetros em `app/access/passwords.py` |
 | Procrastinate 3.12 | Fila no PostgreSQL, com worker em processo separado; só tarefas fictícias |
 | Azure | Destino de hospedagem escolhido; deploy ainda não realizado |
-| Docker Compose | Só para o banco; a API e o worker rodam na `.venv` |
+| Docker Compose | Banco e simulador de e-mail (Mailpit); a API e o worker rodam na `.venv` |
 | Interface de chat | HTML, CSS e JavaScript sem framework, servidos pelo FastAPI em `/`; testada com dados simulados, inclusive no Chrome |
 | Ruff, Coverage.py, Biome e jsdom | Só desenvolvimento e CI, em `requirements-dev.txt` e `package.json`; a aplicação não usa npm em execução |
 | GitHub Actions | Lint, testes, cobertura e vulnerabilidades, sem credenciais; primeira execução aprovada em 22/12/2026 |
@@ -103,7 +103,7 @@ O papel de cada arquivo de `app/` está em [docs/ARCHITECTURE.md](docs/ARCHITECT
 | --- | --- |
 | `tests/` | Testes locais com dados fictícios, sem rede; os da interface ficam em `tests/ui/` |
 | `tests/integration/` | Testes com PostgreSQL real, em um banco descartável |
-| `compose.yaml` | PostgreSQL local |
+| `compose.yaml` | PostgreSQL e simulador de e-mail locais |
 | `ops/` | Papéis do banco, primeiro proprietário, backup e restauração; `app/` não importa nada daqui |
 | `requirements.txt` | Dependências de execução, com versões fixas |
 | `requirements-dev.txt`, `pyproject.toml` | Ferramentas de desenvolvimento da API e suas regras |
@@ -288,6 +288,15 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Não use cabeçalhos de proxy para identificar o endereço de alguém (DT-40).
 - `app/application.py` monta a API; `app/main.py` lê a configuração. Um teste usa `tests/app_support.py`, e nunca importa `app.main`.
 
+### E-mail comprovado (entrega 4.2.3, em revisão)
+
+- **Implementada em 23/12/2026 e validada só com dados fictícios** e o Mailpit. Funcionamento em [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md#confirmar-o-e-mail) e [docs/WORKER.md](docs/WORKER.md#e-mails).
+- **O código de um link só existe no worker e na mensagem.** Nunca o devolva a uma rota, comando, log, fila ou tela, nem para facilitar um teste.
+- **Um link só vale com a sessão da pessoa**, ou no aceite do convite. Abrir a página não confirma nada.
+- **Uma rota da entrada diz em quais etapas vale** (`steps`, em `app/route_rules.py`). `ANY_SESSION` sozinho não autoriza nada.
+- **Uma mensagem nova** entra em `outgoing_emails.kind`, em `compose` e nas condições de `prepare_email`, para uma tarefa atrasada não reviver um pedido fechado.
+- **Fora de produção, só endereços `.example`.** Não afrouxe `SmtpMailer` nem `MailSettings` para testar com um e-mail real.
+
 ### Ainda não confirmado
 
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
@@ -308,7 +317,7 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 
 1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
 2. 4.1, ativação do proprietário e convites: aceita pelo usuário em 23 de dezembro de 2026, no PR 11.
-3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. A 4.2.3 já tem as decisões do usuário, mas só começa com a autorização dele; a análise dela e das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
+3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; a 4.2.3 está em revisão. A análise das seguintes está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
 4. 4.3, perfis e unidades nas rotas.
 5. 4.4, gestão de acesso.
 6. Validação integrada.
@@ -316,14 +325,14 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 Decisões do usuário para a entrega, de 23 de dezembro de 2026:
 
 - **Login próprio no FastAPI**, com bibliotecas consolidadas e módulo substituível. Senhas com Argon2id, no mínimo 15 caracteres e recusa das comuns. Sessões no PostgreSQL, com identificador opaco e só o hash guardado. Nenhuma primitiva criptográfica própria.
-- **Convites** por link individual, de uso único e consumido só ao confirmar. A entrega é manual até a 4.2.3, que passa a enviá-los só ao e-mail convidado.
+- **Convites** por link individual, de uso único e consumido só ao confirmar. São enviados só ao e-mail convidado.
 - **Recuperação de senha** só pelo e-mail comprovado da própria pessoa, sem contornar o segundo fator. Ninguém entrega nem vê o link de outra pessoa.
 - **Sessões** de até 12 h; inatividade de 30 min, ou 60 min para vendedores, configuráveis. Consultas automáticas não prolongam. Operações sensíveis pedem nova autenticação.
 - **Segundo fator** obrigatório para proprietário, administrador e gerente; opcional para vendedores.
 - **Até a entrega 6**, uma instalação atende uma empresa do Bling, indicada no servidor. Pedidos ficam bloqueados para gerentes e vendedores até existir o vínculo entre unidade e loja.
 - **Administrador:** consulta unidades e estoque de toda a empresa e define onde gerentes e vendedores atuam. Criar, editar e desativar unidades é só do proprietário.
 - **Convites:** as nove regras da 4.1 estão em [docs/ACCESS.md](docs/ACCESS.md#regras-da-entrega-41). Prazos de 24 h para o primeiro proprietário e 72 h para os demais. Permissões adicionais não vêm no convite. Quem volta à empresa precisa de um convite novo.
-- **Para as próximas etapas da 4.2, sem implementar antes:** comprovar o e-mail antes do acesso efetivo (DT-35), envio por uma interface com simulador local, link secreto fora do alcance de quem convida, e segundo fator respeitado no aceite e na recuperação. A lista completa está em [docs/ACCESS.md](docs/ACCESS.md#decisões-para-a-42).
+- **Para as próximas etapas da 4.2, sem implementar antes:** segundo fator respeitado no aceite e na recuperação. A lista completa está em [docs/ACCESS.md](docs/ACCESS.md#decisões-para-a-42).
 - **Só pessoas fictícias** até haver segurança, recuperação e backup externo cifrado.
 
 Dados de referência do Bling, para a entrega 6:

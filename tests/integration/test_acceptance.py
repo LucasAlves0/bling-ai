@@ -6,11 +6,11 @@ from unittest.mock import patch
 
 from access_support import ANA, BRUNO, CARLA, DAVI, ELISA, FABIO, GABI, HUGO, A, B, identity
 from argon2 import PasswordHasher
-from invitation_support import DAY, DEPOSITO, NEW_PASSWORD, NORTE, PASSWORD, WRONG, InvitationTestCase
+from invitation_support import DAY, DEPOSITO, NEW_PASSWORD, NORTE, PASSWORD, WRONG, InvitationTestCase, sign_in
 from sqlalchemy import text
 
 from app.access import accounts, invitations, passwords
-from app.access.accounts import SignInRefused, TooManyAttempts, sign_in
+from app.access.accounts import SignInRefused, TooManyAttempts
 from app.access.context import company_transaction
 from app.access.invitations import State
 from app.access.passwords import PasswordRejected, PasswordsBusy
@@ -404,7 +404,8 @@ class ConcurrencyTests(InvitationTestCase):
                 self.assertEqual(self.person(email) is not None, status == "accepted")
                 self.assertEqual(isinstance(new, invitations.Issued), status == "replaced")
                 if status == "replaced":
-                    self.assertEqual((await invitations.preview(self.database, new.token)).state, State.PENDING)
+                    found = await invitations.preview(self.database, (await self.mailed(new)).token)
+                    self.assertEqual(found.state, State.PENDING)
 
     async def test_acceptance_waits_for_whoever_is_changing_the_issuer(self):
         """Sem o bloqueio, o aceite leria o perfil antigo e o vínculo nasceria depois do rebaixamento."""

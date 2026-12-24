@@ -2,15 +2,18 @@
 
 import asyncio
 import uuid
+from dataclasses import dataclass, field
 from datetime import timedelta
 from unittest.mock import patch
 
 from access_support import ANA, AURORA, BRUNO, DAVI, FABIO, HUGO, A, AccessTestCase, identity, unit
 from argon2 import PasswordHasher
+from mail_support import code_for
 
-from app.access import invitations, passwords
+from app.access import invitations, passwords, sessions
 from app.access.invitations import Issued, State
 from app.access.permissions import Role
+from app.config import AccessSettings, WorkerDatabase
 
 # O custo real tornaria a suíte lenta; ele é conferido em tests/test_passwords.py.
 CHEAP = PasswordHasher(time_cost=1, memory_cost=8, parallelism=1)
@@ -18,7 +21,21 @@ PASSWORD = "frase fictícia de teste"
 NEW_PASSWORD = "outra frase fictícia nova"
 WRONG = "frase errada de propósito"
 DAY = timedelta(days=1)
+SETTINGS = AccessSettings(_env_file=None)
 NORTE, CENTRO, DEPOSITO = (unit(AURORA, name) for name in ("Norte", "Centro", "Depósito"))
+
+
+async def sign_in(database, email: str, password: str) -> uuid.UUID:
+    """Entra e diz de quem é a sessão, segundo o servidor."""
+    opened = await sessions.open_session(database, SETTINGS, email, password)
+    return (await sessions.read_session(database, SETTINGS, opened.token)).user_id
+
+
+@dataclass(frozen=True)
+class Sent(Issued):
+    """O convite com o código que só a pessoa convidada recebe."""
+
+    token: str = field(repr=False)
 
 
 class InvitationTestCase(AccessTestCase):
@@ -32,10 +49,13 @@ class InvitationTestCase(AccessTestCase):
 
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
+        self.worker = self.open(WorkerDatabase)
         for person in (ANA, HUGO, BRUNO, FABIO, DAVI):
             self.give_password(person)
 
-    def give_password(self, person: uuid.UUID, password: str = PASSWORD) -> None:
+    def give_password(self, person: uuid.UUID, password: str = PASSWORD, *, verified: bool = True) -> None:
+        if verified:
+            self.query("UPDATE users SET email_verified_at = now() WHERE id = %s", person)
         self.query(
             "INSERT INTO user_credentials (user_id, password_hash) VALUES (%s, %s)",
             person,
@@ -44,10 +64,17 @@ class InvitationTestCase(AccessTestCase):
 
     async def issue(
         self, email: str, role: Role = Role.SELLER, units=("Norte",), actor=ANA, company=A, lifetime=DAY
-    ) -> Issued:
-        return await invitations.issue(self.database, identity(actor, company), email, role, units, lifetime)
+    ) -> Sent:
+        return await self.mailed(
+            await invitations.issue(self.database, identity(actor, company), email, role, units, lifetime)
+        )
 
-    async def accept(self, issued: Issued, password: str = NEW_PASSWORD, name: str | None = "Iara Exemplo") -> State:
+    async def mailed(self, issued: Issued) -> Sent:
+        """O que o worker faria com o convite."""
+        message = self.value("SELECT id FROM outgoing_emails WHERE invitation_id = %s AND closed_at IS NULL", issued.id)
+        return Sent(issued.id, issued.expires_at, await code_for(self.worker, message))
+
+    async def accept(self, issued: Sent, password: str = NEW_PASSWORD, name: str | None = "Iara Exemplo") -> State:
         return await invitations.accept(self.database, issued.token, password, name)
 
     def meet_before_finishing(self, people: int = 2):

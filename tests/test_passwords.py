@@ -11,7 +11,6 @@ from argon2 import PasswordHasher, extract_parameters
 
 from app.access import passwords, prompt
 from app.access.accounts import InvalidEmail, normalize_email
-from app.access.invitations import Issued
 from app.access.passwords import PasswordRejected, PasswordsBusy, check_policy
 from app.access.tokens import hash_token, new_token
 from app.config import AccessConfigurationError, AccessSettings, load_access_settings
@@ -129,12 +128,9 @@ class HashTests(unittest.IsolatedAsyncioTestCase):
 
 
 class LinkTests(unittest.TestCase):
-    def test_link_carries_the_code_after_the_hash_sign(self):
+    def test_code_is_long_random_and_stored_as_a_hash(self):
         token, stored = new_token()
-        issued = Issued(id=None, expires_at=None, token=token)
-        self.assertEqual(issued.link("https://loja.example"), f"https://loja.example/convite#{token}")
         self.assertEqual((len(token), stored), (43, hash_token(token)))
-        self.assertNotIn(token, repr(issued))
         self.assertNotEqual(new_token()[0], token)
 
     def test_lifetimes_are_configurable_within_limits(self):
