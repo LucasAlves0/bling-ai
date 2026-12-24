@@ -98,12 +98,24 @@ class ToolProposal:
 _http_transport: httpx2.AsyncBaseTransport | None = None
 
 
-class ModelFailure(Exception):
-    """Falha controlada: a mensagem é fixa e não traz textos do provedor."""
+TRY_AGAIN = (
+    "Não foi possível concluir a resposta. Tente de novo em instantes. A consulta em Vendas não depende do assistente."
+)
+OUT_OF_SERVICE = (
+    "O assistente está fora de serviço. Avise quem cuida do sistema. A consulta em Vendas não depende do assistente."
+)
 
-    def __init__(self, message: str, status_code: int = 502) -> None:
+
+class ModelFailure(Exception):
+    """Falha controlada: as mensagens são fixas e não trazem textos do provedor.
+
+    `message` vai para o log e diz o que conferir na instalação. `shown` é o que a pessoa lê.
+    """
+
+    def __init__(self, message: str, status_code: int = 502, shown: str = TRY_AGAIN) -> None:
         self.message = message
         self.status_code = status_code
+        self.shown = shown
         super().__init__(message)
 
 
@@ -114,11 +126,18 @@ def _describe(exc: openai.OpenAIError) -> ModelFailure:
     if isinstance(exc, openai.APIConnectionError):
         return ModelFailure("Não foi possível conectar ao provedor do modelo de linguagem.")
     if isinstance(exc, (openai.AuthenticationError, openai.PermissionDeniedError)):
-        return ModelFailure("O provedor do modelo recusou o acesso. Confira OPENAI_API_KEY e as permissões do projeto.")
+        return ModelFailure(
+            "O provedor do modelo recusou o acesso. Confira OPENAI_API_KEY e as permissões do projeto.",
+            shown=OUT_OF_SERVICE,
+        )
     if isinstance(exc, openai.NotFoundError):
-        return ModelFailure("O modelo configurado em OPENAI_MODEL não existe ou não está disponível para a chave.")
+        return ModelFailure(
+            "O modelo configurado em OPENAI_MODEL não existe ou não está disponível para a chave.", shown=OUT_OF_SERVICE
+        )
     if isinstance(exc, openai.RateLimitError):
-        return ModelFailure("O provedor do modelo recusou a chamada por limite de uso ou falta de saldo.", 503)
+        return ModelFailure(
+            "O provedor do modelo recusou a chamada por limite de uso ou falta de saldo.", 503, OUT_OF_SERVICE
+        )
     if isinstance(exc, openai.APIStatusError):
         return ModelFailure(f"O provedor do modelo respondeu com HTTP {exc.status_code}.")
     return ModelFailure("Falha inesperada ao consultar o modelo de linguagem.")
@@ -131,7 +150,7 @@ async def propose_query(message: str, allowed: Collection[str]) -> ToolProposal 
     """
     settings = load_model_settings()
     if settings is None:
-        raise ModelFailure("Configure OPENAI_API_KEY e OPENAI_MODEL no .env para usar o chat.", 503)
+        raise ModelFailure("Configure OPENAI_API_KEY e OPENAI_MODEL no .env para usar o chat.", 503, OUT_OF_SERVICE)
     http_client = httpx2.AsyncClient(transport=_http_transport) if _http_transport else None
     try:
         async with openai.AsyncOpenAI(

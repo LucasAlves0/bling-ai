@@ -40,6 +40,7 @@
     <form id="invitation" class="card" aria-labelledby="invitation-title" hidden>
       <h2 id="invitation-title" tabindex="-1">Convite para <span id="company"></span></h2>
       <dl class="panel">
+        <div class="wide"><dt>E-mail convidado</dt><dd id="invited"></dd></div>
         <div><dt>Perfil</dt><dd id="role"></dd></div>
         <div id="units-row"><dt>Unidades</dt><dd id="units"></dd></div>
         <div><dt>Válido até</dt><dd id="expires"></dd></div>
@@ -51,8 +52,8 @@
         <label class="choice"><input type="radio" name="kind" value="conta_existente"> Já tenho uma conta</label>
       </fieldset>
 
-      <label for="email">E-mail convidado</label>
-      <input id="email" type="email" autocomplete="username" readonly>
+      <!-- Só para o gerenciador de senhas ligar a senha ao e-mail. A pessoa o lê, por inteiro, no quadro acima. -->
+      <input id="email" class="visually-hidden" type="email" autocomplete="username" readonly tabindex="-1" aria-hidden="true">
 
       <div id="name-row" class="field">
         <label for="name">Seu nome</label>

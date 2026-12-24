@@ -119,8 +119,8 @@ test("autorização expirada pede para reconectar", async () => {
 
 // Ciclo de vida da conexão: nada de uma conexão anterior pode continuar ou voltar para a tela.
 
-const NO_RESULTS = { loading: null, answer: null, page: null, total: null, error: null };
-const NO_DETAIL = { open: false, loading: false, order: null, error: null };
+const NO_RESULTS = { loading: null, answer: null, page: null, total: null, error: null, again: null };
+const NO_DETAIL = { open: false, loading: false, id: null, order: null, error: null, temporary: false };
 const EXPIRED = { httpStatus: 409, detail: "x" };
 
 // Rota que só responde quando o teste chamar `release`.
@@ -317,7 +317,7 @@ test("servidor fora do ar", async () => {
   const { sales, state } = setup({ "GET /auth/bling/status": () => { throw new TypeError("rede"); } });
   await sales.start();
   assert.equal(state.connection.status, "offline");
-  assert.match(state.connection.message, /servidor está em execução/);
+  assert.match(state.connection.message, /falar com a aplicação/);
 });
 
 test("resposta que não é JSON vira uma mensagem genérica", async () => {

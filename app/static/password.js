@@ -1,6 +1,7 @@
 // Redefinir a senha: sem um código no endereço, pede o link; com ele, escolhe a senha nova.
 
-import { OFFLINE, UNSTABLE, isTemporary, passwordMistake, send, takeCode } from "./link.js";
+import { unreachable } from "./http.js";
+import { UNSTABLE, isTemporary, passwordMistake, send, takeCode } from "./link.js";
 import { installThemeControl } from "./theme-control.js";
 import { $, busy, hold, release } from "./ui.js";
 
@@ -50,12 +51,12 @@ async function look() {
   const { status, data, detail, wait } = await send("/senha/consulta", { codigo: code }, LOOK_SECONDS);
   if (current !== opening) return;
   if (isTemporary(status)) {
-    $("unavailable-text").textContent = status === 0 ? OFFLINE : UNSTABLE;
+    $("unavailable-text").textContent = status === 0 ? unreachable() : UNSTABLE;
     hold($("retry"), wait);
     return show("unavailable");
   }
   if (status !== 200) return close(detail || "Abra o link completo que você recebeu.");
-  $("email").value = data.email;
+  $("email").value = $("reset-account").textContent = data.email;
   askFactor(data.segundo_fator);
   show("reset");
 }
@@ -91,7 +92,7 @@ async function request(event) {
   } else if (status === 422) {
     explain("request-error", "Confira o e-mail.", "address");
   } else {
-    explain("request-error", status === 0 ? OFFLINE : detail || UNSTABLE);
+    explain("request-error", status === 0 ? unreachable() : detail || UNSTABLE);
   }
 }
 

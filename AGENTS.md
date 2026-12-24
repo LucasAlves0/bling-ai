@@ -375,6 +375,9 @@ Decisões do usuário para a entrega 5:
 - O tema da conta e o do navegador ficam separados. Só `theme.js` grava no navegador, e só palavras de tema.
 - O seletor de unidade espera a entrega 6. Até lá, as unidades aparecem só como informação.
 - Nada de botões para o que ainda não existe: biblioteca, alertas, histórico, anexos ou sugestões.
+- **Uma falha tem dois textos:** `message` vai para o log, com a etapa e o código; `shown` é o que a pessoa lê. Não mostre códigos, nomes de variáveis ou de protocolos na página.
+- "Tentar de novo" é sempre um clique, e só aparece quando repetir pode dar certo. Nada é reenviado sozinho quando a rede volta.
+- Leitor de tela real e Chrome de um vendedor ainda não foram testados (DT-42 e DT-43). Não os descreva como validados.
 
 **O aceite não libera dados reais.** Continuam no caminho a DT-27 (backup) e a DT-41 (quem perde todas as provas), e antes da hospedagem a DT-39 e a DT-40.
 

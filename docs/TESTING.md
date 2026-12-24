@@ -134,7 +134,7 @@ npm audit
 | `ui/theme.test.mjs` | Tema: claro por padrão, troca imediata, outra aba, valor estranho e navegador sem armazenamento |
 | `ui/design.test.mjs` | Contraste dos dois temas, cores só em `tokens.css`, desenhos que existem e nada embutido no HTML |
 | `ui/navigation.test.mjs` | Lateral nas duas larguras, áreas por permissão, envio da pergunta, consulta direta e troca de empresa com resposta pendente |
-| `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros e HTML hostil |
+| `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros, nova tentativa, foco depois da resposta e HTML hostil |
 
 ## Experimento do PDV
 
@@ -257,3 +257,39 @@ Na entrega 4.4, em 24/12/2026: 276 testes da API sem banco, 619 de integração 
 Na execução completa, um teste antigo falhou porque descrevia a regra anterior, de suspender a senha na centésima recusa; atualizado, passou. Depois, 23 controles novos foram retirados, um por vez. Em 21, algum teste falhou. Nos outros dois, uma condição não fazia diferença nenhuma e foi removida, e faltava conferir que trocar a senha não cancela os avisos: ganhou teste. O roteiro no Chrome ganhou uma etapa, com o teto na entrada e no link.
 
 **Não foi testado:** a leitura do QR code por um celular de verdade, leitores de tela e outros navegadores.
+
+### Interface e perfil
+
+Na entrega 5, em 24/12/2026, com dados fictícios e o Bling e a OpenAI simulados:
+
+| Medida | Entrega 4 | 5.1 | 5.2 | 5.3 | 5.4 |
+| --- | --- | --- | --- | --- | --- |
+| Testes da API e de integração | 926 | 926 | 926 | 945 | 946 |
+| Testes da interface | 165 | 176 | 193 | 206 | 215 |
+
+**No Chrome**, com perfil temporário e banco descartável, um roteiro percorreu convite, primeiro acesso, comprovação do e-mail, segundo fator, recuperação, troca de empresa, consulta, chat, equipe, configurações, revogação em duas abas, duas pessoas no mesmo navegador e teclado. As três áreas foram medidas em 320, 375, 768, 1366 e 1920 px, nos três temas: nomes, tamanho dos alvos, ordem dos títulos, contraste e sobra lateral. Também foram provocados: aparelho sem rede, Bling fora, autorização revogada, modelo com erro, total pela metade e banco parado. O roteiro não está no repositório nem no CI.
+
+Defeitos que só esse roteiro mostrou, todos corrigidos na 5.4:
+
+- a tabela do chat esticava a página no celular, porque um texto para leitor de tela escapava da rolagem;
+- o nome, o e-mail e a empresa continuavam no HTML, escondidos, depois de sair;
+- o foco voltava ao começo da página depois de consultar pelo botão e depois de uma ação na equipe;
+- a pessoa lia "O servidor MCP retornou erro (código -32603)".
+
+A suíte completa também acusou, na 5.3, a tabela de preferências sem *Row-Level Security*.
+
+**Peso da entrada**, antes e depois da entrega: de 16 arquivos e 130 KB para 27 arquivos e 264 KB, sem compactação. Quase metade da diferença são as duas fontes, com 60 KB. O navegador guarda as cópias e só pergunta se mudaram.
+
+### Leitor de tela e computador do vendedor
+
+Dependem de uma pessoa e fazem parte do aceite da 5.4. Use só dados fictícios.
+
+**Leitor de tela** (NVDA, ou o Narrador com Ctrl + Windows + Enter). Anote o leitor, a versão e o navegador.
+
+1. Abra o convite: o e-mail deve ser lido por inteiro, uma vez.
+2. Erre a senha ao entrar: o erro deve ser lido sem procurar.
+3. Pergunte no chat: deve ouvir que está consultando e, depois, a resposta. A tabela não é lida sozinha; chegue até ela com Tab.
+4. Em Configurações, mude o tema e o nome: "Preferências salvas" e "Nome salvo" devem ser lidos.
+5. Encerre outra sessão e saia: a pergunta de confirmação e "Você saiu" devem ser lidas.
+
+**Computador do vendedor.** Anote o modelo, a versão do Chrome e o tamanho da janela. Nas ferramentas do desenvolvedor, aba Rede, abra a página três vezes com o cache desativado e três com ele ativado, na versão anterior e nesta. Anote as solicitações, os bytes e o tempo até a página responder. Depois, abra a lateral e digite uma pergunta: não pode haver atraso visível.

@@ -21,6 +21,8 @@ const PANELS = [
 ];
 // As áreas da lateral e o que o servidor precisa permitir para cada uma. Uma área nova entra aqui e no HTML.
 const AREAS = { chat: "pedidos", sales: "pedidos", team: "pessoas" };
+// O título da aba, sem dizer quem está dentro.
+const NAMES = { chat: "Chat", sales: "Vendas", team: "Administração" };
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);
 
 function places(units) {
@@ -62,7 +64,11 @@ export function installAuthView(auth) {
     for (const id of PANELS) $(id).hidden = id !== panel;
     showShell(state, panel);
     if (panel === shown) return;
-    if (shown === "sign-in") clearPassword($("sign-in"));
+    document.title = NAMES[panel] ? `${NAMES[panel]} · Teseu` : "Teseu";
+    if (shown === "sign-in") {
+      clearPassword($("sign-in"));
+      $("email").value = ""; // quem usar este computador depois não precisa saber quem entrou
+    }
     const first = shown === null || shown === "checking";
     shown = panel;
     // Quem usa teclado ou leitor de tela precisa saber que a tela mudou.
@@ -96,6 +102,9 @@ export function installAuthView(auth) {
     $("account").hidden = !inside;
     if (!inside) {
       $("account").open = false;
+      // Escondido não basta: o texto continuaria no computador para a próxima pessoa.
+      for (const id of ["name", "initials", "role", "company", "email", "units"]) $(`account-${id}`).textContent = "";
+      $("chat-title").textContent = "Olá!";
       return;
     }
     const incomplete = INCOMPLETE.has(step);
@@ -260,6 +269,8 @@ export function installAuthView(auth) {
     auth.suspend();
   });
   window.addEventListener("pageshow", ({ persisted }) => persisted && void auth.recheck());
+  // A rede voltou: só confere a sessão. O que falhou é repetido pela pessoa.
+  window.addEventListener("online", () => (auth.state.person || auth.state.step === "unavailable") && void auth.check());
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && auth.state.person) void auth.check();
   });

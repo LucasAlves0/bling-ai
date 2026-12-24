@@ -44,6 +44,22 @@ class WebInterfaceTests(unittest.IsolatedAsyncioTestCase):
         for path in own:
             self.assertEqual((await self.http.get(path)).status_code, 200, path)
 
+    async def test_unknown_address_has_a_page_and_the_api_keeps_its_answer(self):
+        browser = {"accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+        page = await self.http.get("/nao-existe?dado=particular", headers=browser)
+        self.assertEqual((page.status_code, page.headers["cache-control"]), (404, "no-store"))
+        self.assertIn("default-src 'none'", page.headers["content-security-policy"])
+        self.assertIn("Página não encontrada", page.text)
+        self.assertNotIn("particular", page.text)
+        for path in re.findall(r'(?:src|href)="([^"]+)"', page.text):
+            self.assertEqual((await self.http.get(path)).status_code, 200, path)
+        for answer in (
+            await self.http.get("/nao-existe"),
+            await self.http.post("/nao-existe", headers=browser),
+            await self.http.get("/static/nao-existe.js", headers=browser),
+        ):
+            self.assertEqual((answer.status_code, answer.json()), (404, {"detail": "Not Found"}))
+
     async def test_fonts_come_from_here_and_carry_their_licence(self):
         page = await self.http.get("/")
         self.assertIn("font-src 'self'", page.headers["content-security-policy"])

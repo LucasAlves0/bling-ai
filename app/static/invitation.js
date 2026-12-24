@@ -1,6 +1,7 @@
 // Aceite de um convite. O código do link fica só na memória desta página: nada é guardado no navegador.
 
-import { OFFLINE, UNSTABLE, isTemporary, passwordMistake, send, takeCode } from "./link.js";
+import { unreachable } from "./http.js";
+import { UNSTABLE, isTemporary, passwordMistake, send, takeCode } from "./link.js";
 import { installThemeControl } from "./theme-control.js";
 import { $, ROLES, busy, hold, release } from "./ui.js";
 
@@ -73,7 +74,7 @@ async function look() {
   if (current !== opening) return;
   const { status, data, detail, wait } = answer;
   if (isTemporary(status)) {
-    $("unavailable-text").textContent = status === 0 ? OFFLINE : status === 429 && detail ? detail : UNSTABLE;
+    $("unavailable-text").textContent = status === 0 ? unreachable() : status === 429 && detail ? detail : UNSTABLE;
     hold($("retry"), wait);
     return show("unavailable", "unavailable-title");
   }
@@ -83,7 +84,7 @@ async function look() {
   $("units").textContent = data.unidades.join(", ");
   $("units-row").hidden = data.unidades.length === 0;
   $("expires").textContent = new Date(data.valido_ate).toLocaleString("pt-BR", { dateStyle: "long", timeStyle: "short" });
-  $("email").value = data.email;
+  $("email").value = $("invited").textContent = data.email;
   show("invitation", "invitation-title");
 }
 

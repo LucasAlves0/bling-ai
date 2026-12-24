@@ -143,7 +143,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026 e saem em PRs empilhados
 | 5.1 | Implementada, em revisão. [Sistema visual](design/README.md) |
 | 5.2 | Implementada, em revisão. [Navegação](INTERFACE.md#navegação). O seletor de unidade ficou para a 6.3: até lá, o Bling não informa a unidade de um pedido, e um seletor não filtraria nada |
 | 5.3 | Implementada, em revisão. [Perfil, preferências e apelido](PROFILE.md). O apelido identifica a sessão; o computador autorizado é da 6.3 |
-| 5.4 | A fazer |
+| 5.4 | Implementada, em revisão. [Estados, falhas e acessibilidade](INTERFACE.md#estados-e-falhas). Faltam o leitor de tela real e o Chrome de um vendedor, que dependem de pessoas |
 
 - [ ] **5.1 · Sistema visual** — Aplicar tipografia, cores, componentes e temas claro, escuro e automático às telas existentes. Conferir contraste e foco por teclado.
 - [ ] **5.2 · Navegação responsiva** — Entregar barra lateral, seletor de unidade e navegação para chat, vendas, biblioteca, alertas e administração. Ocultar seções indisponíveis, sem botões fictícios.

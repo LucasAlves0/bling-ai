@@ -3,7 +3,8 @@
 import mimetypes
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -25,9 +26,10 @@ class _FreshStaticFiles(StaticFiles):
         return response
 
 
-def _page(name: str) -> FileResponse:
+def _page(name: str, status_code: int = 200) -> FileResponse:
     return FileResponse(
         STATIC_DIR / name,
+        status_code=status_code,
         headers={
             "Content-Security-Policy": CONTENT_SECURITY_POLICY,
             "Cache-Control": "no-store",  # as páginas recebem senhas, e o "voltar" não pode mostrar uma cópia
@@ -37,10 +39,19 @@ def _page(name: str) -> FileResponse:
     )
 
 
+async def _not_found(request: Request, exc: HTTPException) -> Response:
+    """Uma página só para quem digitou um endereço que não existe. O 404 de uma rota da API continua em JSON."""
+    unknown = request.scope.get("route") is None and not request.url.path.startswith("/static/")
+    if unknown and request.method == "GET" and "text/html" in request.headers.get("accept", ""):
+        return _page("not-found.html", 404)
+    return await http_exception_handler(request, exc)
+
+
 def install_web_interface(app: FastAPI) -> None:
     # O registro do Windows pode associar .js a text/plain, e o navegador recusaria os módulos.
     mimetypes.add_type("text/javascript", ".js")
     mimetypes.add_type("font/woff", ".woff")
+    app.add_exception_handler(404, _not_found)
     app.mount("/static", _FreshStaticFiles(directory=STATIC_DIR), name="static")
 
     @app.get("/", include_in_schema=False)

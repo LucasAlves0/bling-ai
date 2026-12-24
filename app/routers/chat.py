@@ -124,7 +124,7 @@ async def chat(question: ChatRequest, request: Request):
         proposed = await propose_query(question.mensagem, allowed)
     except ModelFailure as failure:
         logger.error("Interpretação da pergunta falhou: %s", failure.message)
-        raise HTTPException(status_code=failure.status_code, detail=failure.message) from None
+        raise HTTPException(status_code=failure.status_code, detail=failure.shown) from None
 
     # null equivale a não informado, e então valem os padrões da consulta.
     proposed_arguments = proposed.arguments if proposed else {}

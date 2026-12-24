@@ -205,7 +205,10 @@ export function installTeamView(team) {
     const known = drawn[state.section];
     if (known && known.data === data && known.units === state.units && known.can === can) return;
     drawn[state.section] = { data, units: state.units, can };
+    const inside = $(`team-${state.section}`).contains(document.activeElement);
     DRAW[state.section](state);
+    // O botão que abriu a ação foi refeito com a lista. Sem isto, quem usa o teclado recomeçaria do topo da página.
+    if (inside && document.activeElement === document.body) $("team-title").focus();
   }
 
   // --- formulários ---
