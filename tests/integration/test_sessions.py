@@ -644,8 +644,8 @@ class TrailTests(SessionTestCase):
             *(opened, chosen, ("session.revoked", "succeeded")),
         ]
         self.assertEqual(self.trail(FABIO), expected)
-        # Os demais estão em test_email_proof.py e em test_factors.py.
-        others = {action for action in AccountAction if action.startswith(("email.", "factor."))}
+        # Os demais estão em test_email_proof.py, test_factors.py e test_recovery.py.
+        others = {action for action in AccountAction if action.startswith(("email.", "factor.", "password."))}
         self.assertEqual({action for action, _ in expected}, {action.value for action in set(AccountAction) - others})
         recorded = self.query("SELECT DISTINCT recorded_by FROM account_events ORDER BY 1")
         # O papel que fez a mudança, e não o dono da função que gravou.
