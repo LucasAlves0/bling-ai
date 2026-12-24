@@ -20,7 +20,7 @@ As mesmas verificações do GitHub Actions:
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/recovery.py,app/access/sessions.py,app/access/units.py,app/routers/invitations.py,app/routers/passwords.py,app/routers/sessions.py,app/database/*,app/jobs/*,ops/*"
 
 # Interface
 npm run lint
@@ -224,5 +224,9 @@ Na entrega 4.2.3, em 23/12/2026: 250 testes da API sem banco, 448 de integraçã
 ### Segundo fator
 
 Na entrega 4.2.4, em 24/12/2026: 262 testes da API sem banco, 490 de integração e 123 da interface. Cobertura de 99% sem banco, 97% no total e 99% na interface. Na execução completa, dois testes de concorrência falharam porque não previam duas recusas legítimas quando o computador está ocupado; corrigidos, passaram. O relógio dos códigos é controlado pelos testes, e o aplicativo autenticador é simulado pelo PyOTP.
+
+### Recuperação
+
+Na entrega 4.2.5, em 24/12/2026: 265 testes da API sem banco, 536 de integração e 140 da interface. Cobertura de 99% sem banco, 97% no total e 99% na interface. Na execução completa, dois testes antigos falharam porque descreviam a regra anterior: cem recusas só avisavam, e agora suspendem a senha. Atualizados, passaram. Nenhum e-mail real foi enviado, e a origem dos pedidos é simulada, porque ainda não há um proxy.
 
 **Não foi testado:** a leitura do QR code por um celular de verdade.
