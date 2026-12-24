@@ -373,6 +373,9 @@ test.describe("a cada vez", () => {
     await settle();
     assert.deepEqual([visible(), $("notice").textContent], ["sign-in", "Você saiu."]);
     assert.equal(document.activeElement.id, "sign-in-title");
+    // Nem escondido: o próximo a usar o computador não descobre quem saiu, nem de qual empresa.
+    const kept = ["name", "initials", "role", "company", "email", "units"].map((id) => $(`account-${id}`).textContent);
+    assert.deepEqual([...kept, $("chat-title").textContent, $("email").value], ["", "", "", "", "", "", "Olá!", ""]);
   });
 
   test("uma saída sem confirmação avisa, permite repetir ou continuar", async () => {

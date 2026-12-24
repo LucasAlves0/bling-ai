@@ -4,8 +4,9 @@ const POLL_INTERVAL_MS = 1500;
 const RECONNECT = "O acesso ao Bling não está ativo. Conecte de novo e repita a ação.";
 
 const NO_CATALOG = { status: "idle", names: new Map() };
-const NO_RESULTS = { loading: null, answer: null, page: null, total: null, error: null };
-const NO_DETAIL = { open: false, loading: false, order: null, error: null };
+// `again` repete a consulta que falhou, se tentar de novo puder dar certo. Só com um clique.
+const NO_RESULTS = { loading: null, answer: null, page: null, total: null, error: null, again: null };
+const NO_DETAIL = { open: false, loading: false, id: null, order: null, error: null, temporary: false };
 
 export function createSales({
   request,
@@ -151,7 +152,7 @@ export function createSales({
     if (state.results.loading || state.listing.loading) return;
     const origin = connection;
     const cleared = keep ? {} : { answer: null, page: null, total: null };
-    update(place, { ...cleared, loading, error: null });
+    update(place, { ...cleared, loading, error: null, again: null });
     try {
       const changes = await action();
       if (origin !== connection) return;
@@ -160,7 +161,8 @@ export function createSales({
       if (changes.total?.precisa_reconectar) update("connection", { status: "reconnect", message: null });
     } catch (error) {
       const message = await explain(error, origin, place);
-      if (origin === connection) update(place, { loading: null, error: message });
+      const again = error.temporary || error.status === 429 ? () => run(place, loading, keep, action) : null;
+      if (origin === connection) update(place, { loading: null, error: message, again });
     }
   }
 
@@ -213,13 +215,13 @@ export function createSales({
   async function openDetail(id) {
     const origin = connection;
     const current = ++detailRequest;
-    update("detail", { open: true, loading: true, order: null, error: null });
+    update("detail", { ...NO_DETAIL, open: true, loading: true, id });
     try {
       const order = await request(`/pedidos/vendas/${id}`);
       if (current === detailRequest) update("detail", { loading: false, order });
     } catch (error) {
       const message = await explain(error, origin);
-      if (current === detailRequest) update("detail", { loading: false, error: message });
+      if (current === detailRequest) update("detail", { loading: false, error: message, temporary: Boolean(error.temporary) });
     }
   }
 

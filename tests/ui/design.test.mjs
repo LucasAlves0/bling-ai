@@ -79,3 +79,9 @@ test("nenhuma página usa estilo ou script embutido, que a política de conteúd
     assert.match(files[name], /<script src="\/static\/theme\.js"><\/script>\s*(<script[^>]*><\/script>\s*)?<\/head>/, name);
   }
 });
+
+test("a rolagem da tabela contém também o texto que só o leitor de tela lê", async () => {
+  // Um elemento com posição absoluta sai da área de rolagem se ela não for a referência dele.
+  const css = await readFile(new URL("../../app/static/components.css", import.meta.url), "utf8");
+  assert.match(css, /\.table \{ position: relative;[^}]*overflow-x: auto/);
+});

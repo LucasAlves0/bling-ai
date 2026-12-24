@@ -158,6 +158,12 @@ test.describe("equipe", () => {
     assert.deepEqual([$("people-empty").hidden, $("people-pages").hidden], [false, true]);
   });
 
+  test("a lista refeita não joga o foco para o começo da página", async () => {
+    labelled(`Alterar acesso: ${HOSTILE}`).focus();
+    await submit("people-form");
+    assert.equal(document.activeElement.id, "team-title");
+  });
+
   test("as consequências aparecem antes de salvar", async () => {
     await click(labelled(`Alterar acesso: ${HOSTILE}`));
     assert.equal($("access").open, true);

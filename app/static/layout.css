@@ -41,6 +41,8 @@ main > * { min-width: 0; }
 
 main > .card, .entry main > form { width: 100%; max-width: 24.375rem; margin: 1.5rem auto; overflow-wrap: anywhere; }
 main > .card > h2 { margin-bottom: .25rem; }
+/* Junto de um cartão estreito, o aviso tem a largura dele. */
+main:has(> .card:not([hidden])) > .notice { width: 100%; max-width: 24.375rem; margin-inline: auto; }
 main > .card > button, main > .card form > button { width: 100%; min-height: var(--control); }
 main > .card button.link { width: auto; justify-self: start; min-height: 2.25rem; }
 main > .card .field, main > .card fieldset { margin-block: .25rem; }
@@ -97,6 +99,7 @@ body:has(#sign-in:not([hidden])) .fio-login { display: block; width: 6.5rem; hei
 .reply { display: grid; grid-template-columns: 1.75rem minmax(0, 1fr); gap: .875rem; }
 .reply .fio { width: 1.75rem; height: 1.125rem; margin-top: .25rem; }
 .reply-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+:is(.reply-body, .total, .dialog-body) > button, #listing-again, #detail-again { justify-self: start; }
 .message:empty { display: none; }
 #answer { color: var(--ink); line-height: 1.6; }
 
@@ -110,6 +113,10 @@ body:has(#sign-in:not([hidden])) .fio-login { display: block; width: 6.5rem; hei
 .chat:not([data-empty="true"]) h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 .composer { position: sticky; bottom: 0; gap: .625rem; padding-block: .5rem 1rem; background: var(--bg); }
+/* Com pouca altura, como com o teclado do celular aberto ou zoom alto, o campo não cobre a resposta. */
+@media (max-height: 30rem) {
+  .composer { position: static; }
+}
 .composer-box { display: flex; align-items: flex-end; gap: .5rem; padding: .5rem .5rem .5rem 1.125rem; border: 1px solid var(--field); border-radius: var(--radius-composer); background: var(--paper); }
 .composer-box:focus-within { border-color: var(--accent-text); outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .composer textarea { flex: 1; min-height: 2.4375rem; max-height: min(13.125rem, 27dvh); padding: .5rem 0; border: 0; border-radius: 0; background: none; outline: none; resize: none; field-sizing: content; }

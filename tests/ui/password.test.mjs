@@ -88,7 +88,7 @@ test.describe("com um link", () => {
       path: "/senha/consulta", sent: { codigo: "codigo-ficticio" },
       address: "http://bling-ai.localhost:8000/redefinir-senha",
     });
-    assert.deepEqual([$("email").value, $("factor").disabled], ["ana@demo.example", true]);
+    assert.deepEqual([$("email").value, $("account").textContent, $("factor").disabled], ["ana@demo.example", "ana@demo.example", true]);
     reply = () => ({ status: 200, body: { resultado: "trocada" } });
     await submit("reset", { password: LONG, repeat: LONG });
     assert.deepEqual(calls[1].sent, { codigo: "codigo-ficticio", nova_senha: LONG });

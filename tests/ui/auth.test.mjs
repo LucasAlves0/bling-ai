@@ -538,3 +538,18 @@ test("a página guardada pelo navegador não leva o link", async () => {
   await auth.check();
   assert.deepEqual([state.step, state.hasLink], ["email", false]);
 });
+
+test("sem rede, a mensagem fala da internet, e não da aplicação", async () => {
+  const request = createRequest({ fetch: async () => { throw new TypeError("falhou"); } });
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  const messageWhen = async (onLine) => {
+    Object.defineProperty(globalThis, "navigator", { value: { onLine }, configurable: true });
+    return request("/x").catch((failure) => failure.message);
+  };
+  try {
+    assert.match(await messageWhen(false), /^Sem internet/);
+    assert.equal(await messageWhen(true), OFFLINE);
+  } finally {
+    Object.defineProperty(globalThis, "navigator", original);
+  }
+});

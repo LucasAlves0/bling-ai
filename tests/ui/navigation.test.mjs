@@ -215,7 +215,9 @@ test.describe("navegação", () => {
     assert.match($("listing-results").textContent, /Total do período.*4321/s);
     routes.set("GET /pedidos/vendas", { ...PAGE, pagina: 2, proxima_pagina: null });
     await click(inside("listing-results", "Próxima página"));
-    assert.equal(document.activeElement.id, "listing-title");
+    assert.equal(document.activeElement.id, "listing-page-title");
+    assert.match($("listing-done").textContent, /^Página 2, com 1 pedido\. Total do período: R\$\s10,00\.$/);
+    assert.equal(document.title, "Vendas · Teseu");
     assert.deepEqual([$("results").textContent, asked("POST /chat").length], ["", 0]);
   });
 

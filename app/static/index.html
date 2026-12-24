@@ -198,12 +198,14 @@
           <div class="reply-body">
             <p id="progress" class="message loading" role="status"></p>
             <p id="error" class="message warning" role="alert"></p>
+            <button id="again" type="button" class="secondary" hidden>Tentar de novo</button>
+            <p id="done" class="visually-hidden" role="status"></p>
             <p id="answer" class="message" role="status"></p>
             <div id="results" class="results"></div>
           </div>
         </div>
       </div>
-      <form id="question-form" class="composer" method="post">
+      <form id="question-form" class="composer" method="post" aria-label="Perguntar">
         <label for="question" class="visually-hidden">Mensagem para o Teseu</label>
         <div class="composer-box">
           <textarea id="question" rows="1" maxlength="1000" autocomplete="off" required placeholder="Mensagem para o Teseu" aria-describedby="question-help"></textarea>
@@ -232,6 +234,8 @@
       </form>
       <p id="listing-progress" class="message loading" role="status"></p>
       <p id="listing-error" class="message warning" role="alert"></p>
+      <button id="listing-again" type="button" class="secondary" hidden>Tentar de novo</button>
+      <p id="listing-done" class="visually-hidden" role="status"></p>
       <div id="listing-results" class="results"></div>
     </section>
 
@@ -455,7 +459,7 @@
   </dialog>
 
   <dialog id="access" class="form-dialog" aria-labelledby="access-title">
-    <form id="access-form" method="post">
+    <form id="access-form" method="post" aria-labelledby="access-title">
       <h2 id="access-title">Acesso</h2>
       <div id="access-email-row" class="field">
         <label for="access-email">E-mail</label>
@@ -486,7 +490,7 @@
   </dialog>
 
   <dialog id="rename" class="form-dialog" aria-labelledby="rename-title">
-    <form id="rename-form" method="post">
+    <form id="rename-form" method="post" aria-labelledby="rename-title">
       <h2 id="rename-title">Renomear</h2>
       <label for="rename-name">Nome</label>
       <input id="rename-name" type="text" maxlength="120" autocomplete="off" required>
@@ -507,7 +511,7 @@
   </dialog>
 
   <dialog id="confirm" class="form-dialog" aria-labelledby="confirm-title">
-    <form id="confirm-form" method="post">
+    <form id="confirm-form" method="post" aria-labelledby="confirm-title">
       <h2 id="confirm-title">Confirme sua senha</h2>
       <p id="confirm-text"></p>
       <label for="confirm-password">Senha</label>
@@ -530,6 +534,10 @@
       <h2 id="detail-title">Detalhe do pedido</h2>
       <button id="detail-close" type="button" class="icon-button" aria-label="Fechar"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"></use></svg></button>
     </div>
+    <p id="detail-progress" class="loading" role="status"></p>
+    <p id="detail-done" class="visually-hidden" role="status"></p>
+    <p id="detail-error" class="warning" role="alert"></p>
+    <button id="detail-again" type="button" class="secondary" hidden>Tentar de novo</button>
     <div id="detail-body"></div>
   </dialog>
 </body>
