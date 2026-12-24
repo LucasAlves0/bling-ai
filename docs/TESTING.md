@@ -73,7 +73,9 @@ npm audit
 | Arquivo | Escopo |
 | --- | --- |
 | `test_app.py` | Lista de rotas públicas, somente leitura, Host, origem e troca de endereço, tamanho do corpo, erros sem o valor enviado, log de acesso, barreira de rede |
-| `test_bling_auth.py` | Callback, `state`, `iss`, concorrência, cancelamento e tempo esgotado |
+| `test_bling_auth.py` | Callback, `state`, `iss`, endereço de autorização, cancelamento e tempo esgotado |
+| `test_bling_isolation.py` | Duas empresas ao mesmo tempo, geração, renovação simultânea, conta não provada, permissões pedidas ao Bling e configuração |
+| `bling_support.py`, `chat_support.py` | O Bling e o modelo simulados, usados por vários arquivos. Não têm testes próprios |
 | `test_mcp_flow.py` | OAuth e sessão MCP de ponta a ponta contra o Bling simulado; conexão presa a quem a começou; logs sem segredos |
 | `test_sales_orders.py` | Listagem, detalhe, situações, privacidade, renovação e revogação do acesso |
 | `test_bling_failures.py` | Erros HTTP 4xx e 5xx, reconexão, consultas simultâneas, dados malformados |

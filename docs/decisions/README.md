@@ -3,3 +3,7 @@
 Use um ADR para decisões novas com impacto relevante, alternativas ou consequências duradouras. Não recrie decisões históricas já documentadas apenas para preencher a pasta. Consulte [ARCHITECTURE.md](../ARCHITECTURE.md) e [BUSINESS_RULES.md](../BUSINESS_RULES.md).
 
 Formato sugerido: identificador permanente, título, data, estado (proposto/aceito/substituído), contexto, alternativas, decisão, consequências, decisão explícita do proprietário quando necessária, referências ao roadmap/Issue/PR e decisão que substitui. Uma proposta não é aceite ou autorização. Preserve registros substituídos e não altere decisões aprovadas silenciosamente.
+
+| Decisão | Estado |
+| --- | --- |
+| [0001 · MCP para consultas, REST só para o que ele não faz](0001-conectores-do-bling.md) | Proposta, aguarda o aceite do proprietário |

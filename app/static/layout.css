@@ -77,7 +77,7 @@ body:has(#sign-in:not([hidden])) .fio-login { display: block; width: 6.5rem; hei
 
 #connection { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-left: auto; color: var(--muted); font-size: var(--small); }
 #connection:not([hidden]) ~ .theme { margin-left: 0; }
-#connection button { font-size: var(--small); }
+#connection :is(button, a) { font-size: var(--small); }
 [data-status="connected"] .status::before { border-color: var(--accent); background: var(--accent); }
 :is([data-status="failed"], [data-status="reconnect"], [data-status="offline"]) .status::before { border-color: var(--alert); }
 /* Sem o controle de tema ao lado, o menu da conta continua na direita. */

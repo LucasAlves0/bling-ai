@@ -167,6 +167,13 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **6.3 · Vínculo de vendedores** — Mapear usuário do app, vendedor ou operador confirmado no Bling, unidade e dispositivo autorizado. Impedir encaminhamento em caso de ambiguidade. Com o vínculo entre unidade e loja, entregar o seletor de unidade que ficou da 5.2.
 - [ ] **6.4 · Tela de integrações** — Exibir última comunicação, estado das conexões, permissões, falhas tratadas e ações de reconexão. Testar indisponibilidade sem afetar o uso do caixa.
 
+**Andamento** — Autorizada pelo proprietário em 24/12/2026, com um PR por etapa e aceite integrado na [Issue 27](https://github.com/LucasAlves0/bling-ai/issues/27). Nada foi aceito ainda.
+
+| Etapa | Estado |
+| --- | --- |
+| 6.1 | Implementada e em revisão, só com o Bling simulado. [Conexões](BLING.md) e [decisão 0001](decisions/0001-conectores-do-bling.md), que aguarda aceite |
+| 6.2 a 6.4 | Autorizadas, em sequência |
+
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
 ## 7. Vendas, produtos e estoque confiáveis

@@ -139,7 +139,6 @@ class GuardTests(GuardTestCase):
             whole_company = role in (Role.OWNER, Role.ADMIN)
             self.assertEqual(await self.status(orders, current), 200 if whole_company else 403, role)
             self.assertEqual(await self.status("GET /conta", current), 200)
-        self.assertEqual(await self.status(orders, session(company=uuid.uuid4())), 403)
 
     async def test_what_counts_is_the_access_read_now(self):
         """A sessão diz proprietário, mas o banco, perguntado em seguida, diz outra coisa."""
@@ -149,11 +148,6 @@ class GuardTests(GuardTestCase):
         self.assertEqual(await self.status(orders, session()), 403)
         self.access.return_value = None
         self.assertEqual(await self.status(orders, session()), 401)
-
-    async def test_no_company_is_commercial_until_the_server_says_which(self):
-        open_settings = SETTINGS.model_copy(update={"bling_company": None})
-        self.app.state.guard = SessionGuard(check_routes(self.app, RULES, {}), open_settings)
-        self.assertEqual(await self.status("GET /loja/pedidos/{numero}", session()), 403)
 
     async def test_refusals_tell_the_page_what_to_do(self):
         cases = (
@@ -268,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 43
+PRIVATE_ROUTES = 44
 SOMEONE = str(uuid.uuid4())
 
 
@@ -318,7 +312,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_matrix_on_every_company_route(self):
         """Repetida por extenso: a tabela de permissões não pode ser a única a dizer o que está certo."""
-        bling = {"/auth/bling/connect", "/auth/bling/status", "/auth/bling/tools"}
+        bling = {"/auth/bling/connect", "/auth/bling/cancel", "/auth/bling/status", "/auth/bling/tools"}
         orders = {"/pedidos/vendas", "/pedidos/vendas/situacoes", "/pedidos/vendas/1001", "/pedidos/vendas/total"}
         reading = sign_in(self, session(Step.COMPANY))
         business = self.routes(RouteAccess.COMPANY)
@@ -331,9 +325,6 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)
             await self.refused([route for route in business if route[1] != "/chat"], 403, "sem_permissao")
-        # A proprietária de uma empresa sem o Bling: a equipe é dela, e os pedidos não.
-        reading.return_value = session(company=uuid.uuid4())
-        await self.refused([route for route in business if route[1] in bling | orders], 403, "sem_permissao")
         reading.return_value = session(role=Role.ADMIN)
         await self.refused(units, 403, "sem_permissao")
         for role in (Role.OWNER, Role.ADMIN):

@@ -22,10 +22,14 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 
 - `POST /auth/bling/connect` inicia a conexão em segundo plano; `GET /auth/bling/status` informa `idle`, `running`, `succeeded` ou `failed`; `GET /auth/bling/tools` mostra os contratos das ferramentas lidos na última conexão.
 - `GET /auth/bling/callback` só entrega o retorno, ou a recusa, à tentativa cujo `state` confere. O SDK valida `state` e `iss` em seguida; não desligue essas validações.
-- Há uma tentativa por vez, no mesmo processo; a tentativa está presa à sessão que a iniciou. A entrega 6 deve isolar a conexão por empresa e tratar múltiplos processos.
-- Ao descartar uma autorização recusada, descarte também o provedor do SDK: ele guarda uma cópia dos tokens.
+- **Uma conexão por empresa** (6.1, só com dados fictícios). Chegue a ela só por `CompanyUse`: nunca aceite o identificador da empresa do navegador, nem use a conexão de outra como reserva. Funcionamento em [BLING.md](BLING.md).
+- Há uma tentativa por vez em cada empresa, presa à sessão que a iniciou. Só essa sessão recebe o endereço de autorização, que precisa ser HTTPS e do Bling.
+- **O provedor OAuth do SDK só existe durante uma tentativa.** As consultas usam o acesso guardado e a renovação própria, em `_Bearer`: com o provedor, uma recusa começaria um login.
+- **Toda autorização tem uma geração.** Um resultado que começou em uma e terminou em outra é descartado, inclusive um total parcial.
+- **A conta do Bling é "não provada"** até o próprio conector informá-la. Não a deduza de nome, e-mail, loja ou pedidos.
+- Peça só `bling:read` e recuse o que vier a mais. `BLING_SCOPE=read_write` é uma decisão do proprietário.
 - Status e logs usam mensagens fixas por etapa. Não registre textos de exceções, corpos de resposta ou URLs de autorização.
-- A abertura do navegador serve ao uso local; o fluxo web deverá ser adaptado ao uso hospedado.
+- O servidor não abre o navegador: a página mostra o endereço, e a pessoa clica.
 
 ### Como o chat funciona
 
@@ -189,7 +193,7 @@ Decisões do usuário para a entrega 5 (aceita em 24/12/2026):
 - Totais em períodos longos e respostas do modelo a perguntas variadas.
 - Banco com volume real, backup fora deste computador e Azure.
 
-As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
+As configurações REST anteriores (`BLING_BASE_URL` e `BLING_ACCESS_TOKEN`) foram removidas na 6.1. Se ainda estiverem em um `.env`, são ignoradas.
 
 ## Contratos do Bling para a entrega 6
 
@@ -197,7 +201,7 @@ Dados de referência do Bling, para a entrega 6:
 
 - Servidor MCP oficial: `https://mcp.bling.com.br/mcp`, por Streamable HTTP.
 - Autorização: OAuth com PKCE e registro dinâmico de cliente público.
-- Callback local: `http://127.0.0.1:8000/auth/bling/callback`. Deve corresponder ao endereço que a aplicação recebe.
+- Callback local: `http://127.0.0.1:8000/auth/bling/callback`, em `BLING_CALLBACK_URL`. Deve corresponder ao endereço que a aplicação recebe.
 
 Orientações:
 

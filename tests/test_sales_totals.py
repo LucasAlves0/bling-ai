@@ -7,8 +7,8 @@ from decimal import Decimal
 from unittest.mock import patch
 
 import httpx2
-from test_chat import ChatTestCase, function_call
-from test_sales_orders import CUSTOMER, PERIOD, PROVIDER_TEXT, module, order, text_result, transition
+from bling_support import CUSTOMER, PERIOD, PROVIDER_TEXT, module, order, text_result, transition
+from chat_support import ChatTestCase, function_call
 
 from app import chat_model
 from app.routers import sales_orders as router
@@ -36,10 +36,14 @@ class TotalTestCase(ChatTestCase):
         await self.connect()
         self.fake.results = {
             "listStatusModules": text_result({"data": [module(20, "Vendas", "Pedidos de Venda")]}),
-            "listStatusModuleTransitions": text_result({"data": [
-                transition((OPEN, "Em aberto"), (DONE, "Atendido")),
-                transition((CANCELED, "Cancelado"), (RETURNED, "Em devolução")),
-            ]}),
+            "listStatusModuleTransitions": text_result(
+                {
+                    "data": [
+                        transition((OPEN, "Em aberto"), (DONE, "Atendido")),
+                        transition((CANCELED, "Cancelado"), (RETURNED, "Em devolução")),
+                    ]
+                }
+            ),
         }
 
     async def total(self, status_code: int = 200, **params: str) -> dict:
@@ -60,15 +64,25 @@ class SalesTotalTests(TotalTestCase):
             page([sale(4, 500, CANCELED), sale(5, 700, RETURNED), sale(6, 1000)], True),
             page([sale(7, 5, loja={"id": 999})]),
         ]
-        self.assertEqual(await self.total(), {
-            "data_inicial": "2026-12-01", "data_final": "2026-12-07", "completo": True,
-            "motivo_incompleto": None, "precisa_reconectar": False,
-            "quantidade": 4, "valor": "1005.30", "pedidos_consultados": 7,
-            "criterios": {
-                "situacoes": ["Atendido"], "data": "Data do pedido",
-                "valor": "Campo total do pedido no Bling", "lojas": "Todas as lojas somadas",
+        self.assertEqual(
+            await self.total(),
+            {
+                "data_inicial": "2026-12-01",
+                "data_final": "2026-12-07",
+                "completo": True,
+                "motivo_incompleto": None,
+                "precisa_reconectar": False,
+                "quantidade": 4,
+                "valor": "1005.30",
+                "pedidos_consultados": 7,
+                "criterios": {
+                    "situacoes": ["Atendido"],
+                    "data": "Data do pedido",
+                    "valor": "Campo total do pedido no Bling",
+                    "lojas": "Todas as lojas somadas",
+                },
             },
-        })
+        )
         self.assertEqual(self.pages_read(), [1, 2, 3])
         self.assertTrue(all(c["arguments"]["limite"] == 100 for c in self.fake.calls if c["name"] == "listSalesOrders"))
 
@@ -97,12 +111,14 @@ class SalesTotalTests(TotalTestCase):
         self.fake.pages = [page([sale(1)], True), page([sale(2)])]
         original = router.list_sales_orders
 
-        async def revoke_on_second(start, end, number, limit):
+        async def revoke_on_second(bling, start, end, number, limit):
             self.fake.revoke_before_call = number == 2
-            return await original(start, end, number, limit)
+            return await original(bling, start, end, number, limit)
 
-        with patch.object(router, "list_sales_orders", revoke_on_second), \
-                patch.object(self.fake, "token", lambda request: httpx2.Response(400, json={"error": "invalid_grant"})):
+        with (
+            patch.object(router, "list_sales_orders", revoke_on_second),
+            patch.object(self.fake, "token", lambda request: httpx2.Response(400, json={"error": "invalid_grant"})),
+        ):
             body = await self.total()
         self.assertEqual((body["completo"], body["precisa_reconectar"], body["quantidade"]), (False, True, 1))
 
@@ -134,7 +150,8 @@ class SalesTotalTests(TotalTestCase):
 
     async def test_status_missing_from_the_catalog_stops_the_calculation(self):
         self.fake.results["listStatusModuleTransitions"] = text_result(
-            {"data": [transition((9, "Em aberto"), (10, "Verificado"))]})
+            {"data": [transition((9, "Em aberto"), (10, "Verificado"))]}
+        )
         self.assertIn("Atendido", (await self.total(502))["detail"])
         self.assertEqual(self.pages_read(), [])
 
@@ -192,8 +209,15 @@ class TotalAccumulatorTests(unittest.TestCase):
 
     def test_invalid_page_is_not_partially_counted(self):
         totals = self.accumulator()
-        for broken in ({"total": "10"}, {"total": True}, {"total": float("nan")}, {"total": 1e30},
-                       {"data": "0000-00-00"}, {"situacao": None}, {"id": None}):
+        for broken in (
+            {"total": "10"},
+            {"total": True},
+            {"total": float("nan")},
+            {"total": 1e30},
+            {"data": "0000-00-00"},
+            {"situacao": None},
+            {"id": None},
+        ):
             with self.subTest(broken=json.dumps(broken)), self.assertRaises(InvalidOrder):
                 totals.add_page([sale(1), {**sale(2), **broken}])
         self.assertEqual((totals.count, totals.amount, totals.orders_read), (0, Decimal("0.00"), 0))
@@ -201,8 +225,21 @@ class TotalAccumulatorTests(unittest.TestCase):
     def test_unusable_amounts_are_invalid_orders(self):
         limit = 10**12
         for broken in (
-            10**350, -(10**350), limit, -limit, float(limit), float("inf"), float("-inf"), float("nan"),
-            True, False, "10", "", None, [10], {"valor": 10},
+            10**350,
+            -(10**350),
+            limit,
+            -limit,
+            float(limit),
+            float("inf"),
+            float("-inf"),
+            float("nan"),
+            True,
+            False,
+            "10",
+            "",
+            None,
+            [10],
+            {"valor": 10},
         ):
             totals = self.accumulator()
             with self.subTest(type=type(broken).__name__, text=str(broken)[:12]):
@@ -212,9 +249,14 @@ class TotalAccumulatorTests(unittest.TestCase):
 
     def test_amounts_inside_the_limit_keep_their_precision(self):
         for amount, expected in (
-            (999_999_999_999, "999999999999.00"), (-999_999_999_999, "-999999999999.00"),
-            (999_999_999_999.99, "999999999999.99"), (0, "0.00"), (-0.01, "-0.01"),
-            (0.005, "0.01"), (1.004, "1.00"), (1e-7, "0.00"),
+            (999_999_999_999, "999999999999.00"),
+            (-999_999_999_999, "-999999999999.00"),
+            (999_999_999_999.99, "999999999999.99"),
+            (0, "0.00"),
+            (-0.01, "-0.01"),
+            (0.005, "0.01"),
+            (1.004, "1.00"),
+            (1e-7, "0.00"),
         ):
             with self.subTest(amount=amount):
                 totals = self.accumulator()

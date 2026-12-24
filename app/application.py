@@ -2,7 +2,8 @@
 
 from fastapi import Depends, FastAPI
 
-from app.config import AccessSettings
+from app.bling_mcp import BlingConnections
+from app.config import AccessSettings, BlingSettings
 from app.database.engine import database_lifespan, install_database
 from app.http_security import install_http_security
 from app.route_rules import RULES, RouteAccess, check_routes
@@ -11,7 +12,8 @@ from app.routers.guard import AccessRefused, SessionGuard, explain_refusal, guar
 from app.web import install_web_interface
 
 
-def create_app(settings: AccessSettings) -> FastAPI:
+def create_app(settings: AccessSettings, bling: BlingSettings) -> FastAPI:
+    bling.check(settings)
     production = settings.environment == "production"
     app = FastAPI(
         title="Teseu API",
@@ -21,6 +23,7 @@ def create_app(settings: AccessSettings) -> FastAPI:
         **({"docs_url": None, "redoc_url": None, "openapi_url": None} if production else {}),
     )
     app.state.access = settings
+    app.state.bling = BlingConnections(bling)
     app.add_exception_handler(AccessRefused, explain_refusal)
     install_http_security(app, settings.public_url)
     install_database(app)

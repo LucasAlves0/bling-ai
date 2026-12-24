@@ -92,6 +92,24 @@ test("ao abrir sem conexão, a página orienta a conectar", () => {
   assert.deepEqual(initial, { connection: "Bling não conectado", button: "Conectar ao Bling", askDisabled: true });
 });
 
+test("autorizar é um link do Bling, com o foco, e dá para desistir", async () => {
+  await disconnect();
+  const url = "https://www.bling.com.br/autorizar?state=ficticio";
+  routes.set("POST /auth/bling/connect", { status: "running" });
+  routes.set("GET /auth/bling/status", { status: "running", authorization_url: url });
+  $("connect").focus();
+  await click($("connect"));
+  const link = $("open-bling");
+  assert.deepEqual([link.hidden, link.getAttribute("href"), link.target, link.rel], [false, url, "_blank", "noopener noreferrer"]);
+  assert.match(text("connection-help"), /entre na conta da empresa/);
+
+  routes.set("POST /auth/bling/cancel", {});
+  routes.set("GET /auth/bling/status", { status: "idle", error: null });
+  await click($("cancel-connection"));
+  assert.deepEqual([link.hidden, link.hasAttribute("href"), $("cancel-connection").hidden], [true, false, true]);
+  assert.equal(text("connect"), "Conectar ao Bling");
+});
+
 test("sem conexão não é possível perguntar, e a falha ao conectar é explicada", async () => {
   await disconnect();
   const before = calls.length;

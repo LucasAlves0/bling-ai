@@ -79,9 +79,7 @@ class MatrixTests(unittest.TestCase):
         for role, expected in local.items():
             person = access(role)
             whole = bling if role in (Role.OWNER, Role.ADMIN) else set()
-            self.assertEqual(set(capabilities(person, person.company_id)), expected | whole, role)
-            for other in (None, uuid.uuid4()):
-                self.assertEqual(set(capabilities(person, other)), expected, role)
+            self.assertEqual(set(capabilities(person)), expected | whole, role)
 
     def test_refusal_does_not_explain_what_exists(self):
         access(Role.SELLER).require(P.VIEW_ORDERS, MINE)

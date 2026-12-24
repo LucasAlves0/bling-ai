@@ -1,7 +1,6 @@
 from pathlib import Path
 from typing import ClassVar, Literal, Self
 from urllib.parse import urlsplit
-from uuid import UUID
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -10,20 +9,13 @@ from sqlalchemy import URL
 from app.access.factor_keys import FactorKeys, parse_keys
 
 
-class Settings(BaseSettings):
-    bling_base_url: str
-    bling_access_token: str
-
-    # O mesmo .env guarda variáveis de outras classes; sem "ignore", elas seriam um erro.
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
-
-
 class ModelSettings(BaseSettings):
     """Acesso ao modelo de linguagem, separado para não ser exigido pelas demais rotas."""
 
     openai_api_key: SecretStr = Field(min_length=1)
     openai_model: str = Field(min_length=1)
 
+    # O mesmo .env guarda variáveis de outras classes; sem "ignore", elas seriam um erro.
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
 
@@ -35,12 +27,58 @@ def load_model_settings(env_file: str | Path | None = ".env") -> ModelSettings |
         return None
 
 
+class BlingConfigurationError(Exception):
+    """Diz qual variável está errada."""
+
+
+CALLBACK_PATH = "/auth/bling/callback"
+
+
+class BlingSettings(BaseSettings):
+    """Como a aplicação se conecta ao Bling. Vale para todas as empresas; a autorização é de cada uma."""
+
+    # Para onde o Bling devolve a pessoa. Vem só daqui: um endereço enviado pelo navegador levaria o código a outro
+    # lugar. Em 127.0.0.1 serve ao uso neste computador; hospedado, precisa ser o mesmo endereço da página.
+    callback_url: str = Field(
+        f"http://127.0.0.1:8000{CALLBACK_PATH}",
+        pattern=rf"^(https://[a-z0-9.-]+(:\d+)?|http://127\.0\.0\.1:\d+){CALLBACK_PATH}$",
+    )
+    # "read_write" aceita também a permissão de escrita, se o Bling não separar as duas (DT-07). READ_TOOLS continua
+    # impedindo a escrita, mas o acesso guardado passa a permiti-la: é uma decisão, não um padrão.
+    scope: Literal["read", "read_write"] = "read"
+
+    model_config = SettingsConfigDict(
+        env_prefix="BLING_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
+    )
+
+    def check(self, access: "AccessSettings") -> None:
+        """O retorno é deste computador ou da própria página, e em produção só da página."""
+        local = self.callback_url.startswith("http://")
+        if local and access.environment != "production":
+            return
+        if self.callback_url != access.public_url + CALLBACK_PATH:
+            raise BlingConfigurationError("BLING_CALLBACK_URL precisa usar o endereço de ACCESS_PUBLIC_URL.")
+
+
+def load_bling_settings(env_file: str | Path | None = ".env") -> BlingSettings:
+    try:
+        return BlingSettings(_env_file=env_file)
+    except ValidationError as exc:
+        names = sorted({f"BLING_{str(error['loc'][0]).upper()}" for error in exc.errors(include_input=False)})
+    raise BlingConfigurationError(f"configuração inválida ({', '.join(names)}).")
+
+
 class AccessConfigurationError(Exception):
     """Diz qual variável está errada."""
 
 
 class AccessSettings(BaseSettings):
-    """Prazos dos convites e das sessões, o endereço da página e a empresa ligada ao Bling."""
+    """Prazos dos convites e das sessões e o endereço da página."""
 
     activation_hours: int = Field(24, ge=1, le=168)
     invitation_hours: int = Field(72, ge=1, le=720)
@@ -53,8 +91,6 @@ class AccessSettings(BaseSettings):
     public_url: str = Field(
         "http://bling-ai.localhost:8000", pattern=r"^(https://[a-z0-9.-]+|http://[a-z0-9-]+\.localhost)(:\d+)?$"
     )
-    # Até a entrega 6, só esta empresa usa a conexão com o Bling. Sem ela, ninguém usa.
-    bling_company: UUID | None = None
     # Validade do link que comprova o e-mail de quem já tem conta.
     email_link_hours: int = Field(24, ge=1, le=24)
     # As chaves que cifram os segredos do segundo fator, como versão:chave. Sem elas, ninguém o cadastra nem o usa.

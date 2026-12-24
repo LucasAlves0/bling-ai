@@ -115,8 +115,8 @@ async def chat(question: ChatRequest, request: Request):
     As ferramentas oferecidas são só as que o perfil permite, e a escolha do modelo é conferida de novo.
     """
     use = company_use(request)
-    access, connected = await use.access(), use.settings.bling_company
-    refusals = {tool: refusal(access, permission, connected) for tool, permission in _NEEDS.items()}
+    access = await use.access()
+    refusals = {tool: refusal(access, permission) for tool, permission in _NEEDS.items()}
     allowed = [tool for tool, reason in refusals.items() if reason is None]
     if not allowed:  # sem gastar uma chamada paga para concluir que não há o que consultar
         return ChatResponse(tipo="indisponivel", resposta=f"Ainda não posso consultar dados. {refusals[LIST_ORDERS]}")
@@ -154,8 +154,8 @@ async def chat(question: ChatRequest, request: Request):
     if isinstance(query, _ProposedQuery):
         page = await use.run(
             _NEEDS[LIST_ORDERS],
-            lambda: fetch_orders_page(query.data_inicial, query.data_final, query.pagina, query.limite),
+            lambda bling: fetch_orders_page(bling, query.data_inicial, query.data_final, query.pagina, query.limite),
         )
         return ChatResponse(tipo="pedidos", resposta=_describe_page(page), consulta=page)
-    total = await use.run(_NEEDS[TOTAL_SALES], lambda: compute_total(query.data_inicial, query.data_final))
+    total = await use.run(_NEEDS[TOTAL_SALES], lambda bling: compute_total(bling, query.data_inicial, query.data_final))
     return ChatResponse(tipo="total", resposta=_describe_total(total), total=total)

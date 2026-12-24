@@ -35,7 +35,7 @@ A lateral só existe para quem terminou de entrar. Antes disso, o menu da conta 
 | Chat | Quem tem `pedidos` | Uma pergunta por vez, com a resposta e os dados |
 | Vendas | Quem tem `pedidos`; o total exige `faturamento` | Consulta direta por data, sem passar pelo modelo |
 | Administração | Quem tem `pessoas` | [Pessoas, convites, unidades e registro](TEAM.md) |
-| Conectar ao Bling | Quem tem `bling` | No topo do chat e de vendas |
+| Conectar ao Bling, abrir e cancelar | Quem tem `bling` | No topo do chat e de vendas |
 
 - **Uma área nova** entra em `AREAS`, no `auth-view.js`, com a permissão que exige, e ganha um botão e um painel no HTML. Só depois de existir no servidor: nada de botões para o que ainda não funciona.
 - **Acima de 1000 px**, a lateral é fixa e pode ser recolhida. **Até 1000 px**, ela abre por cima: a página atrás fica inerte, e Escape, o botão, um clique fora ou a escolha de um destino a fecham. O foco volta ao botão que a abriu, ou vai ao título do destino.
@@ -73,7 +73,7 @@ Uma janela sobre a página, com as categorias à esquerda. Até 700 px, ela ocup
 
 - **"Tentar de novo" só aparece quando repetir pode dar certo:** sem resposta, limite de uso ou erro 5xx. Uma data inválida não melhora com insistência. `again`, em `sales.js`, repete a mesma consulta, e só com um clique.
 - **Quando a rede volta, a página confere a sessão e mais nada.** Nenhuma pergunta é reenviada: ela custa dinheiro, e a pessoa pode já ter mudado de ideia.
-- **Uma falha tem dois textos.** O log recebe a etapa e o código, para quem investiga. A pessoa recebe uma frase que ela pode usar. No servidor, são `message` e `shown`, em `app/bling_mcp.py` e `app/chat_model.py`.
+- **Uma falha tem dois textos.** O log recebe a etapa e o código, para quem investiga. A pessoa recebe uma frase que ela pode usar. No servidor, são `message` e `shown`, em `app/bling_failures.py` e `app/chat_model.py`.
 
 ## Acessibilidade
 
