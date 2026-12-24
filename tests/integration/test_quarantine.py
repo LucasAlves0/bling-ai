@@ -66,7 +66,16 @@ class QuarantineTestCase(test_recovery.RecoveryTestCase):
             for n, (item, _, allowed) in enumerate(found.lines, 1)
             if (item.person in people or not people and allowed)
         }
+        if options.get("trust") is False:  # sem a origem, quem opera responde também pelas provas
+            options = {"emails": keep, "factors": self.with_factor(found, keep)} | options
         return quarantine.release(self.admin, self.target, keys or self.keys, found.code, keep, **options)
+
+    def with_factor(self, found: quarantine.Review, numbers: set[int]) -> set[int]:
+        return {number for number in numbers if found.lines[number - 1][0].person in found.protected}
+
+    def query_in_target(self, statement: str):
+        with psycopg.connect(**self.admin.settings.connection("conferencia", self.target)) as connection:
+            return connection.execute(statement).fetchone()[0]
 
     def move(self, name: str) -> None:
         """Daqui em diante, tudo no teste usa este banco, como se POSTGRES_DB tivesse mudado."""
@@ -296,16 +305,12 @@ class ReleaseTests(QuarantineTestCase):
             found = self.review()
             with self.assertRaisesRegex(OpsError, "--without-reference"):
                 quarantine.release(self.admin, self.target, self.keys, found.code, {1})
-        self.assertEqual({note for _, note, _ in self.review(trust=False).lines}, {"sem comparação"})
+        self.assertTrue(all("e-mail comprovado em" in note for _, note, _ in self.review(trust=False).lines))
         kept, dropped, _ = self.release(ANA, DAVI, trust=False)
         self.assertEqual(kept, 2)
         self.assertGreater(dropped, 2)
         active = self.query_in_target("SELECT count(*) FROM company_memberships WHERE deactivated_at IS NULL")
         self.assertEqual(active, 2)
-
-    def query_in_target(self, statement: str):
-        with psycopg.connect(**self.admin.settings.connection("conferencia", self.target)) as connection:
-            return connection.execute(statement).fetchone()[0]
 
     async def test_origin_that_cannot_be_trusted_is_not_a_reference(self):
         self.restore(self.back_up())
@@ -343,6 +348,141 @@ class ReleaseTests(QuarantineTestCase):
             quarantine.release(self.admin, self.target, self.keys, found.code, {1})
         with self.assertRaisesRegex(OpsError, "não podem ser confirmados: 99"):
             quarantine.release(self.admin, self.target, self.keys, self.review().code, {99})
+
+
+class WithoutOriginTests(QuarantineTestCase):
+    """O backup é a única informação, e pode ser anterior a tudo o que mudou nas provas de cada pessoa."""
+
+    def number(self, found: quarantine.Review, person: uuid.UUID, company: uuid.UUID) -> int:
+        return next(n for n, (i, *_) in enumerate(found.lines, 1) if (i.company, i.person) == (company, person))
+
+    async def ask_for(self, address: str) -> int:
+        await recovery.request_reset(self.database, address)
+        return self.value("SELECT count(*) FROM outgoing_emails WHERE kind = 'reset'")
+
+    async def test_old_address_does_not_recover_the_account(self):
+        """Fábio trocou de e-mail depois do backup. O vínculo dele é confirmado; o endereço antigo, não."""
+        self.restore(self.back_up())
+        found = self.review(trust=False)
+        ana, davi, fabio = (self.number(found, *who) for who in ((ANA, A), (DAVI, B), (FABIO, B)))
+        keep = {ana, davi, fabio}
+        with self.assertRaisesRegex(OpsError, f"Falta confirmar o e-mail destes acessos: {fabio}\\."):
+            quarantine.release(self.admin, self.target, self.keys, found.code, keep, trust=False, emails={ana, davi})
+        self.assertTrue(self.closed(ApiDatabase))
+        self.release(ANA, DAVI, trust=False)
+        self.move(self.target)
+        self.assertEqual(await self.ask_for("fabio@demo.example"), 0)
+        with self.assertRaises(SignInRefused):
+            await self.sign_in(FABIO, PASSWORD)
+        self.assertEqual(self.value("SELECT count(*) FROM user_credentials WHERE user_id = %s", FABIO), 0)
+        # Quem foi confirmado se recupera pelo caminho de sempre.
+        await self.reset(await self.link(ANA))
+        self.assertIs(await self.sign_in(ANA, NEW_PASSWORD), Step.READY)
+
+    async def test_whoever_was_left_out_comes_back_only_by_invitation(self):
+        """Pelo endereço de hoje, como pessoa nova. O antigo não volta a valer."""
+        self.restore(self.back_up())
+        self.release(ANA, DAVI, trust=False)
+        self.move(self.target)
+        issued = await self.issue("fabio.hoje@demo.example")
+        self.assertEqual((await self.accept(issued, NEW_PASSWORD, "Fábio Exemplo")).value, "accepted")
+        self.assertEqual(await self.ask_for("fabio@demo.example"), 0)
+        self.assertEqual(await self.ask_for("fabio.hoje@demo.example"), 1)
+
+    async def test_old_phone_needs_its_own_confirmation(self):
+        await self.protected(ANA)
+        old_phone = self.query("SELECT id, secret FROM totp_factors WHERE user_id = %s", ANA)
+        self.restore(self.back_up())
+        found = self.review(trust=False)
+        self.assertRegex(self.notes(found)[A, ANA][0], r"segundo fator de \d\d/\d\d/\d{4}$")
+        self.assertRegex(self.notes(found)[B, DAVI][0], "sem segundo fator no backup$")
+        ana, davi = self.number(found, ANA, A), self.number(found, DAVI, B)
+        attempt = {"trust": False, "emails": {ana, davi}}
+        with self.assertRaisesRegex(OpsError, f"Falta confirmar o segundo fator destes acessos: {ana}\\."):
+            quarantine.release(self.admin, self.target, self.keys, found.code, {ana, davi}, **attempt)
+        # Sem a única proprietária, a empresa não abre. Nenhuma opção desativa o aparelho no lugar dela.
+        with self.assertRaisesRegex(OpsError, "sem proprietário"):
+            quarantine.release(self.admin, self.target, self.keys, found.code, {davi}, trust=False, emails={davi})
+        self.assertTrue(self.closed(ApiDatabase))
+        with self.assertRaisesRegex(OpsError, "não têm segundo fator"):
+            quarantine.release(
+                self.admin, self.target, self.keys, found.code, {ana, davi}, **attempt, factors={ana, davi}
+            )
+        quarantine.release(self.admin, self.target, self.keys, found.code, {ana, davi}, **attempt, factors={ana})
+        self.move(self.target)
+        self.assertEqual(self.query("SELECT id, secret FROM totp_factors WHERE user_id = %s", ANA), old_phone)
+        with self.assertRaises(recovery.FactorRequired):  # confirmado, e ainda pedido
+            await self.reset(await self.link(ANA))
+
+    async def test_factor_of_whoever_was_left_out_is_not_removed(self):
+        await self.protected(HUGO)
+        self.restore(self.back_up())
+        self.release(ANA, DAVI, trust=False)
+        self.assertEqual(self.query_in_target("SELECT count(*) FROM totp_factors"), 1)
+
+    async def test_suspended_factor_is_not_released(self):
+        await self.protected(ANA)
+        self.query("UPDATE totp_factors SET suspended_at = now()")
+        self.restore(self.back_up())
+        self.assertRegex(self.notes(self.review(trust=False))[A, ANA][0], "está suspenso")
+        with self.assertRaisesRegex(OpsError, "sem proprietário"):
+            self.release(trust=False)
+
+    async def test_confirmations_belong_to_what_was_reviewed(self):
+        self.restore(self.back_up())
+        found = self.review(trust=False)
+        ana, davi, fabio = (self.number(found, *who) for who in ((ANA, A), (DAVI, B), (FABIO, B)))
+        with self.assertRaisesRegex(OpsError, f"de um acesso que fica: {fabio}\\."):
+            quarantine.release(
+                self.admin, self.target, self.keys, found.code, {ana, davi}, trust=False, emails={ana, davi, fabio}
+            )
+        compared = self.review()
+        with self.assertRaisesRegex(OpsError, "não há o que confirmar"):
+            quarantine.release(self.admin, self.target, self.keys, compared.code, {ana}, emails={ana})
+        # Um cadastro que mude entre a revisão e a liberação derruba o código, mesmo sem mudar nenhum acesso.
+        with psycopg.connect(**self.admin.settings.connection("mudanca", self.target)) as connection:
+            connection.execute("UPDATE users SET email_verified_at = '2020-01-01' WHERE id = %s", [ANA])
+        with self.assertRaisesRegex(OpsError, "mudou"):
+            quarantine.release(self.admin, self.target, self.keys, found.code, {ana, davi}, trust=False)
+
+    async def test_failure_undoes_the_closed_addresses_too(self):
+        self.restore(self.back_up())
+        verified = "SELECT count(*) FROM users WHERE email_verified_at IS NOT NULL"
+        before = self.query_in_target(verified)
+        with (
+            patch.object(quarantine, "provision_database", side_effect=OpsError("falha")),
+            self.assertRaisesRegex(OpsError, "falha"),
+        ):
+            self.release(ANA, DAVI, trust=False)
+        self.assertEqual(self.query_in_target(verified), before)
+        self.assertTrue(self.closed(ApiDatabase))
+
+    async def test_company_waiting_for_its_owner_does_not_stop_the_release(self):
+        self.query("INSERT INTO companies (name) VALUES ('Ainda sem ativação')")
+        self.restore(self.back_up())
+        for trust in (True, False):
+            with (
+                self.subTest(trust=trust),
+                patch.object(quarantine, "write_mark", side_effect=OpsError("até aqui")),
+                self.assertRaisesRegex(OpsError, "até aqui"),
+            ):
+                self.release(trust=trust)
+
+    async def test_link_suspended_before_the_backup(self):
+        """Todas as senhas são suspensas, então o link reabre. As recusas de antes continuam contando."""
+        await self.protected(ANA)
+        self.query("UPDATE recovery_codes SET used_at = now()")
+        self.query("UPDATE totp_factors SET consecutive_refusals = 90, reset_suspended_at = now()")
+        self.restore(self.back_up())
+        self.release(trust=False)
+        self.move(self.target)
+        self.refusals("totp_factors", ANA, 99)
+        link = await self.link(ANA)
+        with self.assertLogs("app.access", "WARNING"), self.assertRaises(factors.FactorRefused):
+            await self.reset(link, self.wrong(ANA))
+        self.lose_the_wait()
+        with self.assertRaisesRegex(factors.FactorRefused, "suspenso"):
+            await self.reset(link, self.code(ANA))
 
 
 class OnlyOwnerTests(QuarantineTestCase):
@@ -419,7 +559,15 @@ class CommandTests(QuarantineTestCase):
         self.restore(self.back_up())
         shown = self.run_command("review", self.target, "--without-reference")
         self.assertIn("SEM COMPARAÇÃO", shown)
-        self.assertRegex(shown, r"--keep NÚMEROS --without-reference")
+        self.assertRegex(shown, r"--keep NÚMEROS --confirm-email NÚMEROS --confirm-factor NÚMEROS --without-reference")
+        self.assertRegex(shown, "sem segundo fator no backup")
+        code = re.search(r"--review (\w+)", shown)[1]
+        total = len(re.findall(r"· e-mail comprovado em", shown))
+        release = ["release", self.target, "--review", code, "--keep", f"1-{total}", "--without-reference"]
+        with self.assertRaisesRegex(SystemExit, "Falta confirmar o e-mail"):
+            self.run_command(*release)
+        done = self.run_command(*release, "--confirm-email", f"1-{total}")
+        self.assertIn(f"{total} acessos mantidos e 0 desativados", done)
 
     async def test_numbers(self):
         self.assertEqual(quarantine.numbers("1, 3,5-7"), {1, 3, 5, 6, 7})
