@@ -1,8 +1,8 @@
-// Desenha a equipe: pessoas, convites, unidades e o registro do que foi feito.
+// Desenha a administração: a equipe, as unidades, os vínculos, as integrações e o registro do que foi feito.
 
 import { $, ROLES, el, icon, initials, moment, release, spaced, busy as wait } from "./ui.js";
 
-const SECTIONS = ["people", "invitations", "units", "links", "computers", "trail"];
+const SECTIONS = ["people", "invitations", "units", "links", "computers", "integrations", "trail"];
 const NEEDS_UNIT = new Set(["manager", "seller"]);
 const PROTECTED = new Set(["owner", "admin", "manager"]); // perfis que exigem a verificação em duas etapas
 const EXTRAS = { custos: new Set(["admin", "manager"]), curadoria: new Set(["admin", "manager", "seller"]) };
@@ -50,6 +50,22 @@ export const ACTIONS = {
   "computer.authorized": "Computador autorizado",
   "computer.removed": "Computador retirado",
 };
+const CONNECTORS = { bling_mcp: "Bling: pedidos e totais", bling_rest: "Bling: avisos do caixa" };
+const ACCESS = {
+  none: { text: "Não conectado", tone: "off", help: "Conecte para consultar pedidos." },
+  valid: { text: "Conectado", tone: "on" },
+  expired: { text: "Conectado", tone: "on", help: "O acesso venceu e será renovado na próxima consulta." },
+  renewing: { text: "Renovando o acesso", tone: "wait", help: "Costuma levar poucos segundos." },
+  reconnect: { text: "Precisa conectar de novo", tone: "bad", help: "O acesso venceu ou foi retirado no Bling." },
+  disconnected: { text: "Desconectado", tone: "off" },
+  unavailable: { text: "Acesso guardado, mas ilegível", tone: "bad", help: "Este servidor não consegue abrir o acesso. Quem cuida dele precisa conferir a chave." },
+};
+const CONNECTING = { text: "Conectando", tone: "wait", help: "Falta autorizar no Bling. O andamento aparece no topo da página." };
+const REVOCATIONS = {
+  done: "O Bling confirmou que o acesso foi desligado do lado dele também.",
+  pending: "O Bling não confirmou que desligou o acesso do lado dele. Entre no Bling e remova o Teseu dos aplicativos autorizados.",
+};
+const IN_USE = new Set(["valid", "expired", "renewing"]);
 const KINDS = { seller: "Vendedor", operator: "Operador" };
 const OUTDATED = "Confirme de novo: a empresa conectou ao Bling depois deste vínculo, e a conta pode ser outra.";
 const OUTCOMES = { succeeded: "Feito", denied: "Recusado por falta de permissão", failed: "Não foi concluído" };
@@ -77,7 +93,7 @@ export function consequences(person, wanted, units) {
   return found;
 }
 
-export function installTeamView(team) {
+export function installTeamView(team, { connect }) {
   const drawn = {};
   let opened = null; // o diálogo que está na tela
   let can = [];
@@ -236,6 +252,72 @@ export function installTeamView(team) {
     }));
   }
 
+  function connectorFacts(item) {
+    const { contrato: contract } = item;
+    const seconds = (item.duracao_ms / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+    const using = IN_USE.has(item.acesso);
+    const facts = [
+      ["Última resposta do Bling", item.ultima_resposta ? moment(item.ultima_resposta) : "Nenhuma ainda nesta conexão"],
+      item.conectada_em && ["Conectado em", moment(item.conectada_em)],
+      item.terminou_em && ["Terminou em", moment(item.terminou_em)],
+      using && ["Permissões do acesso", item.leitura === null ? "O Bling não informou"
+        : item.escrita ? "Leitura e escrita. O Teseu só usa a leitura" : item.leitura ? "Só leitura" : "Sem leitura de pedidos"],
+      using && ["Conta do Bling", item.conta_comprovada ? "Confirmada pelo Bling" : "O Bling não informa qual é"],
+      contract.conferido_em && ["Consultas conferidas em", moment(contract.conferido_em)],
+      contract.mudou_em && ["Última mudança feita pelo Bling", moment(contract.mudou_em)],
+      item.duracao_ms !== null && ["Última consulta", `${seconds} s${item.tentativas > 1 ? `, em ${item.tentativas} tentativas` : ""}`],
+      item.pausa_em && ["Limite de consultas atingido em", moment(item.pausa_em)],
+    ];
+    return el("dl", {}, ...facts.filter(Boolean).map(([name, value]) => el("div", {}, el("dt", { textContent: name }), el("dd", { textContent: value }))));
+  }
+
+  function askConnect(item) {
+    if (!IN_USE.has(item.acesso)) return connect();
+    ask("Conectar de novo ao Bling?", [
+      "O acesso atual continua valendo até o novo ser autorizado.",
+      "Depois, as lojas e as pessoas ligadas ao Bling precisam ser confirmadas de novo, porque a conta pode ser outra.",
+    ], "Conectar de novo", () => {
+      team.close();
+      connect();
+    });
+  }
+
+  const askDisconnect = () => ask("Desconectar a empresa do Bling?", [
+    "Ninguém da empresa vai conseguir consultar pedidos e totais até alguém conectar de novo.",
+    "As lojas e as pessoas ligadas ao Bling ficam guardadas, mas sem efeito até serem confirmadas de novo.",
+  ], "Desconectar", team.disconnect);
+
+  function drawConnector(item) {
+    const name = CONNECTORS[item.id];
+    const title = (view) => el("div", { className: "connector-title" },
+      el("h3", { textContent: name }), el("span", { className: "status-tag", textContent: view.text }));
+    if (!item.disponivel) {
+      return el("li", { className: "connector" }, title({ text: "Ainda não disponível" }),
+        el("p", { textContent: "Os avisos do caixa fazem parte de uma entrega futura e usarão uma autorização separada." }));
+    }
+    const running = item.tentativa === "running";
+    const view = running ? CONNECTING : ACCESS[item.acesso];
+    const { paradas: stopped } = item.contrato;
+    const warnings = [
+      item.problema,
+      item.ultima_falha && `A última consulta falhou em ${moment(item.ultima_falha.quando)}. ${item.ultima_falha.frase}`,
+      stopped.length && `O Bling mudou uma consulta. Parado até o Teseu ser ajustado: ${list(stopped)}. O resto continua funcionando.`,
+    ].filter(Boolean);
+    const node = el("li", { className: "connector" }, title(view),
+      ...[view.help, item.acesso === "disconnected" && !running && REVOCATIONS[item.revogacao]].filter(Boolean).map((text) => el("p", { textContent: text })),
+      ...warnings.map((text) => el("p", { className: "warning", textContent: text })),
+      connectorFacts(item),
+      el("div", { className: "actions" }, ...(running ? [] : [
+        IN_USE.has(item.acesso) ? button("Verificar agora", name, team.verify) : null,
+        button(item.acesso === "none" ? "Conectar" : "Conectar de novo", name, () => askConnect(item), IN_USE.has(item.acesso) ? "secondary" : ""),
+        IN_USE.has(item.acesso) || item.acesso === "unavailable" ? button("Desconectar", name, askDisconnect, "danger") : null,
+      ].filter(Boolean))));
+    node.querySelector(".status-tag").dataset.tone = view.tone;
+    return node;
+  }
+
+  const drawIntegrations = ({ integrations }) => $("integrations-list").replaceChildren(...integrations.conectores.map(drawConnector));
+
   function drawTrail({ trail }) {
     $("trail-empty").hidden = trail.registros.length > 0;
     $("trail-more").hidden = !trail.continua;
@@ -244,7 +326,7 @@ export function installTeamView(team) {
       [`${moment(item.quando)} · ${item.pessoa ?? "Comando local"} · ${OUTCOMES[item.resultado]}`, `Código do registro: ${item.correlacao}`])));
   }
 
-  const DRAW = { people: drawPeople, invitations: drawInvitations, units: drawUnits, links: drawLinks, computers: drawComputers, trail: drawTrail };
+  const DRAW = { people: drawPeople, invitations: drawInvitations, units: drawUnits, links: drawLinks, computers: drawComputers, integrations: drawIntegrations, trail: drawTrail };
 
   // Só refaz a lista quando chegam dados novos: redesenhar sempre tiraria o foco de quem usa o teclado.
   function drawSection(state) {
@@ -255,7 +337,7 @@ export function installTeamView(team) {
       if (current) $(`show-${name}`).setAttribute("aria-current", "page");
       else $(`show-${name}`).removeAttribute("aria-current");
     }
-    $("team-loading").textContent = state.loading ? "Carregando…" : "";
+    $("team-loading").textContent = state.loading ? "Carregando…" : state.busy === "verifying" ? "Perguntando ao Bling…" : "";
     $("team-failed").hidden = !state.failed;
     $("team-failed-text").textContent = state.failed ?? "";
     $(`${state.section}-results`).hidden = !data;
@@ -420,6 +502,7 @@ export function installTeamView(team) {
     if (team.state.notice) elements.nome.value = "";
   });
   $("computers-refresh").addEventListener("click", team.load);
+  $("integrations-refresh").addEventListener("click", team.load);
   // O que foi digitado só sai do formulário se tiver sido gravado.
   const link = (id, action) => submit(id, async (form) => {
     await action(form.elements);
@@ -455,6 +538,7 @@ export function installTeamView(team) {
     render,
     allow(next) {
       can = next;
+      $("show-integrations").hidden = !can.includes("bling");
     },
     forget() {
       for (const id of ["people-form", "unit-form", "trail-form", "access-form", "rename-form", "store-link-form", "person-link-form"]) $(id).reset();

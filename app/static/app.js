@@ -19,6 +19,7 @@ const fetch = window.fetch.bind(window);
 let owner = null;
 let manager = null;
 let seated = null;
+let bling = null;
 let renderAuth = () => {};
 let renderSales = () => {};
 let teamView = { render() {}, allow() {}, forget() {} };
@@ -32,13 +33,20 @@ const auth = createAuth({
 const sales = createSales({
   // Uma consulta recusada pela sessão faz a página perguntar de novo quem está aqui.
   request: createRequest({ fetch, onSession: () => void auth.check() }),
-  onChange: (state) => renderSales(state),
+  onChange(state) {
+    renderSales(state);
+    followBling(state.connection.status);
+  },
 });
 
 const team = createTeam({
   request: createRequest({ fetch, onSession: () => void auth.check() }),
   askProof: auth.askProof,
   onChange: (state) => teamView.render(state),
+  onDisconnect() {
+    sales.reset();
+    void sales.start();
+  },
 });
 
 // O link do e-mail traz um código depois do "#". Ele sai do endereço antes de qualquer outra coisa.
@@ -73,6 +81,13 @@ function follow(state) {
   if (managing) void team.start();
 }
 
+// A conexão andou por qualquer caminho, até em outra aba: a tela de integrações mostra a situação nova.
+function followBling(status) {
+  if (status === bling) return;
+  bling = status;
+  if (status !== "checking" && team.state.open && team.state.section === "integrations") void team.load();
+}
+
 // A lista de pessoas segue a mesma regra das vendas. Ela só é pedida quando a área é aberta.
 function followTeam({ step, person, company, can, area }) {
   const next = step === "ready" && can.includes("pessoas") ? [person.email, company.id, company.perfil, ...can].join(" ") : null;
@@ -90,7 +105,7 @@ installMenus();
 installSidebar();
 renderSales = installSalesView(sales, { openChat: () => auth.openArea("chat"), enterSends: () => auth.state.preferences?.enter_envia ?? true });
 renderAuth = installAuthView(auth);
-teamView = installTeamView(team);
+teamView = installTeamView(team, { connect: () => void sales.connect() });
 renderSales(sales.state);
 renderAuth(auth.state);
 void auth.start(...takeLink());
