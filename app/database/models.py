@@ -678,3 +678,128 @@ class BlingAttempt(Base):
     key_version: Mapped[int | None] = mapped_column(SmallInteger)
     url: Mapped[bytes | None]
     answer: Mapped[bytes | None]
+
+
+def _reasons(*names: str) -> CheckConstraint:
+    return CheckConstraint(f"end_reason::text IN ({', '.join(map(repr, names))})", name="end_reason_known")
+
+
+def _member(column: str, name: str | None = None) -> ForeignKeyConstraint:
+    parent = ["company_memberships.company_id", "company_memberships.user_id"]
+    return ForeignKeyConstraint(["company_id", column], parent, name=name, ondelete="RESTRICT")
+
+
+def _link_rules() -> tuple[ForeignKeyConstraint | CheckConstraint, ...]:
+    return (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(_CONNECTORS, name="connector_known"),
+        CheckConstraint("external_id ~ '^[!-~]+$'", name="external_plain"),
+        CheckConstraint("(ended_at IS NULL) = (end_reason IS NULL)", name="ended_with_reason"),
+    )
+
+
+class _BlingLink:
+    """Um código do Bling, opaco, e a conexão em que alguém o confirmou. A API só lê; as funções da 0023 gravam."""
+
+    company_id: Mapped[uuid.UUID]
+    connector: Mapped[str] = mapped_column(String(20))
+    external_id: Mapped[str] = mapped_column(String(64))
+    generation: Mapped[int]
+    account_id: Mapped[str | None] = mapped_column(String(200))
+    confirmed_by: Mapped[uuid.UUID]
+    confirmed_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    end_reason: Mapped[str | None] = mapped_column(String(20))
+
+
+class BlingStoreLink(_BlingLink, Base):
+    """Qual loja do Bling é qual unidade. Uma loja pertence a uma unidade só; a unidade pode reunir várias."""
+
+    __tablename__ = "bling_store_links"
+    __table_args__ = (
+        *_link_rules(),
+        _member("confirmed_by", "fk_bling_store_links_confirmed_by"),
+        ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
+        _reasons("removed", "unit_closed"),
+        Index(
+            "uq_bling_store_links_open",
+            "company_id",
+            "connector",
+            "external_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    unit_id: Mapped[uuid.UUID]
+
+
+class BlingPersonLink(_BlingLink, Base):
+    """Qual vendedor ou operador do Bling é qual pessoa. Uma pessoa pode ter mais de um código."""
+
+    __tablename__ = "bling_person_links"
+    __table_args__ = (
+        *_link_rules(),
+        _member("confirmed_by", "fk_bling_person_links_confirmed_by"),
+        _member("user_id"),
+        CheckConstraint("kind::text IN ('seller', 'operator')", name="kind_known"),
+        _reasons("removed", "access_ended"),
+        Index(
+            "uq_bling_person_links_open",
+            "company_id",
+            "connector",
+            "kind",
+            "external_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    kind: Mapped[str] = mapped_column(String(20))
+    user_id: Mapped[uuid.UUID]
+
+
+class Computer(Base):
+    """Onde uma pessoa atua, autorizado por quem administra, em uma unidade. Fica fora do backup."""
+
+    __tablename__ = "computers"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
+        _member("user_id"),
+        _member("approved_by", "fk_computers_approved_by"),
+        CheckConstraint("octet_length(token_hash) = 32", name="token_is_hashed"),
+        CheckConstraint("btrim(label) <> '' AND btrim(label) = label", name="label_filled"),
+        CheckConstraint("check_code ~ '^[0-9]{6}$'", name="check_code_digits"),
+        CheckConstraint("num_nonnulls(unit_id, approved_by, approved_at) IN (0, 3)", name="approved_whole"),
+        CheckConstraint("(ended_at IS NULL) = (end_reason IS NULL)", name="ended_with_reason"),
+        _reasons("removed", "replaced", "access_ended", "unit_closed"),
+        Index(
+            "uq_computers_pending",
+            "company_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("approved_at IS NULL AND ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    unit_id: Mapped[uuid.UUID | None]
+    token_hash: Mapped[bytes] = mapped_column(unique=True)  # a API não lê, nem a sessão
+    label: Mapped[str] = mapped_column(String(40))
+    check_code: Mapped[str] = mapped_column(String(6))
+    requested_at: Mapped[datetime]
+    approved_by: Mapped[uuid.UUID | None]
+    approved_at: Mapped[datetime | None]
+    expires_at: Mapped[datetime]
+    session_id: Mapped[uuid.UUID]  # a última em que se apresentou; sem chave estrangeira, que é temporária
+    seen_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    end_reason: Mapped[str | None] = mapped_column(String(20))

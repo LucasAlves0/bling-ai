@@ -2,6 +2,7 @@ import logging
 import re
 from datetime import date
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
@@ -9,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from app.access.capabilities import refusal
 from app.access.permissions import Permission
 from app.chat_model import LIST_ORDERS, TOTAL_SALES, ModelFailure, propose_query
-from app.routers.guard import company_use
+from app.routers.guard import company_use, only_whole_company
 from app.routers.sales_orders import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
@@ -37,6 +38,7 @@ _NEEDS = {LIST_ORDERS: Permission.VIEW_ORDERS, TOTAL_SALES: Permission.VIEW_REVE
 
 class ChatRequest(BaseModel):
     mensagem: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    unidade: UUID | None = Field(None, description="Recusada enquanto o Bling não separar os pedidos por unidade.")
 
 
 class ChatResponse(BaseModel):
@@ -120,6 +122,7 @@ async def chat(question: ChatRequest, request: Request):
     allowed = [tool for tool, reason in refusals.items() if reason is None]
     if not allowed:  # sem gastar uma chamada paga para concluir que não há o que consultar
         return ChatResponse(tipo="indisponivel", resposta=f"Ainda não posso consultar dados. {refusals[LIST_ORDERS]}")
+    only_whole_company(question.unidade)  # também antes da chamada paga
     try:
         proposed = await propose_query(question.mensagem, allowed)
     except ModelFailure as failure:

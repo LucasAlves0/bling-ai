@@ -19,6 +19,9 @@ class Resource(StrEnum):
     MEMBERSHIP = "membership"
     ACCOUNT = "account"
     CONNECTION = "connection"  # com um sistema de fora, como o Bling
+    STORE_LINK = "store_link"  # uma loja do Bling e uma unidade
+    PERSON_LINK = "person_link"  # um vendedor ou operador do Bling e uma pessoa
+    COMPUTER = "computer"  # onde uma pessoa atua, autorizado por quem administra
 
 
 class Action(StrEnum):
@@ -47,6 +50,12 @@ class Action(StrEnum):
     ACCOUNT_ACTIVATED = "account.activated"  # primeira senha definida pelo procedimento local
     CONNECTION_ESTABLISHED = "connection.established"
     CONNECTION_REVOKED = "connection.revoked"
+    STORE_LINK_CONFIRMED = "store_link.confirmed"
+    STORE_LINK_REMOVED = "store_link.removed"
+    PERSON_LINK_CONFIRMED = "person_link.confirmed"
+    PERSON_LINK_REMOVED = "person_link.removed"
+    COMPUTER_AUTHORIZED = "computer.authorized"
+    COMPUTER_REMOVED = "computer.removed"
 
     @property
     def resource(self) -> Resource:

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, BeforeValidator, Field
@@ -92,6 +93,9 @@ def _parse_iso_date(value: Any) -> date:
 IsoDate = Annotated[date, BeforeValidator(_parse_iso_date)]
 
 
+UnitScope = Annotated[UUID | None, Query(description="Uma unidade. Recusada enquanto o Bling não separar os pedidos.")]
+
+
 class SalesOrdersResponse(BaseModel):
     data_inicial: date
     data_final: date
@@ -132,6 +136,7 @@ async def get_sales_orders(
     data_final: Annotated[IsoDate, Query(description="Fim do intervalo, em YYYY-MM-DD.")],
     pagina: Annotated[int, Query(ge=1)] = 1,
     limite: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
+    unidade: UnitScope = None,
     *,
     request: Request,
 ):
@@ -145,7 +150,9 @@ async def get_sales_orders(
     if data_inicial > data_final:
         raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
     return await company_use(request).run(
-        Permission.VIEW_ORDERS, lambda bling: fetch_orders_page(bling, data_inicial, data_final, pagina, limite)
+        Permission.VIEW_ORDERS,
+        lambda bling: fetch_orders_page(bling, data_inicial, data_final, pagina, limite),
+        unit=unidade,
     )
 
 
@@ -243,6 +250,8 @@ async def compute_total(bling: BlingReader, data_inicial: date, data_final: date
 async def get_sales_total(
     data_inicial: Annotated[IsoDate, Query(description="Início do intervalo, em YYYY-MM-DD.")],
     data_final: Annotated[IsoDate, Query(description="Fim do intervalo, em YYYY-MM-DD.")],
+    unidade: UnitScope = None,
+    *,
     request: Request,
 ):
     """Quantidade e valor dos pedidos atendidos do período, com todas as lojas somadas.
@@ -253,13 +262,15 @@ async def get_sales_total(
     if data_inicial > data_final:
         raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
     return await company_use(request).run(
-        Permission.VIEW_REVENUE, lambda bling: compute_total(bling, data_inicial, data_final)
+        Permission.VIEW_REVENUE, lambda bling: compute_total(bling, data_inicial, data_final), unit=unidade
     )
 
 
 @router.get("/pedidos/vendas/{id_pedido}")
 async def get_sales_order_detail(
     id_pedido: Annotated[int, Path(ge=1, description="Campo `id` da listagem, não o `numero` do pedido.")],
+    unidade: UnitScope = None,
+    *,
     request: Request,
 ) -> dict[str, Any]:
     """Detalha um pedido de venda pelo ID interno, sem dados de contato do cliente.
@@ -267,7 +278,9 @@ async def get_sales_order_detail(
     Em cada item, `valor` é o preço unitário e `desconto` é um percentual. O nome da
     situação está em `GET /pedidos/vendas/situacoes`, pelo `id` de `situacao`.
     """
-    return await company_use(request).run(Permission.VIEW_ORDERS, lambda bling: _fetch_order(bling, id_pedido))
+    return await company_use(request).run(
+        Permission.VIEW_ORDERS, lambda bling: _fetch_order(bling, id_pedido), unit=unidade
+    )
 
 
 async def _fetch_order(bling: BlingReader, id_pedido: int) -> dict[str, Any]:

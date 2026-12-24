@@ -124,6 +124,10 @@ RULES: Mapping[str, Rule] = {
     "POST /sessao/nome": Rule(RouteAccess.READY, "Muda o próprio nome"),
     "POST /sessao/preferencias": Rule(RouteAccess.READY, "Guarda as próprias preferências"),
     "POST /sessao/apelido": Rule(RouteAccess.READY, "Dá um apelido à própria sessão"),
+    # A página o faz sozinha ao abrir: não conta como uso.
+    "POST /sessao/computador": Rule(RouteAccess.READY, "Diz o que este computador é para a pessoa", activity=False),
+    "POST /sessao/computador/pedido": Rule(RouteAccess.READY, "Pede a autorização deste computador"),
+    "POST /sessao/computador/remocao": Rule(RouteAccess.READY, "Retira o computador em que a pessoa está"),
     "GET /sessao/abertas": Rule(RouteAccess.READY, "As sessões da própria pessoa"),
     "POST /sessao/abertas/{id_sessao}/encerramento": Rule(RouteAccess.READY, "Encerra outra sessão da própria pessoa"),
     "GET /sessao/novo-email": Rule(RouteAccess.READY, "A troca de e-mail que a própria pessoa pediu"),
@@ -162,6 +166,26 @@ RULES: Mapping[str, Rule] = {
     ),
     "POST /equipe/unidades/{id_unidade}/desativacao": _company(
         Permission.MANAGE_UNITS, "Desativa uma unidade", recent_password=True
+    ),
+    "GET /equipe/vinculos": _company(Permission.MANAGE_PEOPLE, "Lojas e vendedores do Bling ligados à empresa"),
+    "POST /equipe/vinculos/lojas": _company(
+        Permission.MANAGE_UNITS, "Liga uma loja do Bling a uma unidade", recent_password=True
+    ),
+    "POST /equipe/vinculos/lojas/{id_vinculo}/remocao": _company(
+        Permission.MANAGE_UNITS, "Desfaz a ligação de uma loja", recent_password=True
+    ),
+    "POST /equipe/vinculos/pessoas": _company(
+        Permission.MANAGE_PEOPLE, "Liga um vendedor ou operador do Bling a uma pessoa", recent_password=True
+    ),
+    "POST /equipe/vinculos/pessoas/{id_vinculo}/remocao": _company(
+        Permission.MANAGE_PEOPLE, "Desfaz a ligação de uma pessoa", recent_password=True
+    ),
+    "GET /equipe/computadores": _company(Permission.MANAGE_PEOPLE, "Computadores autorizados e pedidos em aberto"),
+    "POST /equipe/computadores/{id_computador}/autorizacao": _company(
+        Permission.MANAGE_PEOPLE, "Autoriza um computador em uma unidade", recent_password=True
+    ),
+    "POST /equipe/computadores/{id_computador}/remocao": _company(
+        Permission.MANAGE_PEOPLE, "Retira um computador. Sem senha recente: contém um problema"
     ),
     "GET /equipe/auditoria": _company(Permission.VIEW_AUDIT, "Trilha administrativa da empresa"),
     "POST /auth/bling/connect": _company(Permission.MANAGE_BLING, "Inicia a conexão da empresa"),

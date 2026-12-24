@@ -36,8 +36,11 @@ class TeamRefused(Exception):
 class TeamChanged(TeamRefused):
     """O que está na tela já não é o que está gravado. Nada foi feito."""
 
-    def __init__(self) -> None:
-        super().__init__("Este acesso mudou depois que a página o carregou. Confira a situação atual e tente de novo.")
+    def __init__(
+        self,
+        message: str = "Este acesso mudou depois que a página o carregou. Confira a situação atual e tente de novo.",
+    ) -> None:
+        super().__init__(message)
 
 
 class Situation(StrEnum):

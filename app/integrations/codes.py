@@ -10,6 +10,11 @@ class Connector(StrEnum):
     BLING_REST = "bling_rest"  # aplicativo próprio e webhooks: previsto para a entrega 8, sem uso ainda
 
 
+# Os conectores com um filtro de loja comprovado na consulta de pedidos. Nenhum: `listSalesOrders`, do MCP, não tem.
+# Incluir um aqui só mostra a escolha na página. A consulta por unidade ainda precisa ser escrita em `CompanyUse.run`.
+SEPARATES_UNITS: frozenset[Connector] = frozenset()
+
+
 class FailureCode(StrEnum):
     """O que fica no banco sobre uma tentativa que falhou. A lista é a mesma da migração 0022."""
 
