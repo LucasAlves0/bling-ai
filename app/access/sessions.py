@@ -6,7 +6,7 @@ seguinte, em qualquer processo da API. Datas e prazos são os do relógio do ban
 
 import logging
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from enum import StrEnum
 
@@ -32,8 +32,8 @@ class Step(StrEnum):
     NONE = "none"  # nenhuma sessão com este código
     ENDED = "ended"  # encerrada pela pessoa ou por uma mudança no acesso
     EXPIRED = "expired"  # prazo total ou inatividade
-    # As três seguintes ainda não existem no banco: chegam nas entregas 4.2.3 e 4.2.4.
-    EMAIL = "email"
+    EMAIL = "email"  # falta provar que o e-mail da conta é da pessoa
+    # As duas seguintes ainda não existem no banco: chegam na entrega 4.2.4.
     SECOND_FACTOR = "second_factor"
     ENROLLMENT = "enrollment"
     COMPANY = "company"  # falta escolher a empresa
@@ -47,6 +47,11 @@ class Step(StrEnum):
     @property
     def alive(self) -> bool:
         return self not in (Step.NONE, Step.ENDED, Step.EXPIRED)
+
+    @property
+    def identified(self) -> bool:
+        """A pessoa já provou quem é. Antes disso, nem as empresas dela aparecem."""
+        return self in (Step.COMPANY, Step.READY)
 
 
 class SignOut(StrEnum):
@@ -135,9 +140,9 @@ async def confirm_identity(
     with passwords.slot():
         async with database.transaction() as session:
             statement = text("SELECT * FROM begin_reauthentication(:token, :idle, :seller_idle)")
-            attempt = (await session.execute(statement, {"token": hash_token(token), **_limits(settings)})).one()
+            attempt = (await session.execute(statement, {"token": hash_token(token), **limits(settings)})).one()
         step = Step(attempt.step)
-        if not step.alive:
+        if not step.identified:
             raise SessionIncomplete(step)
         confirmed = await check_attempt(database, Purpose.REAUTHENTICATION, attempt.email, attempt, password)
     return await _open(database, settings, confirmed, token, renewing=True, company_id=company_id)
@@ -171,7 +176,7 @@ async def _open(
                 "company": company_id,
                 "hours": settings.session_hours,
                 "correlation": correlation,
-                **_limits(settings),
+                **limits(settings),
             },
         )
     if result is None:  # a senha ou a conta mudou durante o cálculo
@@ -183,7 +188,7 @@ async def _open(
     return OpenedSession(step, token)
 
 
-def _limits(settings: AccessSettings) -> dict[str, int]:
+def limits(settings: AccessSettings) -> dict[str, int]:
     return {"idle": settings.idle_minutes, "seller_idle": settings.seller_idle_minutes}
 
 
@@ -195,14 +200,16 @@ async def read_session(
         return CurrentSession(Step.NONE)
     async with database.transaction() as session:
         statement = text("SELECT * FROM read_session(:token, :activity, :idle, :seller_idle)")
-        values = {"token": hash_token(token), "activity": activity, **_limits(settings)}
+        values = {"token": hash_token(token), "activity": activity, **limits(settings)}
         found = (await session.execute(statement, values)).one()
     step = Step(found.step)
     if not step.alive:
         return CurrentSession(step)
-    role = Role(found.role) if found.role else None
     since = timedelta(seconds=found.confirmed_seconds)
-    return CurrentSession(step, found.session_id, found.user_id, found.company_id, role, found.expires_at, since)
+    known = CurrentSession(step, found.session_id, found.user_id, expires_at=found.expires_at, since_password=since)
+    if not step.identified:
+        return known
+    return replace(known, company_id=found.company_id, role=Role(found.role) if found.role else None)
 
 
 async def still_owner(database: Database, settings: AccessSettings, current: CurrentSession) -> bool:
@@ -217,7 +224,7 @@ async def still_owner(database: Database, settings: AccessSettings, current: Cur
                 "session": current.session_id,
                 "user": current.user_id,
                 "company": current.company_id,
-                **_limits(settings),
+                **limits(settings),
             },
         )
 
@@ -242,7 +249,7 @@ async def choose_company(
                 "replacement": replacement_hash,
                 "company": company_id,
                 "correlation": correlation,
-                **_limits(settings),
+                **limits(settings),
             },
         )
     if result == "refused":
@@ -252,8 +259,8 @@ async def choose_company(
         logger.warning("Empresa pede nova autenticação: correlacao=%s", correlation)
         raise ReauthenticationRequired()
     step = Step(result)
-    if not step.alive:
-        raise SessionIncomplete(step)
+    if not step.identified:
+        raise SessionIncomplete(step)  # nada mudou: o código novo não foi gravado
     return OpenedSession(step, replacement)
 
 
@@ -266,7 +273,7 @@ async def close_session(database: Database, settings: AccessSettings, token: str
         return SignOut.NONE
     async with database.transaction() as session:
         statement = text("SELECT close_session(:token, :idle, :seller_idle, :correlation)")
-        values = {"token": hash_token(token), "correlation": uuid.uuid4(), **_limits(settings)}
+        values = {"token": hash_token(token), "correlation": uuid.uuid4(), **limits(settings)}
         return SignOut(await session.scalar(statement, values))
 
 
@@ -279,11 +286,11 @@ async def close_all_sessions(database: Database, settings: AccessSettings, token
         raise SessionIncomplete(Step.NONE)
     async with database.transaction() as session:
         statement = text("SELECT * FROM close_all_sessions(:token, :idle, :seller_idle, :correlation)")
-        values = {"token": hash_token(token), "correlation": uuid.uuid4(), **_limits(settings)}
+        values = {"token": hash_token(token), "correlation": uuid.uuid4(), **limits(settings)}
         found = (await session.execute(statement, values)).one()
     if found.step == "replaced":
         raise CodeReplaced()
     step = Step(found.step)
-    if not step.alive:
+    if not step.identified:
         raise SessionIncomplete(step)
     return found.total

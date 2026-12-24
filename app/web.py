@@ -46,6 +46,11 @@ def install_web_interface(app: FastAPI) -> None:
     async def index() -> FileResponse:
         return _page("index.html")
 
+    @app.get("/confirmar-email", include_in_schema=False)
+    async def email_link() -> FileResponse:
+        # A mesma página: o link só vale para quem entrou, e ela já sabe entrar.
+        return _page("index.html")
+
     @app.get("/convite", include_in_schema=False)
     async def invitation() -> FileResponse:
         return _page("invitation.html")

@@ -27,11 +27,14 @@ class Reason(StrEnum):
     EXPIRED = "sessao_vencida"
     ENDED = "sessao_encerrada"
     COMPANY = "escolher_empresa"
+    EMAIL = "confirmar_email"
+    DONE = "etapa_concluida"
     INCOMPLETE = "entrada_incompleta"
     PASSWORD = "confirmar_senha"  # noqa: S105 (não é uma senha)
     NOT_ALLOWED = "sem_permissao"
     CHANGED = "sessao_mudou"
     REFUSED = "senha_recusada"
+    LINK = "link_recusado"
     WAIT = "aguardar"
     BUSY = "ocupado"
 
@@ -52,6 +55,7 @@ async def explain_refusal(_: Request, exc: AccessRefused) -> JSONResponse:
 
 
 _WITHOUT_SESSION = {Step.EXPIRED: Reason.EXPIRED, Step.ENDED: Reason.ENDED}
+_UNFINISHED = {Step.COMPANY: Reason.COMPANY, Step.EMAIL: Reason.EMAIL}
 
 
 def refuse_step(step: Step) -> AccessRefused:
@@ -60,7 +64,7 @@ def refuse_step(step: Step) -> AccessRefused:
     detail = str(SessionIncomplete(step))
     if not step.alive:
         return AccessRefused(401, _WITHOUT_SESSION.get(step, Reason.NO_SESSION), detail)
-    return AccessRefused(403, Reason.COMPANY if step is Step.COMPANY else Reason.INCOMPLETE, detail)
+    return AccessRefused(403, _UNFINISHED.get(step, Reason.INCOMPLETE), detail)
 
 
 def commercial_refusal(settings: AccessSettings, current: CurrentSession) -> str | None:
@@ -112,7 +116,10 @@ class SessionGuard:
             return
         token = request.cookies.get(SESSION_COOKIE, "")
         current = await read_session(database, self._settings, token, activity=rule.activity)
-        if not current.step.alive or (rule.access is not RouteAccess.ANY_SESSION and current.step is not Step.READY):
+        allowed = rule.steps or {Step.READY}
+        if current.step not in allowed:
+            if current.step is Step.READY:  # um botão antigo em outra aba: a pessoa já passou por ali
+                raise AccessRefused(409, Reason.DONE, "Esta etapa da entrada já foi concluída.")
             raise refuse_step(current.step)
         if rule.recent_password and not current.password_is_recent:
             raise AccessRefused(403, Reason.PASSWORD, "Confirme sua senha para continuar.")

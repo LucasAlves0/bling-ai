@@ -476,7 +476,9 @@ class RevocationTests(SessionTestCase):
         revoked = "SELECT count(*) FROM account_events WHERE action = 'session.revoked' AND correlation_id = %s"
         self.assertEqual(self.value(revoked, ana.correlation_id), 2)
         self.assertIsNone(await self.choose(in_b, A))
-        issued = await invitations.issue(self.database, ana, self.email(FABIO), Role.SELLER, ["Norte"], DAY)
+        issued = await self.mailed(
+            await invitations.issue(self.database, ana, self.email(FABIO), Role.SELLER, ["Norte"], DAY)
+        )
         self.assertEqual(await self.accept(issued, PASSWORD, None), "accepted")
         self.assertEqual(self.link(FABIO)[:2], ("seller", True))
         self.assertEqual(await self.steps(in_a, choosing, in_b), [Step.ENDED, Step.ENDED, Step.READY])
@@ -642,7 +644,8 @@ class TrailTests(SessionTestCase):
             *(opened, chosen, ("session.revoked", "succeeded")),
         ]
         self.assertEqual(self.trail(FABIO), expected)
-        self.assertEqual({action for action, _ in expected}, {action.value for action in AccountAction})
+        others = {AccountAction.EMAIL_VERIFIED}  # em test_email_proof.py
+        self.assertEqual({action for action, _ in expected}, {action.value for action in set(AccountAction) - others})
         recorded = self.query("SELECT DISTINCT recorded_by FROM account_events ORDER BY 1")
         # O papel que fez a mudança, e não o dono da função que gravou.
         administrator = self.value("SELECT current_user")

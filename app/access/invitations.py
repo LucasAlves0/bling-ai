@@ -1,14 +1,14 @@
 """Convites: emitir, cancelar, reemitir, consultar e aceitar.
 
-Emitir e cancelar acontece dentro da empresa, com o perfil de quem convida. Aceitar acontece fora
-dela, porque a pessoa ainda não participa: só o link a identifica, e o banco confere o resto nas
-funções das migrações 0008 e 0009.
+Emitir e cancelar acontece dentro da empresa, com o perfil de quem convida, que nunca recebe o link: ele
+vai só para o e-mail convidado. Aceitar acontece fora da empresa, porque a pessoa ainda não participa: só o
+link a identifica, e o banco confere o resto nas funções das migrações 0008, 0009 e 0014.
 """
 
 import logging
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
 
@@ -21,10 +21,11 @@ from app.access.actions import Action
 from app.access.audit import audited
 from app.access.context import Identity, Operation, company_transaction
 from app.access.permissions import AccessDenied, Permission, Role
-from app.access.tokens import hash_token, is_token, new_token
+from app.access.tokens import hash_token, is_token
 from app.database.engine import Database
 from app.database.errors import DatabaseFailure
 from app.database.models import CompanyMembership, Invitation, InvitationUnit, Unit, User
+from app.jobs.mail import queue_mail
 
 logger = logging.getLogger("app.access")
 
@@ -38,14 +39,10 @@ class InvitationRefused(Exception):
 
 @dataclass(frozen=True)
 class Issued:
+    """O convite, sem o link. Quem emite acompanha a situação do envio, e só."""
+
     id: uuid.UUID
     expires_at: datetime
-    # Fora do repr: um objeto acaba em logs e mensagens de erro sem ninguém pedir.
-    token: str = field(repr=False)
-
-    def link(self, public_url: str) -> str:
-        """Depois do "#", o navegador não envia o código ao servidor, então nenhum log o recebe."""
-        return f"{public_url}/convite#{self.token}"
 
 
 # --- quem convida ---------------------------------------------------------------------
@@ -109,7 +106,6 @@ async def _create(
     replaces_id: uuid.UUID | None = None,
 ) -> Issued:
     access, session = operation.access, operation.session
-    token, token_hash = new_token()
     expires_at = await session.scalar(select(func.now() + lifetime))
     await session.execute(
         insert(Invitation)
@@ -121,14 +117,18 @@ async def _create(
             role=role.value,
             invited_by=access.user_id,
             replaces_id=replaces_id,
-            token_hash=token_hash,
             expires_at=expires_at,
         )
     )
     for unit_id in units:
         values = {"invitation_id": invitation_id, "unit_id": unit_id, "company_id": access.company_id}
         await session.execute(insert(InvitationUnit).inline().values(values))
-    return Issued(invitation_id, expires_at, token)
+    # Na mesma transação: não existe convite sem envio pedido, nem envio de um convite desfeito.
+    message = await session.scalar(select(func.request_invitation_email(invitation_id)))
+    if message is None:
+        raise InvitationRefused("Já foram pedidos muitos envios hoje. Espere até amanhã e tente de novo.")
+    await queue_mail(session, message)
+    return Issued(invitation_id, expires_at)
 
 
 async def issue(
@@ -177,7 +177,7 @@ async def cancel(database: Database, identity: Identity, email: str) -> None:
 
 
 async def reissue(database: Database, identity: Identity, email: str, lifetime: timedelta) -> Issued:
-    """Um link novo, com o mesmo perfil e as mesmas unidades. O anterior deixa de valer."""
+    """Um envio novo, com o mesmo perfil e as mesmas unidades. O link anterior deixa de valer."""
     email, invitation_id = normalize_email(email), uuid.uuid4()
     async with audited(database, identity, Action.INVITATION_REISSUED, invitation_id) as operation:
         access, session = operation.access, operation.session
@@ -209,7 +209,8 @@ async def list_pending(database: Database, identity: Identity) -> Sequence[Row]:
             .where(InvitationUnit.invitation_id == Invitation.id)
             .scalar_subquery()
         )
-        states = func.pending_states().table_valued(column("invitation_id"), column("state")).alias("states")
+        states = func.pending_states()
+        states = states.table_valued(column("invitation_id"), column("state"), column("delivery")).alias("states")
         query = (
             select(
                 Invitation.email,
@@ -217,6 +218,7 @@ async def list_pending(database: Database, identity: Identity) -> Sequence[Row]:
                 units.label("units"),
                 Invitation.expires_at,
                 states.c.state,
+                states.c.delivery,
             )
             .join(states, states.c.invitation_id == Invitation.id)
             .where(Invitation.company_id == identity.company_id, Invitation.status == PENDING)
@@ -226,6 +228,15 @@ async def list_pending(database: Database, identity: Identity) -> Sequence[Row]:
 
 
 # --- quem foi convidado ----------------------------------------------------------------
+
+
+class Delivery(StrEnum):
+    """O que se sabe do envio. SENT é "o servidor de e-mail aceitou", e não "a pessoa recebeu"."""
+
+    WAITING = "waiting"
+    SENT = "sent"
+    FAILED = "failed"
+    UNKNOWN = "unknown"  # pedido há mais de meia hora, sem resultado: o worker pode estar parado
 
 
 class State(StrEnum):

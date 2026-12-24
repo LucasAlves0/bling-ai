@@ -11,15 +11,15 @@ from unittest.mock import patch
 
 import psycopg
 from access_support import ANA, REPARO, A, B
-from invitation_support import DAY, NEW_PASSWORD, PASSWORD, InvitationTestCase
+from invitation_support import DAY, NEW_PASSWORD, PASSWORD, InvitationTestCase, sign_in
+from mail_support import PUBLIC_URL, code_for
 from support import PROJECT
 
 import app.access.__main__ as people
 from app.access import invitations
-from app.access.accounts import sign_in
 from app.access.invitations import State
 from app.access.prompt import PromptRefused
-from app.config import AccessSettings, MigrationDatabase
+from app.config import AccessSettings, MigrationDatabase, WorkerDatabase
 from ops import access as local
 from ops.server import OpsError, connect
 
@@ -52,7 +52,14 @@ class CommandTestCase(InvitationTestCase):
                 return str(exc)
         self.assertTrue(success, output.getvalue())
         self.assertNotIn(password, output.getvalue())
-        return output.getvalue()
+        self.assertNotRegex(output.getvalue(), LINK)  # quem executa o comando não vê o link
+        return output.getvalue() + await self.mailbox()
+
+    async def mailbox(self) -> str:
+        """Os links que o worker enviaria agora, para o teste os usar como a pessoa convidada."""
+        waiting = "SELECT id FROM outgoing_emails WHERE closed_at IS NULL AND token_hash IS NULL ORDER BY id"
+        codes = [await code_for(self.worker, message) for (message,) in self.query(waiting)]
+        return "".join(f"{PUBLIC_URL}/convite#{code}\n" for code in codes)
 
     async def ops(self, *arguments: str, **options) -> str:
         return await self.run_command(local, "--project", PROJECT, *arguments, **options)
@@ -77,7 +84,7 @@ class CommandTestCase(InvitationTestCase):
 
 class FromEmptyTests(CommandTestCase):
     async def asyncSetUp(self) -> None:
-        self.database = self.open()  # sem os dados de demonstração
+        self.database, self.worker = self.open(), self.open(WorkerDatabase)  # sem os dados de demonstração
 
     async def test_from_an_empty_database_to_a_team(self):
         self.assertEqual(self.value("SELECT count(*) FROM companies"), 0)
@@ -213,7 +220,8 @@ class ActivationTests(CommandTestCase):
         links = []
         for email in (LIA, "rui@demo.example"):
             with connect(self.settings(MigrationDatabase)) as connection:
-                links.append(local._issue(connection, A, email, DAY))
+                issued = local._issue(connection, A, email, DAY)
+            links.append(await self.mailed(issued))
         with self.assertLogs("app.access", "WARNING"), self.meet_before_finishing():
             results = await asyncio.gather(*(self.accept(link) for link in links))
         self.assertEqual((sorted(results), self.value(owners, A)), ([State.ACCEPTED, State.WITHDRAWN], 1))
@@ -229,7 +237,7 @@ class ActivationTests(CommandTestCase):
 class FirstPasswordTests(CommandTestCase):
     async def test_old_record_of_two_companies(self):
         """O caminho para quem o convite comum recusa: senha digitada no computador do banco."""
-        self.query("DELETE FROM user_credentials")
+        self.query("DELETE FROM user_credentials; UPDATE users SET email_verified_at = NULL")
         shown = await self.ops("first-password", "fabio@demo.example", password=NEW_PASSWORD)
         self.assertIn("Cadastro de Fábio Exemplo, em: Casa do Reparo", shown)
         fabio = await sign_in(self.database, "fabio@demo.example", NEW_PASSWORD)
@@ -238,6 +246,10 @@ class FirstPasswordTests(CommandTestCase):
             [(company, "account.activated") for company in sorted((A, B))],
         )
         self.assertEqual(self.link(fabio)[0], "seller")  # não muda perfil nem unidades
+        # Quem digitou a senha pode não ser quem lê o e-mail: falta comprovar.
+        self.assertIsNone(self.value("SELECT email_verified_at FROM users WHERE id = %s", fabio))
+        blocked = await self.as_person("fabio@demo.example", "pending", password=NEW_PASSWORD, success=False)
+        self.assertIn("Confirme o e-mail", blocked)
 
     async def test_it_never_replaces_a_password_or_undoes_a_block(self):
         for email, reason in (
@@ -258,7 +270,8 @@ class PeopleCommandTests(CommandTestCase):
     async def test_cancel_reissue_and_choice_of_company(self):
         ana = "ana@demo.example"
         first = await self.as_person(ana, "invite", IARA, "--role", "gerente", "--unit", "Norte", "--unit", "Centro")
-        self.assertIn("gerente · Centro, Norte · vale até", await self.as_person(ana, "pending"))
+        shown = await self.as_person(ana, "pending")
+        self.assertRegex(shown, "gerente · Centro, Norte · vale até .* · envio aguardando o worker")
         self.query("UPDATE units SET deactivated_at = now() WHERE name = 'Norte'")
         self.assertIn("não vale mais", await self.as_person(ana, "pending"))
         self.query("UPDATE units SET deactivated_at = NULL WHERE name = 'Norte'")
@@ -267,6 +280,8 @@ class PeopleCommandTests(CommandTestCase):
         self.assertIn("cancelado", await self.as_person(ana, "cancel", IARA))
         both = await self.as_person("fabio@demo.example", "pending", success=False)
         self.assertRegex(both, "--company:\n  Casa do Reparo.*\n  Peças Aurora")
+        # Cada comando abriu uma sessão de verdade e a encerrou.
+        self.assertEqual(self.query("SELECT DISTINCT end_reason FROM sessions"), [("signed_out",)])
         # Vendedor em uma, gerente na outra: identificado, mas sem permissão em nenhuma.
         chosen = await self.as_person("fabio@demo.example", "--company", REPARO, "pending", success=False)
         self.assertIn("não tem permissão", chosen)

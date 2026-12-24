@@ -3,14 +3,11 @@
 import uuid
 
 from access_support import ANA, FABIO, A, B
-from invitation_support import PASSWORD, InvitationTestCase
+from invitation_support import PASSWORD, SETTINGS, InvitationTestCase
 
 from app.access import sessions
 from app.access.sessions import CurrentSession, OpenedSession, SignOut, Step
 from app.access.tokens import hash_token
-from app.config import AccessSettings
-
-SETTINGS = AccessSettings(_env_file=None)
 
 
 class SessionTestCase(InvitationTestCase):

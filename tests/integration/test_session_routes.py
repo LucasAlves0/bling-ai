@@ -15,6 +15,7 @@ import httpx
 from access_support import BRUNO, DAVI, HUGO
 from app_support import BASE, CALLBACK_BASE, app
 from invitation_support import PASSWORD, WRONG
+from mail_support import code_for
 from session_support import ANA, FABIO, A, B, SessionTestCase
 from support import eventually
 from test_mcp_flow import CODE, ISSUER, FakeBling
@@ -462,12 +463,81 @@ class ConnectionOwnerTests(SessionRouteTestCase):
         self.assertIsNone(bling_mcp._task)
 
 
+class EmailRouteTests(SessionRouteTestCase):
+    """Da senha certa ao e-mail comprovado, pelo cookie e pelas rotas."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.query("UPDATE users SET email_verified_at = NULL")
+
+    async def link(self) -> str:
+        message = "SELECT id FROM outgoing_emails WHERE closed_at IS NULL AND kind = 'verify'"
+        return await code_for(self.worker, self.value(message))
+
+    async def test_nothing_about_the_companies_appears_before_the_proof(self):
+        browser = self.tab()
+        entered = await browser.post("/sessao", email=self.email(FABIO), senha=PASSWORD)
+        self.assertEqual(entered.json(), {"etapa": "email"})
+        view = (await browser.get("/sessao")).json()
+        self.assertEqual({key for key, value in view.items() if value}, {"etapa", "email", "expira_em"})
+        for path, body in (("/sessao/empresa", {"empresa": str(A)}), ("/sessao/confirmacao", {"senha": PASSWORD})):
+            self.refused(await browser.post(path, **body), 403, "confirmar_email")
+        self.refused(await browser.get(ORDERS), 403, "confirmar_email")
+        self.refused(await browser.post("/sessao/saida-geral"), 403, "confirmar_email")
+
+    async def test_link_opened_in_another_browser(self):
+        here, there = await self.signed_in(FABIO), self.tab()
+        asked = await here.post("/sessao/email/envio")
+        self.assertEqual((asked.status_code, asked.json()), (202, {"resultado": "pedido"}))
+        self.assertEqual((await here.get("/sessao")).json()["envio"], "waiting")
+        wait = self.refused(await here.post("/sessao/email/envio"), 429, "aguardar")["espera"]
+        self.assertTrue(0 < wait <= 60)
+        code = await self.link()
+        # Abrir a página do link não confirma, e sem entrar ele não vale nada.
+        self.assertEqual((await there.get("/confirmar-email")).status_code, 200)
+        self.refused(await there.post("/sessao/email/confirmacao", codigo=code), 401, "sem_sessao")
+        await there.post("/sessao", email=self.email(BRUNO), senha=PASSWORD)
+        with self.assertLogs("app.access", "WARNING"):
+            self.refused(await there.post("/sessao/email/confirmacao", codigo=code), 403, "link_recusado")
+
+        await there.post("/sessao", email=self.email(FABIO), senha=PASSWORD)
+        before = there.code
+        done = await there.post("/sessao/email/confirmacao", codigo=code)
+        self.assertEqual((done.status_code, done.json()), (200, {"etapa": "empresa"}))
+        self.assertNotEqual(there.code, before)
+        self.assertNotIn(code, done.text)
+        self.assertEqual(len((await there.get("/sessao")).json()["empresas"]), 2)
+        # A outra aba, na própria sessão, também passou da etapa.
+        self.assertEqual((await here.get("/sessao")).json()["etapa"], "empresa")
+        self.refused(await here.post("/sessao/email/confirmacao", codigo=code), 403, "escolher_empresa")
+        await here.post("/sessao/empresa", empresa=str(A))
+        self.refused(await here.post("/sessao/email/envio"), 409, "etapa_concluida")
+
+    async def test_expired_link_and_daily_limit(self):
+        browser = await self.signed_in(ANA)
+        await browser.post("/sessao/email/envio")
+        code = await self.link()
+        old = "created_at = now() - interval '2 days', expires_at = now() - interval '1 second'"
+        self.query(f"UPDATE outgoing_emails SET {old}")  # noqa: S608
+        with self.assertLogs("app.access", "WARNING"):
+            self.refused(await browser.post("/sessao/email/confirmacao", codigo=code), 410, "link_recusado")
+        self.query(
+            "INSERT INTO outgoing_emails (kind, user_id, email, created_at, expires_at, closed_at, close_reason) "
+            "SELECT 'verify', %s, %s, now() - interval '1 hour', now() + interval '1 day', now(), 'cancelled' "
+            "FROM generate_series(1, 10)",
+            ANA,
+            self.email(ANA),
+        )
+        self.assertIn("amanhã", self.refused(await browser.post("/sessao/email/envio"), 429, "aguardar")["detail"])
+
+
 class StepTests(unittest.TestCase):
     def test_every_living_step_has_a_screen_or_a_refusal(self):
         from app.routers.sessions import _step_name
 
-        self.assertEqual((_step_name(Step.COMPANY), _step_name(Step.READY)), ("empresa", "pronta"))
-        for step in set(Step) - {Step.COMPANY, Step.READY}:
+        screens = {Step.EMAIL: "email", Step.COMPANY: "empresa", Step.READY: "pronta"}
+        self.assertEqual({step: _step_name(step) for step in screens}, screens)
+        for step in set(Step) - screens.keys():
             with self.assertRaises(Exception) as caught:
                 _step_name(step)
             self.assertIn(caught.exception.status_code, (401, 403))

@@ -14,6 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from isolation import block_external_access
 from starlette.responses import PlainTextResponse
 
+from app.access.sessions import Step
 from app.application import create_app
 from app.route_rules import MOUNTS, RULES, RouteAccess, RoutesNotClassified, Rule, check_routes
 from app.web import STATIC_DIR
@@ -35,6 +36,7 @@ COMMERCIAL = {
 PUBLIC = {
     "GET /",
     "GET /convite",
+    "GET /confirmar-email",
     "GET /health",
     "GET /ready",
     "POST /convites/consulta",
@@ -42,7 +44,15 @@ PUBLIC = {
     "GET /auth/bling/callback",
     "POST /sessao",
 }
-ANY_SESSION = {"GET /sessao", "POST /sessao/empresa", "POST /sessao/confirmacao"}
+INSIDE = {Step.COMPANY, Step.READY}
+# Em quais etapas da entrada cada rota serve. Uma etapa nova não ganha nenhuma sem passar por aqui.
+ENTRANCE = {
+    "GET /sessao": {Step.EMAIL, *INSIDE},
+    "POST /sessao/email/envio": {Step.EMAIL},
+    "POST /sessao/email/confirmacao": {Step.EMAIL},
+    "POST /sessao/empresa": INSIDE,
+    "POST /sessao/confirmacao": INSIDE,
+}
 LEAVING = {"POST /sessao/saida", "POST /sessao/saida-geral"}
 DEVELOPMENT = {"GET /docs", "GET /docs/oauth2-redirect", "GET /redoc", "GET /openapi.json"}
 OPEN = Rule(RouteAccess.PUBLIC, "Teste")
@@ -63,9 +73,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (25, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (28, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 25 + 4)
+        self.assertEqual(len(check_routes(app)), 28 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         production = create_app(SETTINGS.model_copy(update={"environment": "production"}))
@@ -84,10 +94,20 @@ class TableTests(unittest.TestCase):
                 RouteAccess.COMMERCIAL: COMMERCIAL,
                 RouteAccess.DEVELOPMENT: DEVELOPMENT,
                 RouteAccess.LEAVING: LEAVING,
-                RouteAccess.ANY_SESSION: ANY_SESSION,
+                RouteAccess.ANY_SESSION: ENTRANCE.keys(),
                 RouteAccess.READY: set(),
             },
         )
+
+    def test_each_route_of_the_entrance_says_in_which_steps_it_serves(self):
+        self.assertEqual({name: rule.steps for name, rule in RULES.items() if rule.steps}, ENTRANCE)
+        for access, steps in (
+            (RouteAccess.ANY_SESSION, ()),
+            (RouteAccess.READY, (Step.READY,)),
+            (RouteAccess.ANY_SESSION, (Step.EMAIL, Step.EXPIRED)),
+        ):
+            with self.subTest(steps=steps), self.assertRaisesRegex(ValueError, "etapa"):
+                Rule(access, "Teste", steps=frozenset(steps))
 
     def test_what_the_page_calls_alone_does_not_count_as_activity(self):
         automatic = {name for name, rule in RULES.items() if not rule.activity}

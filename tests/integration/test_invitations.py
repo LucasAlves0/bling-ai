@@ -33,10 +33,11 @@ class IssueTests(InvitationTestCase):
 
     async def test_only_the_hash_of_the_link_is_stored(self):
         issued = await self.issue(IARA)
-        stored = self.value("SELECT encode(token_hash, 'hex') FROM invitations")
+        stored = self.value("SELECT encode(token_hash, 'hex') FROM outgoing_emails")
         self.assertEqual(stored, invitations.hash_token(issued.token).hex())
-        self.assertNotIn(issued.token, repr(issued))
-        self.assertEqual(self.value("SELECT count(*) FROM invitations i WHERE i::text LIKE %s", f"%{issued.token}%"), 0)
+        found = "SELECT count(*) FROM (SELECT e::text AS t FROM outgoing_emails e UNION ALL SELECT i::text FROM "
+        found += "invitations i UNION ALL SELECT j::text FROM fila.procrastinate_jobs j) AS r WHERE t LIKE %s"
+        self.assertEqual(self.value(found, f"%{issued.token}%"), 0)
 
     async def test_who_invites_whom_follows_the_matrix(self):
         allowed = {ANA: set(Role), HUGO: {Role.MANAGER, Role.SELLER}, BRUNO: set(), FABIO: set()}
@@ -122,7 +123,7 @@ class CloseTests(InvitationTestCase):
 
     async def test_reissue_replaces_the_link_and_keeps_the_offer(self):
         first = await self.issue(IARA, Role.MANAGER, ["Norte", "Centro"])
-        second = await invitations.reissue(self.database, identity(HUGO), IARA, DAY)
+        second = await self.mailed(await invitations.reissue(self.database, identity(HUGO), IARA, DAY))
         self.assertEqual((self.status(first), self.status(second)), ("replaced", "pending"))
         self.assertEqual(self.value("SELECT replaces_id FROM invitations WHERE id = %s", second.id), first.id)
         self.assertEqual(self.events(second.id), [("invitation.reissued", "succeeded", HUGO)])
@@ -185,7 +186,7 @@ class DatabaseRulesTests(InvitationTestCase):
     def values(self, **changes) -> dict:
         expires_at = datetime.now(UTC) + DAY
         base = {"company_id": A, "email": IARA, "role": "seller", "invited_by": HUGO}
-        return {**base, "token_hash": b"0" * 32, "expires_at": expires_at, **changes}
+        return {**base, "expires_at": expires_at, **changes}
 
     async def test_nobody_invites_as_someone_else_or_for_another_company(self):
         for changes in (

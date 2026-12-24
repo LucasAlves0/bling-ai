@@ -11,13 +11,12 @@ from datetime import datetime, timedelta
 import psycopg
 from psycopg.errors import UniqueViolation
 
-from app.access.__main__ import show_link
+from app.access.__main__ import show_issued
 from app.access.accounts import InvalidEmail, normalize_email
 from app.access.actions import Action
 from app.access.invitations import Issued
 from app.access.passwords import PasswordRejected, check_policy, compute_hash
 from app.access.prompt import PromptRefused, ask_new_password
-from app.access.tokens import new_token
 from app.config import (
     AccessConfigurationError,
     DatabaseConfigurationError,
@@ -26,6 +25,7 @@ from app.config import (
     require_database_settings,
 )
 from app.database.errors import translate
+from app.jobs.mail import queue_mail_from_ops
 from ops.server import OpsError, Server, add_project_option, connect
 
 _COMPANIES = """
@@ -96,14 +96,20 @@ def _issue(
     action: Action = Action.ACTIVATION_ISSUED,
     replaces: uuid.UUID | None = None,
 ) -> Issued:
-    token, token_hash = new_token()
     created = connection.execute(
-        "INSERT INTO invitations (company_id, email, role, token_hash, expires_at, replaces_id) "
-        "VALUES (%s, %s, 'owner', %s, now() + %s, %s) RETURNING id, expires_at",
-        [company, email, token_hash, lifetime, replaces],
+        "INSERT INTO invitations (company_id, email, role, expires_at, replaces_id) "
+        "VALUES (%s, %s, 'owner', now() + %s, %s) RETURNING id, expires_at",
+        [company, email, lifetime, replaces],
     ).fetchone()
     _record(connection, company, action, created[0])
-    return Issued(created[0], created[1], token)
+    # Quem opera o computador também não vê o link: só quem lê a caixa pode ativar a empresa.
+    message = connection.execute(
+        "SELECT queue_email('invitation', NULL, id, email, expires_at) FROM invitations WHERE id = %s", [created[0]]
+    ).fetchone()[0]
+    if message is None:
+        raise OpsError("Já foram pedidos muitos envios para esse e-mail hoje. Nada foi alterado.")
+    queue_mail_from_ops(connection, message)
+    return Issued(*created)
 
 
 def create_company(connection: psycopg.Connection, name: str, email: str, lifetime: timedelta) -> Issued:
@@ -122,7 +128,7 @@ def activate(connection: psycopg.Connection, wanted: str, email: str, lifetime: 
     if pending := _pending(connection, company):
         invitation, _, expired = pending
         if not expired:
-            raise OpsError("Já existe uma ativação pendente. Use reissue para trocar o link, ou cancel.")
+            raise OpsError("Já existe uma ativação pendente. Use reissue para enviar outro link, ou cancel.")
         _close(connection, invitation, "expired")
     try:
         return _issue(connection, company, email, lifetime)
@@ -181,13 +187,13 @@ def parse(arguments: list[str] | None) -> argparse.Namespace:
     add_project_option(parser)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("companies", help="empresas ativas, com o identificador de cada uma")
-    creating = commands.add_parser("create-company", help="cria uma empresa e o link de ativação")
+    creating = commands.add_parser("create-company", help="cria uma empresa e envia a ativação ao proprietário")
     creating.add_argument("company", metavar="nome")
-    activating = commands.add_parser("activate", help="link de ativação para uma empresa sem proprietário ativo")
+    activating = commands.add_parser("activate", help="envia a ativação de uma empresa sem proprietário ativo")
     activating.add_argument("company", metavar="empresa")
     for command in (creating, activating):
         command.add_argument("--owner", required=True, metavar="E-MAIL")
-    for name, explanation in (("reissue", "troca o link de ativação"), ("cancel", "cancela a ativação pendente")):
+    for name, explanation in (("reissue", "envia outro link de ativação"), ("cancel", "cancela a ativação pendente")):
         commands.add_parser(name, help=explanation).add_argument("company", metavar="empresa")
     first = commands.add_parser("first-password", help="primeira senha de um cadastro antigo, digitada pela pessoa")
     first.add_argument("email")
@@ -229,9 +235,8 @@ def execute(server: Server, options: argparse.Namespace) -> None:
         else:
             cancel(connection, options.company)
             print("Ativação cancelada.")
-    # Só depois de confirmado: um link mostrado antes poderia não existir.
-    if issued is not None:
-        show_link(issued, settings)
+    if issued is not None:  # só depois de confirmado
+        show_issued(issued)
 
 
 def main(arguments: list[str] | None = None) -> None:

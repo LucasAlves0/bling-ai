@@ -17,6 +17,7 @@ from fastapi.routing import APIRoute, iter_route_contexts
 from fastapi.staticfiles import StaticFiles
 from starlette.routing import Mount, Route
 
+from app.access.sessions import Step
 from app.web import STATIC_DIR
 
 
@@ -25,7 +26,7 @@ class RouteAccess(StrEnum):
     # Sair. Não lê a sessão antes: um código que outra aba acabou de trocar não passaria, e a função de
     # encerrar o aceita. Quem confere o código é ela, no banco. Só POST, com a origem comprovada.
     LEAVING = "leaving"
-    ANY_SESSION = "any_session"  # mesmo incompleta: concluir a entrada
+    ANY_SESSION = "any_session"  # mesmo incompleta, e só nas etapas escritas em `Rule.steps`
     READY = "ready"  # a própria conta, com a entrada concluída
     # Até a entrega 4.3: só o proprietário ativo da empresa configurada no servidor.
     COMMERCIAL = "commercial"
@@ -41,12 +42,17 @@ class Rule:
     reason: str
     activity: bool = True  # False se a página a chama sozinha: não pode prolongar a sessão
     recent_password: bool = False
+    steps: frozenset[Step] = frozenset()  # em quais etapas da entrada a rota serve
 
     def __post_init__(self) -> None:
         if not self.reason.strip():
             raise ValueError("Toda rota precisa de um motivo escrito.")
         if self.recent_password and (not self.needs_session or self.access is RouteAccess.LEAVING):
             raise ValueError("Só uma rota com sessão pode pedir a senha de novo.")
+        if (self.access is RouteAccess.ANY_SESSION) != bool(self.steps):
+            raise ValueError("Uma rota da entrada diz em quais etapas vale, e só ela.")
+        if not all(step.alive for step in self.steps):
+            raise ValueError("Uma etapa sem sessão aberta não dá acesso a nada.")
 
     @property
     def needs_session(self) -> bool:
@@ -62,21 +68,32 @@ def _commercial(reason: str, *, activity: bool = True) -> Rule:
     return Rule(RouteAccess.COMMERCIAL, reason, activity)
 
 
+def _entrance(reason: str, *steps: Step, activity: bool = True) -> Rule:
+    return Rule(RouteAccess.ANY_SESSION, reason, activity, steps=frozenset(steps))
+
+
 _DOCS = Rule(RouteAccess.DEVELOPMENT, "Descreve a API, sem dados")
 
 RULES: Mapping[str, Rule] = {
     "GET /": _public("Só HTML, sem dados"),
     "GET /convite": _public("Quem recebe o link ainda não tem conta"),
+    "GET /confirmar-email": _public("Só HTML; o link pode ser aberto antes de entrar"),
     "GET /health": _public("Só diz que o processo está vivo"),
     "GET /ready": _public("Só diz se o banco responde"),
     "POST /convites/consulta": _public("O código do link é a credencial"),
     "POST /convites/aceite": _public("O código do link é a credencial"),
     "GET /auth/bling/callback": _public("Volta do Bling, protegida pelo state de uso único"),
     "POST /sessao": _public("Ainda não há sessão; as tentativas são limitadas por conta"),
-    "GET /sessao": Rule(RouteAccess.ANY_SESSION, "Diz à página quem entrou e o que falta", activity=False),
-    "POST /sessao/empresa": Rule(RouteAccess.ANY_SESSION, "Escolher a empresa conclui a entrada"),
+    "GET /sessao": _entrance(
+        "Diz à página quem entrou e o que falta", Step.EMAIL, Step.COMPANY, Step.READY, activity=False
+    ),
+    "POST /sessao/email/envio": _entrance("Pede o link que comprova o e-mail da própria conta", Step.EMAIL),
+    "POST /sessao/email/confirmacao": _entrance("Usa o link na sessão da própria pessoa", Step.EMAIL),
+    "POST /sessao/empresa": _entrance("Escolher a empresa conclui a entrada", Step.COMPANY, Step.READY),
     # Sem contar como atividade: se a senha estiver errada, a sessão não ganha tempo.
-    "POST /sessao/confirmacao": Rule(RouteAccess.ANY_SESSION, "A pessoa já identificada confirma", activity=False),
+    "POST /sessao/confirmacao": _entrance(
+        "A pessoa já identificada confirma", Step.COMPANY, Step.READY, activity=False
+    ),
     "POST /sessao/saida": Rule(RouteAccess.LEAVING, "Encerra esta sessão"),
     "POST /sessao/saida-geral": Rule(RouteAccess.LEAVING, "Encerra todas as da pessoa, com o código atual"),
     "POST /auth/bling/connect": _commercial("Inicia a conexão da empresa"),
