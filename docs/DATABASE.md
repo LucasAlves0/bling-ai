@@ -305,7 +305,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 - Duas pessoas migrando ao mesmo tempo não conflitam: a segunda espera a primeira por até 10 s.
 - Uma alteração que não consegue o bloqueio da tabela em 10 s desiste, em vez de parar a aplicação.
 - Uma coluna obrigatória em tabela com dados tem três passos: criar vazia, preencher e só então exigir.
-- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Reverter a `0015` é recusado se alguém já ativou o segundo fator; reverter a `0014` é recusado se alguém já comprovou o e-mail, e cancela os convites pendentes; reverter a `0013` descarta só as contagens de senhas erradas. O mesmo vale para a `0016` enquanto houver uma senha ou um aplicativo suspenso. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
+- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Reverter a `0015` é recusado se alguém já ativou o segundo fator; reverter a `0014` é recusado se alguém já comprovou o e-mail, e cancela os convites pendentes; reverter a `0013` descarta só as contagens de senhas erradas. O mesmo vale para a `0016` enquanto houver uma senha ou um aplicativo suspenso. Reverter a `0017` ou a `0019` é recusado se a trilha administrativa já tiver uma das ações que elas criaram, porque a trilha não se apaga; a `0018` não guarda dados e sempre volta. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
 
 ## Problemas comuns
 

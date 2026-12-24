@@ -114,6 +114,20 @@ A lista continua a partir do último registro visto, e não por número de pági
 - **Errar o código ao confirmar a senha perde o formulário aberto.** A senha já foi aceita, e a página volta à etapa do código.
 - **A trilha não tem exportação nem prazo de retenção** (DT-33).
 
+## Desempenho
+
+Medido em 24/12/2026, neste computador, com dados sintéticos. Mediana em milissegundos pela rota inteira; entre parênteses, o valor que 95% das vezes não foi ultrapassado:
+
+| Operação | 50 pessoas, mil registros | 500 pessoas, 100 mil registros |
+| --- | --- | --- |
+| Listar pessoas | 21 (24) | 24 (27) |
+| Primeira página do registro | 19 (25) | 20 (25) |
+| Registro com um filtro que não encontra nada | 19 (23) | 41 (44) |
+| Alterar um acesso | 34 (45) | 35 (42) |
+| Listar pedidos, com as três conferências e o Bling simulado | 15 (18) | 16 (20) |
+
+A lista de pessoas e o registro quase não mudam com o volume. O filtro sem resultado percorre a trilha inteira; em uma loja, ela fica muito abaixo de 100 mil linhas. A trava por empresa só faz esperar quem altera acessos ao mesmo tempo.
+
 ## Conceitos
 
 - **Concorrência otimista:** em vez de reservar o registro enquanto alguém pensa, a aplicação confere, ao salvar, se ele ainda é o mesmo que foi lido. Veja `_target`, em `app/access/team.py`.

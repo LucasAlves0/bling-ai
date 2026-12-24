@@ -409,7 +409,7 @@ Nada do que a pessoa escreve, nem do que o modelo responde, concede permissão. 
 
 ### O que a página recebe
 
-`GET /sessao` traz `pode`, a lista do que oferecer (`bling`, `pedidos`, `faturamento`, `chat`, `pessoas`, `unidades`, `auditoria`), e `impedimento`, a frase para quem não consulta pedidos. A página não conhece a tabela de perfis. Se a lista muda, os dados saem da tela antes de qualquer novo pedido.
+`GET /sessao` traz `pode`, a lista do que oferecer (`bling`, `pedidos`, `faturamento`, `chat`, `pessoas`, `unidades`, `auditoria`), e `impedimento`, a frase para quem não consulta pedidos. Para gerentes e vendedores, `unidades` traz o nome das que eles alcançam, e a página as mostra. A página não conhece a tabela de perfis. Se a lista muda, os dados saem da tela antes de qualquer novo pedido.
 
 ### Permissões por unidade
 

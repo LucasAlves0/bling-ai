@@ -24,6 +24,20 @@ Use **Create a merge commit** enquanto houver branches empilhadas. Com branches 
 
 **Versões:** depois do aceite de uma entrega, marque a `main` com uma tag anotada `v0.N.0`, em que N é o número da entrega. Correções incrementam o último número. A `v1.0.0` fica para a entrega 17. Uma tag publicada não é movida nem recriada. A `v0.1.0` marca o commit `acd0d31`.
 
+## Revisar uma pilha de PRs
+
+Em uma pilha, cada PR tem como base a branch do anterior e mostra só a própria parte. A entrega 4 está assim, do PR 13 ao da 4.4. Revise e integre na ordem, um de cada vez:
+
+1. Confira que o PR mais antigo tem `main` como base e verificações aprovadas no commit mais recente. Revise, dê o aceite e use **Create a merge commit**.
+2. No PR seguinte, troque a base para `main`, em **Edit**, ao lado do título. Ele deve continuar mostrando só a própria parte.
+3. Clique em **Update branch**. Trocar a base não roda as verificações de novo, e **Re-run jobs** repetiria o resultado do código antigo. A atualização cria um commit, e as verificações passam a valer para ele.
+4. Espere as verificações e volte ao passo 1 com esse PR.
+
+- **Não apague uma branch** enquanto outro PR a usar como base.
+- **Não use *squash* nem *rebase*:** os commits mudariam de identificador, e o PR seguinte mostraria tudo de novo, com conflitos.
+- **Achou um defeito em um PR do meio?** Corrija na branch dele e leve a correção às seguintes com `git merge`, na ordem.
+- **O banco acompanha.** Depois de cada merge que traga uma migração, repita `ops.provision` e `alembic upgrade head`.
+
 ## Situação atual
 
 Em 22/12/2026 os PRs 1 a 6 entraram na `main`, que passou a conter todo o projeto. Até então as branches eram empilhadas, cada uma criada a partir da anterior, e a `main` ficava para trás. As próximas partem sempre da `main` atualizada:

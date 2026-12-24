@@ -360,7 +360,7 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; as etapas 4.2.3 a 4.2.6 estão em revisão. A análise que as precedeu está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
 4. 4.3, perfis e unidades nas rotas: em revisão, no PR 18.
 5. 4.4, gestão de acesso: em revisão. Funcionamento em [docs/TEAM.md](docs/TEAM.md).
-6. Validação integrada.
+6. Validação integrada: feita em 24 de dezembro de 2026 na branch da 4.4, com um roteiro no Chrome e dados fictícios. O critério do roadmap está em `tests/integration/test_journey.py`. Falta a revisão e o aceite do usuário.
 
 A autorização para seguir sem pausas valeu só para essa rodada. O aceite e o merge de cada etapa continuam sendo do usuário.
 
