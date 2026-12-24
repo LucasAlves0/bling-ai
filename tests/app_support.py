@@ -6,13 +6,17 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from connection_store import MemoryConnections
 
+from app.access.context import Identity
 from app.access.permissions import Access, Role
 from app.access.sessions import CurrentSession, Step
 from app.application import create_app
+from app.bling_mcp import BlingConnections
 from app.config import AccessSettings, BlingSettings
 
 PERSON, COMPANY = uuid.uuid4(), uuid.uuid4()
+OWNER = Identity(PERSON, COMPANY)
 SETTINGS = AccessSettings(_env_file=None)
 BASE = SETTINGS.public_url
 CALLBACK_BASE = "http://127.0.0.1:8000"  # só para a volta do Bling e as verificações
@@ -50,8 +54,12 @@ def sign_in(case: unittest.TestCase, current: CurrentSession | None = None) -> A
     """
     reading = AsyncMock(return_value=current or session())
     case.access = AsyncMock(side_effect=access_of)  # para um teste mudar o perfil no meio de uma operação
+    connections = app.state.bling
+    if not isinstance(connections.store, MemoryConnections):  # sem banco, as conexões também são simuladas
+        connections = BlingConnections(BLING, MemoryConnections())
     for changed in (
         patch.object(app.state, "database", object()),
+        patch.object(app.state, "bling", connections),
         patch("app.routers.guard.read_session", reading),
         patch("app.routers.guard.current_access", case.access),
     ):

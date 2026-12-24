@@ -13,12 +13,12 @@ from urllib.parse import parse_qs, urlparse
 
 import httpx
 from access_support import BRUNO, DAVI, HUGO
-from app_support import BASE, BLING, CALLBACK_BASE, app
+from app_support import BASE, CALLBACK_BASE, app
 from bling_support import CODE, ISSUER, FakeBling
+from cryptography.fernet import Fernet
 from invitation_support import PASSWORD, WRONG
 from mail_support import code_for
-from session_support import ANA, FABIO, A, B, SessionTestCase
-from support import eventually
+from session_support import ANA, FABIO, SETTINGS, A, B, SessionTestCase
 
 from app import bling_mcp
 from app.access import passwords
@@ -27,10 +27,13 @@ from app.access.sessions import Step
 from app.access.tokens import hash_token
 from app.bling_mcp import BlingConnections
 from app.chat_model import LIST_ORDERS, ToolProposal
+from app.config import BlingSettings
 from app.database.errors import DatabaseUnavailable
 from app.http_security import SESSION_COOKIE
+from app.integrations.storage import DatabaseConnections
 from app.sales_orders import SalesOrdersPage
 
+SETTINGS_BLING = BlingSettings(_env_file=None, token_keys=f"1:{Fernet.generate_key().decode()}")
 COOKIE = re.compile(rf"{SESSION_COOKIE}=([\w-]{{43}}); HttpOnly; Path=/; SameSite=lax; Secure")
 ORDERS = "/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-02"
 
@@ -61,7 +64,9 @@ class Browser:
 class SessionRouteTestCase(SessionTestCase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
-        self.connections = BlingConnections(BLING)
+        store = DatabaseConnections(lambda: self.database, SETTINGS, SETTINGS_BLING.keys())
+        self.connections = BlingConnections(SETTINGS_BLING, store)
+        self.addAsyncCleanup(self.connections.close)
         for name, value in (("database", self.database), ("bling", self.connections)):
             changed = patch.object(app.state, name, value)
             changed.start()
@@ -410,12 +415,20 @@ class ConnectionOwnerTests(SessionRouteTestCase):
         await super().asyncSetUp()
         self.fake = FakeBling()
         self.connections.transport = self.fake.transport()
-        self.addAsyncCleanup(self.connections.of(A).cancel)
+        faster = patch.object(bling_mcp, "FOLLOW_SECONDS", 0.05)
+        faster.start()
+        self.addCleanup(faster.stop)
 
-    async def address(self, company=A) -> str:
-        attempt = self.connections.of(company)._attempt
-        await eventually(lambda: attempt.url is not None)
-        return attempt.url
+    def task(self, company=A) -> asyncio.Task:
+        return self.connections._local[company].task
+
+    async def address(self, browser: Browser) -> str:
+        """Como a página: pergunta pela situação até o endereço aparecer."""
+        for _ in range(200):
+            if url := (await browser.get("/auth/bling/status")).json()["authorization_url"]:
+                return url
+            await asyncio.sleep(0.02)
+        self.fail("O endereço não apareceu.")
 
     async def answer(self, url: str) -> httpx.Response:
         query = parse_qs(urlparse(url).query)
@@ -425,8 +438,8 @@ class ConnectionOwnerTests(SessionRouteTestCase):
 
     async def connect(self, browser: Browser) -> None:
         self.assertEqual((await browser.post("/auth/bling/connect")).status_code, 202)
-        await self.answer(await self.address())
-        await self.connections.of(A)._task
+        await self.answer(await self.address(browser))
+        await self.task()
         self.assertEqual((await browser.get("/auth/bling/status")).json()["status"], "succeeded")
 
     async def test_answer_after_leaving_is_useless(self):
@@ -442,7 +455,7 @@ class ConnectionOwnerTests(SessionRouteTestCase):
             self.assertLogs("uvicorn.error", "ERROR") as logs,
         ):
             await browser.post("/auth/bling/connect")
-            await self.connections.of(A)._task
+            await self.task()
         self.assertIn("Quem começou a conexão saiu", "".join(logs.output))
         again = await self.signed_in(ANA)
         self.assertEqual((await again.get("/auth/bling/status")).json()["status"], "failed")
@@ -450,7 +463,7 @@ class ConnectionOwnerTests(SessionRouteTestCase):
     async def test_who_comes_back_can_connect_again_at_once(self):
         browser = await self.signed_in(ANA)
         await browser.post("/auth/bling/connect")
-        url = await self.address()
+        url = await self.address(browser)
         body = (await browser.get("/auth/bling/status")).json()
         self.assertEqual((body["status"], body["authorization_url"]), ("running", url))
         other = await self.signed_in(HUGO)  # administra a mesma empresa, mas não começou
@@ -470,8 +483,8 @@ class ConnectionOwnerTests(SessionRouteTestCase):
         self.assertEqual((body["status"], body["tools"]), ("idle", []))
         self.assertEqual((await davi.get(ORDERS)).status_code, 409)
         self.assertEqual((await davi.post("/auth/bling/connect")).status_code, 202)
-        await self.answer(await self.address(B))
-        await self.connections.of(B)._task
+        await self.answer(await self.address(davi))
+        await self.task(B)
         self.assertEqual((await davi.get("/auth/bling/status")).json()["status"], "succeeded")
 
     async def test_an_administrator_connects_until_the_profile_changes(self):
@@ -485,7 +498,7 @@ class ConnectionOwnerTests(SessionRouteTestCase):
 
         with patch.object(bling_mcp, "list_tools", demote), self.assertLogs("uvicorn.error", "ERROR") as logs:
             await browser.post("/auth/bling/connect")
-            await self.connections.of(A)._task
+            await self.task()
         self.assertIn("Quem começou a conexão saiu", "".join(logs.output))
         self.backdate_links()
         again = await self.signed_in(HUGO)
@@ -513,15 +526,17 @@ class ConnectionOwnerTests(SessionRouteTestCase):
             with self.subTest(change=name):
                 browser = await self.signed_in(ANA, A)
                 self.assertEqual((await browser.post("/auth/bling/connect")).status_code, 202)
-                url = await self.address()
+                url = await self.address(browser)
                 if inspect.isawaitable(pending := change(browser)):
                     await pending
                 answer = await self.answer(url)
                 self.assertEqual((answer.status_code, answer.headers["location"]), (303, f"{BASE}/"))
                 with self.assertLogs("uvicorn.error", "ERROR") as logs:
-                    await asyncio.wait_for(self.connections.of(A)._task, 10)
+                    await asyncio.wait_for(self.task(), 10)
                 self.assertIn("Quem começou a conexão saiu", "".join(logs.output))
-                self.assertEqual((self.fake.token_requests, await self.connections.of(A).generation()), ([], None))
+                self.assertEqual(
+                    (self.fake.token_requests, self.value("SELECT count(*) FROM bling_connections")), ([], 0)
+                )
             self.query(member.format("role = 'owner', deactivated_at = NULL"), ANA, A)
             self.query("UPDATE users SET deactivated_at = NULL WHERE id = %s", ANA)
             self.backdate_links()
@@ -531,8 +546,7 @@ class ConnectionOwnerTests(SessionRouteTestCase):
             browser = await self.signed_in(person, company)
             for method, path in (("POST", "connect"), ("POST", "cancel"), ("GET", "status"), ("GET", "tools")):
                 self.refused(await browser.send(method, f"/auth/bling/{path}"), 403, "sem_permissao")
-        self.assertEqual(self.connections._connections.keys() - {A}, set())
-        self.assertIsNone(self.connections.of(A)._task)
+        self.assertEqual(self.value("SELECT count(*) FROM bling_attempts"), 0)
 
 
 class EmailRouteTests(SessionRouteTestCase):

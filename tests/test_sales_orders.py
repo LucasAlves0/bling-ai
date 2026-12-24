@@ -287,8 +287,8 @@ class SalesOrdersFailureTests(SalesOrdersTestCase):
 
 class SalesOrdersAuthorizationTests(SalesOrdersTestCase):
     def expire(self) -> None:
-        store = self.connections.store
-        store._current[COMPANY] = replace(store._current[COMPANY], expires_at=datetime.now(UTC))
+        mine = self.store.companies[COMPANY]
+        mine.authorization = replace(mine.authorization, expires_at=datetime.now(UTC))
 
     async def assert_must_reconnect(self) -> None:
         response = await self.query()

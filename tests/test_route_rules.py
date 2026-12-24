@@ -28,6 +28,7 @@ ROOT = Path(__file__).parents[1]
 COMPANY = {
     "POST /auth/bling/connect": Permission.MANAGE_BLING,
     "POST /auth/bling/cancel": Permission.MANAGE_BLING,
+    "POST /auth/bling/disconnect": Permission.MANAGE_BLING,
     "GET /auth/bling/status": Permission.MANAGE_BLING,
     "GET /auth/bling/tools": Permission.MANAGE_BLING,
     "GET /pedidos/vendas": Permission.VIEW_ORDERS,
@@ -95,6 +96,7 @@ OWN_ACCOUNT = {
 }
 # O que amplia, retira ou expõe um acesso. Encerrar sessões e cancelar um convite só contêm um problema: não esperam.
 WITH_PASSWORD = {
+    "POST /auth/bling/disconnect",
     "POST /sessao/fator/cadastro",
     "POST /sessao/fator/codigos",
     "POST /sessao/fator/remocao",
@@ -127,9 +129,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (64, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (65, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 64 + 4)
+        self.assertEqual(len(check_routes(app)), 65 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         address = "https://loja.example"

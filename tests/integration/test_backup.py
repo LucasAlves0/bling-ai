@@ -36,6 +36,7 @@ from ops.provision import provision_database
 from ops.server import OpsError
 
 JOBS_SEQUENCE = "fila.procrastinate_jobs_id_seq"
+TEMPORARY = "bling_attempts", "bling_credentials", "origin_attempts", "outgoing_emails", "sessions"
 
 
 class BackupTestCase(DatabaseTestCase):
@@ -283,7 +284,7 @@ class IsolationTests(BackupTestCase):
             opened = await sessions.open_session(self.open(), SETTINGS, "elisa@demo.example", PASSWORD)
             path = self.create()
             manifest = json.loads((path / backup.MANIFEST).read_text(encoding="utf-8"))
-            without = ["public.origin_attempts", "public.outgoing_emails", "public.sessions"]
+            without = [f"public.{name}" for name in TEMPORARY]
             self.assertEqual(manifest["sem_dados"], without)
             self.assertEqual(manifest["conteudo"]["tabelas"]["public.sessions"], {"linhas": 0, "resumo": "0"})
             self.assertEqual(self.restore(path), [])
@@ -331,11 +332,8 @@ class IsolationTests(BackupTestCase):
             self.assertEqual(self.restore(path), ["dados temporários: public.sessions deveria voltar vazia"])
 
     async def test_backup_of_a_previous_version_has_no_sessions_table(self):
-        for table, without in (
-            ("origin_attempts", ["public.outgoing_emails", "public.sessions"]),
-            ("outgoing_emails", ["public.sessions"]),
-            ("sessions", []),
-        ):
+        for number, table in enumerate(TEMPORARY, 1):
+            without = [f"public.{name}" for name in TEMPORARY[number:]]
             self.query(f"DROP TABLE {table} CASCADE")  # com as funções que recebem uma linha dela
             path, self.target = self.create(), self.new_name()
             manifest = json.loads((path / backup.MANIFEST).read_text(encoding="utf-8"))
