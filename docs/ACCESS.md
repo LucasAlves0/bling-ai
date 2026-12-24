@@ -1,6 +1,6 @@
 # Acesso, perfis e isolamento
 
-Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento cobre a entrega 4 inteira e separa o que já existe do que é plano.
+Como o Teseu decide quem pode fazer o quê, e em qual empresa. Este documento cobre a entrega 4 inteira e separa o que já existe do que é plano.
 
 > **Os perfis valem em todas as rotas e no chat** desde a 4.3. Gerentes e vendedores ainda não veem pedidos: o Bling não informa a unidade de cada um, e mostrar os da empresa toda seria dar mais do que o perfil permite ([por quê](#bling-até-a-entrega-6)).
 

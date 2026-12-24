@@ -15,7 +15,8 @@ Estado de referência: 24 de dezembro de 2026. Os arquivos locais e as decisões
 | Banco, tarefas em segundo plano e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
 | O que está pronto e com qual evidência | [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md) |
 | O que precisa melhorar | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) |
-| O que preservar na entrega 5, e o que falta decidir | [docs/NEXT_STEPS_5.md](docs/NEXT_STEPS_5.md) |
+| Como as páginas são organizadas e o que preservar nelas | [docs/INTERFACE.md](docs/INTERFACE.md) |
+| Marca, cores, peças e temas | [docs/design/README.md](docs/design/README.md) |
 | Como testar | [docs/TESTING.md](docs/TESTING.md) |
 | Branches, commits e PRs | [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md) |
 
@@ -355,13 +356,22 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
-## 6. Objetivo atual: preparar a entrega 5
+## 6. Objetivo atual: entrega 5
 
 A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. A entrega 2 (prova de viabilidade no Frente de Caixa) foi aceita em 23 de dezembro de 2026, com validação parcial. A entrega 3 (banco de dados e ambiente reproduzível) foi aceita no mesmo dia, pelo PR 9.
 
 A entrega 4 (login, cadastro e permissões) foi aceita em 24 de dezembro de 2026. Os PRs 10 a 20 estão na `main`, com as migrações até a `0020`. O PR 20 traz as correções da revisão final, e as evidências estão em [docs/TESTING.md](docs/TESTING.md#recuperação).
 
-**A próxima é a entrega 5 (interface e perfil), ainda não autorizada.** Leia antes [docs/NEXT_STEPS_5.md](docs/NEXT_STEPS_5.md): contratos a preservar, impactos, estratégia e decisões pendentes. A identidade visual é a do Teseu, e o guia ainda não está no repositório: peça-o ao usuário, sem inventar cores ou logotipo. Cada etapa começa só com a autorização do usuário, e o aceite e o merge são dele.
+**A entrega 5 (interface e perfil) foi autorizada inteira em 24 de dezembro de 2026** e sai em quatro PRs empilhados, um por etapa. O aceite e o merge são do usuário. O estado de cada etapa está no [roadmap](docs/ROADMAP.md#5-interface-moderna-e-perfil-pessoal).
+
+Decisões do usuário para a entrega 5:
+
+- **O produto se chama Teseu** nas páginas, nos e-mails e no aplicativo autenticador. Repositório, banco, cookie, variáveis e componentes internos continuam `bling-ai`.
+- Símbolo Fio de Ariadne, DM Sans, #008266 no claro e #49D4AB no escuro. Tema inicial claro. Não invente cores nem peças: o guia está em [docs/design/README.md](docs/design/README.md).
+- HTML, CSS e JavaScript sem framework, com a política de conteúdo intacta.
+- Preferências guardadas na conta. Sessões identificadas por um apelido que a própria pessoa escreve.
+- O seletor de unidade espera a entrega 6. Até lá, as unidades aparecem só como informação.
+- Nada de botões para o que ainda não existe: biblioteca, alertas, histórico, anexos ou sugestões.
 
 **O aceite não libera dados reais.** Continuam no caminho a DT-27 (backup) e a DT-41 (quem perde todas as provas), e antes da hospedagem a DT-39 e a DT-40.
 

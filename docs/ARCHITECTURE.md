@@ -1,6 +1,6 @@
 # Arquitetura
 
-Como o Bling AI funciona hoje e por que foi feito assim. O que ainda é plano está em [Arquitetura planejada](#arquitetura-planejada); as limitações, em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+Como o Teseu funciona hoje e por que foi feito assim. O que ainda é plano está em [Arquitetura planejada](#arquitetura-planejada); as limitações, em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 ## Visão geral
 
@@ -59,7 +59,9 @@ flowchart LR
 | `app/static/auth.js`, `factor.js`, `own.js`, `sales.js`, `team.js` | Estado de quem entrou, da própria conta, das vendas e da equipe, sem acesso à página |
 | Os mesmos nomes com `-view.js` | Desenham cada estado; textos do Bling entram como texto, nunca como HTML |
 | `app/static/app.js` | Junta tudo: vendas e equipe só existem para uma pessoa autorizada, em uma empresa |
-| `app/static/http.js`, `ui.js` | Pedidos à API e apoios comuns às páginas |
+| `app/static/http.js`, `ui.js`, `menu.js` | Pedidos à API e apoios comuns às páginas |
+| `app/static/theme.js`, `theme-control.js` | Aplicar o tema antes do desenho da página, e escolhê-lo |
+| `app/static/tokens.css`, `components.css`, `layout.css`, `icons.svg`, `fonts/` | O [sistema visual](design/README.md) |
 | `app/static/invitation.html`, `invitation.js` | Página do convite, separada da principal |
 | `app/static/password.html`, `password.js` | Pedir o link e redefinir a senha |
 | `app/static/link.js` | Comum às páginas abertas por um link: envio, código do endereço e conferência da senha nova |
