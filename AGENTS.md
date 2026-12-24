@@ -268,7 +268,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Um código já trocado só encerra a própria sessão**, por dois minutos contados da troca dele, e só `session_to_leave` o aceita. Sair de todas exige o código atual.
 - Sair distingue `closed`, `expired`, `ended` e `none`. Uma sessão vencida nunca é contada nem registrada como encerrada pela pessoa.
 - `HEAD` nunca é convertido em `GET` ao procurar a regra de uma rota: vale o método verificado ao iniciar.
-- **Entrar em uma empresa exige uma senha conferida depois de `access_since`**, a data da última mudança do vínculo. Só o gatilho a escreve, com `clock_timestamp()`. Horários iguais pedem nova autenticação. `password_confirmed_at` é o começo da conferência, nunca a gravação.
+- **Entrar em uma empresa exige uma senha conferida depois de `access_since`**, a data da última mudança do vínculo ou do encerramento das sessões por quem administra. Só o gatilho a escreve, com `clock_timestamp()`, e ela nunca recua. Horários iguais pedem nova autenticação. `password_confirmed_at` é o começo da conferência, nunca a gravação.
 - **Sair usa a classe `leaving`**, que não lê a sessão antes. Não a troque por uma classe pública nem por `any_session`, que recusaria o código recém-trocado.
 - Prazos usam só o relógio do banco. A atividade nunca muda `expires_at`.
 - `account_events` guarda o que é da pessoa; `audit_events`, o que é da empresa. Os dois catálogos são fechados no código e no banco.

@@ -204,13 +204,13 @@ sequenceDiagram
 
 | | `access_since` | `updated_at` |
 | --- | --- | --- |
-| O que diz | Quando o vínculo ou o perfil mudou | Quando alguém editou a linha |
+| O que diz | Desde quando uma senha conferida vale para este acesso | Quando alguém editou a linha |
 | Quem preenche | Só o gatilho `mark_access_change` | O código que faz a edição |
 | Uma permissão adicional muda? | Continua igual | Muda |
 | Uma alteração à mão no banco | Preenchido do mesmo jeito | Pode ficar esquecido |
 
-- **Muda em:** criação, perfil diferente, desligamento e reativação. `role = role` não conta.
-- **Ninguém escolhe o valor.** A API não tem permissão na coluna, e o gatilho desfaz qualquer outro, até de um administrador do banco em um `UPDATE` comum.
+- **Muda em:** criação, perfil diferente, desligamento, reativação e sessões encerradas por quem administra. `role = role` não conta. No último caso o acesso é o mesmo, mas uma sessão aberta em outra empresa não pode trazer a pessoa de volta sem a senha.
+- **Ninguém escolhe o valor.** A API não tem permissão na coluna. Para quem tem, o gatilho ignora uma data menor e troca uma maior pela de agora: ela só avança.
 - **O horário é o de depois da espera.** `now()` é o começo da transação. Se ela esperasse uma trava, um login feito nesse intervalo pareceria mais novo que a mudança. O gatilho usa `clock_timestamp()`, e o PostgreSQL só o executa depois de obter a linha.
 
 ### Quando a senha foi conferida

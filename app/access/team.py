@@ -11,7 +11,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import ColumnElement, exists, func, select, text, update
+from sqlalchemy import ColumnElement, and_, case, exists, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,7 +55,7 @@ class UnitRef:
 class Member:
     id: uuid.UUID
     name: str
-    email: str
+    email: str | None  # None: trocou de endereço depois de sair, e o novo não é desta empresa
     role: Role
     active: bool
     units: tuple[UnitRef, ...]  # só as ativas
@@ -84,6 +84,15 @@ def _contains(value: str) -> str:
     for special in ("\\", "%", "_"):
         value = value.replace(special, f"\\{special}")
     return f"%{value}%"
+
+
+def _known_email() -> ColumnElement[bool]:
+    """Quem administra vê o endereço de quem está na empresa e, de quem saiu, só o do tempo em que estava.
+
+    A pessoa continua dona da conta. Trocar o endereço comprova o novo, e a data da comprovação diz qual é o caso.
+    """
+    left, proven = CompanyMembership.deactivated_at, User.email_verified_at
+    return or_(left.is_(None), proven.is_(None), proven <= left)
 
 
 def _works_in(unit: ColumnElement[bool]) -> ColumnElement[bool]:
@@ -120,7 +129,7 @@ async def _members(operation: Operation, *conditions, limit: int, offset: int = 
         select(
             User.id,
             User.name,
-            User.email,
+            case((_known_email(), User.email)).label("email"),
             link.role,
             link.deactivated_at,
             link.can_view_costs,
@@ -168,7 +177,8 @@ async def list_people(
     conditions = []
     if search := search.strip():
         pattern = _contains(search)
-        conditions.append(User.name.ilike(pattern, escape="\\") | User.email.ilike(pattern, escape="\\"))
+        address = and_(_known_email(), User.email.ilike(pattern, escape="\\"))
+        conditions.append(or_(User.name.ilike(pattern, escape="\\"), address))
     if situation is not None:
         active = link.deactivated_at.is_(None)
         conditions.append(active if situation is Situation.ACTIVE else ~active)
@@ -353,6 +363,8 @@ async def close_sessions(database: Database, identity: Identity, settings: Acces
         member = await _member(operation, person)
         if not member.manageable:
             raise AccessDenied()
+        if not member.active:
+            raise TeamChanged()  # não há sessões aqui, e as outras não são desta empresa
         statement = text("SELECT close_member_sessions(:person, :idle, :seller_idle, :correlation)")
         values = {"person": person, "correlation": identity.correlation_id, **limits(settings)}
         return await operation.session.scalar(statement, values)

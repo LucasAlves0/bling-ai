@@ -103,12 +103,14 @@ async def confirm_change(database: Database, settings: AccessSettings, token: st
     return OpenedSession(Step(found.step), replacement)
 
 
-async def cancel_change(database: Database, settings: AccessSettings, token: str) -> None:
+async def cancel_change(database: Database, settings: AccessSettings, token: str) -> bool:
+    """False se não havia mais o que cancelar: a troca já tinha sido concluída, cancelada ou vencida."""
     async with database.transaction() as session:
-        statement = text("SELECT cancel_email_change(:token, :idle, :seller_idle)")
-        step = Step(await session.scalar(statement, _values(settings, token)))
-    if step not in (Step.COMPANY, Step.READY):
+        statement = text("SELECT * FROM cancel_email_change(:token, :idle, :seller_idle)")
+        answer = (await session.execute(statement, _values(settings, token))).one()
+    if (step := Step(answer.step)) not in (Step.COMPANY, Step.READY):
         raise SessionIncomplete(step)
+    return answer.cancelled
 
 
 async def pending_change(database: Database, user_id: uuid.UUID) -> tuple[str, datetime] | None:

@@ -6,6 +6,10 @@ Anterior: 0018
 As mudanças de perfil e de unidade continuam sendo gravações comuns da API, limitadas pelas políticas da 0005.
 Aqui entram a trava que as coloca em fila, a regra de que gerentes e vendedores têm uma unidade, e o que mexe em
 sessões ou em mensagens, tabelas que a API não alcança.
+
+`mark_access_change` e `close_session` são refeitas. A primeira passa a aceitar que `access_since` avance, sempre para
+o instante da gravação: encerrar as sessões de alguém pede a senha de novo para entrar nesta empresa. A segunda trava
+a pessoa antes da sessão, como as demais.
 """
 
 from alembic import context, op
@@ -63,9 +67,25 @@ _WHEN = {
     "company_memberships": "NEW.deactivated_at IS NULL AND (NEW.role <> OLD.role OR OLD.deactivated_at IS NOT NULL)",
 }
 
+# Quem pede uma data maior recebe a de agora; uma data menor é ignorada, como antes. Nada a faz recuar.
+_MOVE_DATE = (
+    "    ELSE\n        NEW.access_since := OLD.access_since;",
+    "    ELSIF NEW.access_since > OLD.access_since THEN\n        NEW.access_since := clock_timestamp();\n"
+    "    ELSE\n        NEW.access_since := OLD.access_since;",
+)
+
+# A trilha da conta aponta para a pessoa, e gravá-la pede uma trava nela. Com a sessão já travada, a ordem seria a
+# contrária da de quem confirma um e-mail novo, e as duas operações se travariam.
+_PERSON_FIRST = (
+    "BEGIN\n    SELECT * INTO known FROM public.sessions s WHERE s.id = leaving FOR UPDATE;",
+    "BEGIN\n    PERFORM FROM public.users u\n"
+    "        WHERE u.id = (SELECT s.user_id FROM public.sessions s WHERE s.id = leaving)\n"
+    "        FOR KEY SHARE;\n    SELECT * INTO known FROM public.sessions s WHERE s.id = leaving FOR UPDATE;",
+)
+
 # --- API: gestão da equipe ----------------------------------------------------------------------
 
-# Uma mudança por vez em cada empresa. A ordem é a de sempre: vínculos e, depois, a empresa. Quem chama relê o
+# Uma mudança por vez em cada empresa. A ordem é a de sempre: a pessoa, os vínculos e a empresa. Quem chama relê o
 # próprio perfil em seguida: ele pode ter mudado enquanto esperava.
 _LOCK = """
 CREATE FUNCTION lock_for_change(p_user uuid, p_unit uuid) RETURNS void
@@ -73,6 +93,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
     company uuid := public.actor_company();
 BEGIN
+    PERFORM FROM public.users u WHERE u.id = p_user FOR KEY SHARE;
     PERFORM FROM public.company_memberships m
         WHERE m.company_id = company AND (
             m.user_id = p_user
@@ -84,8 +105,9 @@ BEGIN
 END $$
 """
 
-# As sessões que estão nesta empresa, e as que ainda não escolheram nenhuma: uma delas poderia entrar aqui em seguida.
-# Só as primeiras são contadas. As outras indicariam a quem administra que a pessoa participa de outra empresa.
+# As sessões que estão nesta empresa, e as que ainda não escolheram nenhuma. Só as primeiras são contadas: as outras
+# indicariam a quem administra que a pessoa participa de outra empresa. Uma sessão aberta em outra empresa continua
+# lá, mas a data nova do vínculo exige a senha de novo para entrar nesta.
 _CLOSE_MEMBER = """
 CREATE FUNCTION close_member_sessions(p_user uuid, p_idle integer, p_seller_idle integer, p_correlation uuid)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -94,7 +116,8 @@ DECLARE
     target text;
     total integer;
 BEGIN
-    SELECT m.role INTO target FROM public.company_memberships m WHERE m.company_id = company AND m.user_id = p_user;
+    SELECT m.role INTO target FROM public.company_memberships m
+        WHERE m.company_id = company AND m.user_id = p_user AND m.deactivated_at IS NULL;
     IF target IS NULL OR NOT (public.actor_role() = 'owner'
                               OR (public.actor_role() = 'admin' AND target IN ('manager', 'seller'))) THEN
         RAISE EXCEPTION 'Pessoa fora do alcance.' USING ERRCODE = 'insufficient_privilege';
@@ -103,6 +126,8 @@ BEGIN
         WHERE s.user_id = p_user AND s.company_id = company AND s.ended_at IS NULL
           AND s.expires_at > clock_timestamp() AND NOT public.session_is_idle(s, p_idle, p_seller_idle);
     PERFORM public.end_sessions(p_user, company, 'access_changed', p_idle, p_seller_idle, p_correlation);
+    UPDATE public.company_memberships m SET access_since = clock_timestamp()
+        WHERE m.company_id = company AND m.user_id = p_user;
     RETURN total;
 END $$
 """
@@ -266,20 +291,24 @@ END $$
 """
 
 _CANCEL_CHANGE = """
-CREATE FUNCTION cancel_email_change(p_token bytea, p_idle integer, p_seller_idle integer) RETURNS text
+CREATE FUNCTION cancel_email_change(p_token bytea, p_idle integer, p_seller_idle integer, OUT step text,
+                                    OUT cancelled boolean)
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
     known public.sessions;
-    step text;
 BEGIN
     SELECT * INTO known FROM public.sessions s WHERE s.token_hash = p_token;
     PERFORM FROM public.users u WHERE u.id = known.user_id FOR SHARE;
+    -- De novo, depois de esperar: outro aparelho pode ter confirmado a troca e encerrado esta sessão.
+    SELECT * INTO known FROM public.sessions s WHERE s.token_hash = p_token;
     step := public.session_step(known, p_idle, p_seller_idle);
+    cancelled := false;
     IF step IN ('company', 'ready') THEN
         UPDATE public.outgoing_emails e SET closed_at = clock_timestamp(), close_reason = 'cancelled'
             WHERE e.user_id = known.user_id AND e.kind = 'change_email' AND e.closed_at IS NULL;
+        cancelled := FOUND;
     END IF;
-    RETURN CASE step WHEN 'idle' THEN 'expired' ELSE step END;
+    step := CASE step WHEN 'idle' THEN 'expired' ELSE step END;
 END $$
 """
 
@@ -319,7 +348,15 @@ def _changed_mail() -> tuple[str, ...]:
     carries, queue, prepare = _mail_functions()
     return (
         change(carries, ("'verify', 'reset'", "'verify', 'reset', 'change_email'")),
-        change(queue, ("IN ('invitation', 'verify')", "IN ('invitation', 'verify', 'change_email')")),
+        # Contado à parte: pedir a troca para o endereço de alguém não gasta a cota de convites dele.
+        change(
+            queue,
+            (
+                "AND e.kind::text IN ('invitation', 'verify')",
+                "AND e.kind::text IN ('invitation', 'verify', 'change_email')\n"
+                "          AND (e.kind = 'change_email') = (p_kind = 'change_email')",
+            ),
+        ),
         change(
             prepare,
             (
@@ -332,6 +369,11 @@ def _changed_mail() -> tuple[str, ...]:
             ),
         ),
     )
+
+
+def _replaced_here() -> tuple[tuple[str, str], tuple[str, str]]:
+    """As duas funções de antes, cada uma com o trecho que muda."""
+    return (_previous("0012")._MARK, _MOVE_DATE), (_previous("0011")._CLOSE, _PERSON_FIRST)
 
 
 def _allow(kinds: str, account: str, administrative: str) -> None:
@@ -353,6 +395,9 @@ def _known() -> tuple[str, str, str]:
 def upgrade() -> None:
     kinds, account, administrative = _known()
     _allow(f"{kinds}, 'change_email', 'email_changed'", f"{account}, {_ACTIONS}", f"{administrative}, {_AUDITED}")
+    recovery = _previous("0016")
+    for statement, change in _replaced_here():
+        op.execute(recovery._again(recovery._changed(statement, change)))
     for statement in _changed_mail():
         op.execute(statement)
     op.execute(_KEEP_A_UNIT)
@@ -373,6 +418,8 @@ def downgrade() -> None:
     for table in _TRIGGERS:
         op.execute(f"DROP TRIGGER keep_a_unit ON {table}")
     op.execute("DROP FUNCTION keep_a_unit()")
+    for statement, _ in _replaced_here():
+        op.execute(_previous("0016")._again(statement))
     for statement in _mail_functions():
         op.execute(statement)
     op.execute("DELETE FROM outgoing_emails WHERE kind::text IN ('change_email', 'email_changed')")

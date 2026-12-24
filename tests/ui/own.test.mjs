@@ -100,6 +100,12 @@ test("pedir a troca, com a senha confirmada, e desistir", async () => {
   await click("own-email-cancel");
   assert.equal($("own-email-pending").hidden, true);
   assert.match($("notice").textContent, /continua o mesmo/);
+  // Outro aparelho confirmou antes: a página não diz que o e-mail continua o mesmo.
+  routes.set("POST /sessao/novo-email", { httpStatus: 202, resultado: "pedido" });
+  await submit("own-email");
+  routes.set("POST /sessao/novo-email/cancelamento", { resultado: "nada_a_cancelar" });
+  await click("own-email-cancel");
+  assert.match($("notice").textContent, /Não havia mais troca/);
   await click("own-email-back");
   assert.equal($("security").hidden, false);
 });

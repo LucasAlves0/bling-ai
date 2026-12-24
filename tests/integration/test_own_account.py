@@ -5,6 +5,7 @@ import unittest
 import uuid
 
 import httpx
+import psycopg
 from access_support import AURORA, HUGO, unit
 from factor_support import FactorTestCase
 from invitation_support import PASSWORD, SETTINGS
@@ -19,6 +20,7 @@ from app.access.email_proof import ProofLimit, ProofRefused
 from app.access.factors import ProofNeeded
 from app.access.own_account import EmailTaken, SameEmail
 from app.access.sessions import SessionIncomplete, Step
+from app.config import AdminDatabase
 from app.jobs.mail import deliver
 
 NEW = "ana.nova@demo.example"
@@ -126,7 +128,8 @@ class EmailChangeTests(OwnAccountTestCase):
             await self.ask(here, "outra@demo.example")
         self.forget_the_minute()
         second = await self.ask(here, "outra@demo.example")
-        await own_account.cancel_change(self.database, SETTINGS, here)
+        for expected in (True, False):
+            self.assertIs(await own_account.cancel_change(self.database, SETTINGS, here), expected)
         self.assertIsNone(await own_account.pending_change(self.database, ANA))
         self.forget_the_minute()
         third = await self.ask(here)
@@ -180,6 +183,32 @@ class EmailChangeTests(OwnAccountTestCase):
             self.forget_the_minute()
         with self.assertRaises(ProofLimit):
             await self.ask(here)
+
+    async def test_requests_do_not_spend_the_invitations_of_the_address(self):
+        here = await self.enter(ANA)
+        for _ in range(10):
+            await self.ask(here)
+            self.forget_the_minute()
+        issued = await self.issue(NEW)
+        self.assertEqual(self.value("SELECT count(*) FROM outgoing_emails WHERE invitation_id = %s", issued.id), 1)
+        # Dois endereços, um pedido: a cota do endereço vale para quem quer que peça.
+        with self.assertRaises(ProofLimit):
+            await self.ask(await self.enter(HUGO))
+
+    async def test_cancelling_after_the_change_was_confirmed_elsewhere(self):
+        """O cancelamento esperava a vez enquanto o outro aparelho confirmava."""
+        here, phone = await self.enter(ANA), await self.enter(ANA)
+        code = await self.ask(here)
+        with psycopg.connect(**self.settings(AdminDatabase).connection("testes")) as busy:
+            busy.execute("SELECT FROM users WHERE id = %s FOR UPDATE", [ANA])
+            confirming = asyncio.create_task(self.confirm(here, code))
+            await asyncio.sleep(0.3)
+            cancelling = asyncio.create_task(own_account.cancel_change(self.database, SETTINGS, phone))
+            await asyncio.sleep(0.3)
+        await confirming
+        with self.assertRaises(SessionIncomplete):
+            await cancelling
+        self.assertEqual(self.email(ANA), NEW)
 
     async def test_protected_account_needs_the_factor_recently(self):
         await self.enroll(FABIO, await self.enter(FABIO, A))

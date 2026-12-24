@@ -47,7 +47,7 @@ class PendingEmail(BaseModel):
 
 
 class ChangeCancelled(BaseModel):
-    resultado: Literal["cancelado"] = "cancelado"
+    resultado: Literal["cancelado", "nada_a_cancelar"]
 
 
 def _token(request: Request) -> str:
@@ -105,5 +105,5 @@ async def confirm(answer: EmailCode, request: Request, response: Response) -> En
 @router.post("/novo-email/cancelamento")
 async def cancel(request: Request) -> ChangeCancelled:
     with explained(refused_status=403):
-        await cancel_change(database_of(request), request.app.state.access, _token(request))
-    return ChangeCancelled()
+        done = await cancel_change(database_of(request), request.app.state.access, _token(request))
+    return ChangeCancelled(resultado="cancelado" if done else "nada_a_cancelar")

@@ -78,7 +78,8 @@ async def audited(
         logger.warning("Operação %s: %s correlacao=%s", outcome, action, identity.correlation_id)
         try:
             async with company_transaction(database, identity) as operation:
-                await record(operation, action, resource_id, unit_id=unit_id, outcome=outcome)
+                # Sem a unidade: em uma recusa ela pode ser de outra empresa, e o banco não aceitaria nem o registro.
+                await record(operation, action, resource_id, outcome=outcome)
         except (AccessDenied, DatabaseError):
             # Quem não tem vínculo ativo não grava na empresa, e o banco pode ter caído: resta o log acima.
             logger.warning("Resultado sem registro na trilha: correlacao=%s", identity.correlation_id)

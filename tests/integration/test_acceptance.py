@@ -412,6 +412,10 @@ class ConcurrencyTests(InvitationTestCase):
         issued = await self.issue(IARA, actor=HUGO)
         async with self.raw(ANA, A) as session:
             await session.execute(
+                text("INSERT INTO unit_memberships (company_id, user_id, unit_id) VALUES (:c, :u, :p)"),
+                {"c": A, "u": HUGO, "p": NORTE},
+            )
+            await session.execute(
                 text("UPDATE company_memberships SET role = 'seller' WHERE user_id = :u"), {"u": HUGO}
             )
             accepting = asyncio.create_task(self.accept(issued))

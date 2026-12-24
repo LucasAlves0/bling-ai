@@ -67,12 +67,15 @@ export function createOwn({ request, update, change, look, lookAgain, explain, a
 
   function cancelEmail() {
     return change("cancelling_email", async () => {
+      let answer;
       try {
-        await request("/sessao/novo-email/cancelamento", { method: "POST", seconds: SECONDS });
+        answer = await request("/sessao/novo-email/cancelamento", { method: "POST", seconds: SECONDS });
       } catch (failure) {
         return refused(failure);
       }
-      update({ pendingEmail: null, notice: "Troca cancelada. O seu e-mail continua o mesmo." });
+      const done = answer.resultado === "cancelado";
+      update({ pendingEmail: null, notice: done ? "Troca cancelada. O seu e-mail continua o mesmo." : "Não havia mais troca para cancelar. Confira o e-mail da sua conta." });
+      if (!done) await look(); // outro aparelho pode ter concluído a troca
       return false;
     });
   }

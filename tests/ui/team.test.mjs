@@ -346,6 +346,30 @@ test.describe("equipe", () => {
     assert.deepEqual([$("team").hidden, $("blocked").hidden, $("people-list").children.length], [true, false, 0]);
   });
 
+  test("a continuação do registro que chega em outra empresa é descartada", async () => {
+    await click("show-trail");
+    let answer;
+    routes.set("GET /equipe/auditoria", new Promise((resolve) => { answer = resolve; }));
+    await click("trail-more");
+    routes.set("GET /sessao", { ...ANA, empresa: { id: "b", nome: "Loja B", perfil: "owner" } });
+    await recheck();
+    answer({ registros: [event("e9", { alvo: "Pessoa da outra empresa" })], continua: false });
+    await settle();
+    routes.set("GET /equipe/auditoria", { httpStatus: 503, detail: "O banco não respondeu." });
+    await click("area-team");
+    await click("show-trail");
+    assert.doesNotMatch(document.documentElement.outerHTML, /Pessoa da outra empresa/);
+  });
+
+  test("quem trocou de e-mail depois de sair aparece sem o endereço novo", async () => {
+    routes.set("POST /equipe/pessoas/consulta", { ...PEOPLE, pessoas: [person("carla", "Carla", "seller", { ativa: false, unidades: [], email: null })] });
+    await click("show-people");
+    assert.match($("people-list").textContent, /Trocou de e-mail depois de sair/);
+    document.querySelector('[aria-label="Convidar de novo: Carla"]').click();
+    assert.equal($("access-email").value, "");
+    await click("access-cancel");
+  });
+
   test("a resposta que chega depois de sair não é desenhada", async () => {
     let answer;
     routes.set("POST /equipe/pessoas/consulta", new Promise((resolve) => { answer = resolve; }));

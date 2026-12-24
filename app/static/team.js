@@ -153,14 +153,15 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
     async moreTrail() {
       if (state.loading) return;
       const mine = ++reading;
+      const current = turn;
       const seen = state.trail;
       update({ loading: true, failed: null });
       try {
         const next = await readTrail(seen.registros.at(-1).id);
-        if (mine !== reading) return;
+        if (mine !== reading || current !== turn) return;
         update({ trail: { registros: [...seen.registros, ...next.registros], continua: next.continua }, loading: false });
       } catch (failure) {
-        if (mine === reading) update({ failed: failure.message, loading: false });
+        if (mine === reading && current === turn) update({ failed: failure.message, loading: false });
       }
     },
     changeAccess: ({ id, nome, versao }, wanted) =>

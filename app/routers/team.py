@@ -34,7 +34,7 @@ class UnitName(BaseModel):
 class Person(BaseModel):
     id: UUID
     nome: str
-    email: str
+    email: str | None = Field(description="null se a pessoa trocou de endereço depois de sair.")
     perfil: Role
     ativa: bool
     unidades: list[UnitName]
@@ -54,7 +54,7 @@ class Powers(BaseModel):
 
 
 class PeopleFilter(BaseModel):
-    busca: Annotated[str, Field("", max_length=120)]
+    busca: Annotated[str, Field("", max_length=120, pattern=r"^[^\x00-\x1f]*$")]
     situacao: team.Situation | None = None
     perfil: Role | None = None
     unidade: UUID | None = None

@@ -233,6 +233,21 @@ class ReleaseTests(QuarantineTestCase):
             await own_account.confirm_change(self.database, SETTINGS, entered.token, code)
         self.assertEqual(self.email(ANA), "ana@demo.example")
 
+    async def test_company_closed_after_the_backup_with_another_owner(self):
+        """O proprietário de hoje não está no backup, e o de antes saiu: não há quem ponha no lugar, nem é preciso."""
+        path = self.back_up()
+        owner = self.value("INSERT INTO users (name, email) VALUES ('Nova Dona', 'dona@demo.example') RETURNING id")
+        self.query("INSERT INTO company_memberships (company_id, user_id, role) VALUES (%s, %s, 'owner')", B, owner)
+        self.query("UPDATE companies SET deactivated_at = now() WHERE id = %s", B)
+        self.query("UPDATE users SET deactivated_at = now() WHERE id = %s", DAVI)
+        self.restore(path)
+        self.release()
+        self.move(self.target)
+        self.assertIsNotNone(self.value("SELECT deactivated_at FROM users WHERE id = %s", DAVI))
+        self.assertIsNotNone(self.value("SELECT deactivated_at FROM companies WHERE id = %s", B))
+        with self.assertRaisesRegex(Exception, "proprietário"):  # a regra voltou a valer
+            self.query("UPDATE users SET deactivated_at = now() WHERE id = %s", ANA)
+
     def state(self, name: str) -> dict:
         with backup.connect(self.admin.settings, name) as connection:
             return backup.describe(connection)

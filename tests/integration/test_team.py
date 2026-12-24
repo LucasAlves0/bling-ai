@@ -5,6 +5,7 @@ import unittest
 import uuid
 from datetime import UTC, datetime, timedelta
 
+import psycopg
 from access_support import AURORA, BRUNO, CARLA, DAVI, ELISA, HUGO, REPARO, identity, unit
 from invitation_support import DAY, PASSWORD, SETTINGS
 from session_support import ANA, FABIO, A, B, SessionTestCase
@@ -15,8 +16,9 @@ from app.access import invitations, team, trail, units
 from app.access.actions import Action
 from app.access.audit import Outcome
 from app.access.permissions import AccessDenied, Role
-from app.access.sessions import Step
+from app.access.sessions import ReauthenticationRequired, Step
 from app.access.team import Desired, TeamChanged, TeamRefused
+from app.config import AdminDatabase
 from app.database.errors import DatabaseFailure
 
 NORTE, DEPOSITO, SUL = unit(AURORA, "Norte"), unit(AURORA, "Depósito"), unit(REPARO, "Sul")
@@ -81,6 +83,19 @@ class ReadingTests(TeamTestCase):
         for actor, expected in ((ANA, {BRUNO, CARLA, FABIO, HUGO}), (HUGO, {BRUNO, CARLA, FABIO})):
             found, _, _ = await team.list_people(self.database, identity(actor))
             self.assertEqual({member.id for member in found if member.manageable}, expected)
+
+    async def test_who_left_keeps_the_new_address_to_themselves(self):
+        old, new = self.email(FABIO), "emprego.novo@demo.example"
+        move = "UPDATE users SET email = %s, email_verified_at = clock_timestamp() WHERE id = %s"
+        self.query(move, new, FABIO)  # ainda na empresa: quem administra acompanha
+        self.assertEqual(await self.people(search="emprego"), ["Fábio"])
+        self.query(move, old, FABIO)
+        await self.dismiss(ANA, FABIO)
+        self.assertEqual((await team.get_person(self.database, identity(ANA), FABIO)).email, old)
+        self.query(move, new, FABIO)
+        self.assertIsNone((await team.get_person(self.database, identity(ANA), FABIO)).email)
+        self.assertEqual((await self.people(search="emprego"), await self.people(search="Fábio")), ([], ["Fábio"]))
+        self.assertEqual((await team.get_person(self.database, identity(DAVI, B), FABIO)).email, new)  # onde ainda está
 
     async def test_others_do_not_read(self):
         for person in (BRUNO, FABIO):
@@ -261,6 +276,46 @@ class LeavingTests(TeamTestCase):
         self.assertIn(("membership.sessions_closed", "succeeded", HUGO), self.events(FABIO))
         self.assertTrue(self.link(FABIO)[1])
 
+    async def test_session_of_another_company_does_not_come_back_without_the_password(self):
+        there, other = await self.enter(FABIO, B), await self.enter(FABIO, B)
+        self.assertEqual((await self.choose(other, A)).step, Step.READY)  # sem encerrar, a troca é direta
+        before = self.version(FABIO)
+        await team.close_sessions(self.database, identity(HUGO), SETTINGS, FABIO)
+        with self.assertRaises(ReauthenticationRequired):
+            await self.choose(there, A)
+        self.assertEqual(await self.step(there), Step.READY)  # em B, nada muda
+        self.assertEqual((await self.read(await self.enter(FABIO, A))).step, Step.READY)
+        self.assertEqual(self.version(FABIO), before)  # o acesso é o mesmo: a tela de outra pessoa continua valendo
+
+    async def test_sessions_of_who_already_left_are_not_reached(self):
+        await self.dismiss(ANA, FABIO)
+        choosing = await self.enter(FABIO, B)
+        await self.denied(team.close_sessions(self.database, identity(HUGO), SETTINGS, FABIO), TeamChanged)
+        with self.assertRaises(DatabaseFailure):
+            async with self.raw(ANA, A) as session:
+                await session.execute(
+                    text("SELECT close_member_sessions(:person, 30, 60, gen_random_uuid())"), {"person": FABIO}
+                )
+        self.assertEqual(await self.step(choosing), Step.READY)
+
+    async def test_ending_an_access_while_the_person_confirms_an_email(self):
+        """As duas travam a pessoa antes das sessões. Na ordem contrária, o PostgreSQL desfaria uma delas."""
+        for end in (
+            lambda token: self.dismiss(ANA, FABIO),
+            lambda token: self.leave(token),
+        ):
+            token = await self.enter(FABIO, B if self.link(FABIO)[1] is False else A)
+            with psycopg.connect(**self.settings(AdminDatabase).connection("testes")) as confirming:
+                await asyncio.to_thread(confirming.execute, "SELECT FROM users WHERE id = %s FOR UPDATE", [FABIO])
+                ending = asyncio.create_task(end(token))
+                with self.assertRaises(TimeoutError):
+                    await asyncio.wait_for(asyncio.shield(ending), 0.5)
+                await asyncio.to_thread(
+                    confirming.execute, "SELECT FROM sessions WHERE user_id = %s FOR UPDATE", [FABIO]
+                )
+            await ending
+            self.assertEqual(await self.step(token), Step.ENDED)
+
     async def test_the_database_repeats_who_may_close(self):
         for actor, company, target in ((HUGO, A, ANA), (HUGO, A, DAVI), (BRUNO, A, FABIO), (None, None, FABIO)):
             with self.subTest(actor=actor, target=target), self.assertRaises(DatabaseFailure) as caught:
@@ -283,6 +338,15 @@ class UnitTests(TeamTestCase):
             units.rename_unit(self.database, identity(ANA), SUL, self.unit_version(SUL), "Leste"),
         ):
             await self.denied(call)
+        await self.denied(self.deactivate(ANA, SUL))  # a recusa entra na trilha, mesmo sem poder citar a unidade
+        self.assertEqual(
+            self.query(
+                "SELECT company_id, unit_id, outcome FROM audit_events WHERE resource_id = %s AND action = %s",
+                SUL,
+                "unit.deactivated",
+            ),
+            [(A, None, "denied")],
+        )
         await units.rename_unit(self.database, identity(ANA), NORTE, self.unit_version(NORTE), " Leste ")
         self.assertEqual(self.value("SELECT name FROM units WHERE id = %s", NORTE), "Leste")
         for name, error in (("depósito", TeamRefused), ("x" * 121, None), ("a\nb", None)):
@@ -476,6 +540,7 @@ class TeamRouteTests(SessionRouteTestCase):
         self.assertEqual(seen["registros"][0]["acao"], "invitation.cancelled")
         self.assertFalse(seen["continua"])
         self.assertEqual((await owner.get("/equipe/auditoria?de=2026-12-01")).status_code, 422)  # sem o fuso
+        self.assertEqual((await owner.post("/equipe/pessoas/consulta", busca="\0")).status_code, 422)
 
     async def test_direct_requests_of_who_may_not(self):
         """Com o identificador certo e sem a tela: o botão escondido não é a proteção."""

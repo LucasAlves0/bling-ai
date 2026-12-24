@@ -21,7 +21,9 @@ const DELIVERIES = {
 };
 export const ACTIONS = {
   "company.created": "Empresa criada",
+  "company.restored": "Dados restaurados de um backup",
   "activation.issued": "Ativação do proprietário emitida",
+  "activation.reissued": "Ativação do proprietário reenviada",
   "activation.cancelled": "Ativação do proprietário cancelada",
   "activation.accepted": "Ativação do proprietário aceita",
   "unit.created": "Unidade criada",
@@ -38,6 +40,7 @@ export const ACTIONS = {
   "membership.units_changed": "Unidades da pessoa alteradas",
   "membership.permissions_changed": "Permissões adicionais alteradas",
   "membership.sessions_closed": "Sessões da pessoa encerradas",
+  "account.activated": "Primeira senha definida no servidor",
 };
 const OUTCOMES = { succeeded: "Feito", denied: "Recusado por falta de permissão", failed: "Não foi concluído" };
 
@@ -89,7 +92,7 @@ export function installTeamView(team) {
     const extras = Object.keys(EXTRA_NAMES).filter((extra) => person[extra]).map((extra) => EXTRA_NAMES[extra]);
     const places = person.unidades.length ? list(person.unidades.map(({ nome }) => nome)) : null;
     const details = [
-      person.email,
+      person.email ?? "Trocou de e-mail depois de sair",
       `${ROLES[person.perfil]}${person.ativa ? "" : " · sem acesso"}${places ? ` · ${places}` : ""}`,
       extras.length ? `Também pode ${list(extras)}` : null,
     ];
