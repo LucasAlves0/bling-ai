@@ -27,6 +27,7 @@ Instruções comuns a todas as IAs que colaboram neste repositório público. Lo
 | Login e e-mail | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) |
 | Sessões e rotas | [docs/SESSIONS.md](docs/SESSIONS.md) |
 | Conexão com o Bling | [docs/BLING.md](docs/BLING.md) |
+| Lojas, vendedores e computadores | [docs/LINKS.md](docs/LINKS.md) |
 | Segundo fator e recuperação | [docs/ACCOUNT_SECURITY.md](docs/ACCOUNT_SECURITY.md) |
 | Gestão da equipe | [docs/TEAM.md](docs/TEAM.md) |
 | Banco, fila e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |

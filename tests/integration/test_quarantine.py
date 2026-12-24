@@ -12,14 +12,14 @@ from unittest.mock import patch
 
 import psycopg
 import test_recovery
-from access_support import ANA, BRUNO, CARLA, DAVI, ELISA, FABIO, GABI, HUGO, A, B, identity
+from access_support import ANA, AURORA, BRUNO, CARLA, DAVI, ELISA, FABIO, GABI, HUGO, A, B, identity, unit
 from cryptography.fernet import Fernet
 from invitation_support import NEW_PASSWORD, PASSWORD
 from mail_support import code_for
 from session_support import SETTINGS
 from support import PROJECT, admin, test_settings
 
-from app.access import factors, invitations, own_account, recovery, sessions
+from app.access import computers, factors, invitations, links, own_account, recovery, sessions
 from app.access.accounts import SignInRefused
 from app.access.email_proof import ProofRefused
 from app.access.factor_keys import FactorKeys
@@ -320,6 +320,28 @@ class ReleaseTests(QuarantineTestCase):
         self.assertIsNone(await store.load(who))
         found = "SELECT status, generation, ended_at IS NOT NULL FROM bling_connections"
         self.assertEqual(self.query(found), [("reconnect", 2, True)])
+
+    async def test_links_ask_again_and_computers_are_forgotten(self):
+        """Um vínculo desligado ou um computador retirado depois do backup não volta a valer sozinho."""
+        self.query(
+            "INSERT INTO bling_connections (company_id, connector, status, generation, scopes, token_endpoint, "
+            "resource, connected_by, connected_at) VALUES (%s, 'bling_mcp', 'active', 1, '{bling:read}', 'x', 'x', "
+            "%s, now())",
+            A,
+            ANA,
+        )
+        owner = identity(ANA)
+        await links.link_store(self.database, owner, 1, "101", unit(AURORA, "Norte"))
+        await links.link_person(self.database, owner, 1, links.PersonKind.SELLER, "7", ANA)
+        await computers.request_computer(self.database, SETTINGS, await self.enter(ANA), "Caixa 1")
+        path = self.back_up()
+        self.restore(path)
+        self.assertEqual(self.query_in_target("SELECT count(*) FROM computers"), 0)
+        self.release()
+        self.move(self.target)
+        self.query("UPDATE bling_connections SET status = 'active', ended_at = NULL, generation = generation + 1")
+        found = await links.list_links(self.database, owner)
+        self.assertEqual([link.holds for link in (*found.stores, *found.people)], [False, False])
 
     async def test_without_the_origin_the_operator_answers_for_each_access(self):
         self.restore(self.back_up())

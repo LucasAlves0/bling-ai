@@ -2,7 +2,7 @@
 
 Como o Teseu decide quem pode fazer o quê, e em qual empresa. Este documento cobre a entrega 4 inteira e separa o que já existe do que é plano.
 
-> **Os perfis valem em todas as rotas e no chat** desde a 4.3. Gerentes e vendedores ainda não veem pedidos: o Bling não informa a unidade de cada um, e mostrar os da empresa toda seria dar mais do que o perfil permite ([por quê](#bling-até-a-entrega-6)).
+> **Os perfis valem em todas as rotas e no chat** desde a 4.3. Gerentes e vendedores ainda não veem pedidos: o Bling não informa a unidade de cada um, e mostrar os da empresa toda seria dar mais do que o perfil permite ([por quê](#pedidos-do-bling)).
 
 | Parte | Estado |
 | --- | --- |
@@ -312,14 +312,14 @@ A API perdeu a permissão de inserir em `company_memberships` e não alcança ma
 ### Limites desta proteção
 
 - **Não protege contra uma API invadida.** Quem executa SQL como `bling_ai_api` pode informar outra pessoa e outra empresa. A proteção é contra defeitos, como um filtro esquecido.
-- **O banco separa empresas, não unidades.** O acesso por unidade é decidido em `Access`; uma consulta futura por unidade precisa aplicar esse filtro.
+- **O banco separa unidades só onde há uma regra para isso**, hoje em `bling_store_links`. No resto, quem decide é `Access`: uma consulta futura por unidade precisa aplicar o filtro.
 - **Qualquer pessoa da empresa enxerga, no banco, os colegas e seus perfis.** Cada rota deve devolver só o necessário.
 - **Quem controla a caixa de e-mail controla o convite.** É o que a comprovação prova, e nada além disso. Também vale para quem administra o servidor de e-mail da pessoa.
 - **O histórico do navegador pode guardar o link.** A página troca o endereço assim que lê o código, mas não foi verificado se o Chrome guarda o endereço inicial. Depois de usado ou vencido, ele não serve para nada.
 - **Uma API invadida lê o hash de uma senha** por vez, pelas funções acima, se souber o e-mail. Ela não consegue listar pessoas nem hashes.
 - **O worker não acessa cadastros.** Uma tarefa que precise deles exigirá uma regra própria, criada junto com ela.
 - **A dona das tabelas e o administrador não são filtrados.** São usados só por migrações e comandos locais.
-- **O Bling fica fora.** Pedidos vêm direto dele, e o filtro do banco não os alcança. Veja [Bling](#bling-até-a-entrega-6).
+- **O Bling fica fora.** Pedidos vêm direto dele, e o filtro do banco não os alcança. Veja [Bling](#pedidos-do-bling).
 
 ### Antes de escolher a empresa
 
@@ -351,6 +351,8 @@ Cada registro diz quem, em qual empresa e unidade, fez qual ação, em qual recu
 | Convite | emitido, reemitido, cancelado, aceito |
 | Vínculo | criado, reativado, alterado, encerrado; unidades, permissões adicionais e sessões da pessoa |
 | Conta | ativada (primeira senha pelo comando local) |
+| Loja, vendedor ou operador do Bling | ligado, desligado |
+| Computador | autorizado, retirado |
 
 Uma tentativa recusada de aceitar aparece como `invitation.accepted` com resultado `denied`, sem autor: não se sabe quem tentou. Um convite que perdeu a validade aparece uma vez como `failed`. A trilha aponta o convite pelo identificador; e-mail, código, link e senha nunca entram nela.
 
@@ -377,6 +379,8 @@ Cada regra está em um lugar só:
 | Pessoas e convites | `MANAGE_PEOPLE` | Qualquer empresa. O perfil de cada pessoa é conferido na operação |
 | Ver unidades; criar, renomear e desativar | `MANAGE_PEOPLE`; `MANAGE_UNITS` | Qualquer empresa |
 | Registro | `VIEW_AUDIT` | Qualquer empresa |
+| Ligar lojas do Bling a unidades | `MANAGE_UNITS` | Qualquer empresa com conexão |
+| Ligar vendedores e autorizar computadores | `MANAGE_PEOPLE` | O mesmo, e só para quem o perfil pode administrar |
 | Perguntar no chat | `USE_CHAT` | Qualquer perfil, em qualquer empresa. Não dá acesso a nenhum dado |
 | Tarefas em segundo plano | Levam a empresa e quem pediu; o perfil será lido de novo na execução | Com a primeira tarefa real |
 
@@ -415,7 +419,7 @@ Nada do que a pessoa escreve, nem do que o modelo responde, concede permissão. 
 
 Um recurso ligado a uma unidade usa `within_reach(access, permissão, coluna)`, de `app/access/context.py`. A condição entra **na própria consulta**, então a quantidade, a soma e as páginas contam só o que a pessoa pode ver. Buscar tudo e esconder depois revelaria o resto pelos números.
 
-Ainda não há um recurso assim no produto. A regra é provada em `tests/integration/test_scope.py`, com uma tabela que só existe no teste, nos dois sentidos: o gerente vê as linhas da sua unidade e não vê as da outra.
+O primeiro recurso assim é o [vínculo de loja](LINKS.md), em que o banco aplica o mesmo limite. A regra geral é provada em `tests/integration/test_scope.py`, com uma tabela que só existe no teste, nos dois sentidos: o gerente vê as linhas da sua unidade e não vê as da outra.
 
 ### Quando uma mudança de acesso vale
 
@@ -425,10 +429,10 @@ Ainda não há um recurso assim no produto. A regra é provada em `tests/integra
 | Unidades, custos e curadoria | Valem na próxima operação. A sessão continua: o que muda é lido do banco a cada pergunta |
 | Quem **concede** acesso | Precisa ter digitado a senha há no máximo 10 minutos ([como](TEAM.md#o-caminho-de-uma-mudança)) |
 
-### Bling até a entrega 6
+### Pedidos do Bling
 
-- **Uma instalação atende uma empresa**, indicada na configuração do servidor. A sessão de outra empresa nunca usa a conexão e, na dúvida, a consulta é recusada.
-- **Gerentes e vendedores ficam sem pedidos** até as unidades estarem ligadas às lojas do Bling. Uma consulta sem unidade é tratada como da empresa toda, e eles só alcançam unidades. Se um deles insistir no endereço do pedido, a recusa é a mesma.
+- **Cada empresa usa só a própria conexão** ([como](BLING.md)).
+- **Gerentes e vendedores ficam sem pedidos.** As lojas já podem ser ligadas a unidades, mas o MCP não tem filtro de loja ([por quê](LINKS.md#pedidos-por-unidade)). Uma consulta sem unidade é tratada como da empresa toda, e eles só alcançam unidades. Se um deles insistir no endereço do pedido, a recusa é a mesma.
 - **O modelo de IA nunca decide.** Ele propõe uma operação, e a aplicação verifica.
 
 ## Dados da entrega 4

@@ -8,12 +8,13 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
+from uuid import UUID
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.responses import Response
 
-from app.access.capabilities import refusal
+from app.access.capabilities import UNIT_NOT_SEPARATED, refusal
 from app.access.context import Identity
 from app.access.permissions import Access, AccessDenied, Permission
 from app.access.sessions import CurrentSession, SessionIncomplete, Step, current_access, read_session
@@ -85,6 +86,16 @@ def refuse_step(step: Step) -> AccessRefused:
     return AccessRefused(403, _UNFINISHED.get(step, Reason.INCOMPLETE), detail)
 
 
+def only_whole_company(unit: UUID | None) -> None:
+    """Recusa um recorte que o Bling não garante, antes de consultar qualquer coisa. Confira a permissão primeiro.
+
+    Trazer os pedidos da empresa toda e esconder os das outras unidades depois não serve: a página, o total e a
+    própria demora já contariam que eles existem.
+    """
+    if unit is not None:
+        raise AccessRefused(422, Reason.REJECTED, UNIT_NOT_SEPARATED)
+
+
 @dataclass(frozen=True)
 class CompanyUse:
     """O uso da empresa por uma sessão, conferido no banco a cada pergunta. Rotas e chat passam por aqui.
@@ -106,16 +117,22 @@ class CompanyUse:
 
     async def connection(self, permission: Permission) -> BlingConnection:
         """A conexão da empresa desta sessão. É o único caminho até uma: ninguém a pede por identificador."""
-        access = await self.require(permission)
+        return self._connection_of(await self.require(permission))
+
+    def _connection_of(self, access: Access) -> BlingConnection:
         return self.connections.of(Identity(access.user_id, access.company_id))
 
-    async def run[T](self, permission: Permission, call: Callable[[BlingReading], Awaitable[T]]) -> T:
+    async def run[T](
+        self, permission: Permission, call: Callable[[BlingReading], Awaitable[T]], *, unit: UUID | None = None
+    ) -> T:
         """Confere, consulta e confere de novo, sem transação aberta durante a espera.
 
         Sem a segunda conferência, quem fosse desligado enquanto o Bling responde ainda receberia os dados. E um
         total que começou em uma autorização e terminou em outra misturaria duas contas.
         """
-        reading = (await self.connection(permission)).reading()
+        access = await self.require(permission)
+        only_whole_company(unit)
+        reading = self._connection_of(access).reading()
         try:
             result = await call(reading)
         except AccessDenied:  # o vínculo acabou entre a conferência e a leitura da conexão

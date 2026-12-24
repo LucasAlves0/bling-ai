@@ -24,6 +24,8 @@ export function createSales({
     listing: NO_RESULTS, // da consulta direta
     detail: NO_DETAIL,
     canTotal: true, // o faturamento é uma permissão à parte dos pedidos
+    // O que o servidor deixa consultar. Sem unidades para escolher, só existe a empresa toda.
+    scope: { whole: true, units: [], unit: null },
   };
   // Número da conexão atual. Toda resposta confere se ainda pertence a ela antes de mudar o estado.
   let connection = 0;
@@ -56,9 +58,25 @@ export function createSales({
     update("results", NO_RESULTS);
   }
 
-  function allow(can) {
+  function allow(can, recorte) {
     state.canTotal = can.includes("faturamento");
+    const units = recorte?.unidades ?? [];
+    const whole = recorte?.empresa_toda ?? true;
+    // Quem não alcança a empresa toda começa em uma unidade: para essa pessoa, não existe "todas".
+    state.scope = { whole, units, unit: whole ? null : (units[0]?.id ?? null) };
   }
+
+  // Nada do recorte anterior continua na tela, nem chega depois: vale para o chat, a lista, o total e o detalhe.
+  function chooseUnit(id) {
+    const { units, whole, unit } = state.scope;
+    const next = units.find((item) => item.id === id)?.id ?? null;
+    if (next === unit || (next === null && !whole)) return;
+    state.scope = { ...state.scope, unit: next };
+    discardConnectionData();
+    if (state.connection.status === "connected") void loadCatalog();
+  }
+
+  const scoped = (values) => (state.scope.unit ? { ...values, unidade: state.scope.unit } : values);
 
   // Outra pessoa, outra empresa ou ninguém: nada do que estava na tela pode continuar, nem chegar depois.
   function reset() {
@@ -192,7 +210,7 @@ export function createSales({
     if (!mensagem || state.results.loading || state.listing.loading) return;
     state.asked = mensagem;
     await run("results", "question", false, async () => {
-      const answer = await request("/chat", { method: "POST", body: { mensagem } });
+      const answer = await request("/chat", { method: "POST", body: scoped({ mensagem }) });
       return { answer: answer.resposta, page: answer.consulta, total: answer.total };
     });
   }
@@ -202,12 +220,12 @@ export function createSales({
     const { page } = state[place];
     if (!page || !number) return;
     await run(place, "page", true, async () => {
-      const query = new URLSearchParams({
+      const query = new URLSearchParams(scoped({
         data_inicial: page.data_inicial,
         data_final: page.data_final,
         pagina: number,
         limite: page.limite,
-      });
+      }));
       return { page: await request(`/pedidos/vendas?${query}`), answer: null };
     });
   }
@@ -217,7 +235,7 @@ export function createSales({
 
   // A consulta direta: um período escolhido no formulário, sem passar pelo modelo.
   const listOrders = (period) => run("listing", "orders", false, async () => {
-    const query = new URLSearchParams(period);
+    const query = new URLSearchParams(scoped(period));
     return { page: await request(`/pedidos/vendas?${query}`) };
   });
 
@@ -228,7 +246,7 @@ export function createSales({
     const { page } = state[place];
     const same = !chosen || (page?.data_inicial === chosen.data_inicial && page?.data_final === chosen.data_final);
     await run(place, "total", same, async () => {
-      const query = new URLSearchParams({ data_inicial: period.data_inicial, data_final: period.data_final });
+      const query = new URLSearchParams(scoped({ data_inicial: period.data_inicial, data_final: period.data_final }));
       return { total: await request(`/pedidos/vendas/total?${query}`), answer: null };
     });
   }
@@ -238,7 +256,7 @@ export function createSales({
     const current = ++detailRequest;
     update("detail", { ...NO_DETAIL, open: true, loading: true, id });
     try {
-      const order = await request(`/pedidos/vendas/${id}`);
+      const order = await request(`/pedidos/vendas/${id}${state.scope.unit ? `?${new URLSearchParams(scoped({}))}` : ""}`);
       if (current === detailRequest) update("detail", { loading: false, order });
     } catch (error) {
       const message = await explain(error, origin);
@@ -251,7 +269,7 @@ export function createSales({
     update("detail", NO_DETAIL);
   }
 
-  return { state, start: poll, allow, reset, connect, cancelConnection, ask, clearChat, listOrders, nextPage, previousPage, calculateTotal, openDetail, closeDetail };
+  return { state, start: poll, allow, chooseUnit, reset, connect, cancelConnection, ask, clearChat, listOrders, nextPage, previousPage, calculateTotal, openDetail, closeDetail };
 }
 
 export function statusLabel(catalog, situacao) {

@@ -144,7 +144,7 @@ Toda autorização nova ganha um número, que não se repete na empresa. Ele res
 - uma conexão que termina depois de outra não a substitui;
 - uma renovação que termina depois de uma troca é jogada fora.
 
-Dentro da mesma geração, a **versão** muda a cada renovação. Consultas simultâneas que encontram o acesso vencido, no mesmo processo ou em outro, esperam por uma única renovação. Desconectar também avança a geração.
+Dentro da mesma geração, a **versão** muda a cada renovação. Consultas simultâneas que encontram o acesso vencido, no mesmo processo ou em outro, esperam por uma única renovação. Desconectar também avança a geração. Os [vínculos](LINKS.md#regras) de lojas e vendedores valem só na geração em que foram confirmados.
 
 ## Só leitura
 
@@ -174,4 +174,4 @@ O endereço de autorização também é conferido: precisa ser HTTPS e de `bling
 - **Quem tem o `.env` e o banco tem o acesso.** A cifra protege cópias do banco, não este computador.
 - **A renovação e a revogação só foram testadas com um Bling simulado.**
 - **A conta não é provada.** Se alguém autorizar a conta errada, a aplicação não percebe.
-- **Pedidos de gerentes e vendedores** continuam bloqueados (6.3).
+- **Pedidos de gerentes e vendedores** continuam bloqueados: falta um filtro de loja ([detalhes](LINKS.md#pedidos-por-unidade)).

@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 45
+PRIVATE_ROUTES = 56
 SOMEONE = str(uuid.uuid4())
 
 
@@ -318,9 +318,10 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         business = self.routes(RouteAccess.COMPANY)
         team = {path for _, path in business if path.startswith("/equipe/")}
         self.assertEqual({path for _, path in business}, bling | orders | team | {"/chat"})
-        self.assertEqual(len([path for _, path in business if path in team]), 14)
-        units = [route for route in business if route[0] == "POST" and route[1].startswith("/equipe/unidades")]
-        self.assertEqual(len(units), 3)
+        self.assertEqual(len([path for _, path in business if path in team]), 22)
+        only_owner = "/equipe/unidades", "/equipe/vinculos/lojas"
+        units = [route for route in business if route[0] == "POST" and route[1].startswith(only_owner)]
+        self.assertEqual(len(units), 5)
         await self.refused(business, 403, "escolher_empresa")
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)

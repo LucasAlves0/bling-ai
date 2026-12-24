@@ -36,7 +36,7 @@ flowchart LR
 | `app/bling_mcp.py` | As conexões MCP, uma por empresa, e a lista de ferramentas permitidas. [Detalhes](BLING.md) |
 | `app/mcp_auth.py` | Uma tentativa de autorização: o endereço, o `state` e a volta |
 | `app/bling_failures.py` | Falhas do Bling com dois textos fixos: o do log e o da pessoa |
-| `app/integrations/` | O que uma conexão guarda e informa (`contracts.py`), a cifra (`secrets.py`) e o armazenamento no banco (`storage.py`). [Detalhes](BLING.md#onde-o-acesso-fica) |
+| `app/integrations/` | O que uma conexão guarda e informa (`contracts.py`), a cifra (`secrets.py`) e o armazenamento no banco (`storage.py`). [Detalhes](BLING.md#onde-o-acesso-fica). `destination.py` escolhe o computador de um aviso, para as entregas 8 e 9 |
 | `app/keyring.py` | Chaves com versão, fora do banco. Usado pelo segundo fator e pelo Bling, cada um com a sua |
 | `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP |
 | `app/sales_orders.py` | Listagem, detalhe e situações: parâmetros e seleção de campos |

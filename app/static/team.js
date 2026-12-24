@@ -9,15 +9,17 @@ const UNSURE = "Não sabemos se a mudança foi feita, porque a resposta não che
 const FILTER = { busca: "", perfil: "", situacao: "active", unidade: "" };
 const TRAIL = { de: "", ate: "", acao: "", resultado: "" };
 const EMPTY = {
-  section: "people", // people | invitations | units | trail
+  section: "people", // people | invitations | units | links | computers | trail
   people: null, // a resposta do servidor: pessoas, página e o que esta pessoa concede
   filter: FILTER,
   page: 1,
   invitations: null,
   units: null,
+  links: null, // as lojas e pessoas ligadas ao Bling, e a conexão em que foram vistas
+  computers: null,
   trail: null, // { registros, continua }
   trailFilter: TRAIL,
-  dialog: null, // { kind: "access" | "invite" | "rename" | "confirm", … }
+  dialog: null, // { kind: "access" | "invite" | "rename" | "authorize" | "confirm", … }
   loading: false,
   failed: null, // a lista não pôde ser lida
   busy: null, // a mudança em andamento
@@ -63,6 +65,8 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
       return { invitations, units, people };
     },
     units: async () => ({ units: await request("/equipe/unidades", { seconds: SECONDS }) }),
+    links: async () => ({ links: await request("/equipe/vinculos", { seconds: SECONDS }) }),
+    computers: async () => ({ computers: await request("/equipe/computadores", { seconds: SECONDS }) }),
     trail: async () => ({ trail: await readTrail() }),
   };
 
@@ -129,6 +133,8 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
   const open = (dialog) => update({ dialog, error: null, notice: null });
   const close = () => state.busy || update({ dialog: null, error: null });
   const done = (text) => () => text;
+  // A geração é a da conexão que está na tela: se a empresa conectou de novo, o servidor recusa.
+  const seen = (wanted) => ({ ...wanted, geracao: state.links.conexao.geracao });
 
   return {
     state,
@@ -177,5 +183,15 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
     addUnit: (nome) => act("adding", "/equipe/unidades", { nome }, done(`Unidade ${nome} criada.`)),
     renameUnit: ({ id, versao }, nome) => act("saving", `/equipe/unidades/${id}/nome`, { nome, versao }, done(`Unidade renomeada para ${nome}.`)),
     closeUnit: ({ id, nome, versao }) => act("confirming", `/equipe/unidades/${id}/desativacao`, { versao }, done(`Unidade ${nome} desativada.`)),
+    linkStore: (codigo, unidade) =>
+      act("linking", "/equipe/vinculos/lojas", seen({ codigo, id_unidade: unidade.id }), done(`Loja ${codigo} ligada a ${unidade.nome}.`)),
+    linkPerson: (tipo, codigo, person) =>
+      act("linking", "/equipe/vinculos/pessoas", seen({ tipo, codigo, id_pessoa: person.id }), done(`Código ${codigo} ligado a ${person.nome}.`)),
+    unlink: (kind, { id, codigo }) =>
+      act("confirming", `/equipe/vinculos/${kind}/${id}/remocao`, undefined, done(`Código ${codigo} desligado.`)),
+    authorize: ({ id, nome }, unidade) =>
+      act("saving", `/equipe/computadores/${id}/autorizacao`, { id_unidade: unidade }, done(`${nome} autorizado.`)),
+    removeComputer: ({ id, nome }) =>
+      act("confirming", `/equipe/computadores/${id}/remocao`, undefined, done(`${nome} não está mais autorizado.`)),
   };
 }

@@ -39,7 +39,7 @@ A lateral só existe para quem terminou de entrar. Antes disso, o menu da conta 
 
 - **Uma área nova** entra em `AREAS`, no `auth-view.js`, com a permissão que exige, e ganha um botão e um painel no HTML. Só depois de existir no servidor: nada de botões para o que ainda não funciona.
 - **Acima de 1000 px**, a lateral é fixa e pode ser recolhida. **Até 1000 px**, ela abre por cima: a página atrás fica inerte, e Escape, o botão, um clique fora ou a escolha de um destino a fecham. O foco volta ao botão que a abriu, ou vai ao título do destino.
-- **Empresa e unidades** aparecem no topo, como informação. A troca de empresa continua no menu da conta. Um seletor de unidade depende da entrega 6: sem o vínculo entre unidade e loja do Bling, ele prometeria um filtro que não existe.
+- **Empresa e unidades** aparecem no topo, como informação. A troca de empresa continua no menu da conta. O seletor de unidade só aparece se `recorte.unidades`, de `GET /sessao`, tiver itens; hoje vem vazio, porque o Bling não filtra por loja ([por quê](LINKS.md#pedidos-por-unidade)), e um aviso em Vendas diz isso. Trocar de unidade limpa os resultados e descarta as respostas que ainda iam chegar.
 
 **O chat não guarda conversa.** Cada pergunta é independente e toma o lugar da anterior. A pergunta só sai do campo quando a resposta chega; em uma falha, ela continua ali, e quem tenta de novo é a pessoa. Enter envia, a menos que a pessoa tenha [preferido o contrário](PROFILE.md). Shift + Enter pula linha, e o Enter que aceita um caractere em composição não envia.
 

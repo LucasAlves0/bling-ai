@@ -48,6 +48,7 @@ TRANSIENT = frozenset(
         "public.origin_attempts",
         "public.bling_credentials",  # um acesso ao Bling já desligado voltaria com a cópia
         "public.bling_attempts",
+        "public.computers",  # a restauração não sabe quais computadores foram retirados depois da cópia
     }
 )
 _EMPTY = {"linhas": 0, "resumo": "0"}

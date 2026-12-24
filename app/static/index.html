@@ -37,6 +37,7 @@
     <div id="where" hidden>
       <strong id="account-company"></strong>
       <span id="account-units"></span>
+      <label id="scope" hidden>Unidade <select id="scope-unit"></select></label>
     </div>
     <div id="connection" data-status="checking" hidden>
       <span id="connection-text" class="status" role="status">Verificando a conexão…</span>
@@ -227,6 +228,7 @@
       <div class="title">
         <h2 id="sales-title" tabindex="-1">Vendas</h2>
         <p class="hint">Consulta direta ao Bling pela data do pedido, sem passar pela IA.</p>
+        <p id="scope-note" class="hint" hidden></p>
       </div>
       <form id="period-form" class="filters period" method="post" aria-label="Consultar um período">
         <label>De <input id="period-start" name="de" type="date" min="2000-01-01" max="2099-12-31" required></label>
@@ -247,6 +249,8 @@
         <button id="show-people" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Pessoas</button>
         <button id="show-invitations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Convites</button>
         <button id="show-units" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Unidades</button>
+        <button id="show-links" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Vínculos</button>
+        <button id="show-computers" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#computer"></use></svg>Computadores</button>
         <button id="show-trail" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>Registro</button>
       </nav>
       <p id="team-notice" class="message" role="status"></p>
@@ -302,6 +306,42 @@
         <div id="units-results" hidden>
           <p id="units-empty" class="empty" hidden>Nenhuma unidade ainda. Gerentes e vendedores precisam de uma para receber um convite.</p>
           <ul id="units-list" class="rows"></ul>
+        </div>
+      </div>
+
+      <div id="team-links" hidden>
+        <p>Diga qual loja do Bling é cada unidade, e qual vendedor ou operador é cada pessoa. O Teseu não deduz isso por nome nem por e-mail.</p>
+        <p id="links-state" class="warning" hidden></p>
+        <div id="links-results" class="stack" hidden>
+          <h3>Lojas</h3>
+          <form id="store-link-form" class="filters" method="post" aria-label="Ligar uma loja a uma unidade" hidden>
+            <label>Código da loja no Bling <input name="codigo" type="text" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+            <label>Unidade <select id="store-link-unit" name="unidade" required></select></label>
+            <button type="submit">Ligar loja</button>
+          </form>
+          <p id="links-only-owner" class="hint" hidden>Só o proprietário liga lojas a unidades.</p>
+          <p id="stores-empty" class="empty" hidden>Nenhuma loja ligada.</p>
+          <ul id="links-list" class="rows"></ul>
+          <h3>Vendedores e operadores</h3>
+          <form id="person-link-form" class="filters" method="post" aria-label="Ligar um vendedor ou operador a uma pessoa">
+            <label>No Bling, é <select name="tipo"><option value="seller">Vendedor</option><option value="operator">Operador</option></select></label>
+            <label>Código no Bling <input name="codigo" type="text" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+            <label>Pessoa <select id="person-link-person" name="pessoa" required></select></label>
+            <button type="submit">Ligar pessoa</button>
+          </form>
+          <p id="sellers-empty" class="empty" hidden>Ninguém ligado.</p>
+          <ul id="links-people" class="rows"></ul>
+        </div>
+      </div>
+
+      <div id="team-computers" hidden>
+        <div class="heading">
+          <p>Cada pessoa pede no próprio computador, em Configurações, Segurança, Dispositivos e sessões. Compare o número antes de autorizar.</p>
+          <button id="computers-refresh" type="button" class="secondary">Atualizar</button>
+        </div>
+        <div id="computers-results" hidden>
+          <p id="computers-empty" class="empty" hidden>Nenhum computador autorizado e nenhum pedido em aberto.</p>
+          <ul id="computers-list" class="rows"></ul>
         </div>
       </div>
 
@@ -430,6 +470,17 @@
         <p id="label-help" class="help">Por exemplo, “Caixa 1” ou “Notebook pessoal”. Serve só para você reconhecer este acesso na lista abaixo. Vale até ele terminar: ao entrar de novo, você escolhe outro.</p>
       </div>
       <ul id="own-sessions-list" class="rows"></ul>
+      <section id="own-computer" class="field" aria-labelledby="own-computer-title" hidden>
+        <h4 id="own-computer-title" tabindex="-1">Este computador</h4>
+        <p id="own-computer-text" role="status"></p>
+        <form id="own-computer-form" class="inline" method="post" aria-labelledby="own-computer-title" hidden>
+          <label for="own-computer-name">Nome deste computador</label>
+          <input id="own-computer-name" type="text" maxlength="40" autocomplete="off" required aria-describedby="own-computer-help">
+          <button id="own-computer-ask" type="submit" class="secondary" data-label="Pedir autorização">Pedir autorização</button>
+        </form>
+        <p id="own-computer-help" class="help">Um computador autorizado diz em qual unidade você está. Ele não substitui a sua senha.</p>
+        <button id="own-computer-remove" type="button" class="secondary" data-label="Retirar este computador" hidden>Retirar este computador</button>
+      </section>
       <p id="own-sessions-error" class="warning" role="alert"></p>
       <button id="own-sessions-back" type="button" class="link">Voltar</button>
     </section>
@@ -499,6 +550,18 @@
       <p id="rename-error" class="warning" role="alert"></p>
       <button id="rename-send" type="submit" data-label="Salvar">Salvar</button>
       <button id="rename-cancel" type="button" class="secondary">Voltar</button>
+    </form>
+  </dialog>
+
+  <dialog id="authorize" class="form-dialog" aria-labelledby="authorize-title">
+    <form id="authorize-form" method="post" aria-labelledby="authorize-title">
+      <h2 id="authorize-title">Autorizar computador</h2>
+      <p>O computador mostra o número <strong id="authorize-check"></strong>? Se for outro, não autorize: o pedido pode ser de outra máquina.</p>
+      <label for="authorize-unit">Unidade em que ele fica</label>
+      <select id="authorize-unit" required></select>
+      <p id="authorize-error" class="warning" role="alert"></p>
+      <button id="authorize-send" type="submit" data-label="Autorizar">Autorizar</button>
+      <button id="authorize-cancel" type="button" class="secondary">Voltar</button>
     </form>
   </dialog>
 

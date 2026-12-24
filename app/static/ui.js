@@ -5,6 +5,9 @@ export const ROLES = { owner: "Proprietário", admin: "Administrador", manager: 
 const MOMENT = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 export const moment = (value) => MOMENT.format(new Date(value));
 
+// O número de conferência em dois grupos: é lido em voz alta de uma tela para outra.
+export const spaced = (digits) => digits?.replace(/^(\d{3})(\d{3})$/, "$1 $2") ?? "";
+
 export const $ = (id) => document.getElementById(id);
 
 // Os textos do servidor e do Bling entram sempre como texto, nunca como HTML.

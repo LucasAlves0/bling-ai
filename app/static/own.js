@@ -23,6 +23,7 @@ export function createOwn({ request, state, update, change, look, lookAgain, exp
 
   function openSessions() {
     secure("sessions");
+    void present();
     return loadSessions();
   }
 
@@ -64,6 +65,38 @@ export function createOwn({ request, state, update, change, look, lookAgain, exp
       return false;
     });
   }
+
+  // A página pergunta sozinha ao abrir, e a resposta prende o computador à sessão atual. Uma falha não interessa a quem
+  // está usando outra coisa: a tela das sessões pergunta de novo.
+  async function present() {
+    const who = state.person?.email;
+    const where = state.company?.id;
+    try {
+      const computer = await request("/sessao/computador", { method: "POST", seconds: SECONDS });
+      if (state.step === "ready" && state.person?.email === who && state.company?.id === where) update({ computer });
+    } catch {
+      // Continua desconhecido.
+    }
+  }
+
+  function changeComputer(busy, path, body, notice) {
+    return change(busy, async () => {
+      try {
+        await request(path, { method: "POST", body, seconds: SECONDS });
+      } catch (failure) {
+        await present(); // sem resposta, só o servidor sabe como ficou
+        return refused(failure);
+      }
+      await present();
+      update({ notice });
+      return false;
+    });
+  }
+
+  const askComputer = (nome) =>
+    changeComputer("asking_computer", "/sessao/computador/pedido", { nome }, "Pedido feito. Mostre o número a quem administra a empresa.");
+  const leaveComputer = () =>
+    changeComputer("leaving_computer", "/sessao/computador/remocao", undefined, "Este computador não está mais autorizado.");
 
   function openEmail() {
     secure("email");
@@ -124,5 +157,5 @@ export function createOwn({ request, state, update, change, look, lookAgain, exp
     });
   }
 
-  return { openSessions, endSession, nameSession, openEmail, requestEmail, cancelEmail, useEmail };
+  return { openSessions, endSession, nameSession, present, askComputer, leaveComputer, openEmail, requestEmail, cancelEmail, useEmail };
 }

@@ -18,6 +18,8 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 LOOPBACK_PATHS = frozenset({"/auth/bling/callback", "/health", "/ready"})
 # O prefixo faz o próprio navegador recusar o cookie sem Secure, com Domain ou com outro Path.
 SESSION_COOKIE = "__Host-sessao"
+# Reconhece um computador já autorizado. Sozinho não abre nada: vale só com a sessão da pessoa certa.
+COMPUTER_COOKIE = "__Host-computador"
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # A maior mensagem aceita, a do chat, tem 1000 caracteres: em JSON, no máximo 12 KB.
 MAX_BODY_BYTES = 16 * 1024

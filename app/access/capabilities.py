@@ -9,6 +9,8 @@ from app.access.permissions import Access, Permission, Reach
 NOT_ALLOWED = "Seu perfil não permite esta operação."
 # O Bling não diz a que unidade um pedido pertence. Mostrar os da empresa toda e esconder depois não protegeria.
 NO_UNITS_YET = "Seu perfil consulta só as suas unidades, e os pedidos do Bling ainda não estão separados por unidade."
+# Igual para qualquer unidade, da empresa ou não: a recusa não diz quais existem.
+UNIT_NOT_SEPARATED = "Os pedidos do Bling ainda não estão separados por unidade. Consulte a empresa toda."
 
 # As operações que usam a conexão da empresa com o Bling.
 _BLING = frozenset({Permission.MANAGE_BLING, Permission.VIEW_ORDERS, Permission.VIEW_REVENUE})

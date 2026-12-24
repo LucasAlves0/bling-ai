@@ -140,7 +140,7 @@ class Trail(BaseModel):
 
 
 @contextmanager
-def _explained() -> Iterator[None]:
+def team_refusals() -> Iterator[None]:
     try:
         yield
     except AccessDenied as exc:
@@ -151,7 +151,7 @@ def _explained() -> Iterator[None]:
         raise AccessRefused(422, Reason.REJECTED, str(exc)) from None
 
 
-def _identity(request: Request) -> Identity:
+def identity_of(request: Request) -> Identity:
     return request.state.session.identity()
 
 
@@ -185,10 +185,10 @@ def _powers(access: Access) -> Powers:
 @router.post("/pessoas/consulta")
 async def people(wanted: PeopleFilter, request: Request) -> People:
     """POST para o nome ou o e-mail procurado não ir no endereço, que fica em logs e no histórico."""
-    with _explained():
+    with team_refusals():
         found, total, access = await team.list_people(
             database_of(request),
-            _identity(request),
+            identity_of(request),
             search=wanted.busca,
             situation=wanted.situacao,
             role=wanted.perfil,
@@ -206,34 +206,34 @@ async def people(wanted: PeopleFilter, request: Request) -> People:
 
 @router.get("/pessoas/{id_pessoa}")
 async def person(id_pessoa: UUID, request: Request) -> Person:
-    with _explained():
-        return _person(await team.get_person(database_of(request), _identity(request), id_pessoa))
+    with team_refusals():
+        return _person(await team.get_person(database_of(request), identity_of(request), id_pessoa))
 
 
 @router.post("/pessoas/{id_pessoa}/acesso")
 async def change(id_pessoa: UUID, wanted: AccessChange, request: Request) -> Person:
     """O acesso inteiro, como deve ficar. Um perfil diferente encerra as sessões da pessoa nesta empresa."""
     desired = team.Desired(wanted.perfil, frozenset(wanted.unidades), wanted.custos, wanted.curadoria)
-    with _explained():
+    with team_refusals():
         return _person(
-            await team.change_access(database_of(request), _identity(request), id_pessoa, wanted.versao, desired)
+            await team.change_access(database_of(request), identity_of(request), id_pessoa, wanted.versao, desired)
         )
 
 
 @router.post("/pessoas/{id_pessoa}/desligamento")
 async def dismiss(id_pessoa: UUID, seen: Version, request: Request) -> Done:
     """Só nesta empresa. A volta exige um convite novo."""
-    with _explained():
-        await team.dismiss(database_of(request), _identity(request), id_pessoa, seen.versao)
+    with team_refusals():
+        await team.dismiss(database_of(request), identity_of(request), id_pessoa, seen.versao)
     return Done()
 
 
 @router.post("/pessoas/{id_pessoa}/sessoes/encerramento")
 async def end_sessions(id_pessoa: UUID, request: Request) -> SessionsClosed:
     settings = request.app.state.access
-    with _explained():
+    with team_refusals():
         return SessionsClosed(
-            encerradas=await team.close_sessions(database_of(request), _identity(request), settings, id_pessoa)
+            encerradas=await team.close_sessions(database_of(request), identity_of(request), settings, id_pessoa)
         )
 
 
@@ -243,8 +243,8 @@ async def end_sessions(id_pessoa: UUID, request: Request) -> SessionsClosed:
 @router.get("/convites")
 async def invitations(request: Request) -> list[PendingInvitation]:
     """Os que ainda ocupam um lugar, com a situação de agora. Os encerrados estão na trilha."""
-    with _explained():
-        rows = await list_pending(database_of(request), _identity(request))
+    with team_refusals():
+        rows = await list_pending(database_of(request), identity_of(request))
     return [
         PendingInvitation(
             id=row.id,
@@ -265,9 +265,9 @@ def _lifetime(request: Request) -> timedelta:
 
 @router.post("/convites", status_code=201)
 async def invite(wanted: NewInvitation, request: Request) -> InvitationSent:
-    with _explained():
+    with team_refusals():
         sent = await issue(
-            database_of(request), _identity(request), wanted.email, wanted.perfil, wanted.unidades, _lifetime(request)
+            database_of(request), identity_of(request), wanted.email, wanted.perfil, wanted.unidades, _lifetime(request)
         )
     return InvitationSent(id=sent.id, valido_ate=sent.expires_at)
 
@@ -275,15 +275,15 @@ async def invite(wanted: NewInvitation, request: Request) -> InvitationSent:
 @router.post("/convites/{id_convite}/reenvio")
 async def send_again(id_convite: UUID, request: Request) -> InvitationSent:
     """Um link novo, com o mesmo perfil e as mesmas unidades. O anterior deixa de valer."""
-    with _explained():
-        sent = await reissue(database_of(request), _identity(request), id_convite, _lifetime(request))
+    with team_refusals():
+        sent = await reissue(database_of(request), identity_of(request), id_convite, _lifetime(request))
     return InvitationSent(id=sent.id, valido_ate=sent.expires_at)
 
 
 @router.post("/convites/{id_convite}/cancelamento")
 async def withdraw(id_convite: UUID, request: Request) -> Done:
-    with _explained():
-        await cancel(database_of(request), _identity(request), id_convite)
+    with team_refusals():
+        await cancel(database_of(request), identity_of(request), id_convite)
     return Done()
 
 
@@ -292,8 +292,8 @@ async def withdraw(id_convite: UUID, request: Request) -> Done:
 
 @router.get("/unidades")
 async def all_units(request: Request) -> list[UnitLine]:
-    with _explained():
-        found = await units.list_units(database_of(request), _identity(request))
+    with team_refusals():
+        found = await units.list_units(database_of(request), identity_of(request))
     return [
         UnitLine(
             id=unit.id,
@@ -309,22 +309,22 @@ async def all_units(request: Request) -> list[UnitLine]:
 
 @router.post("/unidades", status_code=201)
 async def add_unit(wanted: NewUnit, request: Request) -> UnitName:
-    with _explained():
-        created = await units.create_unit(database_of(request), _identity(request), wanted.nome)
+    with team_refusals():
+        created = await units.create_unit(database_of(request), identity_of(request), wanted.nome)
     return UnitName(id=created, nome=wanted.nome.strip())
 
 
 @router.post("/unidades/{id_unidade}/nome")
 async def rename(id_unidade: UUID, wanted: UnitRename, request: Request) -> Done:
-    with _explained():
-        await units.rename_unit(database_of(request), _identity(request), id_unidade, wanted.versao, wanted.nome)
+    with team_refusals():
+        await units.rename_unit(database_of(request), identity_of(request), id_unidade, wanted.versao, wanted.nome)
     return Done()
 
 
 @router.post("/unidades/{id_unidade}/desativacao")
 async def deactivate(id_unidade: UUID, seen: Version, request: Request) -> Done:
-    with _explained():
-        await units.deactivate_unit(database_of(request), _identity(request), id_unidade, seen.versao)
+    with team_refusals():
+        await units.deactivate_unit(database_of(request), identity_of(request), id_unidade, seen.versao)
     return Done()
 
 
@@ -340,10 +340,10 @@ async def audit(
     resultado: Outcome | None = None,
     antes: Annotated[UUID | None, Query(description="O último registro já recebido.")] = None,
 ) -> Trail:
-    with _explained():
+    with team_refusals():
         rows, more = await trail.list_events(
             database_of(request),
-            _identity(request),
+            identity_of(request),
             since=de,
             until=ate,
             action=acao,

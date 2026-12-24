@@ -150,6 +150,20 @@ function renderPlace(sales, place, state) {
     ...(page ? [renderPage(sales, place, state, page, busy)] : []));
 }
 
+// A escolha só existe se o servidor oferecer unidades. Sem isso, a página diz o que está mostrando.
+function renderScope({ scope: { whole, units, unit } }) {
+  const select = $("scope-unit");
+  $("scope").hidden = units.length === 0;
+  $("scope-note").hidden = units.length > 0;
+  $("scope-note").textContent = units.length ? "" : "Mostra os pedidos de todas as lojas da empresa. O Bling ainda não os separa por unidade.";
+  const wanted = [...(whole ? [{ id: "", nome: "Empresa toda" }] : []), ...units];
+  // Sem refazer a lista à toa: quem a percorre com o teclado perderia o lugar.
+  if ([...select.options].map(({ value, text }) => value + text).join() !== wanted.map(({ id, nome }) => id + nome).join()) {
+    select.replaceChildren(...wanted.map(({ id, nome }) => el("option", { value: id, textContent: nome })));
+  }
+  select.value = unit ?? "";
+}
+
 function renderControls({ connection, results, listing, asked, canTotal }) {
   const connected = connection.status === "connected";
   const blocked = Boolean(results.loading || listing.loading) || !connected;
@@ -282,6 +296,7 @@ export function installSalesView(sales, { openChat, enterSends }) {
   $("connect").addEventListener("click", () =>
     sales.state.connection.status === "offline" ? sales.start() : sales.connect());
   $("cancel-connection").addEventListener("click", () => void sales.cancelConnection());
+  $("scope-unit").addEventListener("change", ({ target }) => sales.chooseUnit(target.value));
   installQuestion(sales, enterSends);
   installPeriod(sales);
   $("new-question").addEventListener("click", () => {
@@ -300,6 +315,7 @@ export function installSalesView(sales, { openChat, enterSends }) {
   let drawn = [];
   return (state) => {
     renderConnection(state.connection);
+    renderScope(state);
     renderControls(state);
     // Refazer a tabela só quando ela muda: abrir um detalhe não pode apagar o botão que receberá o foco de volta.
     const next = [state.results, state.listing, state.catalog, state.canTotal];
