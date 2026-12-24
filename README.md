@@ -121,6 +121,16 @@ Nome, tema, Enviar com Enter e sessões abertas ficam em **Configurações**, no
 
 O mesmo cadastro da equipe pode ser feito pelo terminal, com `python -m app.access`. Os comandos, e quem pode convidar quem, estão em [docs/ACCESS.md](docs/ACCESS.md#cadastrar-a-equipe).
 
+## Preparar a conexão com o Bling
+
+O acesso de cada empresa ao Bling fica no banco, cifrado com outra chave sua. Gere a linha, coloque-a em `BLING_TOKEN_KEYS`, no `.env`, guarde uma cópia em outro lugar e reinicie a API:
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.bling new-key
+```
+
+Não use a mesma chave do segundo fator. Trocar, conferir e o que fazer se ela se perder estão em [docs/BLING.md](docs/BLING.md#a-chave).
+
 ## Usar
 
 1. Abra <http://bling-ai.localhost:8000/> e entre como proprietário. São dois acessos diferentes: este, da aplicação, e o do Bling, no próximo passo.
@@ -130,7 +140,7 @@ O mesmo cadastro da equipe pode ser feito pelo terminal, com `python -m app.acce
 5. Em **Vendas**, a mesma consulta é feita pelas datas, sem passar pela IA e sem custo.
 6. Para sair, abra o menu com o seu nome, na lateral. A sessão também termina depois de 30 minutos sem uso, ou 60 para vendedores, e no máximo em 12 horas.
 
-**A aplicação pede só leitura ao Bling.** Isso ainda não foi provado com o Bling real: se ele não oferecer, a conexão falha com um aviso, e a saída está em [docs/BLING.md](docs/BLING.md#só-leitura). Prefira uma conta com permissões restritas. A autorização fica em memória: reiniciar o servidor exige conectar de novo ao Bling, mas não entrar de novo na aplicação.
+**A aplicação pede só leitura ao Bling.** Isso ainda não foi provado com o Bling real: se ele não oferecer, a conexão falha com um aviso, e a saída está em [docs/BLING.md](docs/BLING.md#só-leitura). Prefira uma conta com permissões restritas. Reiniciar o servidor não exige conectar de novo. Para encerrar o acesso, veja [como desconectar](docs/BLING.md#desconectar).
 
 **O total** soma o campo `total` dos pedidos na situação **Atendido**, pela data do pedido, com todas as lojas juntas. Não é valor faturado nem recebido. Se uma página falhar no meio do cálculo, o resultado aparece como incompleto.
 
@@ -161,7 +171,7 @@ Os testes usam dados fictícios e não acessam a rede. Os de integração usam u
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/routers/invitations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/database/*,app/integrations/storage.py,app/jobs/*,app/routers/invitations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,ops/*"
 npm ci --ignore-scripts
 npm run lint
 npm run test:coverage

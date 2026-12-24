@@ -172,7 +172,8 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 | Etapa | Estado |
 | --- | --- |
 | 6.1 | Implementada e em revisão, só com o Bling simulado. [Conexões](BLING.md) e [decisão 0001](decisions/0001-conectores-do-bling.md), que aguarda aceite |
-| 6.2 a 6.4 | Autorizadas, em sequência |
+| 6.2 | Implementada e em revisão, só com o Bling simulado. [Onde o acesso fica](BLING.md#onde-o-acesso-fica) |
+| 6.3 e 6.4 | Autorizadas, em sequência |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

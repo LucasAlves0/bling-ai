@@ -66,7 +66,7 @@ Cada processo entra no banco com um papel que só faz o necessário. Assim, um d
 | --- | --- | --- | --- |
 | `bling_ai` (`POSTGRES_USER`) | `ops.provision`, `ops.backup restore` e `discard` | `POSTGRES_PASSWORD` | Tudo: é o administrador do servidor |
 | `bling_ai_migracao` | Alembic, dados fictícios e `ops.access` | `POSTGRES_MIGRATION_PASSWORD` | É dono das tabelas e muda a estrutura deste banco. Não é filtrado por empresa |
-| `bling_ai_api` | API e `app.jobs demo` | `POSTGRES_API_PASSWORD` | Cadastros da empresa atual, convites, funções [do aceite](ACCESS.md#como-um-vínculo-nasce) e [das sessões](SESSIONS.md#funções-e-permissões) e criação de tarefas |
+| `bling_ai_api` | API e `app.jobs demo` | `POSTGRES_API_PASSWORD` | Cadastros da empresa atual, convites, funções [do aceite](ACCESS.md#como-um-vínculo-nasce), [das sessões](SESSIONS.md#funções-e-permissões) e [da conexão com o Bling](BLING.md#onde-o-acesso-fica) e criação de tarefas |
 | `bling_ai_worker` | `app.jobs worker`, `status` e `retry` | `POSTGRES_WORKER_PASSWORD` | Execução das tarefas e duas funções para os [e-mails](WORKER.md#e-mails), uma mensagem por vez |
 | `bling_ai_backup` | `ops.backup create` | `POSTGRES_BACKUP_PASSWORD` | Ler todas as empresas, sem gravar |
 
@@ -81,6 +81,8 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `invitation_units` | ler, inserir | — | ler | dona |
 | `user_credentials`, `password_attempts`, `totp_factors`, `recovery_codes`, `origin_attempts` | — | — | ler | dona |
 | `sessions`, `account_events`, `outgoing_emails`, `user_preferences` | — | — | ler | dona |
+| `bling_connections`, `bling_credentials` (cifrada) | ler; **grava só por funções** | — | ler | dona |
+| `bling_attempts` | — | — | ler | dona |
 | `audit_events` | ler, inserir sem escolher data nem autor do registro | — | ler | dona |
 | `task_results` | — | ler, inserir | ler | dona |
 | `fila.procrastinate_jobs` | inserir e ler só a coluna `id` | ler, alterar | ler | dona |
@@ -136,7 +138,7 @@ O loop compatível não cria subprocessos assíncronos no Windows. A aplicação
 
 ## Modelo de dados
 
-`sessions` e `account_events` têm diagrama próprio, em [SESSIONS.md](SESSIONS.md#modelo). `totp_factors` guarda a chave cifrada do segundo fator, no máximo uma ativa e uma pendente por pessoa, e `recovery_codes`, os hashes dos códigos de emergência. O motivo de cada coluna está em [ACCOUNT_SECURITY.md](ACCOUNT_SECURITY.md).
+`sessions` e `account_events` têm diagrama próprio, em [SESSIONS.md](SESSIONS.md#modelo). `totp_factors` guarda a chave cifrada do segundo fator, no máximo uma ativa e uma pendente por pessoa, e `recovery_codes`, os hashes dos códigos de emergência. O motivo de cada coluna está em [ACCOUNT_SECURITY.md](ACCOUNT_SECURITY.md). As três tabelas da conexão com o Bling, no máximo uma linha por empresa e conector, estão em [BLING.md](BLING.md#onde-o-acesso-fica).
 
 ```mermaid
 erDiagram
@@ -289,7 +291,7 @@ erDiagram
 
 **O último proprietário ativo não pode sair.** Um gatilho recusa rebaixar, desativar ou apagar, inclusive para o administrador. Uma empresa recém-criada fica sem proprietário até ele [aceitar o link](ACCESS.md#cadastrar-a-equipe).
 
-**Ainda não existe:** dados do Bling e histórico. A modelagem do restante da entrega 4, os perfis e o filtro por empresa estão em [ACCESS.md](ACCESS.md).
+**Ainda não existe:** pedidos do Bling e histórico. A modelagem do restante da entrega 4, os perfis e o filtro por empresa estão em [ACCESS.md](ACCESS.md).
 
 ## Migrações
 
@@ -305,7 +307,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0022 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0023 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.
@@ -313,7 +315,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 - Duas pessoas migrando ao mesmo tempo não conflitam: a segunda espera a primeira por até 10 s.
 - Uma alteração que não consegue o bloqueio da tabela em 10 s desiste, em vez de parar a aplicação.
 - Uma coluna obrigatória em tabela com dados tem três passos: criar vazia, preencher e só então exigir.
-- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Reverter a `0015` é recusado se alguém já ativou o segundo fator; reverter a `0014` é recusado se alguém já comprovou o e-mail, e cancela os convites pendentes; reverter a `0013` descarta só as contagens de senhas erradas. O mesmo vale para a `0016` enquanto houver uma senha ou um aplicativo suspenso. Reverter a `0017` ou a `0019` é recusado se a trilha administrativa já tiver uma das ações que elas criaram, porque a trilha não se apaga; a `0018` não guarda dados e sempre volta. Reverter a `0020` é recusado enquanto houver uma recuperação por link suspensa. Reverter a `0021` apaga preferências e apelidos, que a pessoa escolhe de novo, e o registro das trocas de nome; os nomes ficam. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
+- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Reverter a `0015` é recusado se alguém já ativou o segundo fator; reverter a `0014` é recusado se alguém já comprovou o e-mail, e cancela os convites pendentes; reverter a `0013` descarta só as contagens de senhas erradas. O mesmo vale para a `0016` enquanto houver uma senha ou um aplicativo suspenso. Reverter a `0017` ou a `0019` é recusado se a trilha administrativa já tiver uma das ações que elas criaram, porque a trilha não se apaga; a `0018` não guarda dados e sempre volta. Reverter a `0020` é recusado enquanto houver uma recuperação por link suspensa. Reverter a `0021` apaga preferências e apelidos, que a pessoa escolhe de novo, e o registro das trocas de nome; os nomes ficam. Reverter a `0022` apaga os acessos ao Bling, e cada empresa conecta de novo; é recusado depois da primeira conexão registrada na trilha. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
 
 ## Problemas comuns
 
