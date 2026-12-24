@@ -67,7 +67,7 @@ Cada processo entra no banco com um papel que só faz o necessário. Assim, um d
 | `bling_ai` (`POSTGRES_USER`) | `ops.provision`, `ops.backup restore` e `discard` | `POSTGRES_PASSWORD` | Tudo: é o administrador do servidor |
 | `bling_ai_migracao` | Alembic, dados fictícios e `ops.access` | `POSTGRES_MIGRATION_PASSWORD` | É dono das tabelas e muda a estrutura deste banco. Não é filtrado por empresa |
 | `bling_ai_api` | API e `app.jobs demo` | `POSTGRES_API_PASSWORD` | Cadastros da empresa atual, convites, funções [do aceite](ACCESS.md#como-um-vínculo-nasce), [das sessões](SESSIONS.md#funções-e-permissões) e [da conexão com o Bling](BLING.md#onde-o-acesso-fica) e criação de tarefas |
-| `bling_ai_worker` | `app.jobs worker`, `status` e `retry` | `POSTGRES_WORKER_PASSWORD` | Execução das tarefas e duas funções para os [e-mails](WORKER.md#e-mails), uma mensagem por vez |
+| `bling_ai_worker` | `app.jobs worker`, `status` e `retry` | `POSTGRES_WORKER_PASSWORD` | Execução das tarefas, duas funções para os [e-mails](WORKER.md#e-mails), uma mensagem por vez, e a que [escolhe um computador](LINKS.md#para-onde-vai-um-aviso) |
 | `bling_ai_backup` | `ops.backup create` | `POSTGRES_BACKUP_PASSWORD` | Ler todas as empresas, sem gravar |
 
 Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais são recusadas.
@@ -83,6 +83,9 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `sessions`, `account_events`, `outgoing_emails`, `user_preferences` | — | — | ler | dona |
 | `bling_connections`, `bling_credentials` (cifrada) | ler; **grava só por funções** | — | ler | dona |
 | `bling_attempts` | — | — | ler | dona |
+| `bling_store_links` | ler, só as unidades que a pessoa alcança; **grava só por funções** | — | ler | dona |
+| `bling_person_links` | ler; **grava só por funções** | — | ler | dona |
+| `computers` | ler, menos o código do cookie; **grava só por funções** | — | ler | dona |
 | `audit_events` | ler, inserir sem escolher data nem autor do registro | — | ler | dona |
 | `task_results` | — | ler, inserir | ler | dona |
 | `fila.procrastinate_jobs` | inserir e ler só a coluna `id` | ler, alterar | ler | dona |

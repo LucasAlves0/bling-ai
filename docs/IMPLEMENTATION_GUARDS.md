@@ -33,6 +33,8 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - Uma falha nova entra em `FailureCode`, em `_FAILURES` de uma migração e na mensagem de `bling_failures.py`, juntas.
 - Uma tabela com acesso ao Bling entra em `TRANSIENT`, e a quarentena fecha as conexões restauradas.
 - **A conta do Bling é "não provada"** até o próprio conector informá-la. Não a deduza de nome, e-mail, loja ou pedidos.
+- **Vínculos são confirmados por uma pessoa** (6.3), nunca deduzidos de nome ou e-mail, e valem só na geração em que foram confirmados. Na dúvida, `resolve_destination` recusa. Regras em [LINKS.md](LINKS.md).
+- **Não simule um filtro por unidade.** `SEPARATES_UNITS` só recebe um conector com filtro de loja provado. Buscar tudo e esconder uma parte revela o resto.
 - Peça só `bling:read` e recuse o que vier a mais. `BLING_SCOPE=read_write` é uma decisão do proprietário.
 - Status e logs usam mensagens fixas por etapa. Não registre textos de exceções, corpos de resposta ou URLs de autorização.
 - O servidor não abre o navegador: a página mostra o endereço, e a pessoa clica.
