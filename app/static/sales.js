@@ -15,7 +15,8 @@ export function createSales({
 }) {
   const state = {
     // checking | idle | running | connected | failed | reconnect | offline
-    connection: { status: "checking", message: null },
+    // `link`: onde a pessoa autoriza, só para a sessão que começou a conexão
+    connection: { status: "checking", message: null, link: null },
     // idle | loading | ready | unavailable
     catalog: NO_CATALOG,
     asked: null, // a última pergunta enviada. Não há histórico: a próxima toma o lugar dela
@@ -34,6 +35,8 @@ export function createSales({
     state[key] = { ...state[key], ...changes };
     onChange(state);
   }
+
+  const setConnection = (status, message = null, link = null) => update("connection", { status, message, link });
 
   // Outra conta pode ser autorizada: nada da conexão anterior continua na tela nem volta para ela.
   function discardConnectionData() {
@@ -61,7 +64,7 @@ export function createSales({
   function reset() {
     polling = null;
     discardConnectionData();
-    update("connection", { status: "checking", message: null });
+    setConnection("checking");
   }
 
   // Mensagem de uma falha, ou null se ela já não interessa. Um 409 numa consulta significa falta
@@ -79,12 +82,12 @@ export function createSales({
     if (status === "running") {
       // A conexão foi iniciada fora desta página. O aviso vale até ela terminar.
       discardConnectionData();
-      update("connection", { status: "running", message: null });
+      setConnection("running");
       update(place, { error: "A conexão com o Bling está em andamento. Conclua a autorização e repita a ação." });
       void poll();
       return null;
     }
-    update("connection", { status: "reconnect", message: null });
+    setConnection("reconnect");
     return RECONNECT;
   }
 
@@ -94,20 +97,20 @@ export function createSales({
     polling = mine;
     try {
       while (polling === mine) {
-        const { status, error } = await request("/auth/bling/status");
+        const { status, error, authorization_url: link } = await request("/auth/bling/status");
         if (polling !== mine) return;
         if (status !== "running") {
           const connected = status === "succeeded";
           if (connected && state.connection.status === "running") discardConnectionData();
-          update("connection", { status: connected ? "connected" : status, message: error?.message ?? null });
+          setConnection(connected ? "connected" : status, error?.message);
           if (connected) void loadCatalog();
           return;
         }
-        update("connection", { status: "running", message: null });
+        if (state.connection.status !== "running" || state.connection.link !== (link ?? null)) setConnection("running", null, link);
         await wait(POLL_INTERVAL_MS);
       }
     } catch (error) {
-      if (polling === mine) update("connection", { status: "offline", message: error.message });
+      if (polling === mine) setConnection("offline", error.message);
     } finally {
       if (polling === mine) polling = null;
     }
@@ -117,18 +120,36 @@ export function createSales({
     if (state.connection.status === "running") return;
     discardConnectionData();
     const origin = connection;
-    update("connection", { status: "running", message: null });
+    setConnection("running");
     try {
       await request("/auth/bling/connect", { method: "POST" });
     } catch (error) {
       if (origin !== connection) return;
       if (error.status !== 409) {
-        update("connection", { status: error.status ? "failed" : "offline", message: error.message });
+        setConnection(error.status ? "failed" : "offline", error.message);
         return;
       }
       // 409 aqui: já havia uma conexão em andamento; basta acompanhá-la.
     }
     if (origin === connection) await poll();
+  }
+
+  // Desistir vale para a empresa. A situação que resulta vem do servidor: a conexão pode ter terminado antes.
+  async function cancelConnection() {
+    if (state.connection.status !== "running") return;
+    const origin = connection;
+    try {
+      await request("/auth/bling/cancel", { method: "POST" });
+    } catch (error) {
+      if (origin !== connection) return;
+      if (error.status !== 409) {
+        setConnection("running", error.message, state.connection.link);
+        return;
+      }
+    }
+    if (origin !== connection) return;
+    polling = null;
+    await poll();
   }
 
   async function loadCatalog() {
@@ -158,7 +179,7 @@ export function createSales({
       if (origin !== connection) return;
       update(place, { ...changes, loading: null });
       if (changes.page) void loadCatalog();
-      if (changes.total?.precisa_reconectar) update("connection", { status: "reconnect", message: null });
+      if (changes.total?.precisa_reconectar) setConnection("reconnect");
     } catch (error) {
       const message = await explain(error, origin, place);
       const again = error.temporary || error.status === 429 ? () => run(place, loading, keep, action) : null;
@@ -230,7 +251,7 @@ export function createSales({
     update("detail", NO_DETAIL);
   }
 
-  return { state, start: poll, allow, reset, connect, ask, clearChat, listOrders, nextPage, previousPage, calculateTotal, openDetail, closeDetail };
+  return { state, start: poll, allow, reset, connect, cancelConnection, ask, clearChat, listOrders, nextPage, previousPage, calculateTotal, openDetail, closeDetail };
 }
 
 export function statusLabel(catalog, situacao) {

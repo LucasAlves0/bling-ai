@@ -1,4 +1,8 @@
-"""Consultas de pedidos de venda pelas ferramentas de leitura do MCP do Bling."""
+"""Consultas de pedidos de venda pelas ferramentas de leitura do MCP do Bling.
+
+`SalesOrdersPage`, `SalesStatusCatalog` e o detalhe já reduzido são o que o resto da aplicação conhece. Um leitor por
+REST, se vier a existir, devolve estes mesmos valores (docs/decisions/0001-conectores-do-bling.md).
+"""
 
 import unicodedata
 from dataclasses import dataclass
@@ -7,7 +11,7 @@ from typing import Any
 
 from mcp_types import CallToolResult
 
-from app import bling_mcp
+from app.bling_mcp import BlingReader
 from app.tool_response import (
     ResourceNotFound,
     UnexpectedToolResponse,
@@ -72,9 +76,9 @@ def parse_page(result: CallToolResult) -> SalesOrdersPage:
     )
 
 
-async def list_sales_orders(start: date, end: date, page: int, limit: int) -> SalesOrdersPage:
+async def list_sales_orders(bling: BlingReader, start: date, end: date, page: int, limit: int) -> SalesOrdersPage:
     """Busca uma única página; `buscar_tudo` não é usado."""
-    result = await bling_mcp.call_read_tool(
+    result = await bling.call_read_tool(
         LIST_TOOL,
         {
             "dataInicial": start.isoformat(),
@@ -111,8 +115,8 @@ def parse_detail(result: CallToolResult, order_id: int) -> dict[str, Any]:
     return detail
 
 
-async def get_sales_order(order_id: int) -> dict[str, Any]:
-    result = await bling_mcp.call_read_tool(DETAIL_TOOL, {"idPedidoVenda": order_id})
+async def get_sales_order(bling: BlingReader, order_id: int) -> dict[str, Any]:
+    result = await bling.call_read_tool(DETAIL_TOOL, {"idPedidoVenda": order_id})
     return parse_detail(result, order_id)
 
 
@@ -150,12 +154,12 @@ def parse_statuses(result: CallToolResult) -> list[dict[str, Any]]:
     return [{"id": status_id, "nome": names[status_id]} for status_id in sorted(names)]
 
 
-async def list_sales_statuses() -> SalesStatusCatalog:
+async def list_sales_statuses(bling: BlingReader) -> SalesStatusCatalog:
     """Situações do módulo de pedidos de venda.
 
     O MCP não oferece uma ferramenta que liste as situações de um módulo; elas são
     reunidas a partir das transições. Uma situação sem transições não aparece aqui.
     """
-    module_id = find_sales_module(read_list(await bling_mcp.call_read_tool(MODULES_TOOL, {})))
-    transitions = await bling_mcp.call_read_tool(TRANSITIONS_TOOL, {"idModuloSistema": module_id})
+    module_id = find_sales_module(read_list(await bling.call_read_tool(MODULES_TOOL, {})))
+    transitions = await bling.call_read_tool(TRANSITIONS_TOOL, {"idModuloSistema": module_id})
     return SalesStatusCatalog(module_id=module_id, statuses=parse_statuses(transitions))

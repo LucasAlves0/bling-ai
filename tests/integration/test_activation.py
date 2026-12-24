@@ -124,7 +124,6 @@ class FromEmptyTests(CommandTestCase, FactorTestCase):
         self.assertIn("Nenhum convite", await self.with_code(dona, "pending"))
         listed = await self.ops("companies")
         self.assertRegex(listed, r"[0-9a-f-]{36} · .* · com proprietário")
-        self.assertIn("ACCESS_BLING_COMPANY", listed)
         self.assertEqual(
             self.query(
                 "SELECT u.email, m.role, coalesce(string_agg(n.name, ','), '') FROM company_memberships m "

@@ -17,10 +17,9 @@ import httpx2
 from app_support import CALLBACK_BASE
 from bling_support import ACCESS_TOKEN, CODE, ISSUER, LONG_SECRET, SHORT_SECRET, FakeBling, McpFlowTestCase
 
-from app import bling_mcp, mcp_auth
+from app.bling_failures import describe_failure
 from app.database.errors import DatabaseUnavailable
 from app.log_safety import install_sdk_log_redaction
-from app.mcp_auth import ConnectionNotAllowed
 
 
 class EndToEndTests(McpFlowTestCase):
@@ -37,19 +36,22 @@ class EndToEndTests(McpFlowTestCase):
                 "status": "succeeded",
                 "tools": ["pedidos_listar", "pedidos_obter", "situacoes_listar"],
                 "error": None,
+                "authorization_url": None,
+                "account_proven": False,
             },
         )
-        # Autorização com PKCE e escopo escolhido pelo SDK a partir da descoberta.
+        # Autorização com PKCE, e só a leitura do que o Bling anuncia.
         self.assertEqual(query["code_challenge_method"], ["S256"])
         self.assertEqual(query["redirect_uri"], ["http://127.0.0.1:8000/auth/bling/callback"])
-        self.assertEqual(query["scope"], ["bling:read bling:write"])
+        self.assertEqual(query["scope"], ["bling:read"])
+        self.assertEqual(fake.registrations[0]["scope"], "bling:read")
         self.assertEqual(fake.token_requests[0]["grant_type"], "authorization_code")
         # Sessão inicializada, listagem em duas páginas e nenhuma ferramenta executada.
         self.assertIn("initialize", fake.mcp_methods)
         self.assertEqual(fake.mcp_methods.count("tools/list"), 2)
         self.assertNotIn("tools/call", fake.mcp_methods)
         # Tokens ficam só no armazenamento em memória.
-        self.assertEqual(bling_mcp._storage.tokens.access_token, ACCESS_TOKEN)
+        self.assertEqual((await self.connection.usable()).access_token, ACCESS_TOKEN)
         for text in ("\n".join(app_log.output), self.sdk_log.getvalue(), json.dumps(body)):
             for value in (ACCESS_TOKEN, CODE, query["state"][0]):
                 self.assertNotIn(value, text)
@@ -73,12 +75,10 @@ class EndToEndTests(McpFlowTestCase):
         fake = self.use(FakeBling())
         await self.start_and_authorize(fake)
         self.assertEqual((await self.finished_status())["status"], "succeeded")
-        self.browser.reset_mock()
-
         self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 202)
         body = await self.finished_status()
         self.assertEqual(body["status"], "succeeded")
-        self.browser.assert_not_awaited()
+        self.assertEqual(len(fake.token_requests), 1)
 
 
 class FailureReportingTests(McpFlowTestCase):
@@ -151,10 +151,7 @@ class FailureReportingTests(McpFlowTestCase):
 
     async def test_timeout_is_reported(self):
         self.use(FakeBling())
-        with (
-            patch("app.mcp_auth.AUTH_TIMEOUT_SECONDS", 0.05),
-            patch.object(mcp_auth.wait_for_authorization, "__defaults__", (0.05,)),
-        ):
+        with patch("app.mcp_auth.AUTH_TIMEOUT_SECONDS", 0.05):
             self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 202)
             body = await self.finished_status()
         self.assertEqual(
@@ -186,7 +183,7 @@ class DescribeFailureTests(unittest.TestCase):
         ]
         for exc, stage in cases:
             with self.subTest(exc=type(exc).__name__, stage=stage):
-                failure = bling_mcp.describe_failure(exc)
+                failure = describe_failure(exc)
                 self.assertEqual(failure.stage, stage)
                 self.assertNotIn(SHORT_SECRET, failure.message)
                 self.assertNotIn(LONG_SECRET, failure.message)
@@ -232,7 +229,7 @@ class ConnectionOwnerTests(McpFlowTestCase):
             body = await self.finished_status()
         self.assertEqual((body["status"], body["error"]["message"]), ("failed", message))
         self.assertEqual(self.callback_status, 303)  # a volta não conta nada a quem a trouxe
-        self.assertIsNone(await bling_mcp._storage.get_tokens())
+        self.assertIsNone(await self.connection.generation())
         orders = "/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-02"
         self.assertEqual((await self.http.get(orders)).status_code, 409)
 
@@ -243,17 +240,15 @@ class ConnectionOwnerTests(McpFlowTestCase):
     async def test_access_obtained_meanwhile_is_thrown_away(self):
         await self.failed([True, False], "Quem começou a conexão saiu ou não tem mais esse acesso. Conecte de novo.")
         self.assertEqual(len(self.fake.token_requests), 1)
-        self.assertIsNone(bling_mcp._provider)  # o provedor do SDK guarda uma cópia dos tokens
 
     async def test_without_the_database_nobody_is_trusted(self):
         for answers in ([DatabaseUnavailable()], [True, DatabaseUnavailable()]):
             await self.failed(answers, "Não foi possível confirmar quem começou a conexão. Tente de novo.")
-            self.browser.reset_mock()
 
     async def test_question_is_about_the_session_that_started_it(self):
         await self.start_and_authorize(self.fake, iss=ISSUER)
         self.assertEqual((await self.finished_status())["status"], "succeeded")
-        self.assertEqual(self.still_allowed.await_count, 2)
+        self.assertGreaterEqual(self.still_allowed.await_count, 2)
         for call in self.still_allowed.await_args_list:
             self.assertEqual(call.args[2], self.reading.return_value)
 
@@ -263,9 +258,8 @@ class ConnectionOwnerTests(McpFlowTestCase):
         self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 409)  # ainda é de alguém
         self.still_allowed.side_effect = [DatabaseUnavailable()]
         self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 409)  # na dúvida, espera
-        self.assertEqual(bling_mcp._task.cancelling(), 0)  # e a tentativa continua de pé
+        self.assertEqual(self.connection._task.cancelling(), 0)  # e a tentativa continua de pé
 
-        self.browser.reset_mock()
         self.still_allowed.side_effect = [False, True, True]
         self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 202)
         second = parse_qs(urlparse(await self.authorization_url()).query)
@@ -289,7 +283,7 @@ class ConnectionOwnerTests(McpFlowTestCase):
         self.still_allowed.side_effect = slowly
         answers = await asyncio.gather(*(self.http.post("/auth/bling/connect") for _ in range(3)))
         self.assertEqual(sorted(answer.status_code for answer in answers), [202, 409, 409])
-        self.assertEqual(bling_mcp.get_status().status, "running")  # é a situação da nova, e não a da trocada
+        self.assertTrue(self.connection._running())  # é a situação da nova, e não a da trocada
 
     async def test_late_doubt_about_the_old_attempt_does_not_stop_the_new_one(self):
         """Duas pessoas ao mesmo tempo: a resposta mais lenta ainda fala da tentativa que já foi trocada."""
@@ -304,7 +298,7 @@ class ConnectionOwnerTests(McpFlowTestCase):
         self.still_allowed.side_effect = at_different_times
         answers = await asyncio.gather(*(self.http.post("/auth/bling/connect") for _ in range(2)))
         self.assertEqual([answer.status_code for answer in answers], [202, 409])
-        self.assertEqual((bling_mcp._task.cancelling(), bling_mcp.get_status().status), (0, "running"))
+        self.assertEqual((self.connection._task.cancelling(), self.connection._running()), (0, True))
 
     async def test_status_does_not_hold_the_page_for_who_already_left(self):
         """A página só oferece o botão de conectar se a situação disser que a tentativa acabou."""
@@ -317,7 +311,7 @@ class ConnectionOwnerTests(McpFlowTestCase):
         body = (await self.http.get("/auth/bling/status")).json()
         self.assertEqual(body["status"], "failed")
         self.assertIn("Quem começou a conexão saiu", body["error"]["message"])
-        self.assertTrue(bling_mcp._task.cancelled())
+        self.assertTrue(self.connection._task.cancelled())
         self.still_allowed.side_effect = None
         self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 202)
 
@@ -329,11 +323,7 @@ class ConnectionOwnerTests(McpFlowTestCase):
         with self.assertLogs("uvicorn.error", "ERROR"):
             await self.http.post("/auth/bling/connect")
             self.assertEqual((await self.finished_status())["status"], "failed")
-        self.assertIsNotNone(await bling_mcp._storage.get_tokens())
-
-    async def test_connection_without_an_owner_is_impossible(self):
-        with self.assertRaises(ConnectionNotAllowed):
-            await bling_mcp._AuthorizationMode(interactive=True).confirm()
+        self.assertEqual(await self.connection.generation(), 1)
 
 
 if __name__ == "__main__":

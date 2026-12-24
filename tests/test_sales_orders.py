@@ -2,9 +2,11 @@
 
 import asyncio
 import json
-import time
 import unittest
+from dataclasses import replace
+from datetime import UTC, datetime
 
+from app_support import COMPANY
 from bling_support import (
     ACCESS_TOKEN,
     BLING_NOTE,
@@ -54,7 +56,7 @@ class ListSalesOrdersTests(SalesOrdersTestCase):
                 "fields": ["id", "numero", "numeroLoja", "data", "total", "situacao", "loja"],
             },
         )
-        self.browser.assert_not_awaited()
+        self.assert_no_login()
 
     async def test_single_day_period_is_valid(self):
         await self.connect()
@@ -284,11 +286,15 @@ class SalesOrdersFailureTests(SalesOrdersTestCase):
 
 
 class SalesOrdersAuthorizationTests(SalesOrdersTestCase):
+    def expire(self) -> None:
+        store = self.connections.store
+        store._current[COMPANY] = replace(store._current[COMPANY], expires_at=datetime.now(UTC))
+
     async def assert_must_reconnect(self) -> None:
         response = await self.query()
         self.assertEqual(response.status_code, 409, response.text)
         self.assertIn("POST /auth/bling/connect", response.json()["detail"])
-        self.browser.assert_not_awaited()
+        self.assert_no_login()
 
     async def test_without_connection_nothing_is_requested(self):
         await self.assert_must_reconnect()
@@ -312,24 +318,22 @@ class SalesOrdersAuthorizationTests(SalesOrdersTestCase):
 
     async def test_expired_token_is_renewed_without_browser(self):
         await self.connect()
-        bling_mcp._provider.context.token_expiry_time = time.time() - 1
+        self.expire()
         self.assertEqual((await self.query()).status_code, 200)
         self.assertEqual(self.fake.token_requests[-1]["grant_type"], "refresh_token")
-        self.browser.assert_not_awaited()
+        self.assert_no_login()
 
     async def test_query_while_connecting_does_not_wait_for_login(self):
         await self.http.post("/auth/bling/connect")
         await self.authorization_url()
         response = await asyncio.wait_for(self.query(), 2)
         self.assertEqual(response.status_code, 409)
-        bling_mcp._task.cancel()
-        await asyncio.gather(bling_mcp._task, return_exceptions=True)
 
     async def test_write_tools_are_blocked(self):
         await self.connect()
         for name in ("createSalesOrder", "updateSalesOrderStatus", "manageSalesOrderStock", "generateSalesOrderNfe"):
             with self.subTest(name=name), self.assertRaises(ValueError):
-                await bling_mcp.call_read_tool(name, {})
+                await self.connection.reading().call_read_tool(name, {})
         self.assertEqual(self.fake.calls, [])
 
 

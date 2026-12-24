@@ -10,7 +10,8 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request
 from pydantic import BaseModel, BeforeValidator, Field
 
 from app.access.permissions import Permission
-from app.bling_mcp import describe_failure
+from app.bling_failures import describe_failure
+from app.bling_mcp import BlingReader
 from app.mcp_auth import AuthorizationInProgress, AuthorizationRequired
 from app.routers.guard import company_use
 from app.sales_orders import (
@@ -101,10 +102,12 @@ class SalesOrdersResponse(BaseModel):
     pedidos: list[dict[str, Any]]
 
 
-async def fetch_orders_page(data_inicial: date, data_final: date, pagina: int, limite: int) -> SalesOrdersResponse:
+async def fetch_orders_page(
+    bling: BlingReader, data_inicial: date, data_final: date, pagina: int, limite: int
+) -> SalesOrdersResponse:
     """Consulta uma página com parâmetros já validados; usada também pelo chat."""
     with _bling_errors("Consulta de pedidos"):
-        page = await list_sales_orders(data_inicial, data_final, pagina, limite)
+        page = await list_sales_orders(bling, data_inicial, data_final, pagina, limite)
 
     # Sem o indicador do Bling, uma página com pedidos ainda pode ter continuação.
     may_continue = page.has_more if page.has_more is not None else bool(page.orders)
@@ -139,7 +142,7 @@ async def get_sales_orders(
     if data_inicial > data_final:
         raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
     return await company_use(request).run(
-        Permission.VIEW_ORDERS, lambda: fetch_orders_page(data_inicial, data_final, pagina, limite)
+        Permission.VIEW_ORDERS, lambda bling: fetch_orders_page(bling, data_inicial, data_final, pagina, limite)
     )
 
 
@@ -153,9 +156,9 @@ class SalesStatusesResponse(BaseModel):
     situacoes: list[SalesStatus]
 
 
-async def _fetch_statuses() -> SalesStatusCatalog:
+async def _fetch_statuses(bling: BlingReader) -> SalesStatusCatalog:
     with _bling_errors("Consulta de situações"):
-        return await list_sales_statuses()
+        return await list_sales_statuses(bling)
 
 
 # As rotas fixas precisam vir antes de /pedidos/vendas/{id_pedido}, que também casaria com elas.
@@ -189,14 +192,14 @@ class SalesTotalResponse(BaseModel):
     criterios: TotalCriteria = TotalCriteria()
 
 
-async def compute_total(data_inicial: date, data_final: date) -> SalesTotalResponse:
+async def compute_total(bling: BlingReader, data_inicial: date, data_final: date) -> SalesTotalResponse:
     """Percorre todas as páginas de um período já validado; usada também pelo chat.
 
     Uma falha antes de somar a primeira página é um erro comum da consulta. Depois dela, o
     resultado parcial é devolvido com `completo` falso.
     """
     with _bling_errors("Total do período"):
-        status_ids = included_status_ids((await list_sales_statuses()).statuses)
+        status_ids = included_status_ids((await list_sales_statuses(bling)).statuses)
     accumulator = TotalAccumulator(data_inicial, data_final, status_ids)
 
     def result(reason: str | None = None, reconnect: bool = False) -> SalesTotalResponse:
@@ -215,7 +218,7 @@ async def compute_total(data_inicial: date, data_final: date) -> SalesTotalRespo
 
     for number in range(1, MAX_TOTAL_PAGES + 1):
         try:
-            page = await fetch_orders_page(data_inicial, data_final, number, MAX_LIMIT)
+            page = await fetch_orders_page(bling, data_inicial, data_final, number, MAX_LIMIT)
         except HTTPException as exc:
             if number == 1:
                 raise
@@ -246,7 +249,9 @@ async def get_sales_total(
     """
     if data_inicial > data_final:
         raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
-    return await company_use(request).run(Permission.VIEW_REVENUE, lambda: compute_total(data_inicial, data_final))
+    return await company_use(request).run(
+        Permission.VIEW_REVENUE, lambda bling: compute_total(bling, data_inicial, data_final)
+    )
 
 
 @router.get("/pedidos/vendas/{id_pedido}")
@@ -259,9 +264,9 @@ async def get_sales_order_detail(
     Em cada item, `valor` é o preço unitário e `desconto` é um percentual. O nome da
     situação está em `GET /pedidos/vendas/situacoes`, pelo `id` de `situacao`.
     """
-    return await company_use(request).run(Permission.VIEW_ORDERS, lambda: _fetch_order(id_pedido))
+    return await company_use(request).run(Permission.VIEW_ORDERS, lambda bling: _fetch_order(bling, id_pedido))
 
 
-async def _fetch_order(id_pedido: int) -> dict[str, Any]:
+async def _fetch_order(bling: BlingReader, id_pedido: int) -> dict[str, Any]:
     with _bling_errors("Detalhe do pedido"):
-        return await get_sales_order(id_pedido)
+        return await get_sales_order(bling, id_pedido)

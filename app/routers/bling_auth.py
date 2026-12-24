@@ -1,38 +1,71 @@
+from dataclasses import dataclass
 from functools import partial
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from mcp.client.auth import AuthorizationCodeResult
 
-from app import bling_mcp
 from app.access.permissions import Permission
-from app.mcp_auth import AuthorizationDenied, Delivery, deliver_authorization, fail_authorization
-from app.routers.guard import database_of, still_allowed
+from app.bling_mcp import ConnectionView
+from app.integrations.contracts import ConnectionState
+from app.mcp_auth import AuthorizationDenied, Delivery, Starter
+from app.routers.guard import company_use, database_of, still_allowed
 
 router = APIRouter()
 
 
+@dataclass(frozen=True)
+class ConnectionProblem:
+    stage: str
+    message: str
+
+
+@dataclass(frozen=True)
+class ConnectionAnswer:
+    status: ConnectionState
+    tools: list[str]
+    error: ConnectionProblem | None
+    # Só para a sessão que começou a conexão, enquanto falta a pessoa autorizar.
+    authorization_url: str | None
+    # False enquanto o Bling não disser, pela própria conexão, de que conta ela é.
+    account_proven: bool
+
+
+def _answer(view: ConnectionView) -> ConnectionAnswer:
+    error = view.error and ConnectionProblem(view.error.stage, view.error.shown)
+    return ConnectionAnswer(view.state, view.tools, error, view.authorization_url, view.account_proven)
+
+
 @router.post("/auth/bling/connect", status_code=202)
-async def bling_connect(request: Request):
+async def bling_connect(request: Request) -> dict[str, str]:
     """A tentativa fica presa a esta sessão: se ela acabar antes do fim, a conexão não vale."""
     settings, session = request.app.state.access, request.state.session
     allowed = partial(still_allowed, database_of(request), settings, session, Permission.MANAGE_BLING)
-    if not await bling_mcp.start_connection(allowed):
+    connection = await company_use(request).connection(Permission.MANAGE_BLING)
+    if not await connection.start(Starter(session.session_id, allowed)):
         raise HTTPException(status_code=409, detail="Já existe uma conexão em andamento.")
-    return {"status": "running"}
+    return {"status": ConnectionState.RUNNING}
+
+
+@router.post("/auth/bling/cancel", status_code=204)
+async def bling_cancel(request: Request) -> None:
+    """Desiste da tentativa em andamento, mesmo que outra pessoa da administração a tenha começado."""
+    connection = await company_use(request).connection(Permission.MANAGE_BLING)
+    if not await connection.cancel():
+        raise HTTPException(status_code=409, detail="Não há uma conexão em andamento.")
 
 
 @router.get("/auth/bling/status")
-async def bling_status():
-    current = await bling_mcp.current_status()
-    error = current.error and {"stage": current.error.stage, "message": current.error.shown}
-    return {"status": current.status, "tools": current.tools, "error": error}
+async def bling_status(request: Request, response: Response) -> ConnectionAnswer:
+    response.headers["Cache-Control"] = "no-store"  # pode levar o endereço de autorização
+    connection = await company_use(request).connection(Permission.MANAGE_BLING)
+    return _answer(await connection.view(request.state.session.session_id))
 
 
 @router.get("/auth/bling/tools")
-async def bling_tools(search: str | None = None):
+async def bling_tools(request: Request, search: str | None = None):
     """Contratos das ferramentas lidos na última conexão; não consulta o Bling."""
-    catalog = bling_mcp.get_catalog()
+    catalog = await (await company_use(request).connection(Permission.MANAGE_BLING)).catalog()
     if not catalog:
         raise HTTPException(
             status_code=409,
@@ -58,32 +91,22 @@ async def bling_callback(
     error: str | None = None,
     error_description: str | None = None,
 ):
-    """Só leva o retorno à tentativa a que ele pertence. Quem confere a pessoa é a tentativa.
+    """Só leva o retorno à tentativa a que ele pertence, pelo state. Quem confere a pessoa é a tentativa.
 
-    Este endereço é o registrado no Bling, em 127.0.0.1. O cookie não chega aqui, e não faz falta.
+    Este endereço é o registrado no Bling e pode ser outro que não o da página: o cookie não chega, nem faz falta.
     """
     # Os valores recebidos nunca voltam na resposta.
     if error is not None:
-        outcome = fail_authorization(state, AuthorizationDenied(error))
-        if outcome is Delivery.NO_ATTEMPT:
-            raise HTTPException(status_code=409, detail="Nenhuma autorização em andamento.")
-        if outcome is Delivery.STATE_MISMATCH:
-            raise HTTPException(status_code=400, detail="Retorno não corresponde à autorização em andamento.")
-        return _back_to_the_page(request)
-
-    if code is None or state is None:
+        outcome: AuthorizationCodeResult | Exception = AuthorizationDenied(error)
+    elif code is None or state is None:
         raise HTTPException(status_code=400, detail="Parâmetros code e state são obrigatórios.")
-
-    # Conferimos que o state pertence à tentativa ativa; o SDK valida state e iss novamente.
-    outcome = deliver_authorization(AuthorizationCodeResult(code=code, state=state, iss=iss))
-    if outcome is Delivery.NO_ATTEMPT:
+    else:
+        # O state só escolhe a tentativa; o SDK confere state e iss novamente.
+        outcome = AuthorizationCodeResult(code=code, state=state, iss=iss)
+    delivery = request.app.state.bling.deliver(state, outcome)
+    if delivery is Delivery.NO_ATTEMPT:
         raise HTTPException(status_code=409, detail="Nenhuma autorização em andamento.")
-    if outcome is Delivery.STATE_MISMATCH:
+    if delivery is Delivery.STATE_MISMATCH:
         raise HTTPException(status_code=400, detail="Retorno não corresponde à autorização em andamento.")
-
-    return _back_to_the_page(request)
-
-
-def _back_to_the_page(request: Request) -> RedirectResponse:
-    """A página mostra o resultado. O código do Bling não fica no histórico desta aba."""
+    # A página mostra o resultado. O código do Bling não fica no histórico desta aba.
     return RedirectResponse(f"{request.app.state.access.public_url}/", 303)

@@ -330,8 +330,7 @@ class OwnerTests(SignInTestCase):
         return token, await self.read(token)
 
     async def still(self, current: CurrentSession, database=None) -> bool:
-        settings = SETTINGS.model_copy(update={"bling_company": A})
-        return await still_allowed(database or self.database, settings, current, Permission.MANAGE_BLING)
+        return await still_allowed(database or self.database, SETTINGS, current, Permission.MANAGE_BLING)
 
     async def test_only_the_same_person_in_the_same_company(self):
         _, ana = await self.owner()
@@ -347,7 +346,7 @@ class OwnerTests(SignInTestCase):
         ):
             self.assertIs(await self.still(wrong), False)
         self.assertTrue(await self.still((await self.owner(HUGO))[1]))  # um administrador também conecta
-        self.assertIs(await self.still(davi), False)  # proprietário, mas de uma empresa sem o Bling
+        self.assertTrue(await self.still(davi))  # e quem é proprietário de outra empresa conecta a dele
         for person in (FABIO, BRUNO):
             self.assertIs(await self.still((await self.owner(person, A))[1]), False)
 

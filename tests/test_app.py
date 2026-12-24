@@ -8,7 +8,7 @@ import webbrowser
 
 import httpx
 import httpx2
-from app_support import BASE, COMPANY, client, sign_in
+from app_support import BASE, BLING, COMPANY, app, client, sign_in
 from isolation import ExternalAccessBlocked, block_external_access
 
 from app import bling_mcp
@@ -24,6 +24,7 @@ PUBLIC_API = {
     ("GET", "/health"),
     ("GET", "/ready"),
     ("POST", "/auth/bling/connect"),
+    ("POST", "/auth/bling/cancel"),
     ("GET", "/auth/bling/status"),
     ("GET", "/auth/bling/tools"),
     ("GET", "/auth/bling/callback"),
@@ -128,7 +129,7 @@ class HttpSecurityTests(AppTestCase):
                 with self.subTest(origin=origin, path=path):
                     response = await self.http.post(path, headers={"origin": origin}, json={"mensagem": "oi"})
                     self.assertEqual(response.status_code, 403)
-        self.assertNotEqual(bling_mcp.get_status().status, "running")
+        self.assertEqual(app.state.bling._connections, {})
 
     async def test_own_page_and_clients_without_origin_are_accepted(self):
         sign_in(self)
@@ -224,7 +225,7 @@ class HttpSecurityTests(AppTestCase):
 
     async def test_origin_is_the_configured_address_even_behind_a_tls_proxy(self):
         """O proxy da hospedagem recebe HTTPS e fala HTTP com a API: o esquema do pedido não é o da página."""
-        hosted = create_app(AccessSettings(_env_file=None, public_url="https://loja.example"))
+        hosted = create_app(AccessSettings(_env_file=None, public_url="https://loja.example"), BLING)
         entry = {"email": "ana@demo.example", "senha": "x"}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=hosted), base_url="http://loja.example") as http:
             for origin, expected in (("https://loja.example", 503), ("http://loja.example", 403)):

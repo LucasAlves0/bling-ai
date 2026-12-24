@@ -298,9 +298,9 @@ async def current(request: Request) -> SessionView:
     chosen_ways = await read_preferences(database_of(request), request.app.state.access, _token(request))
     may, obstacle, places = [], None, []
     if session.step is Step.READY:
-        access, connected = await company_use(request).access(), request.app.state.access.bling_company
-        may = capabilities(access, connected)
-        obstacle = refusal(access, Permission.VIEW_ORDERS, connected)
+        access = await company_use(request).access()
+        may = capabilities(access)
+        obstacle = refusal(access, Permission.VIEW_ORDERS)
         places = await _places(request, access)
     return SessionView(
         etapa=_step_name(session.step),

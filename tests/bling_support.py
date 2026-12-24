@@ -7,16 +7,15 @@ import io
 import json
 import logging
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 import httpx2
-from app_support import CALLBACK_BASE, client, sign_in
+from app_support import BLING, CALLBACK_BASE, COMPANY, app, client, sign_in
 from isolation import block_external_access
 
-from app import bling_mcp, mcp_auth
+from app.bling_mcp import BlingConnection, BlingConnections
 from app.log_safety import install_sdk_log_redaction
-from app.mcp_auth import InMemoryTokenStorage
 
 block_external_access()
 
@@ -33,6 +32,9 @@ class FakeBling:
     def __init__(self, token_status: int = 200, token_body: dict | None = None) -> None:
         self.token_status = token_status
         self.token_body = token_body
+        self.offered = "bling:read bling:write"  # o que o servidor anuncia
+        self.granted: str | None = "bling:read"  # o que vem com o token
+        self.registrations: list[dict] = []
         self.code_challenge: str | None = None
         self.token_requests: list[dict[str, str]] = []
         self.mcp_methods: list[str] = []
@@ -48,7 +50,7 @@ class FakeBling:
                 json={
                     "resource": f"{ISSUER}/mcp",
                     "authorization_servers": [ISSUER],
-                    "scopes_supported": ["bling:read", "bling:write"],
+                    "scopes_supported": self.offered.split(),
                     "bearer_methods_supported": ["header"],
                 },
             )
@@ -64,11 +66,12 @@ class FakeBling:
                     "grant_types_supported": ["authorization_code", "refresh_token"],
                     "token_endpoint_auth_methods_supported": ["none"],
                     "code_challenge_methods_supported": ["S256"],
-                    "scopes_supported": ["bling:read", "bling:write"],
+                    "scopes_supported": self.offered.split(),
                 },
             )
         if path == "/register" and method == "POST":
             metadata = json.loads(request.content)
+            self.registrations.append(metadata)
             return httpx2.Response(201, json={**metadata, "client_id": "cliente-ficticio"})
         if path == "/token" and method == "POST":
             return self.token(request)
@@ -92,7 +95,7 @@ class FakeBling:
                 "token_type": "Bearer",
                 "expires_in": 3600,
                 "refresh_token": "refresh-ficticio",
-                "scope": "bling:read bling:write",
+                **({"scope": self.granted} if self.granted else {}),
             },
         )
 
@@ -103,7 +106,7 @@ class FakeBling:
                 text="authentication required",
                 headers={
                     "www-authenticate": (
-                        'Bearer scope="bling:read bling:write", '
+                        f'Bearer scope="{self.offered}", '
                         f'resource_metadata="{ISSUER}/.well-known/oauth-protected-resource"'
                     ),
                 },
@@ -142,18 +145,10 @@ class FakeBling:
 
 class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        mcp_auth._attempt = None
-        bling_mcp._status = bling_mcp.ConnectionStatus()
-        bling_mcp._task = None
-        bling_mcp._catalog = []
-        bling_mcp._storage = InMemoryTokenStorage()
-        bling_mcp._provider = None
-        self.addCleanup(setattr, bling_mcp, "_http_transport", None)
-
-        self.browser = AsyncMock()
-        patcher = patch("app.mcp_auth.open_browser", self.browser)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.connections = BlingConnections(BLING)
+        changed = patch.object(app.state, "bling", self.connections)
+        changed.start()
+        self.addCleanup(changed.stop)
 
         self.sdk_log = io.StringIO()
         handler = install_sdk_log_redaction(self.sdk_log)
@@ -163,23 +158,40 @@ class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
         self.reading = sign_in(self)
         self.http = client()
         self.addAsyncCleanup(self.http.aclose)
+        self.addAsyncCleanup(self.stop_attempts)
+
+    async def stop_attempts(self) -> None:
+        for connection in self.connections._connections.values():
+            await connection.cancel()
 
     def use(self, fake: FakeBling) -> FakeBling:
-        bling_mcp._http_transport = fake.transport()
+        self.connections.transport = fake.transport()
+        self.connections._connections.clear()
         return fake
 
-    async def authorization_url(self) -> str:
+    @property
+    def connection(self) -> BlingConnection:
+        return self.connections.of(COMPANY)
+
+    async def authorization_url(self, connection: BlingConnection | None = None) -> str:
+        # Direto da tentativa: perguntar pela rota confere de novo quem começou, e os testes contam essas conferências.
+        connection = connection or self.connection
         for _ in range(500):
-            if self.browser.await_args is not None:
-                return self.browser.await_args.args[0]
-            if bling_mcp.get_status().status != "running":
-                self.fail("O fluxo terminou antes de abrir o navegador.")
+            if connection._attempt.url:
+                return connection._attempt.url
+            if not connection._running():
+                self.fail("O fluxo terminou antes de pedir a autorização.")
             await asyncio.sleep(0.01)
         self.fail("O SDK não chamou o redirect_handler.")
 
+    def assert_no_login(self) -> None:
+        """Nenhuma consulta pode começar uma autorização: só uma pessoa, em POST /auth/bling/connect."""
+        self.assertFalse(self.connection._running())
+        self.assertEqual(self.connections._pending._attempts, [])
+
     async def finished_status(self) -> dict:
         # Espera a tentativa, e não a resposta: cada consulta em andamento pergunta de novo por quem a começou.
-        await asyncio.wait([bling_mcp._task], timeout=5)
+        await asyncio.wait([self.connection._task], timeout=5)
         body = (await self.http.get("/auth/bling/status")).json()
         self.assertNotEqual(body["status"], "running")
         return body
@@ -198,6 +210,7 @@ class McpFlowTestCase(unittest.IsolatedAsyncioTestCase):
 CUSTOMER = "Cliente Fictício da Silva"
 PROVIDER_TEXT = "detalhe-interno-ficticio"
 RENEWED_TOKEN = "token-renovado-ficticio"
+REVOKED = "nenhum"  # o Bling não aceita mais nem o acesso nem a renovação
 PERIOD = {"data_inicial": "2026-12-01", "data_final": "2026-12-07"}
 
 
@@ -296,12 +309,14 @@ class SalesBling(FakeBling):
             self.accepted_token = ACCESS_TOKEN
             return super().token(request)
         self.token_requests.append({"grant_type": "refresh_token"})
+        if self.accepted_token == REVOKED:
+            return httpx2.Response(400, json={"error": "invalid_grant"})
         self.accepted_token = RENEWED_TOKEN
         return httpx2.Response(200, json={"access_token": RENEWED_TOKEN, "token_type": "Bearer", "expires_in": 3600})
 
     def mcp(self, request: httpx2.Request) -> httpx2.Response:
         if self.revoke_before_call and b"tools/call" in request.content:
-            self.accepted_token = "nenhum"
+            self.accepted_token = REVOKED
         if request.headers.get("authorization") == f"Bearer {self.accepted_token}":
             request.headers["authorization"] = f"Bearer {ACCESS_TOKEN}"
         else:
@@ -328,7 +343,6 @@ class SalesOrdersTestCase(McpFlowTestCase):
     async def connect(self) -> None:
         await self.start_and_authorize(self.fake)
         self.assertEqual((await self.finished_status())["status"], "succeeded")
-        self.browser.reset_mock()
 
     async def query(self, **params: object):
         return await self.http.get("/pedidos/vendas", params={**PERIOD, **params})

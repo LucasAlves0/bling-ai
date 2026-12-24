@@ -16,10 +16,12 @@ from starlette.responses import Response
 from app.access.capabilities import refusal
 from app.access.permissions import Access, Permission
 from app.access.sessions import CurrentSession, SessionIncomplete, Step, current_access, read_session
+from app.bling_mcp import BlingConnection, BlingConnections, BlingReading
 from app.config import AccessSettings
 from app.database.engine import Database
 from app.database.errors import DatabaseUnavailable
 from app.http_security import SESSION_COOKIE
+from app.mcp_auth import ConnectionChanged
 from app.route_rules import RouteAccess, RouteMap
 
 
@@ -92,46 +94,57 @@ class CompanyUse:
     database: Database
     settings: AccessSettings
     current: CurrentSession
+    connections: BlingConnections
 
     async def require(self, permission: Permission) -> Access:
-        """Recusa se a sessão acabou ou se o perfil, a unidade ou a conexão da empresa não permitirem."""
+        """Recusa se a sessão acabou ou se o perfil ou a unidade não permitirem."""
         access = await self.access()
-        if reason := refusal(access, permission, self.settings.bling_company):
+        if reason := refusal(access, permission):
             raise AccessRefused(403, Reason.NOT_ALLOWED, reason)
         return access
 
-    async def allows(self, permission: Permission) -> bool:
-        return refusal(await self.access(), permission, self.settings.bling_company) is None
+    async def connection(self, permission: Permission) -> BlingConnection:
+        """A conexão da empresa desta sessão. É o único caminho até uma: ninguém a pede por identificador."""
+        return self.connections.of((await self.require(permission)).company_id)
 
-    async def run[T](self, permission: Permission, call: Callable[[], Awaitable[T]]) -> T:
+    async def run[T](self, permission: Permission, call: Callable[[BlingReading], Awaitable[T]]) -> T:
         """Confere, consulta e confere de novo, sem transação aberta durante a espera.
 
-        Sem a segunda conferência, quem fosse desligado enquanto o Bling responde ainda receberia os dados.
+        Sem a segunda conferência, quem fosse desligado enquanto o Bling responde ainda receberia os dados. E um
+        total que começou em uma autorização e terminou em outra misturaria duas contas.
         """
+        reading = (await self.connection(permission)).reading()
+        result = await call(reading)
         await self.require(permission)
-        result = await call()
-        await self.require(permission)
+        if not await reading.is_current():
+            raise AccessRefused(503, Reason.UNAVAILABLE, str(ConnectionChanged()))
         return result
 
     async def access(self) -> Access:
-        access = await current_access(self.database, self.settings, self.current)
-        if access is None:
-            raise refuse_step(Step.ENDED)
-        return access
+        return await read_access(self.database, self.settings, self.current)
+
+
+async def read_access(database: Database, settings: AccessSettings, current: CurrentSession) -> Access:
+    access = await current_access(database, settings, current)
+    if access is None:  # inclusive se a sessão trocou de empresa: a pergunta leva a de antes
+        raise refuse_step(Step.ENDED)
+    return access
 
 
 async def still_allowed(
     database: Database, settings: AccessSettings, current: CurrentSession, permission: Permission
 ) -> bool:
-    """O mesmo que `CompanyUse.allows`, para quem já não tem uma requisição a recusar: o fim da sessão é um não."""
+    """Para quem já não tem uma requisição a recusar: o fim da sessão é um não."""
     try:
-        return await CompanyUse(database, settings, current).allows(permission)
+        access = await read_access(database, settings, current)
     except AccessRefused:
         return False
+    return refusal(access, permission) is None
 
 
 def company_use(request: Request) -> CompanyUse:
-    return CompanyUse(database_of(request), request.app.state.access, request.state.session)
+    state = request.app.state
+    return CompanyUse(database_of(request), state.access, request.state.session, state.bling)
 
 
 def set_session_cookie(response: Response, token: str) -> None:
@@ -178,7 +191,9 @@ class SessionGuard:
         if rule.recent_password and not current.password_is_recent:
             raise AccessRefused(403, Reason.PASSWORD, "Confirme sua senha para continuar.")
         if rule.permission is not None:
-            await CompanyUse(database, self._settings, current).require(rule.permission)
+            access = await read_access(database, self._settings, current)
+            if reason := refusal(access, rule.permission):
+                raise AccessRefused(403, Reason.NOT_ALLOWED, reason)
         request.state.session = current
 
 

@@ -12,7 +12,7 @@ const NEAR_LIMIT = 100;
 const CONNECTION = {
   checking: { text: "Verificando a conexão…" },
   idle: { text: "Bling não conectado", button: "Conectar ao Bling" },
-  running: { text: "Conectando ao Bling", help: "Se o Bling abrir em outra aba, conclua o login e o consentimento lá. Esta página se atualiza sozinha." },
+  running: { text: "Conectando ao Bling", help: "A conexão está em andamento. Esta página se atualiza sozinha." },
   connected: { text: "Bling conectado" },
   failed: { text: "A conexão falhou", button: "Tentar de novo" },
   reconnect: { text: "Conexão com o Bling perdida", button: "Reconectar ao Bling", help: "A autorização expirou ou foi revogada. Reconecte para continuar." },
@@ -26,15 +26,25 @@ const LOADING = {
   total: "Percorrendo todas as páginas do período. Pode levar alguns segundos…",
 };
 
-function renderConnection({ status, message }) {
+const AUTHORIZE = "Abra o Bling, entre na conta da empresa e autorize a consulta. O Bling abre em outra aba, e esta página se atualiza sozinha.";
+
+function renderConnection({ status, message, link }) {
   const view = CONNECTION[status] ?? CONNECTION.idle;
   $("connection").dataset.status = status;
   $("connection-text").textContent = view.text;
-  const help = message ?? view.help ?? "";
+  const help = message ?? (link ? AUTHORIZE : view.help) ?? "";
   $("connection-help").textContent = help;
   $("connection-help").hidden = !help || $("connection").hidden;
   $("connect").textContent = view.button ?? "";
   $("connect").hidden = !view.button;
+  $("cancel-connection").hidden = status !== "running";
+  const open = $("open-bling");
+  const appeared = open.hidden && Boolean(link);
+  open.hidden = !link;
+  if (link) open.href = link;
+  else open.removeAttribute("href");
+  // O botão que a pessoa apertou sumiu: sem isto, quem usa o teclado voltaria ao começo da página.
+  if (appeared && document.activeElement === document.body) open.focus();
 }
 
 function renderTotal(sales, place, { canTotal }, total, busy) {
@@ -271,6 +281,7 @@ function installPeriod(sales) {
 export function installSalesView(sales, { openChat, enterSends }) {
   $("connect").addEventListener("click", () =>
     sales.state.connection.status === "offline" ? sales.start() : sales.connect());
+  $("cancel-connection").addEventListener("click", () => void sales.cancelConnection());
   installQuestion(sales, enterSends);
   installPeriod(sales);
   $("new-question").addEventListener("click", () => {

@@ -10,14 +10,15 @@ import httpx
 from app.access.permissions import Access, Role
 from app.access.sessions import CurrentSession, Step
 from app.application import create_app
-from app.config import AccessSettings
+from app.config import AccessSettings, BlingSettings
 
 PERSON, COMPANY = uuid.uuid4(), uuid.uuid4()
-SETTINGS = AccessSettings(_env_file=None, bling_company=COMPANY)
+SETTINGS = AccessSettings(_env_file=None)
 BASE = SETTINGS.public_url
 CALLBACK_BASE = "http://127.0.0.1:8000"  # só para a volta do Bling e as verificações
 
-app = create_app(SETTINGS)
+BLING = BlingSettings(_env_file=None)
+app = create_app(SETTINGS, BLING)
 
 
 def session(

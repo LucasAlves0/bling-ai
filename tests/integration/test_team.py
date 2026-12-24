@@ -574,8 +574,12 @@ class TeamRouteTests(SessionRouteTestCase):
     async def test_company_without_the_connection_manages_its_people(self):
         owner = await self.signed_in(DAVI)
         view = (await owner.get("/sessao")).json()
-        self.assertEqual(set(view["pode"]) - {"chat"}, {"pessoas", "unidades", "auditoria"})
+        # "bling" também: é quem administra a empresa que a conecta pela primeira vez.
+        may = {"pessoas", "unidades", "auditoria", "bling", "pedidos", "faturamento"}
+        self.assertEqual(set(view["pode"]) - {"chat"}, may)
         self.assertEqual((await owner.post("/equipe/pessoas/consulta")).json()["total"], 4)
+        orders = await owner.get("/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-02")
+        self.assertEqual(orders.status_code, 409)  # e ninguém recebe pedidos antes disso
 
 
 if __name__ == "__main__":

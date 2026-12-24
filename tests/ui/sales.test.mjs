@@ -106,7 +106,55 @@ test("falha e conexão já em andamento", async () => {
     "GET /auth/bling/status": { status: "failed", error: { stage: "authorization", message: "Motivo fictício" } },
   });
   await sales.connect();
-  assert.deepEqual(state.connection, { status: "failed", message: "Motivo fictício" });
+  assert.deepEqual(state.connection, { status: "failed", message: "Motivo fictício", link: null });
+});
+
+test("o endereço do Bling aparece só enquanto falta autorizar", async () => {
+  const seen = [];
+  const url = "https://www.bling.com.br/autorizar?state=ficticio";
+  const { sales, state } = setup({
+    "POST /auth/bling/connect": { status: "running" },
+    "GET /auth/bling/status": [
+      { status: "running", authorization_url: null },
+      () => ({ status: "running", authorization_url: url }),
+      () => { seen.push(state.connection.link); return { status: "running", authorization_url: null }; },
+      () => { seen.push(state.connection.link); return { status: "succeeded" }; },
+    ],
+  });
+  await sales.connect();
+  assert.deepEqual(seen, [url, null]);
+  assert.deepEqual(state.connection, { status: "connected", message: null, link: null });
+});
+
+test("cancelar mostra a situação que o servidor informar", async () => {
+  for (const [answer, after, expected] of [
+    [{}, "idle", "idle"],
+    [{ httpStatus: 409, detail: "Não há uma conexão em andamento." }, "succeeded", "connected"],
+  ]) {
+    const { sales, state, table, paths } = setup({ "POST /auth/bling/connect": { status: "running" }, "POST /auth/bling/cancel": answer });
+    let release;
+    table["GET /auth/bling/status"] = () => new Promise((resolve) => { release = () => resolve({ status: "running" }); });
+    const connecting = sales.connect();
+    await settle();
+    table["GET /auth/bling/status"] = { status: after };
+    await sales.cancelConnection();
+    assert.equal(state.connection.status, expected);
+    release(); // a resposta da pergunta anterior chega depois e não desfaz nada
+    await connecting;
+    assert.equal(state.connection.status, expected);
+    assert.equal(paths("/auth/bling/cancel").length, 1);
+    await sales.cancelConnection(); // já não há o que cancelar
+    assert.equal(paths("/auth/bling/cancel").length, 1);
+  }
+});
+
+test("se não der para cancelar, a conexão continua em andamento, com o motivo", async () => {
+  const { sales, state, table } = setup({ "POST /auth/bling/connect": { status: "running" }, "POST /auth/bling/cancel": { httpStatus: 503, detail: "Fora do ar" } });
+  table["GET /auth/bling/status"] = () => new Promise(() => {});
+  void sales.connect();
+  await settle();
+  await sales.cancelConnection();
+  assert.deepEqual(state.connection, { status: "running", message: "Fora do ar", link: null });
 });
 
 test("autorização expirada pede para reconectar", async () => {
@@ -162,7 +210,7 @@ test("uma reconexão que falha também não traz de volta os dados anteriores", 
   const { sales, state, table } = await expired();
   table["GET /auth/bling/status"] = { status: "failed", error: { message: "Motivo fictício" } };
   await sales.connect();
-  assert.deepEqual(state.connection, { status: "failed", message: "Motivo fictício" });
+  assert.deepEqual(state.connection, { status: "failed", message: "Motivo fictício", link: null });
   assert.deepEqual(state.results, NO_RESULTS);
 });
 
@@ -340,7 +388,7 @@ test("consulta feita durante a autorização orienta a concluí-la", async () =>
 test("falha ao iniciar a conexão distingue recusa de servidor fora do ar", async () => {
   const { sales, state, table } = setup({ "POST /auth/bling/connect": { httpStatus: 403, detail: "Origem não permitida." } });
   await sales.connect();
-  assert.deepEqual(state.connection, { status: "failed", message: "Origem não permitida." });
+  assert.deepEqual(state.connection, { status: "failed", message: "Origem não permitida.", link: null });
   table["POST /auth/bling/connect"] = () => { throw new TypeError("rede"); };
   await sales.connect();
   assert.equal(state.connection.status, "offline");

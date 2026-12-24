@@ -1,4 +1,4 @@
-"""Testes locais do fluxo de autorização, só com dados fictícios e sem rede.
+"""A ida ao Bling e a volta, só com dados fictícios e sem rede.
 
 Executar na raiz do repositório:
     .\\.venv\\Scripts\\python.exe -m unittest discover -s tests -v
@@ -6,49 +6,44 @@ Executar na raiz do repositório:
 
 import asyncio
 import unittest
+import uuid
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlparse
 
 import httpx
-from app_support import BASE, CALLBACK_BASE, client, sign_in
+from app_support import BASE, CALLBACK_BASE, app, client
 from isolation import block_external_access
 from mcp.client.auth import OAuthClientProvider, OAuthFlowError
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthMetadata
-from mcp_types import Tool
 
-from app import bling_mcp, mcp_auth
-from app.mcp_auth import InMemoryTokenStorage, redirect_to_authorization, wait_for_authorization
+from app import mcp_auth
+from app.bling_mcp import BlingConnections
+from app.config import BlingSettings
+from app.mcp_auth import Attempt, StagedTokens, Starter, from_bling
 
 block_external_access()
 
 STATE = "state-ficticio"
-AUTH_URL = f"https://auth.example.test/authorize?client_id=teste&state={STATE}"
+AUTH_URL = f"https://auth.bling.com.br/authorize?client_id=teste&state={STATE}"
 CALLBACK = f"{CALLBACK_BASE}/auth/bling/callback"
+OWNER = Starter(uuid.uuid4(), AsyncMock(return_value=True))
 
 
 class FlowTestCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
-        mcp_auth._attempt = None
-        bling_mcp._status = bling_mcp.ConnectionStatus()
-        bling_mcp._task = None
-        bling_mcp._catalog = []
-        bling_mcp._storage = InMemoryTokenStorage()
-        bling_mcp._provider = None
-        bling_mcp._http_transport = None
-        self.browser = AsyncMock()
-        patcher = patch("app.mcp_auth.open_browser", self.browser)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        sign_in(self)
+        connections = BlingConnections(BlingSettings(_env_file=None))
+        self.pending = connections._pending
+        changed = patch.object(app.state, "bling", connections)
+        changed.start()
+        self.addCleanup(changed.stop)
         self.http = client()
+        self.addAsyncCleanup(self.http.aclose)
 
-    async def asyncTearDown(self) -> None:
-        await self.http.aclose()
-
-    async def start_waiting(self, timeout: float = 5) -> asyncio.Task:
+    async def start_waiting(self, url: str = AUTH_URL) -> asyncio.Task:
         """Faz o papel do SDK: redirect_handler e depois callback_handler."""
-        await redirect_to_authorization(AUTH_URL)
-        waiter = asyncio.create_task(wait_for_authorization(timeout))
+        attempt = Attempt(OWNER, self.pending)
+        await attempt.show(url)
+        waiter = asyncio.create_task(attempt.wait())
         await asyncio.sleep(0)
         return waiter
 
@@ -65,13 +60,13 @@ class CallbackTests(FlowTestCase):
         await asyncio.sleep(0)
         self.assertFalse(waiter.done())
 
-        response = await self.callback(code="codigo-ficticio", state=STATE, iss="https://auth.example.test")
+        response = await self.callback(code="codigo-ficticio", state=STATE, iss="https://auth.bling.com.br")
         self.assertEqual((response.status_code, response.headers["location"]), (303, f"{BASE}/"))
         result = await waiter
         self.assertEqual(
-            (result.code, result.state, result.iss), ("codigo-ficticio", STATE, "https://auth.example.test")
+            (result.code, result.state, result.iss), ("codigo-ficticio", STATE, "https://auth.bling.com.br")
         )
-        self.assertIsNone(mcp_auth._attempt)
+        self.assertEqual(self.pending._attempts, [])
 
     async def test_invalid_states_keep_attempt_for_success_and_refusal(self):
         waiter = await self.start_waiting()
@@ -134,10 +129,11 @@ class CallbackTests(FlowTestCase):
         self.assertEqual((await self.callback(error="access_denied", state=STATE)).status_code, 409)
 
     async def test_timeout_releases_attempt_and_late_callback_is_rejected(self):
-        waiter = await self.start_waiting(timeout=0.05)
-        with self.assertRaisesRegex(OAuthFlowError, "Tempo esgotado"):
-            await waiter
-        self.assertIsNone(mcp_auth._attempt)
+        with patch.object(mcp_auth, "AUTH_TIMEOUT_SECONDS", 0.05):
+            waiter = await self.start_waiting()
+            with self.assertRaisesRegex(OAuthFlowError, "Tempo esgotado"):
+                await waiter
+        self.assertEqual(self.pending._attempts, [])
         self.assertEqual((await self.callback(code="codigo-ficticio", state=STATE)).status_code, 409)
 
     async def test_dev_route_was_removed(self):
@@ -146,86 +142,97 @@ class CallbackTests(FlowTestCase):
 
 
 class AttemptLifecycleTests(FlowTestCase):
-    async def test_redirect_stores_state_and_opens_browser(self):
-        await redirect_to_authorization(AUTH_URL)
-        self.assertEqual(mcp_auth._attempt.state, STATE)
-        self.browser.assert_awaited_once_with(AUTH_URL)
+    async def test_only_an_address_of_bling_is_shown(self):
+        """O endereço vem do que o servidor anunciou: outro levaria a pessoa a uma página que imita o Bling."""
+        for url in (
+            "https://auth.bling.com.br/authorize?client_id=teste",
+            f"{AUTH_URL}&state=outro",
+            f"http://auth.bling.com.br/authorize?state={STATE}",
+            f"https://bling.com.br.externo.example/authorize?state={STATE}",
+            f"https://naobling.com.br/authorize?state={STATE}",
+            f"https://bling.com.br@externo.example/authorize?state={STATE}",
+            f"javascript:alert(1)?state={STATE}",
+        ):
+            attempt = Attempt(OWNER, self.pending)
+            with self.subTest(url=url), self.assertRaises(mcp_auth.InvalidAuthorizationUrl):
+                await attempt.show(url)
+            self.assertEqual((attempt.url, self.pending._attempts), (None, []))
+        self.assertTrue(from_bling("https://bling.com.br/x"))
 
-    async def test_url_without_state_is_rejected(self):
-        with self.assertRaises(OAuthFlowError):
-            await redirect_to_authorization("https://auth.example.test/authorize?client_id=teste")
-        self.assertIsNone(mcp_auth._attempt)
-        self.browser.assert_not_awaited()
+    async def test_address_disappears_with_the_answer(self):
+        attempt = Attempt(OWNER, self.pending)
+        await attempt.show(AUTH_URL)
+        self.assertEqual(attempt.url, AUTH_URL)
+        waiter = asyncio.create_task(attempt.wait())
+        await asyncio.sleep(0)
+        await self.callback(code="codigo-ficticio", state=STATE)
+        self.assertIsNone(attempt.url)
+        await waiter
 
-    async def test_second_attempt_while_pending_is_rejected_and_first_kept(self):
+    async def test_same_answer_serves_once_even_before_it_is_read(self):
         waiter = await self.start_waiting()
-        first = mcp_auth._attempt
-        with self.assertRaises(OAuthFlowError):
-            await redirect_to_authorization(AUTH_URL.replace(STATE, "outro-state"))
-        self.assertIs(mcp_auth._attempt, first)
-        waiter.cancel()
+        answers = [(await self.callback(code="codigo-ficticio", state=STATE)).status_code for _ in range(2)]
+        self.assertEqual(answers, [303, 409])
+        await waiter
 
-    async def test_browser_failure_releases_attempt(self):
-        self.browser.side_effect = OAuthFlowError("sem navegador")
-        with self.assertRaises(OAuthFlowError):
-            await redirect_to_authorization(AUTH_URL)
-        self.assertIsNone(mcp_auth._attempt)
-
-        self.browser.side_effect = None
-        await redirect_to_authorization(AUTH_URL)
-        self.assertIsNotNone(mcp_auth._attempt)
+    async def test_answers_of_two_companies_do_not_cross(self):
+        first = await self.start_waiting()
+        second = await self.start_waiting(AUTH_URL.replace(STATE, "outro-state"))
+        self.assertEqual((await self.callback(code="codigo-2", state="outro-state")).status_code, 303)
+        self.assertEqual((await second).code, "codigo-2")
+        self.assertFalse(first.done())
+        self.assertEqual((await self.callback(error="access_denied", state=STATE)).status_code, 303)
+        with self.assertRaises(mcp_auth.AuthorizationDenied):
+            await first
 
     async def test_cancellation_releases_attempt(self):
         waiter = await self.start_waiting()
         waiter.cancel()
         with self.assertRaises(asyncio.CancelledError):
             await waiter
-        self.assertIsNone(mcp_auth._attempt)
+        self.assertEqual(self.pending._attempts, [])
 
-    async def test_old_wait_does_not_clear_new_attempt(self):
-        waiter = await self.start_waiting()
-        self.assertEqual((await self.callback(code="codigo-ficticio", state=STATE)).status_code, 303)
-
-        # A nova tentativa começa antes de a espera antiga executar seu finally.
-        await redirect_to_authorization(AUTH_URL.replace(STATE, "novo-state"))
-        new_attempt = mcp_auth._attempt
-        await waiter
-        self.assertIs(mcp_auth._attempt, new_attempt)
+    async def test_waiting_without_an_address_fails_at_once(self):
+        with self.assertRaises(OAuthFlowError):
+            await Attempt(OWNER, self.pending).wait()
 
 
 class SdkIntegrationTests(FlowTestCase):
     """Usa a etapa de autorização do SDK instalado (método interno), sem rede."""
 
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.attempt = Attempt(OWNER, self.pending)
+
     def make_provider(self) -> OAuthClientProvider:
         provider = OAuthClientProvider(
             server_url="https://mcp.example.test/mcp",
             client_metadata=OAuthClientMetadata(redirect_uris=["http://127.0.0.1:8000/auth/bling/callback"]),
-            storage=InMemoryTokenStorage(),
-            redirect_handler=redirect_to_authorization,
-            callback_handler=lambda: wait_for_authorization(5),
+            storage=StagedTokens(),
+            redirect_handler=self.attempt.show,
+            callback_handler=self.attempt.wait,
         )
         provider.context.client_info = OAuthClientInformationFull(
             client_id="cliente-ficticio", redirect_uris=["http://127.0.0.1:8000/auth/bling/callback"]
         )
         provider.context.oauth_metadata = OAuthMetadata(
-            issuer="https://auth.example.test",
-            authorization_endpoint="https://auth.example.test/authorize",
-            token_endpoint="https://auth.example.test/token",
+            issuer="https://auth.bling.com.br",
+            authorization_endpoint="https://auth.bling.com.br/authorize",
+            token_endpoint="https://auth.bling.com.br/token",
         )
         return provider
 
     async def sdk_state(self) -> str:
         for _ in range(50):
-            if self.browser.await_args is not None:
-                url = self.browser.await_args.args[0]
-                return parse_qs(urlparse(url).query)["state"][0]
+            if self.attempt.url is not None:
+                return parse_qs(urlparse(self.attempt.url).query)["state"][0]
             await asyncio.sleep(0)
         self.fail("O SDK não chamou o redirect_handler.")
 
     async def test_sdk_receives_code_through_callback_route(self):
         grant = asyncio.create_task(self.make_provider()._perform_authorization_code_grant())
         state = await self.sdk_state()
-        self.assertEqual(mcp_auth._attempt.state, state)
+        self.assertEqual(self.attempt.state, state)
 
         self.assertEqual((await self.callback(code="codigo-ficticio", state="outro")).status_code, 400)
         self.assertEqual((await self.callback(code="codigo-ficticio", state=state)).status_code, 303)
@@ -236,7 +243,7 @@ class SdkIntegrationTests(FlowTestCase):
     async def test_sdk_still_validates_iss(self):
         grant = asyncio.create_task(self.make_provider()._perform_authorization_code_grant())
         state = await self.sdk_state()
-        response = await self.callback(code="codigo-ficticio", state=state, iss="https://outro.example.test")
+        response = await self.callback(code="codigo-ficticio", state=state, iss="https://outro.bling.com.br")
         self.assertEqual(response.status_code, 303)
         with self.assertRaisesRegex(OAuthFlowError, "iss mismatch"):
             await grant
@@ -247,30 +254,6 @@ class SdkIntegrationTests(FlowTestCase):
         self.assertEqual((await self.callback(error="access_denied", state=state)).status_code, 303)
         with self.assertRaisesRegex(OAuthFlowError, "access_denied"):
             await grant
-
-
-class ConnectionRouteTests(FlowTestCase):
-    async def wait_finished(self) -> dict:
-        for _ in range(200):
-            body = (await self.http.get("/auth/bling/status")).json()
-            if body["status"] != "running":
-                return body
-            await asyncio.sleep(0.01)
-        self.fail("A conexão não terminou.")
-
-    async def test_second_connect_while_running_is_rejected(self):
-        release = asyncio.Event()
-
-        async def fake_list_tools(_) -> list[Tool]:
-            await release.wait()
-            return [Tool(name="ferramenta_a", input_schema={"type": "object"})]
-
-        with patch("app.bling_mcp.list_tools", fake_list_tools):
-            self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 202)
-            self.assertEqual((await self.http.post("/auth/bling/connect")).status_code, 409)
-            release.set()
-            body = await self.wait_finished()
-        self.assertEqual(body, {"status": "succeeded", "tools": ["ferramenta_a"], "error": None})
 
 
 if __name__ == "__main__":

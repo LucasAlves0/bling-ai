@@ -17,6 +17,7 @@ from starlette.responses import PlainTextResponse
 from app.access.permissions import Permission
 from app.access.sessions import Step
 from app.application import create_app
+from app.config import BlingSettings
 from app.route_rules import MOUNTS, RULES, RouteAccess, RoutesNotClassified, Rule, check_routes
 from app.web import STATIC_DIR
 
@@ -26,6 +27,7 @@ ROOT = Path(__file__).parents[1]
 # Repetido por extenso de propósito: mudar a classe de uma rota precisa ser uma decisão, e não um descuido.
 COMPANY = {
     "POST /auth/bling/connect": Permission.MANAGE_BLING,
+    "POST /auth/bling/cancel": Permission.MANAGE_BLING,
     "GET /auth/bling/status": Permission.MANAGE_BLING,
     "GET /auth/bling/tools": Permission.MANAGE_BLING,
     "GET /pedidos/vendas": Permission.VIEW_ORDERS,
@@ -125,12 +127,16 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (63, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (64, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 63 + 4)
+        self.assertEqual(len(check_routes(app)), 64 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
-        production = create_app(SETTINGS.model_copy(update={"environment": "production"}))
+        address = "https://loja.example"
+        production = create_app(
+            SETTINGS.model_copy(update={"environment": "production", "public_url": address}),
+            BlingSettings(_env_file=None, callback_url=f"{address}/auth/bling/callback"),
+        )
         with self.assertRaises(RoutesNotClassified) as caught:
             check_routes(production)
         self.assertEqual(

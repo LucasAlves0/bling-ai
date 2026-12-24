@@ -111,9 +111,9 @@ class SalesTotalTests(TotalTestCase):
         self.fake.pages = [page([sale(1)], True), page([sale(2)])]
         original = router.list_sales_orders
 
-        async def revoke_on_second(start, end, number, limit):
+        async def revoke_on_second(bling, start, end, number, limit):
             self.fake.revoke_before_call = number == 2
-            return await original(start, end, number, limit)
+            return await original(bling, start, end, number, limit)
 
         with (
             patch.object(router, "list_sales_orders", revoke_on_second),

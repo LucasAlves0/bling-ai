@@ -25,7 +25,6 @@ class FactorRouteTests(SessionRouteTestCase, FactorTestCase):
         self.use(SETTINGS)
 
     def use(self, settings: AccessSettings) -> None:
-        settings = settings.model_copy(update={"bling_company": A})
         for target, name in ((app.state, "access"), (app.state.guard, "_settings")):
             changed = patch.object(target, name, settings)
             changed.start()
