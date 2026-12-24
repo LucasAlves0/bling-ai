@@ -43,7 +43,7 @@ _SCHEMAS = ["public", "fila"]
 # lista é fechada. Outro nome no manifesto é recusado, porque esconderia a falta de dados de verdade.
 TRANSIENT = frozenset({"public.sessions", "public.outgoing_emails", "public.origin_attempts"})
 _EMPTY = {"linhas": 0, "resumo": "0"}
-_MIGRATION_LOCK = 7_303_001  # o mesmo de app/database/migrations/env.py
+MIGRATION_LOCK = 7_303_001  # o mesmo de app/database/migrations/env.py
 
 
 # --- conteúdo -------------------------------------------------------------------------
@@ -230,7 +230,7 @@ def create(server: Server, folder: Path) -> Path:
     final = folder / f"{settings.db}_{now:%Y%m%dT%H%M%S}_{uuid.uuid4().hex[:12]}"
     with _staging(folder) as staging, connect(settings, autocommit=True) as live, connect(settings) as frozen:
         # Compartilhada: vários backups convivem, mas nenhum com uma migração, que pede a trava só para si.
-        if not live.execute("SELECT pg_try_advisory_lock_shared(%s)", [_MIGRATION_LOCK]).fetchone()[0]:
+        if not live.execute("SELECT pg_try_advisory_lock_shared(%s)", [MIGRATION_LOCK]).fetchone()[0]:
             raise OpsError("Há uma migração em andamento. Espere terminar e repita.")
         frozen.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         frozen.read_only = True
@@ -285,7 +285,7 @@ def _read_manifest(path: Path) -> dict[str, Any]:
 # --- restauração e procedência ----------------------------------------------------------
 
 
-def _check_name(settings: DatabaseSettings, name: str) -> None:
+def check_restored_name(settings: DatabaseSettings, name: str) -> None:
     if not _RESTORED.fullmatch(name) or name == settings.db:
         raise OpsError("Só bancos com nome no formato nome_restore_sufixo, e que não estejam em uso, são aceitos.")
 
@@ -300,7 +300,7 @@ def _fingerprint(connection: psycopg.Connection) -> str:
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
 
 
-def _mark(connection: psycopg.Connection, server: Server, name: str, **details: str) -> None:
+def write_mark(connection: psycopg.Connection, server: Server, name: str, **details: str) -> None:
     """Registra a origem do banco em um comentário dele.
 
     O comentário fica no servidor, nasce e morre com o banco e não é copiado por CREATE DATABASE nem
@@ -312,7 +312,7 @@ def _mark(connection: psycopg.Connection, server: Server, name: str, **details: 
     )
 
 
-def _read_mark(connection: psycopg.Connection, server: Server, name: str) -> dict[str, Any]:
+def read_mark(connection: psycopg.Connection, server: Server, name: str) -> dict[str, Any]:
     text = connection.execute(
         "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = %s", [name]
     ).fetchone()[0]
@@ -327,7 +327,7 @@ def _read_mark(connection: psycopg.Connection, server: Server, name: str) -> dic
     except (ValueError, KeyError, TypeError):
         proven = False
     if not proven:
-        raise OpsError(f"Não há prova de que {name} foi criado e concluído por esta ferramenta. Nada foi apagado.")
+        raise OpsError(f"Não há prova de que {name} foi criado e concluído por esta ferramenta. Nada foi alterado.")
     return mark
 
 
@@ -335,11 +335,14 @@ def restore(server: Server, path: Path, target: str | None = None) -> tuple[str,
     """Restaura em um banco novo e devolve o nome dele e as diferenças em relação ao original."""
     settings = server.settings
     target = target or f"bling_ai_restore_{datetime.now(UTC):%y%m%d%H%M%S}_{uuid.uuid4().hex[:6]}"
-    _check_name(settings, target)
+    check_restored_name(settings, target)
     manifest = _read_manifest(path)
     with connect(settings, autocommit=True) as connection:
         try:
-            connection.execute(sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(sql.Identifier(target)))
+            # Por padrão, qualquer papel entra em um banco novo. O limite zero só deixa passar o administrador, e a
+            # quarentena já está de pé quando ele é retirado.
+            create = sql.SQL("CREATE DATABASE {} TEMPLATE template0 CONNECTION LIMIT 0")
+            connection.execute(create.format(sql.Identifier(target)))
         except psycopg.errors.DuplicateDatabase:
             raise OpsError(f"O banco {target} já existe. Nada foi alterado.") from None
         created = _oid(connection, target)
@@ -347,7 +350,9 @@ def restore(server: Server, path: Path, target: str | None = None) -> tuple[str,
             changed = _fill(server, path, target, manifest)
             with connect(settings, target) as restored:
                 fingerprint = _fingerprint(restored)
-            _mark(connection, server, target, origem=manifest["banco"], sha256=manifest["sha256"], conteudo=fingerprint)
+            write_mark(
+                connection, server, target, origem=manifest["banco"], sha256=manifest["sha256"], conteudo=fingerprint
+            )
         except BaseException:
             # O banco nasceu nesta execução e não ficou pronto. O oid confirma que ainda é o mesmo.
             if _oid(connection, target) == created:
@@ -358,7 +363,9 @@ def restore(server: Server, path: Path, target: str | None = None) -> tuple[str,
 
 def _fill(server: Server, path: Path, target: str, manifest: dict[str, Any]) -> list[str]:
     with connect(server.settings, target) as connection:
-        provision_database(connection)
+        provision_database(connection, quarantined=True)
+        # Na mesma transação: uma queda aqui deixa o limite zero, e não um banco aberto.
+        connection.execute(sql.SQL("ALTER DATABASE {} CONNECTION LIMIT -1").format(sql.Identifier(target)))
     with (path / DUMP).open("rb") as file:
         # Tudo ou nada: um erro no meio não deixa um banco que parece pronto. Donos e permissões vêm juntos.
         server.tool("pg_restore", "-d", target, "--single-transaction", "--exit-on-error", stdin=file)
@@ -372,11 +379,11 @@ def _fill(server: Server, path: Path, target: str, manifest: dict[str, Any]) -> 
 def discard(server: Server, name: str) -> None:
     """Apaga um banco restaurado que ninguém usou. Sem prova de cada condição, recusa."""
     settings = server.settings
-    _check_name(settings, name)
+    check_restored_name(settings, name)
     with connect(settings, autocommit=True) as connection:
         if _oid(connection, name) is None:
             raise OpsError(f"O banco {name} não existe.")
-        mark = _read_mark(connection, server, name)
+        mark = read_mark(connection, server, name)
         with connect(settings, name) as restored:
             if _fingerprint(restored) != mark["conteudo"]:
                 raise OpsError(f"O banco {name} mudou depois da restauração. Nada foi apagado.")
@@ -424,8 +431,8 @@ def main(arguments: list[str] | None = None) -> None:
     if changed:
         raise SystemExit(f"O banco {target} foi restaurado, mas difere do original em:\n  " + "\n  ".join(changed))
     print(f"Restaurado em {target}. Registros, relacionamentos e estrutura são iguais aos do backup.")
-    print("As sessões não são copiadas: a tabela voltou vazia, e todos precisam entrar de novo.")
-    print("Antes de usar este banco, reveja vínculos e senhas mudados depois do backup (docs/BACKUP.md).")
+    print("Ele está em quarentena: a API e o worker não conseguem entrar. Para liberar, reveja os acessos:")
+    print(f"  python -m ops.quarantine review {target}")
 
 
 if __name__ == "__main__":

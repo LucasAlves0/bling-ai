@@ -12,7 +12,7 @@ from typing import Any
 
 import psycopg
 
-from app.config import DatabaseSettings
+from app.config import ApiDatabase, DatabaseSettings
 
 _IDENTITY = "SELECT system_identifier FROM pg_control_system()"
 
@@ -24,6 +24,27 @@ class OpsError(Exception):
 def add_project_option(parser: argparse.ArgumentParser) -> None:
     project = os.environ.get("COMPOSE_PROJECT_NAME", "bling-ai")
     parser.add_argument("--project", default=project, help="projeto do Compose")
+
+
+def is_quarantined(connection: psycopg.Connection) -> bool:
+    """Um banco restaurado nasce fechado para a API, e só `ops.quarantine release` o abre.
+
+    A pergunta é ao próprio PostgreSQL, que recusa a conexão: não depende de um aviso que alguém possa esquecer de
+    ler. Sem o papel da API, o servidor ainda não foi preparado, e não há o que proteger.
+    """
+    closed = connection.execute(
+        "SELECT NOT has_database_privilege(oid, current_database(), 'CONNECT') FROM pg_roles WHERE rolname = %s",
+        [ApiDatabase.role],
+    ).fetchone()
+    return bool(closed and closed[0])
+
+
+def refuse_quarantined(connection: psycopg.Connection) -> None:
+    if is_quarantined(connection):
+        raise OpsError(
+            f"O banco {connection.info.dbname} foi restaurado de um backup e está em quarentena. "
+            "Reveja os acessos com: python -m ops.quarantine review"
+        )
 
 
 def connect(settings: DatabaseSettings, database: str | None = None, **options: Any) -> psycopg.Connection:

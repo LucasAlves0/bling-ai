@@ -32,6 +32,7 @@ from app.database.seed import seed
 from app.jobs.demo import EVENT, register_demo_tasks
 from app.jobs.queue import create_queue, enqueue
 from ops import backup
+from ops.provision import provision_database
 from ops.server import OpsError
 
 JOBS_SEQUENCE = "fila.procrastinate_jobs_id_seq"
@@ -63,6 +64,11 @@ class BackupTestCase(DatabaseTestCase):
     def restore(self, path: Path, name: str | None = None) -> list[str]:
         return backup.restore(self.admin, path, name or self.target)[1]
 
+    def lift(self) -> None:
+        """Abre o restaurado sem a revisão. Só aqui, onde se confere a cópia; a liberação está em test_quarantine.py."""
+        with backup.connect(self.admin.settings, self.target) as connection:
+            provision_database(connection)
+
     def snapshot(self, name: str) -> dict:
         with backup.connect(self.admin.settings, name) as connection:
             return backup.describe(connection)
@@ -90,7 +96,8 @@ class RestoreTests(BackupTestCase):
         self.assertEqual(backup.differences(before, self.snapshot(self.target)), [])
         self.assertEqual(backup.differences(changed, self.snapshot(self.name)), [])
 
-        # A API entra no restaurado com o próprio papel, sem provisionar de novo, e a fila continua.
+        # Depois de aberto, a API usa o restaurado com o próprio papel, e a fila continua.
+        self.lift()
         settings = test_settings(ApiDatabase, self.target)
         restored = Database(settings)
         self.addAsyncCleanup(restored.close)
@@ -182,6 +189,7 @@ class IsolationTests(BackupTestCase):
         self.assertEqual(self.restore(self.create()), [])
         self.assertEqual(self.by_company(self.target), original)
 
+        self.lift()
         restored = Database(test_settings(ApiDatabase, self.target))
         self.addAsyncCleanup(restored.close)
         for actor, company in ((ANA, A), (DAVI, B)):
@@ -211,6 +219,7 @@ class IsolationTests(BackupTestCase):
                     self.assertEqual(await invitations.accept(database, link, password, "Aceita"), "accepted")
             self.assertEqual(self.restore(self.create()), [])
 
+            self.lift()
             restored = Database(test_settings(ApiDatabase, self.target))
             self.addAsyncCleanup(restored.close)
             person = await sign_in(restored, "aceita@demo.example", password)
@@ -282,6 +291,7 @@ class IsolationTests(BackupTestCase):
             counts = "SELECT (SELECT count(*) FROM sessions) || ' ' || (SELECT count(*) FROM account_events)"
             self.assertEqual(self.query_in(self.target, counts), "0 1")
 
+            self.lift()
             restored = self.open(ApiDatabase, db=self.target)
             self.assertIs((await sessions.read_session(restored, SETTINGS, opened.token)).step, sessions.Step.NONE)
             again = await sessions.open_session(restored, SETTINGS, "elisa@demo.example", PASSWORD)

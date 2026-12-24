@@ -26,7 +26,7 @@ from app.config import (
     require_database_settings,
 )
 from app.database.errors import translate
-from ops.server import OpsError, Server, add_project_option
+from ops.server import OpsError, Server, add_project_option, refuse_quarantined
 
 ROLES: tuple[type[DatabaseSettings], ...] = (MigrationDatabase, ApiDatabase, WorkerDatabase, BackupDatabase)
 
@@ -58,7 +58,7 @@ FROM pg_proc p JOIN ours n ON n.oid = p.pronamespace WHERE p.proowner <> (SELECT
 """
 
 
-_REVISIONS = Path(__file__).parents[1] / "app/database/migrations/versions"
+REVISIONS = Path(__file__).parents[1] / "app/database/migrations/versions"
 _TABLES = """
 SELECT format('%s.%s', n.nspname, c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') AND n.nspname NOT LIKE 'pg\\_%' AND n.nspname <> 'information_schema'
@@ -75,7 +75,7 @@ def check_database(connection: psycopg.Connection) -> None:
     if tables <= {control}:
         return
     versions = connection.execute("SELECT version_num FROM public.alembic_version") if control in tables else ()
-    known = {path.stem.split("_")[0] for path in _REVISIONS.glob("[0-9]*.py")}
+    known = {path.stem.split("_")[0] for path in REVISIONS.glob("[0-9]*.py")}
     # Outro projeto também pode usar o Alembic e numerar a partir de 0001: a tabela precisa ser nossa.
     if "public.company_memberships" not in tables or not {version for (version,) in versions} & known:
         raise OpsError(f"O banco {name} tem tabelas que não são deste projeto ou desta versão. Nada foi alterado.")
@@ -115,16 +115,20 @@ def provision_roles(connection: psycopg.Connection, settings: list[DatabaseSetti
     connection.execute(sql.SQL("ALTER ROLE {} SET default_transaction_read_only = on").format(backup))
 
 
-def provision_database(connection: psycopg.Connection) -> None:
-    """O acesso ao banco desta conexão. Ele não faz parte de um backup, então a restauração o repete."""
+def provision_database(connection: psycopg.Connection, *, quarantined: bool = False) -> None:
+    """O acesso ao banco desta conexão. Ele não faz parte de um backup, então a restauração o repete.
+
+    Em quarentena, só o papel de migração entra: um backup antigo ainda pode precisar ser atualizado.
+    """
     names = {kind: sql.Identifier(kind.role) for kind in ROLES}
     database = sql.Identifier(connection.info.dbname)
     everyone = sql.SQL(", ").join(names.values())
+    allowed = names[MigrationDatabase] if quarantined else everyone
     for statement in (
         # Por padrão, qualquer papel do servidor entra em qualquer banco e cria tabelas temporárias.
         sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(database),
         sql.SQL("REVOKE ALL ON DATABASE {} FROM {}").format(database, everyone),
-        sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(database, everyone),
+        sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(database, allowed),
         sql.SQL("GRANT CREATE ON DATABASE {} TO {}").format(database, names[MigrationDatabase]),
         sql.SQL("REVOKE ALL ON SCHEMA public FROM PUBLIC"),
         sql.SQL("GRANT USAGE, CREATE ON SCHEMA public TO {}").format(names[MigrationDatabase]),
@@ -140,6 +144,7 @@ def provision(server: Server, settings: list[DatabaseSettings]) -> None:
     with psycopg.connect(**server.settings.connection("bling-ai-provisionamento")) as connection:
         server.confirm(connection)
         check_database(connection)
+        refuse_quarantined(connection)  # repetir as permissões abriria o banco sem a revisão
         # Papéis são do servidor inteiro: dois provisionamentos, até de bancos diferentes, se revezam.
         connection.execute("LOCK TABLE pg_authid IN SHARE ROW EXCLUSIVE MODE")
         provision_roles(connection, settings)
