@@ -4,15 +4,15 @@
 
 ## Estado de progresso
 
-Atualizado em 23/12/2026. "Adiantado" indica código que já existe, mas ainda não passou pelo aceite do tópico. Evidências em [PROJECT_AUDIT.md](PROJECT_AUDIT.md); pendências em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+Atualizado em 24/12/2026. "Adiantado" indica código que já existe, mas ainda não passou pelo aceite do tópico. Evidências em [PROJECT_AUDIT.md](PROJECT_AUDIT.md); pendências em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 | Entrega | Estado | O que já existe |
 | --- | --- | --- |
 | 1 | **Concluída**, aceita em 22/12/2026 | Inventário, testes, pipeline e documentação |
 | 2 | **Concluída**, aceita em 23/12/2026 | [Viável com restrições, validação parcial](experiments/POS_MONITORING_RESULTS.md): pedidos observados no Bling real antes do pagamento. O que não foi testado passou para 8.5 e 9.6 |
 | 3 | **Concluída**, aceita em 23/12/2026 | [Banco, migrações e papéis](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios |
-| 4 | **Em andamento**: base de segurança (PR 10), **4.1 e 4.2.1 aceitas** em 23/12/2026; 4.2.2 a 4.4 em revisão | [Perfis, isolamento, trilha, primeiro proprietário e convites](ACCESS.md) e [login, saída e proteção das rotas](AUTHENTICATION.md) e [segundo fator e recuperação](ACCOUNT_SECURITY.md), e [gestão da equipe](TEAM.md), validados com dados fictícios. Falta o aceite |
-| 5 | Adiantada em parte | Interface local de uma página, com estados de carregamento e erro |
+| 4 | **Concluída**, aceita em 24/12/2026 | [Perfis, isolamento, trilha e convites](ACCESS.md), [entrada, saída e proteção das rotas](AUTHENTICATION.md), [segundo fator e recuperação](ACCOUNT_SECURITY.md) e [gestão da equipe](TEAM.md), validados com dados fictícios |
+| 5 | Adiantada em parte | Telas da entrega 4, com estados de carregamento e erro, sem a identidade visual. [Prontidão](NEXT_STEPS_5.md) |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
 | 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
 | 8 e 9 | Não iniciadas | — |
@@ -112,11 +112,11 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 **Aceite do tópico** — Duas pessoas de unidades diferentes entram, acessam apenas o permitido e perdem acesso assim que o vínculo é revogado.
 
 - [x] **4.1 · Proprietário e convites** — Ativar a primeira conta de proprietário sem senha padrão. Permitir convite individual, expiração, cancelamento e conclusão do cadastro.
-- [ ] **4.2 · Telas de autenticação** — Entregar login, recuperação de acesso, segundo fator para contas privilegiadas e logout. Comprovar o controle do e-mail antes do acesso efetivo, com envio simulado no desenvolvimento. Testar tentativas excessivas, sessão expirada e revogação. [Decisões e etapas](ACCESS.md#decisões-para-a-42).
-- [ ] **4.3 · Perfis e unidades** — Aplicar no backend a matriz de proprietário, administrador, gerente e vendedor. Prever permissão de curadoria, acesso por unidade e limites para valores, custos e margens.
-- [ ] **4.4 · Gestão de acesso** — Convidar, alterar permissões, bloquear contas, encerrar sessões e consultar a trilha administrativa. Provar que a API recusa acesso indevido mesmo por ID direto.
+- [x] **4.2 · Telas de autenticação** — Entregar login, recuperação de acesso, segundo fator para contas privilegiadas e logout. Comprovar o controle do e-mail antes do acesso efetivo, com envio simulado no desenvolvimento. Testar tentativas excessivas, sessão expirada e revogação. [Decisões e etapas](ACCESS.md#decisões-para-a-42).
+- [x] **4.3 · Perfis e unidades** — Aplicar no backend a matriz de proprietário, administrador, gerente e vendedor. Prever permissão de curadoria, acesso por unidade e limites para valores, custos e margens.
+- [x] **4.4 · Gestão de acesso** — Convidar, alterar permissões, bloquear contas, encerrar sessões e consultar a trilha administrativa. Provar que a API recusa acesso indevido mesmo por ID direto.
 
-**Evidências das etapas em revisão** — Só com dados fictícios, com o Bling, a OpenAI e o e-mail simulados. Implementado em branch não é o mesmo que integrado ou aceito:
+**Evidências por etapa** — Só com dados fictícios, com o Bling, a OpenAI e o e-mail simulados.
 
 | Etapa | PR | Documento | Testes, em `tests/integration/` |
 | --- | --- | --- | --- |
@@ -126,11 +126,9 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 | Correções da revisão final | 20 | [Teto do segundo fator e links](ACCOUNT_SECURITY.md#tentativas-demais) e [restauração sem a origem](BACKUP.md#sem-o-banco-de-origem) | `test_limits.py`, `test_quarantine.py` |
 | Aceite do tópico | o da 4.4 | — | `test_journey.py`: duas pessoas de unidades diferentes, antes e depois da revogação |
 
-A ordem de revisão está em [GIT_WORKFLOW.md](GIT_WORKFLOW.md#revisar-uma-pilha-de-prs).
-
 **Registro de aceite da 4.1** — Data 23/12/2026 · Versão PR 11, código em `9ef596d` · Evidência [GitHub Actions](https://github.com/LucasAlves0/bling-ai/actions/runs/51425132521): 183 testes sem banco, 246 de integração, 48 da interface e 97% de cobertura; regras e testes em [ACCESS.md](ACCESS.md#regras-da-entrega-41) · Pendências: DT-35, DT-36 e DT-37, na 4.2; e-mails longos e leitor de tela, na 5.4. Validada só com dados fictícios
 
-**Registro de aceite da entrega** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+**Registro de aceite da entrega** — Data 24/12/2026 · Versão PRs 10 a 20, código em `8d7005c` · Evidência tabela acima e [GitHub Actions](https://github.com/LucasAlves0/bling-ai/actions/runs/51591334787): 276 testes sem banco, 650 de integração, 165 da interface e 97% de cobertura; roteiro de 23 etapas no Chrome · Pendências: DT-27, DT-39, DT-40 e DT-41 em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md); outros navegadores, leitor de tela, gerenciadores de senha e o login com o Bling e a OpenAI reais não foram testados. O aceite não libera dados reais
 
 ## 5. Interface moderna e perfil pessoal
 

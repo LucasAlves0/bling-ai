@@ -2,7 +2,7 @@
 
 Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 3 do [roadmap](docs/ROADMAP.md) estão concluídas. A 4 está em andamento: convites, login, segundo fator, recuperação de senha e acesso por perfil funcionam, em revisão. Faltam as telas de gestão de pessoas.
+**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 4 do [roadmap](docs/ROADMAP.md) estão concluídas. A próxima é a 5, da interface.
 
 ## O que já faz
 
@@ -191,5 +191,6 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)
 - [Testes](docs/TESTING.md)
 - [Fluxo de Git](docs/GIT_WORKFLOW.md)
+- [Prontidão da entrega 5](docs/NEXT_STEPS_5.md)
 - [Dívida técnica](docs/TECHNICAL_DEBT.md)
 - [Auditoria da entrega 1](docs/PROJECT_AUDIT.md)

@@ -2,7 +2,7 @@
 
 Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento cobre a entrega 4 inteira e separa o que já existe do que é plano.
 
-> **Os perfis valem em todas as rotas e no chat** desde a 4.3, em revisão. Gerentes e vendedores ainda não veem pedidos: o Bling não informa a unidade de cada um, e mostrar os da empresa toda seria dar mais do que o perfil permite ([por quê](#bling-até-a-entrega-6)).
+> **Os perfis valem em todas as rotas e no chat** desde a 4.3. Gerentes e vendedores ainda não veem pedidos: o Bling não informa a unidade de cada um, e mostrar os da empresa toda seria dar mais do que o perfil permite ([por quê](#bling-até-a-entrega-6)).
 
 | Parte | Estado |
 | --- | --- |
@@ -13,12 +13,12 @@ Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento
 | Primeiro proprietário, unidades, convites e página de aceite | Existe (4.1, aceita em 23/12/2026). Emissão por comando local ou, desde a 4.4, pela página; o link vai por e-mail |
 | Sessões no banco, trilha da conta e classificação das rotas | Existe ([SESSIONS.md](SESSIONS.md)) |
 | Regras e cálculo da senha, limite de tentativas | Existe, em uso no login, no aceite e nos comandos |
-| Login na página e proteção de todas as rotas | Existe (4.2.2, em revisão). [Como funciona](AUTHENTICATION.md) |
-| E-mail comprovado | Existe (4.2.3, em revisão). [Como funciona](AUTHENTICATION.md#confirmar-o-e-mail) |
-| Segundo fator | Existe (4.2.4, em revisão). [Como funciona](ACCOUNT_SECURITY.md) |
-| Recuperação de senha | Existe (4.2.5, em revisão). [Como funciona](ACCOUNT_SECURITY.md#recuperar-o-acesso) |
-| Permissões e unidades aplicadas nas rotas e no chat | Existe (4.3, em revisão). [Como funciona](#como-uma-operação-é-autorizada) |
-| Gestão de pessoas, convites e unidades pela página | Existe (4.4, em revisão). [Como funciona](TEAM.md) |
+| Login na página e proteção de todas as rotas | Existe (4.2.2, aceita em 24/12/2026). [Como funciona](AUTHENTICATION.md) |
+| E-mail comprovado | Existe (4.2.3, aceita em 24/12/2026). [Como funciona](AUTHENTICATION.md#confirmar-o-e-mail) |
+| Segundo fator | Existe (4.2.4, aceita em 24/12/2026). [Como funciona](ACCOUNT_SECURITY.md) |
+| Recuperação de senha | Existe (4.2.5, aceita em 24/12/2026). [Como funciona](ACCOUNT_SECURITY.md#recuperar-o-acesso) |
+| Permissões e unidades aplicadas nas rotas e no chat | Existe (4.3, aceita em 24/12/2026). [Como funciona](#como-uma-operação-é-autorizada) |
+| Gestão de pessoas, convites e unidades pela página | Existe (4.4, aceita em 24/12/2026). [Como funciona](TEAM.md) |
 
 ## Quem pode o quê
 
@@ -503,11 +503,11 @@ Definidas pelo proprietário do projeto em 23/12/2026. Existem as sessões, o ba
 Um PR por etapa, com revisão e aceite antes do merge:
 
 1. **4.2.1** — sessões e verificação das rotas. Só infraestrutura. Aceita em 23/12/2026, no PR 12; [desenho](SESSIONS.md).
-2. **4.2.2** — login, logout e proteção das rotas. Em revisão; [como funciona](AUTHENTICATION.md) e [critérios](SESSIONS.md#critérios-que-a-422-cumpriu).
-3. **4.2.3** — comprovação do e-mail e convites. Em revisão; [como funciona](AUTHENTICATION.md#confirmar-o-e-mail).
-4. **4.2.4** — segundo fator e códigos de emergência. Em revisão; [como funciona](ACCOUNT_SECURITY.md).
-5. **4.2.5** — recuperação e troca de senha. Em revisão; [como funciona](ACCOUNT_SECURITY.md#recuperar-o-acesso).
-6. **4.2.6** — [senhas muito usadas](#senhas-muito-usadas), [quarentena depois de restaurar](BACKUP.md#depois-de-restaurar) e teste da conta inteira. Em revisão.
+2. **4.2.2** — login, logout e proteção das rotas. Aceita em 24/12/2026; [como funciona](AUTHENTICATION.md) e [critérios](SESSIONS.md#critérios-que-a-422-cumpriu).
+3. **4.2.3** — comprovação do e-mail e convites. Aceita em 24/12/2026; [como funciona](AUTHENTICATION.md#confirmar-o-e-mail).
+4. **4.2.4** — segundo fator e códigos de emergência. Aceita em 24/12/2026; [como funciona](ACCOUNT_SECURITY.md).
+5. **4.2.5** — recuperação e troca de senha. Aceita em 24/12/2026; [como funciona](ACCOUNT_SECURITY.md#recuperar-o-acesso).
+6. **4.2.6** — [senhas muito usadas](#senhas-muito-usadas), [quarentena depois de restaurar](BACKUP.md#depois-de-restaurar) e teste da conta inteira. Aceita em 24/12/2026.
 
 A análise feita antes de cada etapa, com as decisões que ainda dependem do proprietário do projeto, está em [Prontidão das próximas etapas](NEXT_STEPS_4_2.md).
 

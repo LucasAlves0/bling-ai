@@ -15,6 +15,7 @@ Estado de referência: 24 de dezembro de 2026. Os arquivos locais e as decisões
 | Banco, tarefas em segundo plano e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
 | O que está pronto e com qual evidência | [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md) |
 | O que precisa melhorar | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) |
+| O que preservar na entrega 5, e o que falta decidir | [docs/NEXT_STEPS_5.md](docs/NEXT_STEPS_5.md) |
 | Como testar | [docs/TESTING.md](docs/TESTING.md) |
 | Branches, commits e PRs | [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md) |
 
@@ -238,9 +239,9 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - A restauração vai sempre para um banco novo. Testes e restaurações nunca apontam para o banco de desenvolvimento.
 - O Docker Compose, o Pydantic e o Alembic carregam o `.env` da pasta atual. Ao validar algo, use uma cópia sem `.env` ou configuração explícita, como em `tests/integration/support.py`.
 
-### Acesso e isolamento (entrega 4, em andamento)
+### Acesso e isolamento (entrega 4)
 
-- **Base e 4.1 aceitas em 23 de dezembro de 2026, validadas só com dados fictícios.** As rotas exigem login desde a 4.2.2 e aplicam os perfis desde a 4.3. Regras, matriz e plano em [docs/ACCESS.md](docs/ACCESS.md).
+- **Aceita pelo usuário por inteiro em 24 de dezembro de 2026, nos PRs 10 a 20, e validada só com dados fictícios.** As rotas exigem login desde a 4.2.2 e aplicam os perfis desde a 4.3. Regras, matriz e plano em [docs/ACCESS.md](docs/ACCESS.md).
 - **Um vínculo só nasce ou volta por um convite aceito**, dentro de `finish_acceptance`, no banco. Nunca devolva à API o `INSERT` em `company_memberships`, nem crie uma função que aceite identificador de pessoa, empresa ou unidade.
 - **Uma interrupção não é uma recusa.** `failed_attempts` só aumenta em `finish_acceptance`, junto com a trilha; a espera é contada antes, em `begin_acceptance`. Não volte a somar na reserva. A página não repete um aceite sozinha, e um defeito do banco nunca vira a mensagem de identidade.
 - Uma regra do aceite muda na migração, em `docs/ACCESS.md` e em `tests/integration/test_acceptance.py`. A conferência que vale é a de dentro da transação, com as linhas bloqueadas na ordem escrita na função.
@@ -275,7 +276,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Uma tabela temporária nova entra em `TRANSIENT`, em `ops/backup.py`, só se puder voltar vazia. Todo banco restaurado nasce em quarentena (4.2.6).
 - Em uma consulta sobre muitas linhas, guarde `clock_timestamp()` em uma variável antes. Comparar uma coluna direto com ela impede o uso do índice.
 
-### Entrar, sair e proteção das rotas (entrega 4.2.2, em revisão)
+### Entrar, sair e proteção das rotas (entrega 4.2.2)
 
 - **Implementada em 23 de dezembro de 2026 e validada só com dados fictícios**, com o Bling e a OpenAI simulados. Funcionamento em [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md).
 - **Permissões (4.3):** a rota diz a permissão em `app/route_rules.py`, e a matriz fica só em `app/access/permissions.py`. Consultas ao Bling passam por `company_use(request).run(...)`, que confere antes e depois sem transação aberta; o chat usa o mesmo caminho. Gerentes e vendedores seguem sem pedidos até a entrega 6: não invente uma unidade para um pedido. Um recurso com unidade usa `within_reach` dentro da consulta. Esconder um botão não protege nada.
@@ -291,7 +292,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - Não use cabeçalhos de proxy para identificar o endereço de alguém (DT-40).
 - `app/application.py` monta a API; `app/main.py` lê a configuração. Um teste usa `tests/app_support.py`, e nunca importa `app.main`.
 
-### E-mail comprovado (entrega 4.2.3, em revisão)
+### E-mail comprovado (entrega 4.2.3)
 
 - **Implementada em 23/12/2026 e validada só com dados fictícios** e o Mailpit. Funcionamento em [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md#confirmar-o-e-mail) e [docs/WORKER.md](docs/WORKER.md#e-mails).
 - **O código de um link só existe no worker e na mensagem.** Nunca o devolva a uma rota, comando, log, fila ou tela, nem para facilitar um teste.
@@ -300,7 +301,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Uma mensagem nova** entra em `outgoing_emails.kind`, em `compose` e nas condições de `prepare_email`, para uma tarefa atrasada não reviver um pedido fechado.
 - **Fora de produção, só endereços `.example`.** Não afrouxe `SmtpMailer` nem `MailSettings` para testar com um e-mail real.
 
-### Segundo fator (entrega 4.2.4, em revisão)
+### Segundo fator (entrega 4.2.4)
 
 - **Implementado em 23/12/2026 e validado só com dados fictícios.** Funcionamento e decisões em [docs/ACCOUNT_SECURITY.md](docs/ACCOUNT_SECURITY.md).
 - **A obrigação é da pessoa** (`needs_factor`): basta um vínculo ativo de proprietário, administrador ou gerente. Uma sessão aberta em outra empresa continua, mas não alcança a que exige sem o fator.
@@ -310,7 +311,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Um caminho novo que confere a senha também confere o fator**, inclusive comandos. Sem isso, ele vira um desvio.
 - Os testes comuns usam `factor_required = False`; os do segundo fator herdam de `FactorTestCase`, com a regra real e o relógio controlado.
 
-### Recuperação (entrega 4.2.5, em revisão)
+### Recuperação (entrega 4.2.5)
 
 - **Implementada em 24/12/2026 e validada só com dados fictícios.** Funcionamento e decisões em [docs/ACCOUNT_SECURITY.md](docs/ACCOUNT_SECURITY.md#recuperar-o-acesso).
 - **Quem tem segundo fator precisa sempre de duas provas independentes**, também para se recuperar. Não crie senha mestra, comando em `ops` ou atalho administrativo que devolva o acesso.
@@ -322,7 +323,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - A API aceita convites só por `accept_invitation`, que aplica o teto. Não devolva a ela o `finish_acceptance`.
 - O limite por origem usa só a ponta da conexão, fica desligado e ignora o loopback.
 
-### Quarentena e senhas muito usadas (entrega 4.2.6, em revisão)
+### Quarentena e senhas muito usadas (entrega 4.2.6)
 
 - **O banco restaurado não dá `CONNECT` à API, ao worker nem ao backup.** Só `ops.quarantine release` devolve esse acesso, na mesma transação da revisão. Não crie rota, tarefa ou opção que o faça.
 - **O que não foi confirmado fica desativado.** Com a origem aberta, só o que é igual a hoje pode ser confirmado. Sem ela, exija `--without-reference` e três confirmações separadas: o vínculo, o e-mail e o segundo fator. Uma nunca responde pela outra.
@@ -331,7 +332,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Uma prova de identidade nova** (outro fator, outro tipo de link) precisa ser tratada em `_close_old_proofs` e, se puder mudar depois do backup, em `_adopt_today`, com um caso em `test_quarantine.py`.
 - `known_passwords.txt` é gerado. Não o edite; palavras do projeto vão em `common_passwords.txt`.
 
-### Gestão de acesso (entrega 4.4, em revisão)
+### Gestão de acesso (entrega 4.4)
 
 - **Implementada em 24/12/2026 e validada só com dados fictícios.** Funcionamento e regras em [docs/TEAM.md](docs/TEAM.md).
 - **O que amplia ou retira um acesso pede a senha recente; o que só contém um problema, não.** Encerrar sessões e cancelar um convite são desse segundo tipo, de propósito.
@@ -354,23 +355,17 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 
 As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
 
-## 6. Objetivo atual: entrega 4
+## 6. Objetivo atual: preparar a entrega 5
 
 A entrega 1 (base validada e testes automáticos) foi aceita pelo usuário em 22 de dezembro de 2026 e está na `main`. A entrega 2 (prova de viabilidade no Frente de Caixa) foi aceita em 23 de dezembro de 2026, com validação parcial. A entrega 3 (banco de dados e ambiente reproduzível) foi aceita no mesmo dia, pelo PR 9.
 
-A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por etapa. Cada etapa começa só com a autorização do usuário:
+A entrega 4 (login, cadastro e permissões) foi aceita em 24 de dezembro de 2026. Os PRs 10 a 20 estão na `main`, com as migrações até a `0020`. O PR 20 traz as correções da revisão final, e as evidências estão em [docs/TESTING.md](docs/TESTING.md#recuperação).
 
-1. Preparação e base de segurança: aprovada pelo usuário em 23 de dezembro de 2026, no PR 10.
-2. 4.1, ativação do proprietário e convites: aceita pelo usuário em 23 de dezembro de 2026, no PR 11.
-3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; as etapas 4.2.3 a 4.2.6 estão em revisão. A análise que as precedeu está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
-4. 4.3, perfis e unidades nas rotas: em revisão, no PR 18.
-5. 4.4, gestão de acesso: em revisão. Funcionamento em [docs/TEAM.md](docs/TEAM.md).
-6. Validação integrada: feita em 24 de dezembro de 2026 na branch da 4.4, com um roteiro no Chrome e dados fictícios. O critério do roadmap está em `tests/integration/test_journey.py`. Falta o aceite do usuário.
-7. Revisão final: três apontamentos de segurança reproduzidos e corrigidos em 24 de dezembro de 2026, com a migração `0020`, no PR 20, no fim da pilha. Evidências em [docs/TESTING.md](docs/TESTING.md#recuperação).
+**A próxima é a entrega 5 (interface e perfil), ainda não autorizada.** Leia antes [docs/NEXT_STEPS_5.md](docs/NEXT_STEPS_5.md): contratos a preservar, impactos, estratégia e decisões pendentes. A identidade visual é a do Teseu, e o guia ainda não está no repositório: peça-o ao usuário, sem inventar cores ou logotipo. Cada etapa começa só com a autorização do usuário, e o aceite e o merge são dele.
 
-A autorização para seguir sem pausas valeu só para essa rodada. O aceite e o merge de cada etapa continuam sendo do usuário.
+**O aceite não libera dados reais.** Continuam no caminho a DT-27 (backup) e a DT-41 (quem perde todas as provas), e antes da hospedagem a DT-39 e a DT-40.
 
-Decisões do usuário para a entrega, de 23 de dezembro de 2026:
+Decisões do usuário para a entrega 4, de 23 de dezembro de 2026, que continuam valendo:
 
 - **Login próprio no FastAPI**, com bibliotecas consolidadas e módulo substituível. Senhas com Argon2id, no mínimo 15 caracteres e recusa das comuns. Sessões no PostgreSQL, com identificador opaco e só o hash guardado. Nenhuma primitiva criptográfica própria.
 - **Convites** por link individual, de uso único e consumido só ao confirmar. São enviados só ao e-mail convidado.
@@ -380,7 +375,6 @@ Decisões do usuário para a entrega, de 23 de dezembro de 2026:
 - **Até a entrega 6**, uma instalação atende uma empresa do Bling, indicada no servidor. Pedidos ficam bloqueados para gerentes e vendedores até existir o vínculo entre unidade e loja.
 - **Administrador:** consulta unidades e estoque de toda a empresa e define onde gerentes e vendedores atuam. Criar, editar e desativar unidades é só do proprietário.
 - **Convites:** as nove regras da 4.1 estão em [docs/ACCESS.md](docs/ACCESS.md#regras-da-entrega-41). Prazos de 24 h para o primeiro proprietário e 72 h para os demais. Permissões adicionais não vêm no convite. Quem volta à empresa precisa de um convite novo.
-- **Para as próximas etapas da 4.2, sem implementar antes:** segundo fator respeitado na recuperação. A lista completa está em [docs/ACCESS.md](docs/ACCESS.md#decisões-para-a-42).
 - **Só pessoas fictícias** até haver segurança, recuperação e backup externo cifrado.
 
 Dados de referência do Bling, para a entrega 6:

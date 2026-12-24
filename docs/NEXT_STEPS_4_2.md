@@ -1,6 +1,6 @@
 # Prontidão das próximas etapas da 4.2
 
-Análise feita em 23/12/2026, ao fim da 4.2.2. As etapas restantes da entrega 4 foram autorizadas em 23/12/2026, com um PR para cada uma; o aceite continua sendo um passo à parte.
+Análise feita em 23/12/2026, ao fim da 4.2.2. As etapas restantes da entrega 4 foram autorizadas em 23/12/2026, com um PR para cada uma; todas foram aceitas em 24/12/2026. Este documento fica como registro das análises e do que ainda falta decidir.
 
 | Marca | Significado |
 | --- | --- |
@@ -10,7 +10,7 @@ Análise feita em 23/12/2026, ao fim da 4.2.2. As etapas restantes da entrega 4 
 
 ## 4.2.3 — E-mail comprovado e convites
 
-**Implementada, em revisão.** Resolve a DT-35. O que foi feito está em [AUTHENTICATION.md](AUTHENTICATION.md#confirmar-o-e-mail), e o envio, em [WORKER.md](WORKER.md#e-mails). Mudou em relação à análise: a tabela se chama `outgoing_emails` e também guarda os links dos convites, e o Mailpit entrou no CI, porque o caminho real do SMTP só se prova assim.
+**Implementada e aceita.** Resolve a DT-35. O que foi feito está em [AUTHENTICATION.md](AUTHENTICATION.md#confirmar-o-e-mail), e o envio, em [WORKER.md](WORKER.md#e-mails). Mudou em relação à análise: a tabela se chama `outgoing_emails` e também guarda os links dos convites, e o Mailpit entrou no CI, porque o caminho real do SMTP só se prova assim.
 
 ### Custos de um provedor, para depois
 
@@ -34,11 +34,11 @@ A escolha do provedor real continua em aberto e não impede a etapa.
 
 ## 4.2.4 — Segundo fator
 
-Implementada em 23/12/2026 e em revisão. Funcionamento, decisões e limites em [ACCOUNT_SECURITY.md](ACCOUNT_SECURITY.md). **Falta decidir:** quem guarda a cópia da chave da cifra quando houver hospedagem.
+Implementada em 23/12/2026 e aceita. Funcionamento, decisões e limites em [ACCOUNT_SECURITY.md](ACCOUNT_SECURITY.md). **Falta decidir:** quem guarda a cópia da chave da cifra quando houver hospedagem.
 
 ## 4.2.5 — Recuperação e troca de senha
 
-Implementada em 24/12/2026 e em revisão. Funcionamento, decisões e limites em [ACCOUNT_SECURITY.md](ACCOUNT_SECURITY.md#recuperar-o-acesso).
+Implementada em 24/12/2026 e aceita. Funcionamento, decisões e limites em [ACCOUNT_SECURITY.md](ACCOUNT_SECURITY.md#recuperar-o-acesso).
 
 **Falta decidir:**
 
@@ -47,7 +47,7 @@ Implementada em 24/12/2026 e em revisão. Funcionamento, decisões e limites em 
 
 ## 4.2.6 — Encerramento
 
-**Implementada, em revisão.** A quarentena está em [BACKUP.md](BACKUP.md#depois-de-restaurar), e a lista de senhas, em [ACCESS.md](ACCESS.md#senhas-muito-usadas). O teste `tests/integration/test_journey.py` percorre a conta inteira pelas rotas. A validação no navegador é feita uma vez só, no fim da entrega 4.
+**Implementada e aceita.** A quarentena está em [BACKUP.md](BACKUP.md#depois-de-restaurar), e a lista de senhas, em [ACCESS.md](ACCESS.md#senhas-muito-usadas). O teste `tests/integration/test_journey.py` percorre a conta inteira pelas rotas. A validação no navegador é feita uma vez só, no fim da entrega 4.
 
 | Dívida | Situação |
 | --- | --- |
@@ -58,4 +58,4 @@ Implementada em 24/12/2026 e em revisão. Funcionamento, decisões e limites em 
 | DT-39, cookie em outra porta | Continua: só um domínio próprio resolve (16) |
 | DT-40, limite por origem | Continua: o código existe, e falta o proxy confiável (16) |
 
-**Antes de dados reais ainda faltarão**, além do aceite da entrega 4: backup cifrado fora do computador (DT-27) e hospedagem com HTTPS (16).
+**Antes de dados reais ainda faltarão**: backup cifrado fora do computador (DT-27), o procedimento para quem perde todas as provas (DT-41) e hospedagem com HTTPS (16).
