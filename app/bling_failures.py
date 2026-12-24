@@ -27,16 +27,16 @@ from app.mcp_auth import (
     ConnectionNotConfirmed,
     InvalidAuthorizationUrl,
     OtherAccount,
+    RenewalLost,
     ScopeNotAccepted,
 )
 
 
 class RenewalFailed(Exception):
-    """O Bling não respondeu ao pedido de renovação de um jeito que permita concluir algo."""
+    """A renovação não chegou a ser pedida ao Bling. O acesso continua como estava, e a próxima consulta tenta."""
 
-    def __init__(self, status: int | None = None) -> None:
-        self.status = status
-        super().__init__("A renovação do acesso não teve resposta utilizável.")
+    def __init__(self) -> None:
+        super().__init__("O pedido de renovação do acesso não chegou ao Bling.")
 
 
 class RevocationFailed(Exception):
@@ -89,6 +89,7 @@ _EXPLAINED = {
     ConnectionNotAllowed: FailureCode.NOT_ALLOWED,
     ConnectionNotConfirmed: FailureCode.NOT_CONFIRMED,
     OtherAccount: FailureCode.OTHER_ACCOUNT,
+    RenewalLost: FailureCode.RENEWAL_LOST,
 }
 _TIMED_OUT = "O Bling não respondeu dentro do tempo limite."
 _NOT_COMPLETED = "A autorização no Bling não foi concluída. Tente conectar de novo."
@@ -151,7 +152,7 @@ def describe_failure(exc: BaseException) -> Failure:
     if isinstance(leaf, ContractChanged):
         return Failure("contract", str(leaf))
     if isinstance(leaf, RenewalFailed):
-        return Failure("renewal", f"{leaf} (HTTP {leaf.status})." if leaf.status else str(leaf))
+        return Failure("renewal", str(leaf))
     if isinstance(leaf, OAuthRegistrationError):
         return Failure("client_registration", "Falha no registro dinâmico do cliente" + _http_status_suffix(leaf) + ".")
     if isinstance(leaf, OAuthTokenError):

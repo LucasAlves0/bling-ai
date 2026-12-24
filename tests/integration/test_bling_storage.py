@@ -24,7 +24,7 @@ from support import PROJECT, ProcessTestCase, eventually
 
 from app import bling_mcp
 from app.access.permissions import Permission
-from app.bling_failures import FailureCode, RenewalFailed
+from app.bling_failures import FailureCode
 from app.bling_mcp import BlingConnection, BlingConnections
 from app.config import ApiDatabase, BlingSettings, MigrationDatabase, WorkerDatabase
 from app.database.errors import DatabaseError, DatabaseUnavailable
@@ -36,6 +36,7 @@ from app.integrations.contracts import (
     Authorization,
     ConnectionState,
     RemoteRevocation,
+    RenewalUnsent,
     SecretsUnavailable,
     StarterLost,
     Superseded,
@@ -282,18 +283,13 @@ class RenewalTests(StorageTestCase):
     async def test_a_late_renewal_does_not_undo_what_came_after(self):
         """O processo ficou parado durante a renovação. Enquanto isso, a empresa mudou a conexão."""
 
-        async def take_over() -> None:
-            self.query("UPDATE bling_connections SET renewal_until = now() - interval '1 second'")
-            current = await self.store.load(identity(ANA))
-            await self.new_store().renew(identity(ANA), current, AsyncMock(return_value=access(access_token="outro")))
-
         async def reconnect() -> None:
             await self.save(value=access(access_token="reconectado"))
 
         async def disconnect() -> None:
             await self.store.withdraw(identity(ANA))
 
-        for change, remains in ((take_over, "outro"), (reconnect, "reconectado"), (disconnect, None)):
+        for change, remains in ((reconnect, "reconectado"), (disconnect, None)):
             await self.save()
             used = await self.store.load(identity(ANA))
 
@@ -306,14 +302,12 @@ class RenewalTests(StorageTestCase):
             now = await self.store.load(identity(ANA))
             self.assertEqual(now and now.access_token, remains)
             with self.assertRaises(Superseded):  # nem usando de novo o que tinha em mãos
-                if remains == "outro":
-                    raise Superseded()  # a mesma geração: recebe a renovada, conferida acima
                 await self.store.renew(identity(ANA), used, AsyncMock())
 
-    async def test_failure_gives_the_turn_back_and_a_refusal_ends_the_access(self):
+    async def test_only_what_was_not_sent_gives_the_turn_back_and_a_refusal_ends_the_access(self):
         saved = await self.save()
-        with self.assertRaises(RenewalFailed):
-            await self.store.renew(identity(ANA), saved, AsyncMock(side_effect=RenewalFailed()))
+        with self.assertRaises(RenewalUnsent):
+            await self.store.renew(identity(ANA), saved, AsyncMock(side_effect=RenewalUnsent()))
         self.assertEqual(await self.store.load(identity(ANA)), saved)
         self.assertEqual(self.query("SELECT renewal_id, renewal_until FROM bling_connections"), [(None, None)])
         with self.assertRaises(AuthorizationRequired):
@@ -321,15 +315,6 @@ class RenewalTests(StorageTestCase):
         self.assertIsNone(await self.store.load(identity(ANA)))
         self.assertEqual(self.value("SELECT count(*) FROM bling_credentials"), 0)
         self.assertEqual(self.query("SELECT status, generation FROM bling_connections"), [("reconnect", 1)])
-
-    async def test_an_abandoned_renewal_is_taken_over(self):
-        saved = await self.save()
-        start = (
-            "UPDATE bling_connections SET renewal_id = gen_random_uuid(), renewal_until = now() + interval '1 second'"
-        )
-        self.query(start)  # como um processo morto no meio
-        renewed = await self.store.renew(identity(ANA), saved, AsyncMock(return_value=access(access_token="novo")))
-        self.assertEqual((renewed.access_token, renewed.version), ("novo", 1))
 
     async def test_a_new_code_is_not_lost_by_who_gave_up_or_was_dismissed(self):
         """O Bling já trocou o código: quem começou pode ir embora, mas a empresa não pode perdê-lo."""
@@ -470,7 +455,7 @@ class AttemptTests(StorageTestCase):
             self.query("UPDATE bling_attempts SET failure = 'texto livre'")
 
 
-class TwoProcessesTests(StorageTestCase):
+class TwoProcessesTestCase(StorageTestCase):
     """A conexão inteira, com o Bling simulado e dois `BlingConnections` que só dividem o banco."""
 
     async def asyncSetUp(self) -> None:
@@ -517,6 +502,8 @@ class TwoProcessesTests(StorageTestCase):
         reading = hub.of(who or identity(ANA)).reading()
         return (await reading.call_read_tool("listSalesOrders", PERIOD)).content[0].text
 
+
+class TwoProcessesTests(TwoProcessesTestCase):
     async def test_who_restarts_continues_connected(self):
         await self.connect()
         await self.first.close()
@@ -565,7 +552,8 @@ class TwoProcessesTests(StorageTestCase):
         waited: list[float] = []
 
         async def wait(seconds: float) -> None:
-            waited.append(seconds)
+            waited.append(seconds)  # o relógio do banco não anda com a espera simulada
+            self.query("UPDATE bling_turns SET next_at = now(), held_until = now()")
 
         self.second.pace.sleep = wait
         self.assertIn('"numero": 1', await self.orders(self.second))
@@ -581,7 +569,7 @@ class TwoProcessesTests(StorageTestCase):
     async def test_the_company_of_the_other_account_is_not_slowed(self):
         await self.connect()
         await self.connect(DAVI, B)
-        await self.first.store.hold(identity(ANA), 60)
+        await self.first.store.hold(identity(ANA), 1, 60)
         waited: list[float] = []
 
         async def wait(seconds: float) -> None:

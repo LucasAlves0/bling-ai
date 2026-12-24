@@ -80,8 +80,9 @@ async def bling_cancel(request: Request) -> None:
 @router.post("/auth/bling/disconnect")
 async def bling_disconnect(request: Request) -> DisconnectAnswer:
     """Aqui vale na hora, mesmo que o Bling não responda. A resposta diz se falta desligar também no Bling."""
-    connection = await company_use(request).connection(Permission.MANAGE_BLING)
-    revocation = await connection.disconnect()
+    use = company_use(request)
+    revocation = await (await use.connection(Permission.MANAGE_BLING)).disconnect()
+    await use.require(Permission.MANAGE_BLING)  # já desligou; a resposta é que só vai a quem ainda administra
     if revocation is None:
         raise HTTPException(status_code=409, detail="A empresa não está conectada ao Bling.")
     return DisconnectAnswer(revocation)

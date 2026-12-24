@@ -176,6 +176,7 @@ class PermissionTests(DatabaseTestCase):
                 ("begin_sign_in", True, safe_path, api),
                 ("bling_attempt_is_alive", False, safe_path, []),
                 ("bling_link_holds", True, safe_path, []),
+                ("bling_pause", True, safe_path, api),
                 ("bling_starter_can", False, safe_path, []),
                 ("bling_turn_keys", False, safe_path, []),
                 ("cancel_bling_attempt", True, safe_path, api),
@@ -270,6 +271,7 @@ class PermissionTests(DatabaseTestCase):
                 ("session_is_idle", False, safe_path, []),
                 ("session_step", False, safe_path, []),
                 ("session_to_leave", False, safe_path, []),
+                ("settle_bling_renewal", True, safe_path, api),
                 ("settle_bling_revocation", True, safe_path, api),
                 ("settle_origin", True, safe_path, api),
                 ("show_bling_attempt", True, safe_path, api),
@@ -385,7 +387,7 @@ class PermissionTests(DatabaseTestCase):
             "DELETE FROM bling_store_links",
             "INSERT INTO bling_person_links DEFAULT VALUES",
             "SELECT works_at_unit(gen_random_uuid(), gen_random_uuid(), gen_random_uuid())",
-            "SELECT * FROM resolve_bling_destination(gen_random_uuid(), 'bling_mcp', '1', '1', NULL, 30, 60)",
+            "SELECT * FROM resolve_bling_destination(gen_random_uuid(), 'bling_mcp', 1, '1', '1', NULL, 30, 60)",
         )
 
     def test_worker_cannot_read_people(self):

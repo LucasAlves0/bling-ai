@@ -116,8 +116,9 @@ Só tire a antiga do `.env` quando `check` mostrar apenas a versão nova. Uma te
 | --- | --- |
 | O retorno do Bling chega a outro processo | Ele o entrega pelo banco. Quem começou confere a pessoa e troca o código |
 | Vários processos encontram o acesso vencido | Um renova, com um prazo de 60 s. Os outros esperam e usam o resultado |
-| Quem renovava caiu | Depois do prazo, outro assume. Se o Bling já tinha trocado o código, a empresa precisa conectar de novo |
-| Quem renovava só se atrasou | O resultado dele é recusado |
+| Quem renovava caiu ou passou do prazo | Ninguém assume: o código pode ter sido gasto. A empresa conecta de novo, e um resultado atrasado é recusado |
+| O pedido saiu e a resposta se perdeu, ou não serve | O mesmo: o acesso termina como `reconnect`, e o código nunca é enviado outra vez |
+| A conexão com o Bling nem abriu | O código não saiu daqui. O acesso continua, e a próxima consulta tenta |
 | Alguém desconecta no meio | O que estava em andamento é descartado em todos os processos |
 | O processo que conduzia a tentativa parou | Em 15 s ela deixa de ocupar o lugar |
 
@@ -134,6 +135,8 @@ São duas coisas, e a resposta diz qual delas aconteceu:
 | **Aqui** | Na hora, mesmo com o Bling fora do ar. Os segredos são apagados, e consultas em andamento são descartadas | `access: disconnected` |
 | **No Bling** | Só se ele publicar onde revogar e confirmar | `remote_revocation`: `done` ou `pending` |
 
+**Desconectar durante uma renovação** começa sempre como `pending`: o Bling pode estar entregando um código novo, e desligar o antigo não diz nada sobre ele. Quem renovava recebe o código, não o guarda e pede ao Bling que o desligue. Só essa confirmação muda para `done`.
+
 `pending` não é um erro da aplicação: ela já não tem o acesso, mas o Bling não confirmou que o encerrou. **Uma pessoa precisa removê-lo nas integrações da conta no Bling.** Não há nova tentativa automática, porque o que seria preciso para tentar já foi apagado. **Não foi provado que o Bling real oferece a revogação**, então espere `pending`.
 
 Sair da aplicação não desconecta: a conexão é da empresa. Conectar e desconectar ficam na trilha da empresa, com quem fez e quando, sem nenhum valor.
@@ -147,7 +150,7 @@ Toda autorização nova ganha um número, que não se repete na empresa. Ele res
 - uma conexão que termina depois de outra não a substitui;
 - uma renovação que termina depois de uma troca é jogada fora.
 
-Dentro da mesma geração, a **versão** muda a cada renovação. Consultas simultâneas que encontram o acesso vencido, no mesmo processo ou em outro, esperam por uma única renovação. Desconectar também avança a geração. Os [vínculos](LINKS.md#regras) de lojas e vendedores valem só na geração em que foram confirmados.
+Dentro da mesma geração, a **versão** muda a cada renovação. Consultas simultâneas que encontram o acesso vencido, no mesmo processo ou em outro, esperam por uma única renovação. Desconectar também avança a geração, e a pessoa e a empresa são conferidas de novo depois de cada espera, antes de falar com o Bling. Os [vínculos](LINKS.md#regras) de lojas e vendedores valem só na geração em que foram confirmados.
 
 ## Só leitura
 

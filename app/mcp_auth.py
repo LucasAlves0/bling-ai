@@ -57,6 +57,15 @@ class AuthorizationRequired(OAuthFlowError):
         super().__init__("É necessário autorizar o acesso ao Bling. Reconecte por POST /auth/bling/connect.")
 
 
+class RenewalLost(AuthorizationRequired):
+    """A renovação foi pedida e não se sabe o resultado. O código pode ter sido gasto, então o acesso acaba aqui."""
+
+    def __init__(self) -> None:
+        OAuthFlowError.__init__(
+            self, "Não foi possível confirmar a renovação do acesso ao Bling. Quem administra precisa conectar de novo."
+        )
+
+
 class ConnectionChanged(OAuthFlowError):
     def __init__(self) -> None:
         super().__init__("A conexão com o Bling mudou durante a consulta. Repita a ação.")

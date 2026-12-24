@@ -7,6 +7,7 @@ app/route_rules.py disser isso com todas as letras.
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 from typing import Any
 from uuid import UUID
 
@@ -132,10 +133,12 @@ class CompanyUse:
         """
         access = await self.require(permission)
         only_whole_company(unit)
-        reading = self._connection_of(access).reading()
+        allowed = partial(still_allowed, self.database, self.settings, self.current, permission)
+        reading = self._connection_of(access).reading(allowed)
         try:
             result = await call(reading)
-        except AccessDenied:  # o vínculo acabou entre a conferência e a leitura da conexão
+        except AccessDenied:  # o acesso acabou durante a espera, ou o vínculo, antes da leitura da conexão
+            await self.require(permission)  # diz o motivo, se ele ainda puder ser lido
             raise refuse_step(Step.ENDED) from None
         await self.require(permission)
         if not await reading.is_current():

@@ -16,6 +16,7 @@ from app.integrations.contracts import (
     AttemptView,
     Authorization,
     Call,
+    Discard,
     Health,
     Link,
     RemoteRevocation,
@@ -55,7 +56,10 @@ class MemoryConnections:
         self.turns += 1
         return self.next_turn
 
-    async def hold(self, who: Identity, seconds: float) -> None:
+    async def pause(self, who: Identity) -> float:
+        return 0
+
+    async def hold(self, who: Identity, generation: int, seconds: float) -> None:
         self.companies[who.company_id].held.append(seconds)
 
     async def note(self, who: Identity, call: Call) -> None:
@@ -82,7 +86,9 @@ class MemoryConnections:
     async def load(self, who: Identity) -> Authorization | None:
         return self.companies[who.company_id].authorization
 
-    async def renew(self, who: Identity, used: Authorization, renewal: Renewal) -> Authorization:
+    async def renew(
+        self, who: Identity, used: Authorization, renewal: Renewal, discard: Discard | None = None
+    ) -> Authorization:
         mine = self.companies[who.company_id]
         async with self._renewing[who.company_id]:
             current = mine.authorization
@@ -124,10 +130,11 @@ class MemoryConnections:
         )
         return gone
 
-    async def settle(self, withdrawn: Withdrawn) -> None:
+    async def settle(self, withdrawn: Withdrawn) -> bool:
         for mine in self.companies.values():
             if mine.link and mine.link.generation == withdrawn.generation and mine.link.remote_revocation:
                 mine.link = replace(mine.link, remote_revocation=RemoteRevocation.DONE)
+        return True
 
     async def begin(self, who: Identity, session_id: uuid.UUID, attempt: uuid.UUID) -> bool:
         mine = self.companies[who.company_id]

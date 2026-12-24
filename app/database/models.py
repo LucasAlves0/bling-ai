@@ -617,6 +617,8 @@ class BlingConnection(Base):
     renewed_at: Mapped[datetime | None]
     ended_at: Mapped[datetime | None]
     remote_revocation: Mapped[str | None] = mapped_column(String(10))
+    # A renovação que a desconexão interrompeu: o código que ela recebeu ainda precisa ser desligado no Bling.
+    interrupted_renewal: Mapped[uuid.UUID | None]
     # Quem está renovando, e até quando os outros esperam por ele.
     renewal_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
     renewal_until: Mapped[datetime | None]
@@ -653,7 +655,7 @@ class BlingHealth(Base):
 
 
 class BlingTurn(Base):
-    """De quando é a próxima vez de cada fila. Sem acesso para ninguém: só as funções da 0024."""
+    """De quando é a próxima vez de cada fila. Sem acesso para ninguém: só as funções da 0024 e da 0025."""
 
     __tablename__ = "bling_turns"
     __table_args__ = (CheckConstraint("lane::text IN ('common', 'urgent')", name="lane_known"),)
@@ -661,6 +663,7 @@ class BlingTurn(Base):
     queue: Mapped[str] = mapped_column(String(80), primary_key=True)
     lane: Mapped[str] = mapped_column(String(10), primary_key=True)
     next_at: Mapped[datetime]
+    held_until: Mapped[datetime | None]  # a pausa que o Bling pediu, que vale também para quem já tinha a vez
 
 
 class BlingCredential(Base):

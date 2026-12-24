@@ -141,6 +141,8 @@ class Withdrawn:
     connection_id: uuid.UUID
     generation: int
     authorization: Authorization | None  # None se os segredos não abriram
+    # Uma renovação estava em andamento: o código novo dela, se existir, só quem a pediu conhece.
+    renewing: bool = False
 
 
 class Superseded(Exception):
@@ -155,11 +157,17 @@ class StarterLost(Exception):
     """Quem começou a tentativa saiu ou perdeu o acesso."""
 
 
+class RenewalUnsent(Exception):
+    """O pedido de renovação não saiu daqui: o código continua valendo e pode ser usado depois."""
+
+
 class RenewalUnresolved(Exception):
     """Outro processo está renovando há mais tempo do que uma renovação leva."""
 
 
 Renewal = Callable[[Authorization], Awaitable[Authorization]]
+# Desliga no Bling um acesso novo que não pôde ser guardado. Diz se o Bling confirmou.
+Discard = Callable[[Authorization], Awaitable[bool]]
 
 
 class ConnectionStore(Protocol):
@@ -171,10 +179,14 @@ class ConnectionStore(Protocol):
         """A autorização em uso. `SecretsUnavailable` se ela existir e não puder ser aberta."""
         ...
 
-    async def renew(self, who: Identity, used: Authorization, renewal: Renewal) -> Authorization:
+    async def renew(
+        self, who: Identity, used: Authorization, renewal: Renewal, discard: Discard | None = None
+    ) -> Authorization:
         """Uma renovação por vez: quem espera recebe o resultado da que já estava em andamento.
 
-        `renewal` lança `AuthorizationRequired` se o Bling recusar; a autorização então deixa de existir.
+        Só `RenewalUnsent` devolve a vez. Qualquer outra falha pode ter gasto o código, e a autorização deixa de
+        existir. `RenewalLost` se alguém parou no meio de uma renovação. `discard` recebe o acesso novo se a conexão
+        mudou enquanto ele chegava.
         """
         ...
 
@@ -186,8 +198,8 @@ class ConnectionStore(Protocol):
         """Desliga na hora e apaga os segredos. None se não havia o que desligar."""
         ...
 
-    async def settle(self, withdrawn: Withdrawn) -> None:
-        """O Bling confirmou que também desligou."""
+    async def settle(self, withdrawn: Withdrawn) -> bool:
+        """O Bling confirmou que também desligou. False se ainda falta o código de uma renovação em andamento."""
         ...
 
     # Uma tentativa por vez em cada empresa. Quem a conduz é um processo; os outros a veem e podem encerrá-la.
@@ -212,8 +224,12 @@ class ConnectionStore(Protocol):
         """Reserva a vez de uma consulta, entre todos os processos. Sem reservar nada se a espera for longa."""
         ...
 
-    async def hold(self, who: Identity, seconds: float) -> None:
-        """O Bling pediu uma pausa: ninguém da mesma conta consulta antes disso."""
+    async def pause(self, who: Identity) -> float:
+        """Quanto falta da pausa pedida pelo Bling. A vez reservada antes dela não vale."""
+        ...
+
+    async def hold(self, who: Identity, generation: int, seconds: float) -> None:
+        """O Bling pediu uma pausa a esta geração: ninguém da mesma conta consulta antes disso."""
         ...
 
     async def note(self, who: Identity, call: Call) -> None: ...
