@@ -316,13 +316,17 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 - **Quem tem segundo fator precisa sempre de duas provas independentes**, também para se recuperar. Não crie senha mestra, comando em `ops` ou atalho administrativo que devolva o acesso.
 - **`POST /senha/recuperacao` responde igual para qualquer endereço**, com tempo mínimo. Não acrescente mensagens que diferenciem.
 - **Redefinir não abre sessão nem desativa o fator.** Só `store_password` troca uma senha, e `changed_at` muda só ali.
-- **O teto não pode trancar ninguém para sempre:** sem e-mail comprovado, nada é suspenso; sem códigos de emergência, a senha é suspensa no lugar do aplicativo.
+- **O teto de cem é absoluto e único** (`limit_factor`, migração `0020`): toda recusa do segundo fator soma na mesma coluna, em qualquer caminho, e a centésima suspende o aplicativo. Sem códigos de emergência, a nonagésima fecha só o caminho usado, a senha ou o link, e nunca os dois. Um caminho novo que confira o fator chama `limit_factor` na mesma transação da recusa.
+- **Senha suspensa encerra quem ainda estava entrando**, e nunca quem já terminou de entrar (`session_step`).
+- **`store_password` cancela os links que dependem da senha antiga:** recuperação e troca de e-mail. Convites e avisos não. Um tipo novo de link entra na [tabela](docs/ACCOUNT_SECURITY.md#que-links-cada-mudança-inutiliza).
+- A API aceita convites só por `accept_invitation`, que aplica o teto. Não devolva a ela o `finish_acceptance`.
 - O limite por origem usa só a ponta da conexão, fica desligado e ignora o loopback.
 
 ### Quarentena e senhas muito usadas (entrega 4.2.6, em revisão)
 
 - **O banco restaurado não dá `CONNECT` à API, ao worker nem ao backup.** Só `ops.quarantine release` devolve esse acesso, na mesma transação da revisão. Não crie rota, tarefa ou opção que o faça.
-- **O que não foi confirmado fica desativado.** Com a origem aberta, só o que é igual a hoje pode ser confirmado. Sem ela, exija `--without-reference`.
+- **O que não foi confirmado fica desativado.** Com a origem aberta, só o que é igual a hoje pode ser confirmado. Sem ela, exija `--without-reference` e três confirmações separadas: o vínculo, o e-mail e o segundo fator. Uma nunca responde pela outra.
+- **A liberação nunca remove nem reativa um segundo fator.** Não recomende um backup mais antigo para contornar uma suspensão.
 - Um comando novo de `ops` que altere dados chama `refuse_quarantined` depois de `server.confirm`.
 - **Uma prova de identidade nova** (outro fator, outro tipo de link) precisa ser tratada em `_close_old_proofs` e, se puder mudar depois do backup, em `_adopt_today`, com um caso em `test_quarantine.py`.
 - `known_passwords.txt` é gerado. Não o edite; palavras do projeto vão em `common_passwords.txt`.
@@ -330,6 +334,7 @@ Os itens abaixo registram o que foi confirmado na conversa de origem. Revalide a
 ### Gestão de acesso (entrega 4.4, em revisão)
 
 - **Implementada em 24/12/2026 e validada só com dados fictícios.** Funcionamento e regras em [docs/TEAM.md](docs/TEAM.md).
+- **O que amplia ou retira um acesso pede a senha recente; o que só contém um problema, não.** Encerrar sessões e cancelar um convite são desse segundo tipo, de propósito.
 - **Toda mudança na equipe passa por `administering`**, em `app/access/team.py`: espera a vez da empresa, relê o perfil de quem pediu e só então decide. Não leia a permissão antes da trava.
 - **A `versao` vem da tela e volta em cada mudança.** Não a leia de novo no servidor para "corrigir" um 409: a decisão foi tomada sobre dados antigos.
 - **Ninguém altera o próprio vínculo**, e nenhuma resposta diz que a pessoa participa de outra empresa, nem por uma contagem.
@@ -360,7 +365,8 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 3. 4.2, autenticação e sessões, em [seis PRs](docs/ACCESS.md#etapas-da-42) aprovados em 23 de dezembro de 2026. A 4.2.1 foi aceita no mesmo dia, no PR 12. A 4.2.2 está implementada e em revisão, sem aceite. Em 23 de dezembro de 2026, o usuário autorizou implementar as etapas restantes em sequência, com PRs em rascunho empilhados e sem merge; as etapas 4.2.3 a 4.2.6 estão em revisão. A análise que as precedeu está em [docs/NEXT_STEPS_4_2.md](docs/NEXT_STEPS_4_2.md).
 4. 4.3, perfis e unidades nas rotas: em revisão, no PR 18.
 5. 4.4, gestão de acesso: em revisão. Funcionamento em [docs/TEAM.md](docs/TEAM.md).
-6. Validação integrada: feita em 24 de dezembro de 2026 na branch da 4.4, com um roteiro no Chrome e dados fictícios. O critério do roadmap está em `tests/integration/test_journey.py`. Falta a revisão e o aceite do usuário.
+6. Validação integrada: feita em 24 de dezembro de 2026 na branch da 4.4, com um roteiro no Chrome e dados fictícios. O critério do roadmap está em `tests/integration/test_journey.py`. Falta o aceite do usuário.
+7. Revisão final: três apontamentos de segurança reproduzidos e corrigidos em 24 de dezembro de 2026, com a migração `0020`, em um PR no fim da pilha. Evidências em [docs/TESTING.md](docs/TESTING.md#recuperação).
 
 A autorização para seguir sem pausas valeu só para essa rodada. O aceite e o merge de cada etapa continuam sendo do usuário.
 

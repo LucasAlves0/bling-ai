@@ -299,13 +299,13 @@ A API perdeu a permissão de inserir em `company_memberships` e não alcança ma
 | --- | --- | --- |
 | `view_invitation` | hash do código | O que a página mostra, e só se o convite valer |
 | `begin_acceptance` | hash do código | A situação e o hash da senha, se houver, depois de começar a contar a espera |
-| `finish_acceptance` | hash do código, nome, hash novo ou hash conferido | Só a situação final |
+| `accept_invitation` | hash do código, nome, hash novo ou hash conferido | A situação final e os avisos a enviar. Chama `finish_acceptance` e, se houve recusa, aplica o [teto da conta](ACCOUNT_SECURITY.md#tentativas-demais) na mesma transação |
 | `already_participates` | e-mail | Sim ou não, só sobre a empresa atual e só a quem gerencia pessoas |
 | `pending_states` | nada | A situação dos convites pendentes que a pessoa pode gerenciar na empresa atual, e a do envio |
 | `request_invitation_email` | identificador do convite | Se o envio foi pedido. Só para um convite que a pessoa pode gerenciar |
 
 - **Nenhuma aceita identificador de pessoa, empresa ou unidade.** O convite é achado pelo código, que ninguém adivinha (256 bits), e todo o resto sai dele.
-- **`finish_acceptance` confere tudo de novo**, com as linhas bloqueadas: validade, autoridade de quem convidou, unidades, identidade e vínculo atual. Entre abrir a página e confirmar, qualquer coisa pode ter mudado.
+- **`finish_acceptance`, que só `accept_invitation` pode chamar, confere tudo de novo**, com as linhas bloqueadas: validade, autoridade de quem convidou, unidades, identidade e vínculo atual. Entre abrir a página e confirmar, qualquer coisa pode ter mudado.
 - **O PostgreSQL não calcula Argon2id.** A aplicação confere a senha e devolve o hash que conferiu; se ele não for mais o guardado, o aceite é recusado.
 - **`search_path` vazio e nomes completos**, para que ninguém troque uma tabela por outra de mesmo nome. A execução foi retirada de `PUBLIC` e dada só à API. As funções internas não podem ser chamadas por ela.
 
@@ -535,6 +535,7 @@ A análise feita antes de cada etapa, com as decisões que ainda dependem do pro
 | `app/routers/invitations.py`, `app/static/invitation.*` | Rotas e página do convite |
 | Migração `0004` | Perfis, trilha e último proprietário |
 | Migração `0019` | Regra da última unidade, trava por empresa, sessões próprias e troca de e-mail |
+| Migração `0020` | Teto do segundo fator em todos os caminhos, e links cancelados pela troca da senha |
 | Migração `0005` | Regras de isolamento e o novo acesso da API |
 | Migração `0006` | Catálogo fechado da trilha |
 | Migração `0007` | Senhas, convites, tentativas e o catálogo ampliado |

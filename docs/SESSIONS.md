@@ -227,6 +227,7 @@ sequenceDiagram
 - **Não muda a sessão:** empresa, código, prazos e atividade continuam iguais. A tentativa fica na trilha, como recusada.
 - **Só aparece para quem tem um vínculo ativo** na empresa pedida. Desligado, empresa alheia, desativada ou inexistente continuam com a mesma recusa de antes.
 - **`session_step` repete a comparação** a cada leitura, para o dia em que o gatilho de revogação falhar.
+- **Senha suspensa encerra quem ainda estava entrando.** Nas etapas `second_factor` e `enrollment`, sem o segundo fator apresentado, a etapa passa a ser `ended`. Quem já tinha terminado de entrar continua ([motivo](ACCOUNT_SECURITY.md#tentativas-demais)).
 - **Senha digitada no aceite do convite:** não atualiza nenhuma sessão, porque a página do convite não recebe nenhuma. No futuro, poderá abrir uma **nova**, depois do e-mail comprovado e do segundo fator, quando exigidos.
 - **Segundo fator:** a mesma comparação vale para `factor_confirmed_at`, se a empresa de destino exigir o fator. [Exemplos](ACCOUNT_SECURITY.md#obrigação-da-conta-e-sessões-já-abertas).
 - **Custos e curadoria** não pedem isto a quem os recebe: são lidos a cada operação e valem na hora. A senha recente é exigida de quem concede ([regras](ACCESS.md#quando-uma-mudança-de-acesso-vale)).

@@ -112,11 +112,31 @@ Mostra, sem alterar nada, cada acesso que voltaria a valer: pessoa, e-mail, perf
 | Igual a hoje, com outro e-mail | Sim, e o e-mail de hoje substitui o antigo |
 | Hoje é diferente: perfil, unidade ou permissão | Não. A pessoa recebe um convite novo |
 | Hoje não tem acesso | Não |
+| Datas do e-mail e do segundo fator | Só aparecem [sem o banco de origem](#sem-o-banco-de-origem), e pedem três confirmações |
 | Não conseguiria entrar | Não. O segundo fator está suspenso, ou a [chave que o abre](ACCOUNT_SECURITY.md#a-chave-que-cifra-os-segredos) não é a configurada |
 
 A lista vem com um código, que vale só para ela. Se algo mudar antes da liberação, é preciso revisar de novo.
 
-**Sem o banco de origem**, porque ele se perdeu ou não é confiável, use `--without-reference` nos dois comandos. A ferramenta não tem como saber quem saiu depois do backup. **Confirme cada acesso com quem responde pela empresa, por um meio que não seja uma conta deste banco**: a conta pode ser justamente a que foi tomada.
+### Sem o banco de origem
+
+Se ele se perdeu ou não é confiável, use `--without-reference` nos dois comandos. A ferramenta não tem como saber o que mudou depois do backup: quem saiu, quem trocou de e-mail e quem perdeu o celular. Por isso são **três perguntas diferentes** sobre cada pessoa, e uma não responde às outras:
+
+| Pergunta | Como confirmar | Opção |
+| --- | --- | --- |
+| Ela ainda trabalha aqui, com este perfil? | Com quem responde pela empresa | `--keep` |
+| O e-mail mostrado ainda é dela, e só ela o lê? | Com a própria pessoa, por telefone ou pessoalmente | `--confirm-email` |
+| O celular cadastrado naquela data ainda é o que ela usa? | Com a própria pessoa, olhando o aplicativo | `--confirm-factor` |
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.quarantine release NOME_DO_BANCO --review CÓDIGO --keep 1,3 --confirm-email 1,3 --confirm-factor 1 --without-reference
+```
+
+- **Confirme por um meio que não seja uma conta deste banco.** A conta, ou o e-mail, pode ser justamente o que foi tomado.
+- **A revisão mostra a data de cada prova**, para comparar com o que a pessoa lembra. Um "sem segundo fator no backup" pode ser só o backup anterior ao cadastro: ela vai cadastrar de novo.
+- **Falta uma confirmação de um acesso mantido? A liberação é recusada**, com os números. Confirmar não dá acesso a ninguém: a pessoa ainda redefine a senha pelo link e apresenta o aplicativo.
+- **Na dúvida, deixe a pessoa de fora.** O endereço antigo dela para de receber links, e a senha é apagada. Ela volta por convite: para outro endereço, como pessoa nova; para o mesmo, com o segundo fator que já tinha, se ele ainda estiver com ela. Quem trabalhava em mais de uma empresa define antes uma senha, com a pessoa presente, em `ops.access first-password`.
+
+> Antes, bastava confirmar o vínculo. Quem ainda lesse um e-mail antigo de alguém redefiniria a senha no lugar da pessoa, e quem tivesse ficado com o celular antigo passaria também pelo segundo fator.
 
 ### Liberar
 
@@ -132,7 +152,8 @@ Tudo acontece em uma transação. Se algo falhar, nada muda e o banco continua f
 | Senhas | Suspensas. Cada pessoa redefine a sua em "Esqueci minha senha", pelo e-mail comprovado e com o segundo fator, se tiver |
 | Senha de quem não comprovou o e-mail | Apagada, porque não há para onde mandar o link. A nova é definida com a pessoa presente, em `ops.access first-password`, e ela ainda comprova o e-mail ao entrar |
 | Códigos de emergência | Anulados. A pessoa gera outros depois de entrar |
-| Segundo fator | Com a origem aberta, vale o aparelho de hoje, e não o do dia do backup |
+| E-mail de quem não foi confirmado, sem a origem | Deixa de estar comprovado, e não recupera mais a conta. Com a origem, vale o endereço de hoje |
+| Segundo fator | Com a origem aberta, vale o aparelho de hoje. Sem ela, o do backup, que precisa ser confirmado. Nunca é removido nem reativado pela ferramenta |
 | Sessões e links | Apagados. Já voltam vazios |
 | Convites pendentes | Cancelados |
 | E-mails na fila | Cancelados. As outras tarefas continuam: veja o passo 6 [acima](#atualização-malsucedida) |
@@ -156,13 +177,17 @@ Só existe este comando. Nenhuma rota, perfil ou tarefa libera um banco.
 A liberação recusa uma empresa que ficaria sem proprietário, e não confirma um proprietário que não teria como entrar. Se ele for o único, estas são as opções, da melhor para a pior:
 
 1. **Chave errada:** recupere a cópia da chave guardada fora do backup. Tudo volta a funcionar.
-2. **Segundo fator suspenso ou celular perdido no dia do backup:** use um backup de outro dia, ou o banco de origem, se ele ainda abrir.
-3. **Nenhuma prova restante:** não existe comando que dê acesso. É uma decisão humana e excepcional, com a identidade conferida pessoalmente por quem responde pela empresa, e exigiria um procedimento novo, escrito e revisado antes de ser usado. O projeto não o tem, de propósito.
+2. **Há outra pessoa proprietária:** confirme a que tem as provas. A outra volta depois, por convite.
+3. **O banco de origem ainda abre:** compare com ele. Valem o e-mail e o aparelho de hoje.
+4. **Nenhuma prova restante:** não existe comando que dê acesso. É uma decisão humana e excepcional, com a identidade conferida pessoalmente por quem responde pela empresa, e exigiria um procedimento novo, escrito e revisado antes de ser usado. O projeto não o tem, de propósito (DT-41).
+
+**Não procure um backup mais antigo só porque nele o segundo fator ainda valia.** Ele foi suspenso por um motivo: o celular foi perdido, ou alguém errou o código cem vezes. Voltar para antes disso devolveria o valor justamente ao aparelho que pode estar com outra pessoa, e desfaria os outros cancelamentos desde então.
 
 ### Limites
 
 - **A comparação é tão boa quanto a origem.** Se ela foi alterada por um invasor, use `--without-reference` e confirme por fora.
-- **Sem a origem, um aparelho trocado depois do backup volta a ser o antigo.** A pessoa não conseguirá redefinir a senha com o novo. É uma recusa segura, mas ela fica de fora.
+- **Sem a origem, as confirmações são de quem opera, e a ferramenta não tem como conferi-las.** Uma resposta errada devolve o valor a um endereço ou a um celular antigo. Quem trocou de aparelho depois do backup não consegue usar o novo, e fica de fora.
+- **Uma pessoa deixada de fora e que tinha segundo fator não consegue voltar com o mesmo e-mail sem ele.** Convide outro endereço.
 - **Quem administra o servidor pode abrir o banco à mão**, com um `GRANT`. A quarentena protege contra enganos, não contra essa pessoa.
 - **O que entrou depois do backup não está no restaurado.** Pessoas convidadas nesse intervalo precisam de convite novo.
 
@@ -171,5 +196,7 @@ A liberação recusa uma empresa que ficaria sem proprietário, e não confirma 
 Em 23/12/2026, só com dados fictícios e em bancos descartáveis: restauração igual ao original, banco restaurado aceitando gravações e recusando exclusões inválidas, banco de origem intacto, recuperação depois de uma atualização que estragou dados, dois backups simultâneos, falhas em cada etapa e recusa de apagar bancos de outra origem. Com o isolamento ativo e duas empresas: todos os registros de ambas voltam, cada uma continua vendo só os seus, e as regras de proprietário e da trilha continuam valendo. Sessões abertas na origem não aparecem no banco restaurado, e a trilha da conta volta inteira. Os testes em `tests/integration/test_backup.py` repetem isso a cada mudança.
 
 Desde a 4.2.6, também está provado que o banco restaurado recusa a API, o worker e o backup em todos os momentos da restauração; que desligamento, perfil, senha, aparelho e endereço mudados depois do backup não voltam; que a pessoa autorizada se recupera sozinha com as provas certas, e é recusada sem elas; que uma falha na liberação desfaz tudo; e que o banco de origem não muda (`tests/integration/test_quarantine.py`).
+
+Na revisão da entrega 4, também: que sem a origem o e-mail ou o celular não confirmado impede a liberação, que o endereço de quem ficou de fora não recupera a conta, e que uma empresa criada e ainda não ativada não impede a liberação das outras.
 
 **Não comprovado:** tempo com um banco grande, recuperação em outro computador e restauração na Azure. Ainda não há agendamento, cifra nem cópia externa (DT-27).
