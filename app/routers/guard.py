@@ -43,6 +43,7 @@ class Reason(StrEnum):
     LINK = "link_recusado"
     CODE = "codigo_recusado"
     CONFLICT = "nao_se_aplica"
+    REJECTED = "corrigir"  # a frase diz o que falta ou o que impede
     UNAVAILABLE = "indisponivel"
     WAIT = "aguardar"
     BUSY = "ocupado"

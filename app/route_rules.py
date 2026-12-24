@@ -81,6 +81,7 @@ RULES: Mapping[str, Rule] = {
     "GET /": _public("Só HTML, sem dados"),
     "GET /convite": _public("Quem recebe o link ainda não tem conta"),
     "GET /confirmar-email": _public("Só HTML; o link pode ser aberto antes de entrar"),
+    "GET /novo-email": _public("Só HTML; o link pode ser aberto antes de entrar"),
     "GET /redefinir-senha": _public("Só HTML; quem esqueceu a senha não tem sessão"),
     "GET /health": _public("Só diz que o processo está vivo"),
     "GET /ready": _public("Só diz se o banco responde"),
@@ -120,8 +121,46 @@ RULES: Mapping[str, Rule] = {
     "POST /sessao/senha": _entrance(
         "Troca a própria senha, com a atual e o segundo fator", Step.COMPANY, Step.READY, activity=False
     ),
+    "GET /sessao/abertas": Rule(RouteAccess.READY, "As sessões da própria pessoa"),
+    "POST /sessao/abertas/{id_sessao}/encerramento": Rule(RouteAccess.READY, "Encerra outra sessão da própria pessoa"),
+    "GET /sessao/novo-email": Rule(RouteAccess.READY, "A troca de e-mail que a própria pessoa pediu"),
+    "POST /sessao/novo-email": Rule(
+        RouteAccess.READY,
+        "Pede a troca do próprio e-mail, com a senha e o segundo fator recentes",
+        recent_password=True,
+    ),
+    "POST /sessao/novo-email/confirmacao": Rule(RouteAccess.READY, "Usa o link na sessão da própria pessoa"),
+    "POST /sessao/novo-email/cancelamento": Rule(RouteAccess.READY, "Desiste da troca do próprio e-mail"),
     "POST /sessao/saida": Rule(RouteAccess.LEAVING, "Encerra esta sessão"),
     "POST /sessao/saida-geral": Rule(RouteAccess.LEAVING, "Encerra todas as da pessoa, com o código atual"),
+    # Gestão de acesso. O alvo e o que quem pede pode conceder são conferidos na operação, e de novo pelo banco. O que
+    # amplia ou retira um acesso pede a senha recente; o que só contém um problema, como encerrar sessões, não espera.
+    "POST /equipe/pessoas/consulta": _company(Permission.MANAGE_PEOPLE, "Pessoas da empresa"),
+    "GET /equipe/pessoas/{id_pessoa}": _company(Permission.MANAGE_PEOPLE, "Uma pessoa da empresa"),
+    "POST /equipe/pessoas/{id_pessoa}/acesso": _company(
+        Permission.MANAGE_PEOPLE, "Muda perfil, unidades e permissões", recent_password=True
+    ),
+    "POST /equipe/pessoas/{id_pessoa}/desligamento": _company(
+        Permission.MANAGE_PEOPLE, "Encerra o acesso à empresa", recent_password=True
+    ),
+    "POST /equipe/pessoas/{id_pessoa}/sessoes/encerramento": _company(
+        Permission.MANAGE_PEOPLE, "Encerra as sessões da pessoa nesta empresa"
+    ),
+    "GET /equipe/convites": _company(Permission.MANAGE_PEOPLE, "Convites em aberto, sem o link"),
+    "POST /equipe/convites": _company(Permission.MANAGE_PEOPLE, "Convida uma pessoa", recent_password=True),
+    "POST /equipe/convites/{id_convite}/reenvio": _company(
+        Permission.MANAGE_PEOPLE, "Envia outro link do mesmo convite", recent_password=True
+    ),
+    "POST /equipe/convites/{id_convite}/cancelamento": _company(Permission.MANAGE_PEOPLE, "Inutiliza um convite"),
+    "GET /equipe/unidades": _company(Permission.MANAGE_PEOPLE, "Unidades, também para escolher onde alguém atua"),
+    "POST /equipe/unidades": _company(Permission.MANAGE_UNITS, "Cria uma unidade", recent_password=True),
+    "POST /equipe/unidades/{id_unidade}/nome": _company(
+        Permission.MANAGE_UNITS, "Renomeia uma unidade", recent_password=True
+    ),
+    "POST /equipe/unidades/{id_unidade}/desativacao": _company(
+        Permission.MANAGE_UNITS, "Desativa uma unidade", recent_password=True
+    ),
+    "GET /equipe/auditoria": _company(Permission.VIEW_AUDIT, "Trilha administrativa da empresa"),
     "POST /auth/bling/connect": _company(Permission.MANAGE_BLING, "Inicia a conexão da empresa"),
     "GET /auth/bling/status": _company(Permission.MANAGE_BLING, "Situação da conexão", activity=False),
     "GET /auth/bling/tools": _company(Permission.MANAGE_BLING, "Ferramentas do Bling"),

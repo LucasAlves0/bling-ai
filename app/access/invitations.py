@@ -34,6 +34,7 @@ logger = logging.getLogger("app.access")
 
 NEEDS_UNIT = frozenset({Role.MANAGER, Role.SELLER})
 PENDING = "pending"
+NOT_PENDING = "Este convite não está mais pendente, ou não existe."
 
 
 class InvitationRefused(Exception):
@@ -51,11 +52,13 @@ class Issued:
 # --- quem convida ---------------------------------------------------------------------
 
 
-async def _find_pending(operation: Operation, email: str) -> Row | None:
+async def _find_pending(operation: Operation, target: str | uuid.UUID) -> Row | None:
+    """`target`: o e-mail, nos comandos, ou o identificador, na página."""
     # O banco só mostra os convites dos perfis que esta pessoa gerencia.
     invitation = Invitation
-    found = select(invitation.id, invitation.role).where(
-        invitation.company_id == operation.access.company_id, invitation.email == email, invitation.status == PENDING
+    chosen = invitation.id == target if isinstance(target, uuid.UUID) else invitation.email == target
+    found = select(invitation.id, invitation.role, invitation.email).where(
+        invitation.company_id == operation.access.company_id, chosen, invitation.status == PENDING
     )
     return (await operation.session.execute(found)).one_or_none()
 
@@ -71,14 +74,17 @@ async def _close(operation: Operation, invitation_id: uuid.UUID, status: str) ->
         raise InvitationRefused("O convite acabou de ser usado ou encerrado. Consulte a lista de novo.")
 
 
-async def _resolve_units(operation: Operation, role: Role, names: Sequence[str]) -> list[uuid.UUID]:
-    wanted = {name.strip().lower(): name.strip() for name in names}
+async def _resolve_units(operation: Operation, role: Role, units: Sequence[str | uuid.UUID]) -> list[uuid.UUID]:
+    """Pelo nome, nos comandos, ou pelo identificador, na página."""
+    wanted = {unit if isinstance(unit, uuid.UUID) else unit.strip().lower(): unit for unit in units}
     query = select(func.lower(Unit.name), Unit.id).where(
         Unit.company_id == operation.access.company_id, Unit.deactivated_at.is_(None)
     )
     active = dict((await operation.session.execute(query)).all())
+    active |= {unit_id: unit_id for unit_id in active.values()}
     if missing := [shown for key, shown in wanted.items() if key not in active]:
-        raise InvitationRefused(f"Unidade ativa não encontrada nesta empresa: {', '.join(missing)}.")
+        names = ", ".join(shown.strip() for shown in missing if isinstance(shown, str))
+        raise InvitationRefused("Unidade ativa não encontrada nesta empresa" + (f": {names}." if names else "."))
     if role in NEEDS_UNIT and not wanted:
         raise InvitationRefused("Gerentes e vendedores precisam de pelo menos uma unidade.")
     return [active[key] for key in wanted]
@@ -135,7 +141,12 @@ async def _create(
 
 
 async def issue(
-    database: Database, identity: Identity, email: str, role: Role, units: Sequence[str], lifetime: timedelta
+    database: Database,
+    identity: Identity,
+    email: str,
+    role: Role,
+    units: Sequence[str | uuid.UUID],
+    lifetime: timedelta,
 ) -> Issued:
     email, invitation_id = normalize_email(email), uuid.uuid4()
     try:
@@ -164,31 +175,35 @@ async def issue(
         raise
 
 
-async def _pending_id(database: Database, identity: Identity, email: str) -> uuid.UUID | None:
+def _target(target: str | uuid.UUID) -> str | uuid.UUID:
+    return target if isinstance(target, uuid.UUID) else normalize_email(target)
+
+
+async def _pending_id(database: Database, identity: Identity, target: str | uuid.UUID) -> uuid.UUID | None:
     async with company_transaction(database, identity) as operation:
-        found = await _find_pending(operation, email)
+        found = await _find_pending(operation, target)
     return found.id if found else None
 
 
-async def cancel(database: Database, identity: Identity, email: str) -> None:
-    pending = await _pending_id(database, identity, normalize_email(email))
+async def cancel(database: Database, identity: Identity, target: str | uuid.UUID) -> None:
+    pending = await _pending_id(database, identity, _target(target))
     async with audited(database, identity, Action.INVITATION_CANCELLED, pending) as operation:
         operation.access.require(Permission.MANAGE_PEOPLE)
         if pending is None:
-            raise InvitationRefused("Não há convite pendente para esse e-mail.")
+            raise InvitationRefused(NOT_PENDING)
         await _close(operation, pending, "cancelled")
 
 
-async def reissue(database: Database, identity: Identity, email: str, lifetime: timedelta) -> Issued:
+async def reissue(database: Database, identity: Identity, target: str | uuid.UUID, lifetime: timedelta) -> Issued:
     """Um envio novo, com o mesmo perfil e as mesmas unidades. O link anterior deixa de valer."""
-    email, invitation_id = normalize_email(email), uuid.uuid4()
+    target, invitation_id = _target(target), uuid.uuid4()
     async with audited(database, identity, Action.INVITATION_REISSUED, invitation_id) as operation:
         access, session = operation.access, operation.session
         access.require(Permission.MANAGE_PEOPLE)
-        pending = await _find_pending(operation, email)
+        pending = await _find_pending(operation, target)
         if pending is None:
-            raise InvitationRefused("Não há convite pendente para esse e-mail.")
-        role = Role(pending.role)
+            raise InvitationRefused(NOT_PENDING)
+        role, email = Role(pending.role), pending.email
         if not access.manages(role):
             raise AccessDenied()
         await _require_invitable(operation, email)
@@ -216,6 +231,7 @@ async def list_pending(database: Database, identity: Identity) -> Sequence[Row]:
         states = states.table_valued(column("invitation_id"), column("state"), column("delivery")).alias("states")
         query = (
             select(
+                Invitation.id,
                 Invitation.email,
                 Invitation.role,
                 units.label("units"),

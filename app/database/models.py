@@ -274,10 +274,10 @@ class OutgoingEmail(Base):
 
     __tablename__ = "outgoing_emails"
     __table_args__ = (
-        # As três primeiras levam um link; as outras só avisam.
+        # `carries_link`, no banco, diz quais levam um link. As outras só avisam.
         CheckConstraint(
             "kind::text IN ('invitation', 'verify', 'reset', 'factor_enabled', 'factor_disabled', 'codes_renewed', "
-            "'recovery_used', 'password_changed', 'password_locked', 'factor_locked')",
+            "'recovery_used', 'password_changed', 'password_locked', 'factor_locked', 'change_email', 'email_changed')",
             name="kind_known",
         ),
         CheckConstraint(

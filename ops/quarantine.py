@@ -211,7 +211,10 @@ def _record(
 
 def _adopt_today(connection: psycopg.Connection, restored: set[uuid.UUID], today: State) -> None:
     """O que mudou depois do backup e só pode deixar o acesso mais novo ou mais restrito, nunca mais amplo."""
-    for person in restored & today.emails.keys():
+    known = restored & today.emails.keys()
+    # Dois endereços podem ter trocado de dono depois do backup. Um de cada vez, o segundo encontraria o seu ocupado.
+    connection.execute("UPDATE users SET email = id || '@restaurando.invalid' WHERE id = ANY(%s)", [list(known)])
+    for person in known:
         email, verified = today.emails[person]
         connection.execute(
             "UPDATE users SET email = %s, email_verified_at = %s WHERE id = %s "

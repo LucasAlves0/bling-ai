@@ -6,7 +6,7 @@ from app.config import AccessSettings
 from app.database.engine import database_lifespan, install_database
 from app.http_security import install_http_security
 from app.route_rules import RULES, RouteAccess, check_routes
-from app.routers import bling_auth, chat, invitations, passwords, sales_orders, sessions
+from app.routers import bling_auth, chat, invitations, own_account, passwords, sales_orders, sessions, team
 from app.routers.guard import AccessRefused, SessionGuard, explain_refusal, guard_every_route
 from app.web import install_web_interface
 
@@ -24,7 +24,7 @@ def create_app(settings: AccessSettings) -> FastAPI:
     app.add_exception_handler(AccessRefused, explain_refusal)
     install_http_security(app, settings.public_url)
     install_database(app)
-    for module in (sessions, passwords, bling_auth, sales_orders, chat, invitations):
+    for module in (sessions, own_account, passwords, team, bling_auth, sales_orders, chat, invitations):
         app.include_router(module.router)
     install_web_interface(app)
 

@@ -4,6 +4,7 @@
 da aplicação. A leitura da sessão é simulada; com o banco, em tests/integration/test_session_routes.py.
 """
 
+import re
 import unittest
 import uuid
 from types import SimpleNamespace
@@ -267,6 +268,10 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
+PRIVATE_ROUTES = 40
+SOMEONE = str(uuid.uuid4())
+
+
 class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
     """Toda rota da aplicação, com cada tipo de sessão. Sem escrever de novo quem pode: vem da tabela."""
 
@@ -275,7 +280,12 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(self.http.aclose)
 
     def routes(self, *kinds: RouteAccess) -> list[list[str]]:
-        found = [name.replace("{id_pedido}", "1001").split() for name, r in REAL_RULES.items() if r.access in kinds]
+        some = {"{id_pedido}": "1001"}  # os outros são UUID
+        found = [
+            re.sub(r"{\w+}", lambda part: some.get(part[0], SOMEONE), name).split()
+            for name, rule in REAL_RULES.items()
+            if rule.access in kinds
+        ]
         self.assertTrue(found)
         return found
 
@@ -288,7 +298,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
     async def test_nothing_private_answers_without_a_session(self):
         reading = sign_in(self, session(Step.NONE))
         private = self.routes(RouteAccess.COMPANY, RouteAccess.ANY_SESSION, RouteAccess.READY)
-        self.assertEqual(len(private), 20)
+        self.assertEqual(len(private), PRIVATE_ROUTES)
         for step, reason in (
             (Step.NONE, "sem_sessao"),
             (Step.EXPIRED, "sessao_vencida"),
@@ -312,17 +322,25 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         orders = {"/pedidos/vendas", "/pedidos/vendas/situacoes", "/pedidos/vendas/1001", "/pedidos/vendas/total"}
         reading = sign_in(self, session(Step.COMPANY))
         business = self.routes(RouteAccess.COMPANY)
-        self.assertEqual({path for _, path in business}, bling | orders | {"/chat"})
+        team = {path for _, path in business if path.startswith("/equipe/")}
+        self.assertEqual({path for _, path in business}, bling | orders | team | {"/chat"})
+        self.assertEqual(len([path for _, path in business if path in team]), 14)
+        units = [route for route in business if route[0] == "POST" and route[1].startswith("/equipe/unidades")]
+        self.assertEqual(len(units), 3)
         await self.refused(business, 403, "escolher_empresa")
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)
             await self.refused([route for route in business if route[1] != "/chat"], 403, "sem_permissao")
-        reading.return_value = session(company=uuid.uuid4())  # a proprietária de outra empresa
-        await self.refused([route for route in business if route[1] != "/chat"], 403, "sem_permissao")
+        # A proprietária de uma empresa sem o Bling: a equipe é dela, e os pedidos não.
+        reading.return_value = session(company=uuid.uuid4())
+        await self.refused([route for route in business if route[1] in bling | orders], 403, "sem_permissao")
+        reading.return_value = session(role=Role.ADMIN)
+        await self.refused(units, 403, "sem_permissao")
         for role in (Role.OWNER, Role.ADMIN):
             reading.return_value = session(role=role)
             for method, path in business:
-                if path not in ("/auth/bling/connect", "/chat"):  # estes fazem algo; têm testes próprios
+                # Os outros fazem algo, e têm testes próprios.
+                if path not in team | {"/auth/bling/connect", "/chat"}:
                     answer = await self.http.request(method, path)
                     self.assertNotIn(answer.status_code, (401, 403), path)
 
@@ -338,7 +356,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
                 reading.return_value = session(step)
                 allowed = {"/sessao", *(f"/sessao{path}" for path in own)}
                 others = {tuple(route) for route in everything if route[1] not in allowed}
-                self.assertEqual(len(others), 20 - len(allowed))
+                self.assertEqual(len(others), PRIVATE_ROUTES - len(allowed))
                 await self.refused(others, 403, reason)
 
     async def test_nothing_answers_when_the_sessions_cannot_be_read(self):
