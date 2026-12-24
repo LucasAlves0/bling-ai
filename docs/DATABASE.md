@@ -107,7 +107,7 @@ O acesso da API vale só para [a empresa atual](ACCESS.md#isolamento-entre-empre
 | Limites de 30 s por consulta e 60 s por transação ociosa | Um defeito não segura bloqueios para sempre |
 | `APP_ENV=production` exige `POSTGRES_SSLMODE=verify-full` | Cifrar sem conferir o servidor não protege contra um intermediário |
 
-`GET /health` continua dizendo só que o processo está vivo. `GET /ready` diz se o banco responde, sem o motivo: ele vai para o log, sem senha nem endereço. Se o banco cair, as rotas que não dependem dele continuam, e `/ready` volta a 200 sozinho.
+`GET /health` continua dizendo só que o processo está vivo. `GET /ready` diz se o banco responde, sem o motivo: ele vai para o log, sem senha nem endereço. Se o banco cair, a página e `/health` continuam, o que exige sessão responde 503, e `/ready` volta a 200 sozinho.
 
 ### Erros sem dados
 
@@ -130,7 +130,7 @@ O asyncio usa por padrão no Windows o `ProactorEventLoop`, que o Psycopg assín
 | --- | --- | --- |
 | `uvicorn … --loop app.runtime:new_event_loop`, com ou sem `--reload` | Sim | Windows 11, Python 3.12 |
 | `fastapi dev app/main.py` | Sim, porque o recarregamento já usa o loop compatível | Idem |
-| `uvicorn …` sem `--loop` | Não: `/ready` responde 503, o log diz o que fazer e o resto funciona | Idem |
+| `uvicorn …` sem `--loop` | Não: `/ready` responde 503, o log diz o que fazer, e ninguém consegue entrar | Idem |
 
 O loop compatível não cria subprocessos assíncronos no Windows. A aplicação não usa esse recurso.
 
@@ -191,6 +191,7 @@ erDiagram
     user_credentials {
         uuid user_id PK, FK
         varchar password_hash "Argon2id"
+        int consecutive_refusals "zera com a senha certa"
     }
     invitations {
         uuid id PK
@@ -212,9 +213,10 @@ erDiagram
         uuid company_id FK "nas duas chaves"
     }
     password_attempts {
-        varchar purpose PK "invitation, sign_in"
+        varchar purpose PK "invitation, sign_in, reauthentication"
         bytea email_hash PK
         int failures
+        timestamptz[] reserved_at "em andamento, por 30 s"
         timestamptz last_attempt_at
         timestamptz blocked_until
     }
@@ -255,6 +257,8 @@ erDiagram
 | Recusa somada na conclusão do aceite, e não na reserva da tentativa | Uma queda no meio não gasta uma tentativa nem deixa o convite preso. Uma regra do banco impede pendente com cinco recusas | Uma coluna de tentativas em andamento exigiria um prazo e uma limpeza. A espera por e-mail já limita os pedidos simultâneos |
 | Situação e datas em vez de apagar o convite | Mostra quem convidou, o que ofereceu e como terminou | A tabela só cresce |
 | `access_since` no vínculo, preenchido por um gatilho | Diz desde quando a pessoa tem aquele perfil, para uma senha antiga não alcançar um acesso novo ([regra](SESSIONS.md#access_since)) | `updated_at` muda em qualquer edição e depende de quem edita |
+| Tentativas em andamento em uma lista com a hora de cada uma | Uma conferência interrompida some sozinha, sem contar como erro. A lista nunca passa de três ([regra](AUTHENTICATION.md#tentativas)) | Um contador simples ficaria preso depois de uma queda; uma tabela teria travas e limpeza próprias |
+| `consecutive_refusals` na credencial, e não na contagem por e-mail | A espera vence em um dia; o total de recusas seguidas, não | Uma linha a mais atualizada em cada recusa |
 | E-mail em minúsculas, garantido pelo banco | `Ana@` e `ana@` seriam duas contas da mesma pessoa | A aplicação precisa converter antes de gravar |
 | Datas em UTC (`timestamptz`) | Um instante não muda com o fuso. O fuso da empresa entra quando "hoje" for definido | A tela precisa converter |
 
@@ -262,7 +266,7 @@ erDiagram
 
 **O último proprietário ativo não pode sair.** Um gatilho recusa rebaixar, desativar ou apagar, inclusive para o administrador. Uma empresa recém-criada fica sem proprietário até ele [aceitar o link](ACCESS.md#cadastrar-a-equipe).
 
-**Ainda não existe:** segundo fator, recuperação de senha, dados do Bling e histórico. A modelagem do restante da entrega 4, os perfis e o filtro por empresa estão em [ACCESS.md](ACCESS.md).
+**Ainda não existe:** e-mail comprovado, segundo fator, recuperação de senha, dados do Bling e histórico. A modelagem do restante da entrega 4, os perfis e o filtro por empresa estão em [ACCESS.md](ACCESS.md).
 
 ## Migrações
 
@@ -278,7 +282,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0013 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0014 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.
@@ -286,7 +290,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 - Duas pessoas migrando ao mesmo tempo não conflitam: a segunda espera a primeira por até 10 s.
 - Uma alteração que não consegue o bloqueio da tabela em 10 s desiste, em vez de parar a aplicação.
 - Uma coluna obrigatória em tabela com dados tem três passos: criar vazia, preencher e só então exigir.
-- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
+- `downgrade` recusa apagar cadastros, perfis já atribuídos, senhas, convites, as trilhas administrativa e da conta, tarefas em qualquer estado e chaves de `task_results`, que impedem repetir um efeito. Reverter a `0013` descarta só as contagens de senhas erradas. Com dados reais, o caminho é [restaurar um backup](BACKUP.md#atualização-malsucedida).
 
 ## Problemas comuns
 

@@ -1,15 +1,6 @@
 # Sessões e classificação das rotas
 
-Desenho técnico da entrega 4.2.1, como foi implementado em 23/12/2026 e corrigido na revisão do mesmo dia. Validado só com dados fictícios.
-
-> **As rotas continuam sem proteção.** Esta etapa entrega a infraestrutura. Não há login na página, nenhuma rota cria uma sessão, e quem alcança a porta ainda lê os pedidos (DT-01). Isso muda na 4.2.2.
-
-| Em uso | Pronto e testado, mas desligado até a 4.2.2 |
-| --- | --- |
-| Tabelas `sessions` e `account_events`, funções e gatilhos | Conferência da sessão nas rotas (`SessionGuard`) |
-| Classificação das rotas: a API não inicia com uma rota esquecida | Criação e remoção do cookie |
-| Backup sem os dados das sessões | — |
-| Origem com esquema, endereço e porta | Exigência de origem quando houver cookie |
+O que é uma sessão no banco, quanto ela dura, quando termina e como as rotas são classificadas. A infraestrutura é da entrega 4.2.1; as rotas que a usam, da 4.2.2, estão em [AUTHENTICATION.md](AUTHENTICATION.md). Tudo de 23/12/2026, validado só com dados fictícios.
 
 ## Como funciona
 
@@ -18,9 +9,9 @@ sequenceDiagram
     actor U as Pessoa
     participant A as API
     participant P as PostgreSQL
-    Note over U,P: Abrir (a rota só existe na 4.2.2)
+    Note over U,P: Abrir
     U->>A: e-mail e senha
-    A->>P: begin_sign_in: conta a tentativa e devolve o hash da senha
+    A->>P: begin_sign_in: reserva a tentativa e devolve o hash da senha
     A->>A: confere com Argon2id, sem transação aberta
     A->>A: sorteia 32 bytes: o código da sessão
     A->>P: open_session, com o SHA-256 do código
@@ -291,7 +282,7 @@ Há um índice nas sessões abertas por pessoa, usado pelos gatilhos, outro no p
 
 | Ação | Quando |
 | --- | --- |
-| `session.opened` | Login |
+| `session.opened` | Login ou confirmação da senha. `denied` se a senha foi recusada |
 | `session.company_chosen` | Escolha ou troca de empresa. `denied` se a empresa for recusada |
 | `session.closed`, `session.all_closed` | A pessoa saiu de uma sessão que ainda valia, ou de todas |
 | `session.revoked` | Encerrada por uma mudança no acesso. A correlação é a mesma do registro na trilha administrativa |
@@ -300,7 +291,7 @@ Há um índice nas sessões abertas por pessoa, usado pelos gatilhos, outro no p
 - **Só aceita acréscimos**, com o mesmo gatilho de `audit_events`. A API não lê, não altera e não apaga; só acrescenta, por meio das funções. O administrador do banco consegue desligar o gatilho (DT-33).
 - **Apagar uma sessão não apaga a trilha:** `session_id` não é uma chave estrangeira.
 - **Uma operação desfeita não deixa registro:** a trilha é gravada na mesma transação.
-- **Vencimentos não são registrados**, porque dariam volume sem informação nova. A senha errada fica no log e em `password_attempts`.
+- **Vencimentos não são registrados**, porque dariam volume sem informação nova. A senha errada para um e-mail sem conta fica só no log e em `password_attempts`: não há pessoa a quem ligar o registro.
 - **Retenção:** ainda sem prazo (DT-33). Nenhuma tela mostra esta trilha.
 
 ## Funções e permissões
@@ -309,16 +300,20 @@ A API não tem **nenhuma** permissão nas duas tabelas. Ela só chama as funçõ
 
 | Função | Recebe | Devolve |
 | --- | --- | --- |
-| `open_session` | E-mail, hash da senha **já conferida**, hash renovado, hora da conferência, hash do código, horas e limites de inatividade | Etapa; nada, se a senha ou a conta mudou |
-| `read_session` | Hash do código, se conta como atividade, limites de inatividade | Etapa, sessão, pessoa, empresa e prazo |
+| `open_session` | E-mail, hash da senha **já conferida**, hash renovado, hora da conferência, hash do código, hash do código que o navegador já tinha, se ele ainda precisa valer, empresa desejada, horas e limites de inatividade | Etapa; nada, se a senha ou a conta mudou |
+| `read_session` | Hash do código, se conta como atividade, limites de inatividade | Etapa, sessão, pessoa, empresa, perfil e prazo |
 | `choose_company` | Hash do código atual e do novo, empresa | `ready`, `refused`, `reauthenticate` ou o motivo de a sessão não valer |
 | `close_session` | Hash do código, atual ou recém-trocado, e limites de inatividade | `closed`, `expired`, `ended` ou `none` |
 | `close_all_sessions` | Hash do código **atual** e os mesmos limites | A etapa de quem pediu, ou `replaced`, e quantas foram encerradas |
+| `begin_sign_in` | E-mail | A espera, ou o hash guardado e a hora da reserva |
+| `begin_reauthentication` | Hash do código | O mesmo, para quem está naquela sessão, e o e-mail dela |
+| `refuse_password` | Uso, e-mail e a hora da reserva | A nova espera, e se passou de 100 recusas |
+| `session_is_owner` | Sessão, pessoa e empresa guardadas pela conexão com o Bling | Sim ou não |
 
 - **`open_session` exige o hash da senha conferida.** Uma rota com defeito não abre uma sessão só com o e-mail de alguém.
 - **`choose_company` é a única que recebe uma empresa do navegador.** Empresa alheia, desativada e inexistente têm a mesma resposta.
 - **`session_to_leave` é o único lugar que aceita um código já trocado**. `close_all_sessions` só a usa para explicar a recusa.
-- **Internas, sem acesso para ninguém:** `session_step`, `session_is_idle`, `session_to_leave`, `end_sessions`, `record_account_event`, `revoke_sessions` e `mark_access_change`.
+- **Internas, sem acesso para ninguém:** `session_step`, `session_is_idle`, `session_to_leave`, `end_sessions`, `record_account_event`, `revoke_sessions`, `mark_access_change`, `reserve_password` e `clear_password_refusals`.
 - **Row-Level Security sem nenhuma regra:** se uma migração futura conceder leitura à API por engano, ela verá zero linhas.
 - **Worker:** nada. **Backup:** lê, porque o `pg_dump` exige isso mesmo sem copiar os dados.
 
@@ -326,7 +321,7 @@ A API não tem **nenhuma** permissão nas duas tabelas. Ela só chama as funçõ
 
 ## Concorrência
 
-Toda função trava as linhas na **mesma ordem**: pessoa, vínculos, empresas e, por último, sessões. É a ordem do aceite de convites. Duas operações que seguem a mesma ordem esperam uma pela outra; em ordens diferentes, cada uma poderia ficar esperando a outra para sempre.
+Toda função trava as linhas na **mesma ordem**: pessoa, vínculos, empresas, sessões e, por último, tentativas e credencial. É a ordem do aceite de convites. Duas operações que seguem a mesma ordem esperam uma pela outra; em ordens diferentes, cada uma poderia ficar esperando a outra para sempre.
 
 | Ao mesmo tempo | O que acontece |
 | --- | --- |
@@ -369,7 +364,7 @@ Ler uma sessão não espera nenhuma trava, a não ser no instante de gravar a at
 
 **Origem, host e porta.** A origem reúne esquema, host e porta: `http://bling-ai.localhost:8000`. Cookies ignoram a porta e olham só o host. Por isso, outro programa em `127.0.0.1:3000` receberia um cookie criado em `127.0.0.1:8000`.
 
-A partir da 4.2.2, a página abrirá em **`http://bling-ai.localhost:8000`**, sem mudar o Windows. A API continua escutando só em `127.0.0.1`.
+A página abre em **`http://bling-ai.localhost:8000`**, sem mudar o Windows. A API continua escutando só em `127.0.0.1`.
 
 | Teste no Chrome 159 para Windows, em 23/12/2026 | Resultado |
 | --- | --- |
@@ -391,16 +386,19 @@ Foram usados servidores e dados fictícios, em um perfil temporário. Outros nav
 
 ## Classificação das rotas
 
-**Classificar não é proteger.** A tabela diz quem *poderá* usar cada rota. A proteção existe quando o `SessionGuard` for ligado, na 4.2.2, usando esta mesma tabela.
+A tabela diz quem pode usar cada rota, e o `SessionGuard` a aplica a cada requisição, como dependência global. [O caminho de uma requisição](AUTHENTICATION.md#quem-alcança-cada-rota).
 
 | Classe | Rotas |
 | --- | --- |
-| Pública | `/`, `/convite`, `/static`, `/health`, `/ready`, `/convites/consulta`, `/convites/aceite`, `/auth/bling/callback` |
+| Pública | `/`, `/convite`, `/static`, `/health`, `/ready`, `/convites/consulta`, `/convites/aceite`, `/auth/bling/callback`, `POST /sessao` |
 | Comercial | `/auth/bling/connect`, `/auth/bling/status`\*, `/auth/bling/tools`, `/pedidos/vendas`, `/pedidos/vendas/situacoes`\*, `/pedidos/vendas/total`, `/pedidos/vendas/{id_pedido}`, `/chat` |
-| Desenvolvimento | `/docs`, `/docs/oauth2-redirect`, `/redoc`, `/openapi.json` |
-| Saída; qualquer sessão; sessão pronta | Nenhuma ainda |
+| Qualquer sessão | `GET /sessao`\*, `/sessao/empresa`, `/sessao/confirmacao`\*\* |
+| Saída | `/sessao/saida`, `/sessao/saida-geral` |
+| Desenvolvimento | `/docs`, `/docs/oauth2-redirect`, `/redoc`, `/openapi.json`. Não existem em produção |
+| Sessão pronta | Nenhuma ainda |
 
 \* A página chama sozinha, então não prolonga a sessão.
+\*\* Também não prolonga: uma senha errada não pode dar mais tempo.
 
 **Para criar uma rota:** acrescente-a em `app/route_rules.py`, com a classe e o motivo. Sem isso, a API não inicia e diz qual rota falta.
 
@@ -439,61 +437,25 @@ A classe `leaving` resolve sem tornar a rota pública:
 | `GET` e `HEAD` na mesma rota | A de `GET` |
 | `HEAD` em uma rota separada | A própria, com uma linha `HEAD /caminho` na tabela |
 
-- **Por que uma tabela, e não uma dependência global?** Nos testes com o FastAPI 0.165, a dependência global não alcançou a documentação, rotas avulsas nem aplicações montadas.
+- **Por que uma tabela, se há uma dependência global?** Nos testes com o FastAPI 0.165, a dependência não alcançou a documentação, rotas avulsas nem aplicações montadas. A tabela acusa essas rotas ao iniciar.
 - **Por que reconhecer a rota pelo objeto?** Em routers aninhados, o FastAPI mostra o caminho sem o prefixo.
 - **Um nome interno do FastAPI é usado**, em `_hidden_routes`: as páginas de `app.frontend()` não aparecem em `app.routes`, e não há forma pública de listá-las. O resto usa `iter_route_contexts`, que é público. Se o nome mudar, a API deixa de iniciar, e um teste acusa a incompatibilidade.
 - **Fora da verificação:** middlewares, tratadores de erro e rotas criadas depois do início. Estas últimas são recusadas pelo `SessionGuard`.
 
-## O que a 4.2.2 precisa garantir
+### Critérios que a 4.2.2 cumpriu
 
-### Conexão com o Bling
+Definidos na 4.2.1, antes da implementação. "Navegador" é a página real no Chrome, com um banco descartável.
 
-Hoje, qualquer pessoa que alcance a porta inicia a conexão, e a tentativa fica na memória, identificada só pelo `state`. O retorno do Bling chega em `127.0.0.1`, **sem o cookie**, que pertence a `bling-ai.localhost`. Por isso o vínculo com a pessoa é guardado no servidor, e não lido do retorno.
-
-```mermaid
-sequenceDiagram
-    actor U as Proprietário
-    participant A as API
-    participant T as Tentativa, em memória
-    participant P as PostgreSQL
-    participant B as Bling
-    U->>A: POST /auth/bling/connect, com a sessão
-    A->>P: sessão pronta, proprietário e empresa configurada?
-    A->>T: guarda state, sessão, pessoa e empresa
-    A->>B: abre a autorização, com PKCE
-    B-->>A: callback em 127.0.0.1: code e state, sem cookie
-    A->>T: o state é o desta tentativa?
-    A->>P: a mesma sessão ainda vale, com a mesma pessoa, empresa e perfil?
-    A->>B: só então troca o code pelos tokens
-    A->>P: confere de novo antes de aceitar a conexão
-    A-->>U: redireciona para bling-ai.localhost
-```
-
-| Exigência | Como será garantida |
+| Critério | Onde é demonstrado |
 | --- | --- |
-| Tentativa ligada a sessão, pessoa e empresa | `AuthorizationAttempt` guarda os três identificadores ao iniciar. Usa o `id` da sessão, porque o código pode mudar no meio |
-| `state` e proteções do SDK | Continuam: `state` de uso único comparado em tempo constante, PKCE e a validação de `state` e `iss` pelo SDK |
-| Sessão encerrada ou vencida durante a autorização | Conferida em `wait_for_authorization`, **antes** de o SDK trocar o código, e outra vez antes de marcar sucesso. Se não valer, `_discard_authorization` descarta os tokens |
-| Perfil alterado no meio | O gatilho encerra a sessão, então a conferência anterior já recusa |
-| Conexão de outra pessoa | O retorno nunca define quem é a pessoa: ela vem da tentativa. O Bling não informa à aplicação qual conta foi escolhida na tela dele; a página deve pedir que o proprietário confira |
-| Compatibilidade com o Bling | O endereço de retorno registrado não muda. Em `127.0.0.1` continuam só o callback, `/health` e `/ready` |
-
-- **Será preciso uma função nova no banco**, que confira uma sessão pelo `id` e o perfil de proprietário, em uma migração da 4.2.2. As funções atuais só aceitam o código.
-- **Limites que continuam:** uma tentativa por processo, perdida se a API reiniciar, e tokens em memória (DT-02, DT-03). Com mais de um processo, o retorno pode cair no processo errado. Na hospedagem, a tentativa também precisará ficar presa ao navegador que a iniciou (DT-12).
-
-### Critérios de aceite
-
-1. `SessionGuard` instalado como dependência global, com a regra do proprietário ativo da empresa configurada. O teste `NotYetProtectedTests` passa a exigir o contrário.
-2. Todas as rotas comerciais respondem 401 sem sessão e 403 para os demais perfis. Banco fora do ar responde 503, nunca acesso.
-3. O login encerra a sessão anterior daquele navegador e sempre entrega um código novo. Sair apaga o cookie em qualquer resposta.
-4. `bling-ai.localhost` aceito em `ALLOWED_HOSTS` e em `ACCESS_PUBLIC_URL`, e páginas abertas em `127.0.0.1` levadas para ele.
-5. As exigências da conexão com o Bling, cada uma com um teste contra o Bling simulado.
-6. Documentação da API desligada em produção.
-7. Desenho das tentativas de login aprovado antes, com o teto de 100 falhas seguidas e sem trancar um proprietário único.
-8. Cookie conferido no Chrome a partir das rotas reais.
-9. **Várias abas, com a página real no Chrome:** sair em uma aba durante a troca de empresa em outra, com as respostas chegando nas duas ordens. Em todos os casos a sessão termina no servidor, e a página mostra que a pessoa saiu, mesmo que o código novo chegue por último ao navegador.
-10. **Uma resposta de saída atrasada não pode apagar o cookie de um login posterior** no mesmo navegador.
-11. **Teste integrado entre rota, `SessionGuard`, cookie, troca de código e banco:** sair com o código recém-trocado encerra a sessão, e o mesmo código não abre nenhuma outra rota.
+| Toda rota protegida: 401 sem sessão, 403 para os demais perfis, 503 sem o banco | `RealRoutesTests` em `tests/test_guard.py`; `ProtectionTests` em `tests/integration/test_session_routes.py`; navegador |
+| Entrar encerra a sessão anterior daquele navegador e entrega um código novo | `ReplacementTests`, `EnteringTests` |
+| Um endereço só, e páginas de `127.0.0.1` levadas para ele | `HttpSecurityTests` em `tests/test_app.py` |
+| Conexão com o Bling presa à sessão, com cada exigência testada contra o Bling simulado | `ConnectionOwnerTests` em `tests/test_mcp_flow.py` e em `tests/integration/test_session_routes.py`; navegador |
+| Documentação desligada em produção | `tests/test_route_rules.py` |
+| Tentativas limitadas, sem trancar um proprietário único | `AttemptTests` em `tests/integration/test_sign_in.py` |
+| Cookie das rotas reais; várias abas; saída atrasada que não apaga um login posterior | Navegador; `tests/ui/auth.test.mjs`, com as respostas nas duas ordens |
+| Teste integrado de rota, guard, cookie, troca de código e banco | `LeavingTests` em `tests/integration/test_session_routes.py` |
 
 ## Limitações
 
@@ -502,24 +464,45 @@ sequenceDiagram
 | Resposta da troca de empresa perdida na rede | O navegador fica com o código anterior, e ninguém recebe o novo. Por dois minutos ainda dá para sair. Depois, a sessão fica sem uso e vence por inatividade |
 | Dois logins da mesma pessoa enquanto o custo do Argon2 é atualizado | O segundo pode ser recusado uma vez. Repetir resolve |
 | Mudar o perfil derruba a sessão no meio do trabalho | Raro e intencional |
-| A origem compara o esquema que a API recebe | Na hospedagem, o proxy precisa informar que a conexão é HTTPS, ou as ações da própria página serão recusadas |
-| Uma consulta a mais por requisição | Cerca de 1 ms neste computador. Veja [Desempenho](#desempenho) |
+| Uma transação a mais por requisição | De 3 a 7 ms neste computador. Veja [Desempenho](#desempenho) |
 | Outro programa que use `bling-ai.localhost` neste computador | Receberia o cookie, em qualquer porta (DT-39) |
 | Um banco restaurado pode ter vínculos e senhas antigos | [Quarentena](BACKUP.md#depois-de-restaurar), obrigatória antes de dados reais (DT-38) |
 
 ## Desempenho
 
-Medido em 23/12/2026, no computador de desenvolvimento, com 50 mil sessões guardadas. Cada valor é a mediana de 1.000 transações, com as duas consultas alternadas. Duas rodadas:
+Medido em 23/12/2026, no computador de desenvolvimento, com o banco no Docker para Windows e dados sintéticos. Medianas em milissegundos; entre parênteses, o valor que 95% das vezes não foi ultrapassado:
 
-| | Rodada 1 | Rodada 2 |
+| Operação | 100 sessões | 10 mil | 100 mil |
+| --- | --- | --- | --- |
+| Transação simples (`SELECT 1`) | 3,1 (3,7) | 6,3 (7,3) | 3,2 (3,9) |
+| Conferir a sessão | 3,6 (5,3) | 7,0 (8,4) | 3,7 (4,9) |
+| Conferir e gravar a atividade | 5,9 (6,2) | 9,3 (10,8) | 5,9 (6,3) |
+| Entrar, com o Argon2id | 26,6 (28,3) | 45,2 (53,1) | 26,6 (55,6) |
+| Escolher a empresa | 4,8 (5,4) | 9,2 (11,3) | 5,1 (6,0) |
+| Sair | 5,3 (6,6) | 8,6 (10,0) | 4,9 (5,7) |
+| Sair de todas, com 5 abertas | 6,6 (8,3) | 10,8 (12,0) | 7,6 (10,8) |
+| Listar pedidos, com o Bling simulado | 6,5 (9,5) | 9,4 (10,6) | 8,8 (10,4) |
+| A mesma rota, sem a proteção | 1,0 (1,7) | 1,3 (2,0) | 1,2 (1,8) |
+
+- **O tempo não cresce com a tabela.** As diferenças entre colunas são da máquina, que alternou entre dois ritmos durante a medição: a transação simples variou junto.
+- **Conferir a sessão custa cerca de 0,5 ms** além de uma transação vazia. O resto dos 3 a 7 ms é o preço de qualquer transação neste ambiente.
+- **Dez pedidos ao mesmo tempo:** de 200 a 370 por segundo, com o processo da API usando um núcleo inteiro. As cinco conexões bastaram. O limite foi o processador, não o banco.
+- **Dois logins ao mesmo tempo:** cerca de 30 por segundo. É o teto dos dois cálculos de senha.
+- **Memória:** a API ficou em 145 MB. **Espaço:** 100 mil sessões ocupam 17 MB, e os índices, mais 14 MB.
+
+**Um problema encontrado pela medição.** A limpeza que acompanha cada login comparava o prazo com `clock_timestamp()`, e o PostgreSQL não usa um índice nesse caso: cada login lia a tabela inteira. Com o horário em uma variável, usa:
+
+| Sessões guardadas | Antes | Depois |
 | --- | --- | --- |
-| Transação simples (`SELECT 1`) | 11,3 ms | 12,9 ms |
-| Transação que lê a sessão (`read_session`) | 12,0 ms | 13,9 ms |
-| Diferença, par a par | 0,7 ms | 0,9 ms |
+| 100 | 0,6 ms | 0,6 ms |
+| 10 mil | 1,7 ms | 0,9 ms |
+| 100 mil | 10,2 ms | 1,1 ms |
 
-A diferença é o custo da conferência; o resto é o de qualquer transação neste ambiente. A versão anterior às correções da revisão deu 0,8 e 0,9 ms, ou seja, nada mudou de forma perceptível.
+**Índices.** Os três usados ao entrar, conferir e encerrar apareceram nos planos. O dos códigos trocados só serve a uma saída durante uma troca, e não foi usado nesta medição.
 
-**O que a medição não diz:** foi uma pessoa por vez, sem concorrência, com o banco no Docker para Windows e sem gravar a atividade. A variação entre rodadas é maior que a própria diferença. Meça de novo na hospedagem.
+**Consulta a observar:** a limpeza de `password_attempts` não tem índice. Com 100 mil e-mails diferentes tentados no mesmo dia, cada tentativa passa de 2,7 para 9,8 ms; com um índice, 2,6 ms. Em uma loja a tabela tem poucas linhas, então ele não foi criado.
+
+**O que a medição não diz:** foram um computador e um processo, sem rede entre a API e o banco. Meça de novo na hospedagem.
 
 ## Validar localmente
 

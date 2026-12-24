@@ -1,0 +1,384 @@
+# Entrada, saída e proteção das rotas
+
+Como uma pessoa entra no Bling AI, o que ela alcança depois e como sai. É a entrega 4.2.2, implementada em 23/12/2026 e validada só com dados fictícios, com o Bling e a OpenAI simulados.
+
+O ciclo de vida da sessão, os prazos e as travas do banco estão em [SESSIONS.md](SESSIONS.md). Perfis, convites e isolamento, em [ACCESS.md](ACCESS.md).
+
+| Existe | Ainda não |
+| --- | --- |
+| Entrar com e-mail e senha, escolher e trocar de empresa, confirmar a senha de novo, sair e sair de todos os aparelhos | Recuperar ou trocar a senha (4.2.5) |
+| Todas as rotas exigem o que a [tabela](SESSIONS.md#classificação-das-rotas) diz | Segundo fator (4.2.4) e e-mail comprovado (4.2.3) |
+| Pedidos, totais, chat e Bling só para o proprietário da empresa configurada | Acesso por perfil e por unidade (4.3) |
+| Conexão com o Bling presa à sessão que a começou | Uma conexão por empresa, guardada no banco (6) |
+
+## O endereço
+
+A página abre em **`http://bling-ai.localhost:8000`**. O Chrome sabe que nomes terminados em `.localhost` são este computador, então não é preciso mudar nada no Windows. A API continua escutando só em `127.0.0.1`.
+
+| Em `http://127.0.0.1:8000` | Resposta |
+| --- | --- |
+| `/`, `/convite`, `/docs` | Leva para o endereço novo |
+| `/auth/bling/callback`, `/health` e `/ready` | Funcionam: o callback está registrado assim no Bling |
+| Qualquer outra rota | `421`, com o endereço certo na mensagem |
+
+O motivo é o cookie. Ele pertence a um nome, e não a uma porta: em `127.0.0.1`, iria também para outros programas deste computador ([detalhes](SESSIONS.md#cookie-e-endereço-local)).
+
+O `curl.exe` conhece esse nome; o `Invoke-RestMethod` do Windows PowerShell, não.
+
+## Entrar
+
+```mermaid
+sequenceDiagram
+    actor U as Pessoa
+    participant N as Página
+    participant A as API
+    participant P as PostgreSQL
+    U->>N: e-mail e senha
+    N->>A: POST /sessao
+    A->>A: há vaga para calcular uma senha?
+    A->>P: begin_sign_in: reserva a tentativa
+    P-->>A: espera, ou o hash guardado e a hora
+    A->>A: confere com Argon2id, sem transação aberta
+    alt senha errada ou conta inexistente
+        A->>P: refuse_password: conta, registra e define a espera
+        A-->>N: 401, a mesma frase para todos os casos
+    else senha certa
+        A->>P: open_session: confere tudo de novo, encerra a sessão anterior deste navegador e abre outra
+        A-->>N: cookie novo, e só a etapa no corpo
+        N->>A: GET /sessao
+        A-->>N: nome, empresa, empresas possíveis e impedimento
+    end
+```
+
+- **O servidor define quem é a pessoa.** O pedido só traz e-mail e senha. Nome, perfil e empresa vêm do banco.
+- **O código da sessão só existe no cookie.** Nunca aparece no corpo, no endereço, no log, no `localStorage` nem no `sessionStorage`.
+- **Cada entrada cria um código novo.** Um código que já estava no navegador nunca vira uma sessão.
+- **A sessão anterior deste navegador termina junto**, mesmo que seja de outra pessoa. As de outros aparelhos continuam. Uma senha errada não encerra nada.
+- **Com uma só empresa, a pessoa entra direto.** Com várias, escolhe. Sem nenhuma, entra, vê a explicação e só consegue sair.
+
+### Tentativas
+
+| Recusas seguidas | Espera até a próxima |
+| --- | --- |
+| 1 e 2 | Nenhuma |
+| 3 | 15 s |
+| 4, 5, 6… | 30 s, 1 min, 2 min… dobrando |
+| 9 em diante | 15 min |
+
+- **Só uma recusa comprovada conta.** Antes do cálculo, a tentativa é *reservada*; depois, vira recusa ou é apagada pela entrada. Se o banco ou a API cair no meio, a reserva vence sozinha em 30 segundos, e nada conta contra a pessoa.
+- **As reservas também seguram pedidos simultâneos.** Até três conferências correm juntas; depois da terceira recusa, uma por vez. Sem isso, mil pedidos ao mesmo tempo seriam mil palpites sem espera.
+- **A recusa é gravada antes de a pessoa ouvir "senha incorreta".** Se a gravação falhar, a resposta é um erro temporário. Do contrário, uma queda do banco daria palpites de graça.
+- **Todas as contas respondem igual:** inexistente, bloqueada, sem senha ou com a senha errada têm a mesma frase, o mesmo código e as mesmas esperas, e custam o mesmo cálculo.
+- **Entrar e confirmar a senha têm contagens separadas.** Quem erra de propósito na página de entrada não impede quem já entrou de confirmar a própria senha.
+- **A espera vence em 24 horas; a contagem da credencial, não.** `consecutive_refusals` só zera com a senha certa. Ao chegar a 100, a aplicação avisa no log e **não bloqueia nada**: sem recuperação de senha, um proprietário único ficaria trancado para fora. A decisão sobre o que fazer nesse ponto é da 4.2.5.
+- **Dois cálculos por vez**, com 16 na fila. O resto recebe 503 e "tente de novo", sem gastar tentativa.
+
+**Não há limite por endereço de rede (DT-40).** Hoje tudo chega de `127.0.0.1`, então o limite valeria para todas as pessoas juntas. Um cabeçalho como `X-Forwarded-For` pode ser escrito por qualquer um e só serve atrás de um proxy conhecido, na hospedagem.
+
+O projeto usa o NIST SP 800-63B-4 como referência e não declara conformidade.
+
+## Escolher e trocar de empresa
+
+```mermaid
+sequenceDiagram
+    participant N as Página
+    participant A as API
+    participant P as PostgreSQL
+    N->>A: POST /sessao/empresa, com a empresa desejada
+    A->>P: choose_company, com o código atual e um novo
+    alt vínculo ativo, e senha conferida depois da última mudança
+        P-->>A: ready
+        A-->>N: cookie novo, no lugar do anterior
+        N->>N: limpa a tela
+        N->>A: GET /sessao
+    else o vínculo mudou depois da senha
+        A-->>N: 403 confirmar_senha
+        N->>N: pede a senha
+    else sem acesso, ou empresa que não existe
+        A-->>N: 403, a mesma frase
+    end
+```
+
+A empresa é o único identificador que o navegador escolhe, e o banco confere o vínculo. O prazo total da sessão não recomeça.
+
+**A tela da empresa anterior sai antes de a nova chegar.** Se a leitura da nova falhar, a página mostra o erro, e não os dados antigos.
+
+## Confirmar a senha de novo
+
+Acontece quando a pessoa entra em uma empresa em que o vínculo mudou depois do login, por exemplo com uma promoção ([a regra](SESSIONS.md#entrar-em-uma-empresa-depois-de-uma-mudança)).
+
+```mermaid
+sequenceDiagram
+    actor U as Pessoa
+    participant A as API
+    participant P as PostgreSQL
+    U->>A: POST /sessao/confirmacao: senha e empresa
+    A->>P: begin_reauthentication, com o código do cookie
+    P-->>A: o e-mail e o hash de quem está nesta sessão
+    A->>A: confere com Argon2id
+    A->>P: open_session, no lugar desta sessão
+    alt a sessão ainda estava aberta
+        P-->>A: sessão nova: outro código e outro prazo
+    else a pessoa saiu durante a conferência
+        P-->>A: ended
+        A-->>U: 401: a saída vence
+    end
+```
+
+- **A pessoa vem da sessão, não do pedido.** Não há campo de e-mail: a senha de outra pessoa não serve.
+- **É uma sessão nova, e não a antiga prolongada.** Uma senha errada não muda nada nem conta como atividade.
+- **Quem saiu durante a conferência continua fora.** Sem essa exigência, a resposta atrasada reabriria a sessão que acabou de ser encerrada.
+
+## Sair, com várias abas
+
+As abas dividem o cookie. Os problemas aparecem quando as respostas chegam fora de ordem.
+
+```mermaid
+sequenceDiagram
+    participant A as Aba 1
+    participant T as Trava do navegador
+    participant S as Servidor
+    participant B as Aba 2
+    A->>T: quero mexer no cookie
+    T-->>A: sua vez
+    A->>A: tira os dados da tela
+    A->>S: POST /sessao/saida
+    B->>T: quero entrar
+    Note over B,T: a aba 2 espera
+    S-->>A: encerrada, e apaga o cookie
+    A->>T: terminei
+    A-->>B: aviso: algo mudou
+    T-->>B: sua vez
+    B->>S: POST /sessao
+    S-->>B: cookie novo, que ninguém mais apaga
+```
+
+| Situação | O que acontece |
+| --- | --- |
+| Sair | Os dados deixam a tela na hora. "Você saiu" só aparece depois da resposta do servidor |
+| O servidor não responde | "Não foi possível confirmar". O cookie continua, para a pessoa tentar de novo |
+| Repetir a saída | Não é um erro, e não cria outro registro |
+| Outra aba aberta | Recebe o aviso, pergunta ao servidor e também sai. Sem o aviso, descobre em até 1 minuto ou ao voltar para ela |
+| Sair durante uma troca de empresa | O código recém-trocado ainda serve para sair, por 2 minutos ([por quê](SESSIONS.md#sair-em-uma-aba-enquanto-outra-troca-de-empresa)) |
+| Resposta atrasada de uma saída depois de um novo login | A trava impede: cada operação que mexe no cookie espera a anterior, em todas as abas |
+| Sair de todos os aparelhos | Diz quantas sessões foram encerradas. Só com o código atual; do contrário, avisa que nada mudou |
+| Botão Voltar depois de sair | A página volta vazia e pergunta de novo quem está ali |
+
+**Só o servidor encerra uma sessão.** Uma recusa comum (401 ou 403) não apaga o cookie: uma consulta automática que saiu com o código anterior apagaria o novo.
+
+**Limite:** a trava é do navegador (*Web Locks*). Se ele não a tiver, cada aba continua fazendo uma coisa por vez, mas não espera pelas outras.
+
+## Quem alcança cada rota
+
+```mermaid
+flowchart TD
+    R[Requisição] --> H{Endereço conhecido?}
+    H -- não --> E1[400 ou 421]
+    H -- sim --> O{Ação vinda de outro site?}
+    O -- sim --> E2[403]
+    O -- não --> K{Rota na tabela?}
+    K -- não --> E3[403]
+    K -- pública --> OK[Executa]
+    K -- exige sessão --> D{Banco responde?}
+    D -- não --> E4[503]
+    D -- "sim, e é uma saída" --> OK2[Executa, sem identidade]
+    D -- sim --> S{Sessão válida?}
+    S -- não --> E5[401]
+    S -- falta a empresa --> E6[403 escolher_empresa]
+    S -- pronta --> C{Rota comercial?}
+    C -- não --> OK
+    C -- sim --> P{Proprietário da empresa configurada?}
+    P -- não --> E7[403 sem_permissao]
+    P -- sim --> OK
+```
+
+O `SessionGuard` é uma dependência global: uma rota nova já nasce protegida. Sem uma linha em `app/route_rules.py`, a API nem inicia.
+
+| Rotas | Sem sessão | Vendedor, gerente e administrador | Proprietário de outra empresa | Proprietário da empresa configurada |
+| --- | --- | --- | --- | --- |
+| Página, convite, `/health`, `/ready`, `POST /sessao`, callback do Bling | sim | sim | sim | sim |
+| `GET /sessao`, escolher empresa e confirmar a senha | 401 | sim | sim | sim |
+| Sair | sim, e responde que não havia sessão | sim | sim | sim |
+| Sair de todos os aparelhos | 401 | sim | sim | sim |
+| Conectar ao Bling, estado e ferramentas | 401 | 403 | 403 | sim |
+| Pedidos, detalhe, situações, total e chat | 401 | 403 | 403 | sim |
+| `/docs`, `/redoc` e `/openapi.json` | só fora de produção | igual | igual | igual |
+
+**A última coluna é uma trava temporária**, da 4.2.2 até a 4.3. A empresa é indicada em `ACCESS_BLING_COMPANY`; sem ela, ninguém usa as rotas comerciais. Os botões também somem da página, mas quem recusa é o servidor.
+
+### Respostas
+
+Toda recusa traz `detail`, a frase para a pessoa, e `motivo`, para o código da página:
+
+| Código | `motivo` | Quando |
+| --- | --- | --- |
+| 401 | `sem_sessao`, `sessao_vencida`, `sessao_encerrada` | Não há sessão válida |
+| 401 | `senha_recusada` | E-mail ou senha incorretos, ao entrar |
+| 403 | `senha_recusada` | Senha incorreta, ao confirmar. A sessão continua |
+| 422 | `senha_recusada` | O texto digitado não é um e-mail |
+| 403 | `escolher_empresa`, `entrada_incompleta`, `confirmar_senha`, `sem_permissao` | Há sessão, mas falta algo |
+| 409 | `sessao_mudou` | Sair de todos com um código já trocado: nada foi encerrado |
+| 429 | `aguardar` | Muitas tentativas. Traz `espera` e o cabeçalho `Retry-After` |
+| 503 | `ocupado`, ou sem motivo | Muitas senhas em cálculo, ou banco fora do ar |
+
+Um corpo que não é JSON recebe 422 antes de a sessão ser conferida, porque o FastAPI interpreta o corpo primeiro. Nada é executado.
+
+401 pergunta "quem é você?"; 403 diz "sei quem é, e não pode". A confirmação da senha usa 403 porque a pessoa continua identificada: um 401 faria a página concluir que ela saiu.
+
+## A conexão com o Bling
+
+São duas autorizações diferentes:
+
+| | Entrar no Bling AI | Conectar ao Bling |
+| --- | --- | --- |
+| Responde | Quem é a pessoa, para a nossa aplicação | O que a nossa aplicação pode ler no Bling |
+| Quem confere | Nosso PostgreSQL | O servidor do Bling, por OAuth |
+| O que resulta | Uma sessão da pessoa | Tokens da aplicação, em memória |
+| Sair | Encerra a sessão da pessoa | **Não** desfaz a conexão, que é da empresa |
+
+O Bling devolve a pessoa para `127.0.0.1`, onde o cookie não chega. Por isso, o retorno nunca diz quem é: a tentativa guarda, no servidor, a sessão que a começou.
+
+```mermaid
+sequenceDiagram
+    actor U as Proprietário
+    participant A as API
+    participant P as PostgreSQL
+    participant B as Bling
+    U->>A: POST /auth/bling/connect, com o cookie
+    A->>P: sessão pronta, proprietário e empresa configurada?
+    A->>A: guarda sessão, pessoa, empresa e state
+    A->>B: abre a autorização, com PKCE
+    B-->>A: callback em 127.0.0.1: code e state, sem cookie
+    A->>A: o state é o desta tentativa?
+    A-->>U: volta para a página
+    A->>P: session_is_owner: a mesma sessão ainda vale?
+    alt não, ou o banco não responde
+        A->>A: abandona, sem trocar o code
+    else sim
+        A->>B: troca o code pelos tokens e lê as ferramentas
+        A->>P: session_is_owner, outra vez
+        A->>A: só agora a conexão pode ser usada
+    end
+```
+
+| Durante a autorização | Resultado |
+| --- | --- |
+| A pessoa sai, a sessão vence, ou outra pessoa entra no mesmo navegador | A conexão não vale |
+| Perfil rebaixado, desligamento, bloqueio ou troca de empresa | A conexão não vale |
+| Banco fora do ar | Não vale: na dúvida, não |
+| Falha **depois** de receber o acesso | Os tokens novos são descartados. Os de uma conexão anterior continuam |
+| Retorno repetido, vencido ou com outro `state` | Recusado, sem afetar a tentativa em andamento |
+| Outro proprietário tenta conectar enquanto isso | Espera, a não ser que quem começou já não possa concluir |
+| Quem começou sai e entra de novo | A tentativa antiga é cancelada na primeira consulta da situação, e o botão volta |
+| API reiniciada | A tentativa e os tokens se perdem (DT-02) |
+
+## A página
+
+| Etapa | O que aparece |
+| --- | --- |
+| Conferindo | Uma frase, sem dados |
+| Entrada | E-mail, senha, mostrar a senha e a contagem da espera no botão |
+| Empresa | Uma lista, com o perfil em cada uma |
+| Pedidos | A tela de antes, com o nome e a empresa no menu |
+| Sem acesso | Por que esta pessoa ainda não consulta pedidos |
+| Saindo | Sem dados, com a opção de repetir se não houver confirmação |
+| Sem resposta | O motivo e um botão para tentar de novo |
+
+- **Os dados comerciais somem** quando a pessoa sai, a sessão vence, o perfil muda, a empresa muda, a página vai para o histórico do navegador ou o servidor fica 5 minutos sem confirmar a sessão.
+- **A página pergunta sozinha a cada minuto** quem está ali. Isso não conta como atividade: uma aba esquecida vence por inatividade.
+- **A senha sai do campo depois de cada resposta**, certa ou errada. Um segundo clique não envia de novo.
+- **Teclado e leitor de tela:** todos os campos têm rótulo, o foco vai para o que mudou, e mensagens são anunciadas. O menu fecha com Escape.
+- **Gerenciadores de senha funcionam**, com `autocomplete` de usuário e senha atual.
+
+O visual definitivo é da entrega 5. Aqui só há o necessário para funcionar.
+
+## Quando algo cai
+
+| O que acontece | Efeito |
+| --- | --- |
+| Banco fora do ar | 503 em tudo o que exige sessão. A página avisa e tenta de novo; a sessão continua a mesma quando ele volta |
+| Banco cai durante a senha | Erro temporário. Nada conta contra a pessoa |
+| Banco cai durante a saída | A página não diz que saiu, e o cookie fica para uma nova tentativa |
+| API reiniciada | As sessões continuam, porque estão no banco. A conexão com o Bling se perde |
+| Dois processos da API | As sessões funcionam. A conexão com o Bling é de um processo só (DT-03) |
+| Backup restaurado | Ninguém continua logado: as sessões não são copiadas. Vínculos e senhas antigos exigem a [quarentena](BACKUP.md#depois-de-restaurar) (DT-38) |
+
+## Decisões desta etapa
+
+Tomadas durante a implementação, em pontos que o desenho aprovado deixava em aberto. Todas podem ser revistas.
+
+| Decisão | Motivo | Alternativa e custo |
+| --- | --- | --- |
+| Reservar a tentativa e só contar a recusa comprovada | Separa quem errou de quem sofreu uma queda | Contar antes, como nos convites, é mais simples, mas puniria uma interrupção |
+| Teto de 100 só avisa | Bloquear sem recuperação trancaria um proprietário único | Bloquear já: mais rígido, com risco de perder a empresa |
+| Uma sessão nova ao confirmar a senha | Reaproveita `open_session` e troca o código | Atualizar a data na mesma sessão exigiria outra função e manteria o prazo antigo |
+| `421` nas rotas de `127.0.0.1` | O cookie é de outro nome: a pessoa pareceria ter saído | Redirecionar também as ações as repetiria sem ninguém perceber |
+| Sair não desconecta o Bling | A conexão é da empresa, e outra pessoa pode estar usando | Desconectar a cada saída obrigaria a autorizar todo dia |
+| Perguntar a sessão a cada minuto e dados por até 5 minutos sem resposta | Equilibra uma oscilação da rede com dados esquecidos na tela | Apagar na primeira falha perderia o trabalho a cada soluço |
+| Sair de todos sem pedir confirmação | É reversível: basta entrar de novo | Uma pergunta a mais, sem proteger nada |
+| `app/application.py` separado de `app/main.py` | Os testes montam a API real sem ler o `.env` | Um arquivo só, com variáveis de ambiente falsas nos testes |
+
+## Limites
+
+- **Quem sabe o e-mail de alguém pode mantê-lo em espera**, errando de propósito (DT-40). Quem já entrou não é afetado, nem ao confirmar a senha.
+- **A recusa de uma conta existente grava uma linha a mais na trilha**, então pode demorar um pouco mais. A espera a partir da terceira tentativa limita quantas medições alguém consegue fazer.
+- **Voltar pelo histórico perde o resultado da consulta**, porque a página é guardada sem dados.
+- **O e-mail ainda não é comprovado** (DT-35), e não há segundo fator nem recuperação. Por isso, só pessoas fictícias.
+- **Foi testado só no Chrome.**
+
+## Validar no navegador
+
+Usa o banco de desenvolvimento, só com pessoas fictícias. O preparo está no [README](../README.md#instalar-e-executar): banco, primeiro proprietário e `ACCESS_BLING_COMPANY`.
+
+1. Inicie a API e abra o endereço novo:
+
+   ```powershell
+   .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --loop app.runtime:new_event_loop
+   ```
+
+   ```powershell
+   Start-Process "http://bling-ai.localhost:8000/"
+   ```
+
+2. **Sem entrar**, a página mostra só o formulário. Em outra janela do PowerShell, os pedidos respondem 401:
+
+   ```powershell
+   curl.exe -s "http://bling-ai.localhost:8000/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-02"
+   ```
+
+3. **Erre a senha três vezes.** Na terceira, o botão conta 15 segundos. Entre com um e-mail que não existe: a frase é a mesma.
+4. **Entre como proprietário.** O menu, no alto à direita, mostra nome, e-mail, perfil e empresa.
+5. **Abra outra aba** no mesmo endereço e saia na primeira. A segunda também sai.
+6. **Clique em Voltar** depois de sair: nenhum dado aparece.
+7. **Entre com um vendedor**, convidado pelo terminal. A página explica que ele ainda não consulta pedidos.
+8. **Pare o banco** e tente entrar: a página diz que ele não respondeu. Ligue de novo e recarregue: a sessão continua.
+
+   ```powershell
+   docker compose stop
+   ```
+
+   ```powershell
+   docker compose up -d --wait
+   ```
+
+9. No Chrome, `F12` → **Application** → **Cookies** mostra `__Host-sessao` com `HttpOnly` e `Secure`. Não copie o valor: ele vale como a sua senha até a sessão terminar.
+
+## Conceitos
+
+| Conceito | Neste projeto |
+| --- | --- |
+| Sessão opaca | O cookie leva 32 bytes aleatórios. Quem é a pessoa está em `sessions`, no banco |
+| Só o hash | O banco guarda o SHA-256 do código. Quem ler o banco não consegue montar o cookie |
+| Rotação | Trocar de empresa cria outro código. Uma cópia do anterior deixa de abrir qualquer coisa |
+| Etapas | A senha certa não basta: `company` só escolhe a empresa, e `ready` alcança dados |
+| CSRF | Outro site tenta agir com o seu cookie. A API confere de onde veio cada ação |
+| Autenticação e autorização | Um vendedor é autenticado, recebe 200 em `GET /sessao` e 403 em `/pedidos/vendas` |
+| Reserva | Marcar que algo começou, com prazo. Se quem começou sumir, a marca vence sozinha |
+| Falhar fechado | Banco fora do ar, etapa desconhecida ou rota sem regra: a resposta é não |
+
+## Fontes
+
+- NIST SP 800-63B-4, [limite de tentativas](https://pages.nist.gov/800-63-4/sp800-63b.html) e [sessões](https://pages.nist.gov/800-63-4/sp800-63b/session/).
+- OWASP, [autenticação](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html) e [CSRF](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
+- MDN, [Web Locks](https://developer.mozilla.org/docs/Web/API/Web_Locks_API) e [`bfcache`](https://web.dev/articles/bfcache).
+- RFC 9110, [`421 Misdirected Request`](https://www.rfc-editor.org/rfc/rfc9110#name-421-misdirected-request).
