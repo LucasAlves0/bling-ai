@@ -26,7 +26,7 @@ Use **Create a merge commit** enquanto houver branches empilhadas. Com branches 
 
 ## Revisar uma pilha de PRs
 
-Em uma pilha, cada PR tem como base a branch do anterior e mostra só a própria parte. A entrega 4 está assim, do PR 13 ao das correções da revisão final, que vem depois do da 4.4. Revise e integre na ordem, um de cada vez:
+Em uma pilha, cada PR tem como base a branch do anterior e mostra só a própria parte. A entrega 4 está assim, do PR 13 ao 20, que traz as correções da revisão final. Revise e integre na ordem, um de cada vez:
 
 1. Confira que o PR mais antigo tem `main` como base e verificações aprovadas no commit mais recente. Revise, dê o aceite e use **Create a merge commit**.
 2. No PR seguinte, troque a base para `main`, em **Edit**, ao lado do título. Ele deve continuar mostrando só a própria parte.

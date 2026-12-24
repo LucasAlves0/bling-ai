@@ -366,7 +366,7 @@ A entrega 4 (login, cadastro e permissões) está em andamento, com um PR por et
 4. 4.3, perfis e unidades nas rotas: em revisão, no PR 18.
 5. 4.4, gestão de acesso: em revisão. Funcionamento em [docs/TEAM.md](docs/TEAM.md).
 6. Validação integrada: feita em 24 de dezembro de 2026 na branch da 4.4, com um roteiro no Chrome e dados fictícios. O critério do roadmap está em `tests/integration/test_journey.py`. Falta o aceite do usuário.
-7. Revisão final: três apontamentos de segurança reproduzidos e corrigidos em 24 de dezembro de 2026, com a migração `0020`, em um PR no fim da pilha. Evidências em [docs/TESTING.md](docs/TESTING.md#recuperação).
+7. Revisão final: três apontamentos de segurança reproduzidos e corrigidos em 24 de dezembro de 2026, com a migração `0020`, no PR 20, no fim da pilha. Evidências em [docs/TESTING.md](docs/TESTING.md#recuperação).
 
 A autorização para seguir sem pausas valeu só para essa rodada. O aceite e o merge de cada etapa continuam sendo do usuário.
 
