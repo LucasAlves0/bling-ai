@@ -58,12 +58,20 @@ async function send(path, body, seconds) {
 // 0: sem resposta, ou resposta fora do prazo.
 const isTemporary = (status) => status === 0 || status === 408 || status === 429 || status >= 500;
 
+// O campo só aparece depois de o servidor dizer que a conta usa o segundo fator.
+function askFactor(needed) {
+  $("factor-row").hidden = !needed;
+  $("factor").disabled = !needed; // um campo escondido e obrigatório travaria o envio
+  $("factor").value = "";
+}
+
 function chooseKind() {
   const first = form.elements.kind.value === "primeiro_acesso";
   for (const [row, input] of [["name-row", "name"], ["repeat-row", "repeat"]]) {
     $(row).hidden = !first;
     $(input).disabled = !first; // um campo escondido e obrigatório travaria o envio
   }
+  askFactor(false);
   $("password").value = $("repeat").value = "";
   $("password").autocomplete = first ? "new-password" : "current-password";
   $("password-label").textContent = first ? "Crie uma senha" : "Sua senha atual";
@@ -75,7 +83,7 @@ function chooseKind() {
 }
 
 function explain(message, field) {
-  for (const id of ["password", "repeat"]) $(id).removeAttribute("aria-invalid");
+  for (const id of ["password", "repeat", "factor"]) $(id).removeAttribute("aria-invalid");
   $("error").textContent = message;
   if (!message) return;
   if (field) $(field).setAttribute("aria-invalid", "true");
@@ -141,9 +149,10 @@ async function accept(event) {
   explain("");
   const answer = { tipo: kind, codigo: code, senha: $("password").value };
   if (first) answer.nome = $("name").value;
+  if (!$("factor").disabled) answer.codigo_autenticador = $("factor").value.trim();
   const current = opening;
   busy($("accept"), "Confirmando…");
-  const { status, detail, wait } = await send("/convites/aceite", answer, ACCEPT_SECONDS);
+  const { status, detail, wait, data } = await send("/convites/aceite", answer, ACCEPT_SECONDS);
   if (current !== opening) return;
   hold($("accept"), wait);
   if (status === 200) {
@@ -153,6 +162,9 @@ async function accept(event) {
     show("done", "done-title");
   } else if (status === 404 || status === 410) {
     close("Convite indisponível", detail);
+  } else if (data?.motivo === "segundo_fator") {
+    askFactor(true);
+    explain(detail, "factor");
   } else if (isTemporary(status) && status !== 429 && !(wait && detail)) {
     // Pode ter sido gravado antes da falha. Repetir é decisão da pessoa, e nunca automático.
     // Um 429, ou um 503 com prazo e explicação, é uma recusa antes de começar.

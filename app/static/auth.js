@@ -3,6 +3,8 @@
 // O código da sessão fica em um cookie que esta página não consegue ler. Por isso, na dúvida, ela
 // pergunta ao servidor em vez de supor.
 
+import { createFactor } from "./factor.js";
+
 const LOCK = "bling-ai-sessao";
 const CHECK_EVERY_MS = 60_000;
 const DELIVERY_EVERY_MS = 5_000; // enquanto o e-mail pedido não sai
@@ -23,19 +25,30 @@ function explain({ status, reason, message }) {
   return status >= 500 && !reason ? `${message} Tente de novo em instantes.` : message;
 }
 
-const STEPS = { email: "email", empresa: "company", pronta: "ready" };
+const STEPS = {
+  email: "email",
+  segundo_fator: "second_factor",
+  cadastro_fator: "enrollment",
+  empresa: "company",
+  pronta: "ready",
+};
+const STARTING = new Set(["enrollment", "ready"]); // onde uma chave nova pode estar na tela
 const LINK_HELD = "Entre na sua conta para confirmar o e-mail com o link que você abriu.";
 const ALREADY_PROVEN = "O e-mail desta conta já está confirmado. Não é preciso usar o link.";
 
 const OUT = {
-  step: "signed_out", // checking | unavailable | signed_out | email | company | ready | leaving
+  step: "signed_out", // checking | unavailable | signed_out | leaving, ou uma de STEPS
   person: null,
   company: null,
   companies: [],
   obstacle: null, // por que esta pessoa não consulta pedidos
   switching: false, // escolhendo outra empresa sem ter saído da atual
   delivery: null, // o último link de confirmação pedido: waiting | sent | failed | unknown
-  confirming: null, // { company, message }: falta digitar a senha de novo
+  factor: null, // a verificação em duas etapas da pessoa, como o servidor a descreve
+  securing: false, // com a tela de segurança da conta aberta
+  enrollment: null, // a chave nova, enquanto ela não é confirmada
+  codes: null, // os códigos de emergência, até a pessoa dizer que os guardou
+  confirming: null, // { company, message, again }: falta digitar a senha de novo
   unconfirmed: false, // o servidor não respondeu à última pergunta
 };
 
@@ -77,6 +90,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
       confirmedAt = now();
       const step = STEPS[view.etapa];
       const moved = state.company?.id !== view.empresa?.id || state.person?.email !== view.email;
+      const identified = step === "company" || step === "ready";
       const useless = state.hasLink && step !== "email";
       update({
         ...(useless && { ...forgetLink(), notice: ALREADY_PROVEN }),
@@ -86,6 +100,10 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
         companies: view.empresas,
         obstacle: view.impedimento,
         delivery: view.envio ?? null,
+        factor: view.fator ?? null,
+        securing: state.securing && step === "ready" && !moved,
+        ...(!STARTING.has(step) && { enrollment: null }),
+        ...(!identified && { codes: null }),
         switching: state.switching && step === "ready" && !moved,
         confirming: moved ? null : state.confirming,
         unconfirmed: false,
@@ -148,10 +166,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
       try {
         await request("/sessao/empresa", { method: "POST", body: { empresa }, seconds: LEAVE_SECONDS });
       } catch (failure) {
-        if (failure.reason === "confirmar_senha") {
-          update({ confirming: { company: empresa, message: failure.message } });
-          return false;
-        }
+        if (askProof(failure, null, empresa)) return false;
         update({ error: explain(failure) });
         await look();
         return failure.temporary;
@@ -194,11 +209,27 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
     });
   }
 
-  function confirmPassword(senha) {
-    const { company } = state.confirming;
+  // O servidor quer a senha de novo. `again` é o que a pessoa tinha pedido, para repetir depois.
+  function askProof({ reason, message }, again = null, company = state.company?.id) {
+    if (reason !== "confirmar_senha") return false;
+    update({ confirming: { company, message, again } });
+    return true;
+  }
+
+  async function confirmPassword(senha, codigo) {
+    const { company, again } = state.confirming;
+    let confirmed = false;
+    await proveAgain(senha, codigo, company, () => {
+      confirmed = true;
+    });
+    // Com o código errado, a sessão nova ainda espera por ele: o pedido se perde, e a tela diz o que falta.
+    if (confirmed && again && STARTING.has(state.step)) await again();
+  }
+
+  function proveAgain(senha, codigo, company, done) {
     return change("confirming", async () => {
       try {
-        const body = { senha, empresa: company };
+        const body = { senha, empresa: company, ...(codigo && { codigo }) };
         await request("/sessao/confirmacao", { method: "POST", body, seconds: ENTER_SECONDS });
       } catch (failure) {
         if (failure.status === 401) await look();
@@ -207,6 +238,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
       }
       await lookAgain();
       update({ confirming: null, switching: false });
+      done();
       return true;
     });
   }
@@ -264,8 +296,11 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
     return check();
   }
 
+  const factor = createFactor({ request, update, change, look, lookAgain, explain, askProof });
+
   return {
     state,
+    factor,
     start,
     check,
     suspend,
