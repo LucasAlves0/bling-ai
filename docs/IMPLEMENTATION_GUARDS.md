@@ -162,6 +162,23 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **Gerente e vendedor ativos têm uma unidade ativa** (`keep_a_unit`, conferido no fim da transação). Comandos locais, sem pessoa no contexto, ficam de fora.
 - Na página, uma mudança sem resposta não é sucesso e nunca se repete sozinha.
 
+### Interface e perfil (entrega 5)
+
+Decisões do usuário para a entrega 5 (aceita em 24/12/2026):
+
+- **O produto se chama Teseu** nas páginas, nos e-mails e no aplicativo autenticador. Repositório, banco, cookie, variáveis e componentes internos continuam `bling-ai`.
+- Símbolo Fio de Ariadne, DM Sans, #008266 no claro e #49D4AB no escuro. Tema inicial claro. Não invente cores nem peças: o guia está em [docs/design/README.md](design/README.md).
+- HTML, CSS e JavaScript sem framework, com a política de conteúdo intacta.
+- Preferências guardadas na conta. Sessões identificadas por um apelido que a própria pessoa escreve.
+- **Nenhuma rota da própria conta aceita dizer de quem é a mudança:** a pessoa vem do código da sessão, dentro do banco. O apelido termina com a sessão e nunca autoriza nada; não crie um identificador permanente de aparelho.
+- O tema da conta e o do navegador ficam separados. Só `theme.js` grava no navegador, e só palavras de tema.
+- O seletor de unidade espera a entrega 6. Até lá, as unidades aparecem só como informação.
+- Nada de botões para o que ainda não existe: biblioteca, alertas, histórico, anexos ou sugestões.
+- **Uma falha tem dois textos:** `message` vai para o log, com a etapa e o código; `shown` é o que a pessoa lê. Não mostre códigos, nomes de variáveis ou de protocolos na página.
+- "Tentar de novo" é sempre um clique, e só aparece quando repetir pode dar certo. Nada é reenviado sozinho quando a rede volta.
+- Leitor de tela real e Chrome de um vendedor ainda não foram testados (DT-42 e DT-43). Não os descreva como validados.
+- Celular físico com teclado virtual também permanece pendente (E04 e E10). Consulte [INTERFACE.md](INTERFACE.md), [PROFILE.md](PROFILE.md) e o aceite no [ROADMAP.md](ROADMAP.md#5-interface-moderna-e-perfil-pessoal).
+
 ### Ainda não confirmado
 
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.

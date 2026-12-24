@@ -1,4 +1,4 @@
-# Bling AI • Roteiro de entregas
+# Teseu • Roteiro de entregas
 
 **Versão 1 · 22/12/2026 · 17 entregas principais · 74 subentregas**
 
@@ -12,7 +12,7 @@ Atualizado em 24/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 2 | **Concluída**, aceita em 23/12/2026 | [Viável com restrições, validação parcial](experiments/POS_MONITORING_RESULTS.md): pedidos observados no Bling real antes do pagamento. O que não foi testado passou para 8.5 e 9.6 |
 | 3 | **Concluída**, aceita em 23/12/2026 | [Banco, migrações e papéis](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios |
 | 4 | **Concluída**, aceita em 24/12/2026 | [Perfis, isolamento, trilha e convites](ACCESS.md), [entrada, saída e proteção das rotas](AUTHENTICATION.md), [segundo fator e recuperação](ACCOUNT_SECURITY.md) e [gestão da equipe](TEAM.md), validados com dados fictícios |
-| 5 | Adiantada em parte | Telas da entrega 4, com estados de carregamento e erro, sem a identidade visual. [Prontidão](NEXT_STEPS_5.md) |
+| 5 | **Concluída**, aceita em 24/12/2026 com pendências de validação | Identidade Teseu, navegação, perfil e experiência de uso, com dados fictícios. [Aceite e limites](#5-interface-moderna-e-perfil-pessoal) |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
 | 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
 | 8 e 9 | Não iniciadas | — |
@@ -25,6 +25,7 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 ## Como usar com os agentes
 
 - GPT especifica Issues vinculadas aos IDs permanentes; Claude ou Gemini executam apenas tarefas autorizadas. Consulte [COLLABORATION.md](COLLABORATION.md) e [TASK_MANAGEMENT.md](TASK_MANAGEMENT.md). O roadmap permanece a fonte dos aceites.
+
 - **“Prompt do tópico 4”** inclui 4.1 a 4.4 e o teste integrado da entrega. **“Prompt do tópico 4.2”** solicita apenas o fluxo de autenticação daquele item. Um tópico principal é a integração dos filhos, sem repetir o que já foi concluído.
 - Os números são permanentes. Acrescentar itens ao fim da seção correspondente e manter referências a itens concluídos ou substituídos. Não ordenar os códigos como números decimais.
 - As caixas representam aceite nesta versão do plano. Um item aberto pode já ter código pronto. Na primeira revisão, assinalar o que estiver comprovado e registrar a evidência. Usar **parcial**, **bloqueado** ou **aguarda validação real** quando apropriado.
@@ -137,12 +138,23 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
 **Aceite do tópico** — O funcionário acessa o aplicativo no computador ou celular, configura seu perfil e encontra as funções permitidas.
 
-- [ ] **5.1 · Sistema visual** — Aplicar tipografia, cores, componentes e temas claro, escuro e automático às telas existentes. Conferir contraste e foco por teclado.
-- [ ] **5.2 · Navegação responsiva** — Entregar barra lateral, seletor de unidade e navegação para chat, vendas, biblioteca, alertas e administração. Ocultar seções indisponíveis, sem botões fictícios.
-- [ ] **5.3 · Meu perfil e dispositivos** — Editar nome e preferências, consultar sessões, identificar o PC atual e desconectar um dispositivo. Confirmar persistência após novo login.
-- [ ] **5.4 · Experiência de uso** — Tratar carregamento, ausência de resultados, falha de rede e sessão expirada. Validar teclado, leitor de tela real, telas estreitas e Chrome dos vendedores. Mostrar por inteiro um e-mail longo no celular: na página do convite, ele aparece cortado em 320 px.
+As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs empilhados e integradas na ordem 22, 24, 25 e 26. Lucas aprovou a revisão visual e autorizou os merges. As caixas registram esse aceite, não que todos os testes físicos foram feitos; veja as exceções abaixo.
 
-**Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
+| Etapa | Estado |
+| --- | --- |
+| 5.1 | Aceita e integrada. [Sistema visual](design/README.md) |
+| 5.2 | Aceita e integrada. [Navegação](INTERFACE.md#navegação). O seletor de unidade ficou para a 6.3: até lá, o Bling não informa a unidade de um pedido, e um seletor não filtraria nada |
+| 5.3 | Aceita e integrada. [Perfil, preferências e apelido](PROFILE.md). O apelido identifica a sessão; o computador autorizado é da 6.3 |
+| 5.4 | Aceita e integrada. [Estados, falhas e acessibilidade](INTERFACE.md#estados-e-falhas). Faltam o leitor de tela real, o Chrome de um vendedor e o celular físico com teclado virtual, que dependem de pessoas |
+
+- [x] **5.1 · Sistema visual** — Aplicar tipografia, cores, componentes e temas claro, escuro e automático às telas existentes. Conferir contraste e foco por teclado.
+- [x] **5.2 · Navegação responsiva** — Entregar barra lateral, seletor de unidade e navegação para chat, vendas, biblioteca, alertas e administração. Ocultar seções indisponíveis, sem botões fictícios.
+- [x] **5.3 · Meu perfil e dispositivos** — Editar nome e preferências, consultar sessões, identificar o PC atual e desconectar um dispositivo. Confirmar persistência após novo login.
+- [x] **5.4 · Experiência de uso** — Tratar carregamento, ausência de resultados, falha de rede e sessão expirada. Validar teclado, leitor de tela real, telas estreitas e Chrome dos vendedores. Mostrar por inteiro um e-mail longo no celular: na página do convite, ele aparece cortado em 320 px.
+
+**Registro de aceite** — Data 24/12/2026 · Versão `main` em `de9c35f969268f138a59ceec9e8ee53142e5ec51` · PRs [22](https://github.com/LucasAlves0/bling-ai/pull/22), [24](https://github.com/LucasAlves0/bling-ai/pull/24), [25](https://github.com/LucasAlves0/bling-ai/pull/25) e [26](https://github.com/LucasAlves0/bling-ai/pull/26) · [CI final da main](https://github.com/LucasAlves0/bling-ai/actions/runs/51639767951), quatro verificações aprovadas.
+
+**Evidências e limites:** segundo o relatório de implementação, 946 testes de API/integração (97% de cobertura), 215 de interface (99,75% das linhas), 96 verificações no Chrome sem falha e migração `0021` executada somente em bancos descartáveis. Na suíte local, quatro erros de conexão foram seguidos pela aprovação da repetição dos quatro módulos (152 testes); o CI final passou. Bling e OpenAI simulados. E03 (leitor de tela real, DT-42) e E09 (computador de vendedor, DT-43) continuam pendentes; E04 e E10 foram verificados por emulação, ainda sem celular físico. DT-44 continua aberta. Seletor de unidade transferido para 6.3. O aceite não libera dados reais (DT-27 e DT-41) nem autoriza a entrega 6.
 
 ## 6. Integração empresarial com o Bling
 
@@ -152,7 +164,7 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
 - [ ] **6.1 · Conexões por empresa** — Distinguir o conector MCP das credenciais do app REST e de seus webhooks. Definir permissões mínimas e expor à aplicação apenas operações de leitura aprovadas.
 - [ ] **6.2 · Persistência da autorização** — Proteger tokens no servidor, renovar quando aplicável, tratar concorrência, reconectar e revogar. Testar reinício e expiração sem expor segredos.
-- [ ] **6.3 · Vínculo de vendedores** — Mapear usuário do app, vendedor ou operador confirmado no Bling, unidade e dispositivo autorizado. Impedir encaminhamento em caso de ambiguidade.
+- [ ] **6.3 · Vínculo de vendedores** — Mapear usuário do app, vendedor ou operador confirmado no Bling, unidade e dispositivo autorizado. Impedir encaminhamento em caso de ambiguidade. Com o vínculo entre unidade e loja, entregar o seletor de unidade que ficou da 5.2.
 - [ ] **6.4 · Tela de integrações** — Exibir última comunicação, estado das conexões, permissões, falhas tratadas e ações de reconexão. Testar indisponibilidade sem afetar o uso do caixa.
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___

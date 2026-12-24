@@ -3,15 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Convite · Bling AI</title>
+  <title>Convite · Teseu</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="apple-touch-icon" href="/static/brand/icon-192.png">
+  <link rel="preload" href="/static/fonts/dm-sans-400.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="/static/fonts/dm-sans-700.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/components.css">
+  <link rel="stylesheet" href="/static/layout.css">
+  <script src="/static/theme.js"></script>
   <script type="module" src="/static/invitation.js"></script>
 </head>
-<body class="narrow">
-  <header><h1>Bling AI</h1></header>
+<body class="entry">
+  <header class="topbar">
+    <h1 class="brand"><svg class="fio fio-menu" aria-hidden="true"><use href="/static/icons.svg#fio-menu"></use></svg><svg class="fio fio-login" aria-hidden="true"><use href="/static/icons.svg#fio-login"></use></svg>Teseu</h1>
+    <fieldset id="theme" class="theme" hidden>
+      <legend class="visually-hidden">Tema</legend>
+      <label title="Claro"><input type="radio" name="tema" value="light" checked><span class="visually-hidden">Claro</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sun"></use></svg></label>
+      <label title="Escuro"><input type="radio" name="tema" value="dark"><span class="visually-hidden">Escuro</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#moon"></use></svg></label>
+      <label title="Igual ao sistema"><input type="radio" name="tema" value="auto"><span class="visually-hidden">Igual ao sistema</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#computer"></use></svg></label>
+    </fieldset>
+  </header>
   <main>
-    <p id="status" role="status">Abrindo o convite…</p>
+    <p id="status" class="loading" role="status">Abrindo o convite…</p>
     <section id="unavailable" class="card" hidden>
       <h2 id="unavailable-title" tabindex="-1">Não foi possível abrir o convite agora</h2>
       <p id="unavailable-text"></p>
@@ -23,22 +37,23 @@
       <p id="closed-text"></p>
     </section>
 
-    <form id="invitation" aria-labelledby="invitation-title" hidden>
+    <form id="invitation" class="card" aria-labelledby="invitation-title" hidden>
       <h2 id="invitation-title" tabindex="-1">Convite para <span id="company"></span></h2>
-      <dl>
+      <dl class="panel">
+        <div class="wide"><dt>E-mail convidado</dt><dd id="invited"></dd></div>
         <div><dt>Perfil</dt><dd id="role"></dd></div>
         <div id="units-row"><dt>Unidades</dt><dd id="units"></dd></div>
         <div><dt>Válido até</dt><dd id="expires"></dd></div>
       </dl>
 
       <fieldset>
-        <legend>Você já usa o Bling AI?</legend>
+        <legend>Você já usa o Teseu?</legend>
         <label class="choice"><input type="radio" name="kind" value="primeiro_acesso" checked> É meu primeiro acesso</label>
         <label class="choice"><input type="radio" name="kind" value="conta_existente"> Já tenho uma conta</label>
       </fieldset>
 
-      <label for="email">E-mail convidado</label>
-      <input id="email" type="email" autocomplete="username" readonly>
+      <!-- Só para o gerenciador de senhas ligar a senha ao e-mail. A pessoa o lê, por inteiro, no quadro acima. -->
+      <input id="email" class="visually-hidden" type="email" autocomplete="username" readonly tabindex="-1" aria-hidden="true">
 
       <div id="name-row" class="field">
         <label for="name">Seu nome</label>
@@ -46,14 +61,16 @@
       </div>
 
       <label id="password-label" for="password">Crie uma senha</label>
-      <input id="password" type="password" autocomplete="new-password" required aria-describedby="password-help" data-min="15" data-max="128">
-      <p id="password-help">Use de 15 a 128 caracteres. Você pode utilizar uma frase com espaços.</p>
+      <div class="password">
+        <input id="password" type="password" autocomplete="new-password" required aria-describedby="password-help" data-min="15" data-max="128">
+        <label class="reveal"><input id="show" type="checkbox"><span class="visually-hidden">Mostrar a senha</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eye"></use></svg></label>
+      </div>
+      <p id="password-help" class="help">Use de 15 a 128 caracteres. Você pode utilizar uma frase com espaços.</p>
 
       <div id="repeat-row" class="field">
         <label for="repeat">Repita a senha</label>
         <input id="repeat" type="password" autocomplete="new-password" required>
       </div>
-      <label class="choice"><input id="show" type="checkbox"> Mostrar a senha</label>
 
       <div id="factor-row" class="field" hidden>
         <label for="factor">Código do aplicativo autenticador</label>

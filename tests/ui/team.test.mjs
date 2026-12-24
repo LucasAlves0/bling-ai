@@ -116,6 +116,14 @@ test.describe("equipe", () => {
     await openTeam();
   });
 
+  test("o menu de uma pessoa fecha ao escolher, e o foco espera no botão que o abriu", async () => {
+    const menu = labelled("Alterar acesso: Bruno")?.closest("details") ?? labelled(`Encerrar sessões: ${HOSTILE}`).closest("details");
+    menu.open = true;
+    await click(menu.querySelector(".menu button"));
+    assert.deepEqual([menu.open, $("access").open], [false, true]);
+    await click($("access-cancel"));
+  });
+
   test("a lista só é pedida quando a área é aberta", () => {
     assert.deepEqual(initial, { asked: false, team: true, areas: false });
     assert.equal($("sales").hidden, true);
@@ -125,7 +133,7 @@ test.describe("equipe", () => {
   test("pessoas, com o que cada uma permite e sem HTML de fora", () => {
     const lines = [...$("people-list").children].map((node) => node.textContent);
     assert.equal(lines.length, 3);
-    assert.match(lines[1], /<img src=x.*Gerente · Norte.*Também pode fazer a curadoria/);
+    for (const part of [HOSTILE, "Gerente", "Norte", "Também pode fazer a curadoria", "Com acesso"]) assert.ok(lines[1].includes(part), part);
     assert.equal(document.querySelectorAll("img").length, 0);
     assert.equal($("people-list").children[0].querySelectorAll("button").length, 0); // a própria proprietária
     assert.ok(labelled("Convidar de novo: Carla"));
@@ -148,6 +156,12 @@ test.describe("equipe", () => {
     routes.set("POST /equipe/pessoas/consulta", { ...PEOPLE, pessoas: [], total: 0, paginas: 1 });
     await submit("people-form");
     assert.deepEqual([$("people-empty").hidden, $("people-pages").hidden], [false, true]);
+  });
+
+  test("a lista refeita não joga o foco para o começo da página", async () => {
+    labelled(`Alterar acesso: ${HOSTILE}`).focus();
+    await submit("people-form");
+    assert.equal(document.activeElement.id, "team-title");
   });
 
   test("as consequências aparecem antes de salvar", async () => {
@@ -340,7 +354,8 @@ test.describe("equipe", () => {
   test("sem o Bling, a área é só a equipe; sem gerir pessoas, ela não existe", async () => {
     routes.set("GET /sessao", { ...ANA, pode: ["pessoas", "unidades", "auditoria"], impedimento: "Sem conexão." });
     await recheck();
-    assert.deepEqual([$("team").hidden, $("areas").hidden, $("people-list").children.length], [false, true, 3]);
+    assert.deepEqual([$("team").hidden, $("people-list").children.length], [false, 3]);
+    assert.deepEqual(["area-chat", "area-sales", "area-team", "new-question"].map((id) => $(id).hidden), [true, true, false, true]);
     routes.set("GET /sessao", { ...ANA, empresa: { ...A, perfil: "seller" }, pode: ["chat"], impedimento: "Sem pedidos." });
     await recheck();
     assert.deepEqual([$("team").hidden, $("blocked").hidden, $("people-list").children.length], [true, false, 0]);

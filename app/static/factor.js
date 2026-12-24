@@ -125,7 +125,7 @@ export function createFactor({ request, update, change, look, lookAgain, explain
     });
   }
 
-  // `securing`: false, true ou a parte aberta: "password", "email" ou "sessions".
+  // Abre uma parte das configurações, ou as fecha com false. As partes estão em auth.js.
   const secure = (securing) => update({ ...NOTHING, securing, error: null, notice: null, wait: 0 });
   const cancelEnrollment = () => update({ enrollment: null, error: null });
 

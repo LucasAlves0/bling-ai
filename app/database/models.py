@@ -24,6 +24,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -98,6 +99,21 @@ class User(_Record, Base):
     # Quando a pessoa provou que lê esta caixa. Vazio: o endereço foi só digitado, por ela ou por outra. Um
     # gatilho o esvazia se o endereço mudar.
     email_verified_at: Mapped[datetime | None]
+
+
+class UserPreferences(Base):
+    """Como a própria pessoa prefere usar a página. Sem linha, valem os valores iniciais.
+
+    Separada de `users`, que quem administra a empresa lê. A API só a alcança pelas funções da migração 0021.
+    """
+
+    __tablename__ = "user_preferences"
+    __table_args__ = (CheckConstraint("theme::text IN ('light', 'dark', 'auto')", name="theme_known"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    theme: Mapped[str] = mapped_column(String(10), server_default="light")
+    enter_sends: Mapped[bool] = mapped_column(server_default=true())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
 class CompanyMembership(_Record, Base):
@@ -432,6 +448,7 @@ class Session(Base):
         CheckConstraint("cardinality(retired_token_hashes) <= 5", name="few_retired_tokens"),
         CheckConstraint("cardinality(retired_at) = cardinality(retired_token_hashes)", name="retired_with_time"),
         CheckConstraint("idle_minutes >= 1 AND idle_minutes <= 60", name="idle_limit_allowed"),
+        CheckConstraint("btrim(label) <> '' AND btrim(label) = label", name="label_filled"),
         # Com a pessoa na chave, uma sessão não existe em uma empresa sem vínculo.
         ForeignKeyConstraint(
             ["company_id", "user_id"],
@@ -464,6 +481,8 @@ class Session(Base):
     )
     # O limite do perfil ao entrar na empresa, para os gatilhos distinguirem uma sessão que já tinha vencido.
     idle_minutes: Mapped[int] = mapped_column(SmallInteger)
+    # Como a própria pessoa chama este acesso. Não identifica um computador e nunca serve para autorizar nada.
+    label: Mapped[str | None] = mapped_column(String(40))
 
 
 class TotpFactor(Base):

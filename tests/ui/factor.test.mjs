@@ -47,8 +47,9 @@ globalThis.setInterval = (...options) => every(...options).unref();
 await import("../../app/static/app.js");
 
 const $ = (id) => document.getElementById(id);
-const PANELS = ["sign-in", "second-factor", "enrollment", "recovery-codes", "company", "security", "new-password", "sales", "unavailable"];
-const visible = () => PANELS.filter((id) => !$(id).hidden).join();
+const PANELS = ["sign-in", "second-factor", "enrollment", "recovery-codes", "company", "security", "new-password", "chat", "sales", "unavailable"];
+// Com a janela de configurações aberta, a página atrás dela não conta.
+const visible = () => PANELS.filter((id) => !$(id).hidden && $("settings").open === Boolean($(id).closest("#settings"))).join();
 const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
 const sent = (route) => calls.filter((call) => call.route === route).map(({ body }) => body);
 async function click(id) {
@@ -94,7 +95,7 @@ test.describe("segundo fator", () => {
     routes.set("POST /sessao/fator", { etapa: "pronta" });
     routes.set("GET /sessao", ANA);
     await type("factor-code", "second-factor", "123456");
-    assert.equal(visible(), "sales");
+    assert.equal(visible(), "chat");
     assert.deepEqual(sent("POST /sessao/fator"), [{ codigo: "000000" }, { codigo: "123456" }]);
   });
 
@@ -114,7 +115,7 @@ test.describe("segundo fator", () => {
     routes.set("POST /sessao/fator", "offline");
     routes.set("GET /sessao", ANA);
     await type("factor-code", "second-factor", "123456");
-    assert.equal(visible(), "sales");
+    assert.equal(visible(), "chat");
   });
 
   test("a sessão que termina durante o código volta à entrada", async () => {
@@ -176,7 +177,7 @@ test.describe("segundo fator", () => {
     routes.set("POST /sessao/fator/codigos/guardados", {});
     routes.set("GET /sessao", ANA);
     await submit("codes-form");
-    assert.equal(visible(), "sales");
+    assert.equal(visible(), "chat");
     assertNoSecrets();
   });
 
@@ -205,7 +206,8 @@ test.describe("segundo fator", () => {
 
     await enter(ANA);
     routes.set("POST /sessao/fator/codigos", { codigos: CODES });
-    await click("open-security");
+    await click("open-settings");
+    await click("settings-security");
     await click("security-codes");
     assert.equal(visible(), "recovery-codes");
     routes.set("GET /sessao", refused(401, "sessao_encerrada"));
@@ -218,7 +220,8 @@ test.describe("segundo fator", () => {
   test("segurança da conta: cada pessoa vê o que pode fazer", async () => {
     await enter({ ...ANA, fator: { ativo: false, obrigatorio: false, codigos_restantes: 0, codigos_guardados: false } });
     assert.equal($("protection").textContent, "");
-    await click("open-security");
+    await click("open-settings");
+    await click("settings-security");
     assert.deepEqual([visible(), $("security-start").textContent], ["security", "Ativar"]);
     assert.deepEqual([$("security-codes").hidden, $("security-remove").hidden, $("security-required").hidden], [true, true, true]);
     routes.set("POST /sessao/fator/cadastro", NEW_KEY);
@@ -227,21 +230,23 @@ test.describe("segundo fator", () => {
     await click("enrollment-cancel");
     assert.equal(visible(), "security");
     assertNoSecrets();
-    await click("security-back");
-    assert.equal(visible(), "sales");
+    await click("settings-close");
+    assert.equal(visible(), "chat");
 
     routes.set("GET /sessao", ANA);
     document.dispatchEvent(new window.Event("visibilitychange"));
     await settle();
-    await click("open-security");
+    await click("open-settings");
+    await click("settings-security");
     assert.deepEqual([$("security-start").textContent, $("security-remove").hidden, $("security-required").hidden],
       ["Trocar de aparelho", true, false]);
-    await click("security-back");
+    await click("settings-close");
   });
 
   test("uma troca sensível pede a senha e o código, e continua sozinha depois", async () => {
     await enter(ANA);
-    await click("open-security");
+    await click("open-settings");
+    await click("settings-security");
     routes.set("POST /sessao/fator/codigos", refused(403, "confirmar_senha", "Confirme que é você."));
     await click("security-codes");
     assert.deepEqual([$("confirm").open, $("confirm-code-row").hidden], [true, false]);
@@ -260,7 +265,8 @@ test.describe("segundo fator", () => {
 
   test("senha certa com código errado leva ao código, sem repetir o pedido", async () => {
     await enter(ANA);
-    await click("open-security");
+    await click("open-settings");
+    await click("settings-security");
     routes.set("POST /sessao/fator/cadastro", refused(403, "confirmar_senha", "Confirme que é você."));
     await click("security-start");
     routes.set("POST /sessao/confirmacao", { etapa: "segundo_fator" });
@@ -275,7 +281,8 @@ test.describe("segundo fator", () => {
   test("desativar, quando o perfil permite", async () => {
     const optional = { ...ON, obrigatorio: false };
     await enter({ ...ANA, fator: optional });
-    await click("open-security");
+    await click("open-settings");
+    await click("settings-security");
     assert.equal($("security-remove").hidden, false);
     routes.set("POST /sessao/fator/remocao", refused(409, "nao_se_aplica", "Seu perfil mudou."));
     await click("security-remove");
@@ -284,12 +291,13 @@ test.describe("segundo fator", () => {
     routes.set("GET /sessao", { ...ANA, fator: { ...optional, ativo: false, codigos_restantes: 0 } });
     await click("security-remove");
     assert.match($("security-state").textContent, /não está ativa/);
-    assert.match($("notice").textContent, /desativada/);
+    assert.match($("settings-notice").textContent, /desativada/);
   });
 
   test("copiar os códigos, e o aviso quando o navegador não deixa", async () => {
     await enter(ANA);
-    await click("open-security");
+    await click("open-settings");
+    await click("settings-security");
     routes.set("POST /sessao/fator/codigos", { codigos: CODES });
     await click("security-codes");
     let copied = null;
@@ -339,7 +347,8 @@ test.describe("segundo fator", () => {
     };
     beforeEach(async () => {
       await enter(ANA);
-      await click("open-security");
+      await click("open-settings");
+    await click("settings-security");
       await click("security-password");
       assert.equal(visible(), "new-password");
     });
@@ -348,7 +357,7 @@ test.describe("segundo fator", () => {
       routes.set("POST /sessao/senha", { etapa: "pronta", trocada: true });
       await fill({ "old-password": OLD, "next-password": NEW, "next-repeat": NEW, "next-code": "123456" });
       assert.deepEqual(sent("POST /sessao/senha"), [{ senha: OLD, nova_senha: NEW, codigo: "123456" }]);
-      assert.equal(visible(), "sales");
+      assert.equal(visible(), "chat");
       assert.match($("notice").textContent, /Senha trocada/);
       assert.equal($("next-password").value, "");
     });

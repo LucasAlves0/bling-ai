@@ -25,6 +25,6 @@ O escopo inicial é de consulta. Criação, alteração e exclusão de pedidos, 
 - O [roadmap](ROADMAP.md) é a fonte do escopo, das dependências e dos aceites; as Issues registram tarefas de execução.
 - O caixa continua no Bling, mesmo se o Teseu falhar. Recomendações são informativas e não alteram pedidos.
 - A autorização de desenvolvimento não autoriza uso de dados reais, gasto, envio externo ou deploy.
-- O guia de identidade visual aprovado deve ser fornecido à entrega 5 e versionado apenas quando houver autorização de publicação. Não invente cores, símbolo ou funcionalidades.
+- A identidade visual aprovada foi implementada na entrega 5 e está documentada em [design/README.md](design/README.md). Preserve suas decisões; não invente funcionalidades nem publique materiais privados.
 
-Consulte [BUSINESS_RULES.md](BUSINESS_RULES.md), [ARCHITECTURE.md](ARCHITECTURE.md) e [NEXT_STEPS_5.md](NEXT_STEPS_5.md).
+Consulte [BUSINESS_RULES.md](BUSINESS_RULES.md), [ARCHITECTURE.md](ARCHITECTURE.md) e [INTERFACE.md](INTERFACE.md).

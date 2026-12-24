@@ -41,9 +41,9 @@ Backlog → Ready (autorização explícita e dependências atendidas) → In pr
 
 | Tarefa | Papel | Dependência/condição | Resultado |
 | --- | --- | --- | --- |
-| [5] Acompanhar a interface | Claude | Confirmar autorização, guia visual e trabalho local em curso; não criar tarefa duplicada | PR(s) existentes/novos vinculados e evidências |
+| [5.4] Validações físicas pendentes | Lucas | Entrega 5 aceita; E03, E04, E09 e E10 pendentes; DT-42 e DT-43 permanecem abertas | Evidências com leitor de tela real, computador de vendedor e celular físico, sem dados reais |
 | [6.1] Especificar conectores | GPT | Conferir entregas 4/5, limites do MCP e evidência do PDV; planejamento não autoriza implementação | Contratos e critérios de aceite para 6.1 |
 | [13.1-pesquisa] Inventário de fontes e estrutura | Gemini | Autorizar pesquisa, armazenamento e publicação; não antecipar ingestão/RAG | Inventário com fontes, licença, escopo, lacunas e amostra permitida |
 | [DT-13] Proteção da main | Lucas | Avaliar revisões com conta compartilhada e checks atuais, autorização administrativa | Configuração verificada em etapa separada |
 
-Não criar Issues retroativas dos 21 PRs já integrados. A próxima sessão valida estado remoto e local, cria apenas tarefas que não dupliquem trabalho e registra autorização. Modelos: [.github/ISSUE_TEMPLATE](../.github/ISSUE_TEMPLATE) e [PR](../.github/pull_request_template.md).
+Não criar Issues retroativas para PRs já integrados. A próxima sessão valida estado remoto e local, cria apenas tarefas que não dupliquem trabalho e registra autorização. Modelos: [.github/ISSUE_TEMPLATE](../.github/ISSUE_TEMPLATE) e [PR](../.github/pull_request_template.md).

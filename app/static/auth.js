@@ -5,6 +5,7 @@
 
 import { createFactor } from "./factor.js";
 import { createOwn } from "./own.js";
+import { createProfile } from "./profile.js";
 
 const LOCK = "bling-ai-sessao";
 const CHECK_EVERY_MS = 60_000;
@@ -49,10 +50,12 @@ const OUT = {
   switching: false, // escolhendo outra empresa sem ter saído da atual
   delivery: null, // o último link de confirmação pedido: waiting | sent | failed | unknown
   factor: null, // a verificação em duas etapas da pessoa, como o servidor a descreve
-  securing: false, // true, com a tela de segurança aberta; "password", "email" ou "sessions", em uma parte dela
+  preferences: null, // tema e enter_envia, como o servidor os guardou
+  trying: null, // uma preferência escolhida que ele ainda não confirmou
+  securing: false, // a parte aberta das configurações: "general", "profile", true (segurança), "password", "email" ou "sessions"
   sessions: null, // as sessões abertas da pessoa, enquanto a tela delas está aberta
   pendingEmail: null, // o endereço novo que ainda não foi confirmado
-  area: "sales", // sales | team
+  area: "chat", // chat | sales | team
   enrollment: null, // a chave nova, enquanto ela não é confirmada
   codes: null, // os códigos de emergência, até a pessoa dizer que os guardou
   confirming: null, // { company, message, again }: falta digitar a senha de novo
@@ -111,8 +114,9 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
         units: view.unidades ?? [],
         delivery: view.envio ?? null,
         factor: view.fator ?? null,
+        preferences: view.preferencias ?? null,
         securing: step === "ready" && !moved ? state.securing : false,
-        area: moved ? "sales" : state.area,
+        area: moved ? OUT.area : state.area,
         ...(!STARTING.has(step) && { enrollment: null }),
         ...(!identified && { codes: null }),
         switching: state.switching && step === "ready" && !moved,
@@ -311,12 +315,14 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
 
   const tools = { request, update, change, look, lookAgain, explain, askProof };
   const factor = createFactor(tools);
-  const own = createOwn({ ...tools, secure: factor.secure });
+  const own = createOwn({ ...tools, state, secure: factor.secure });
+  const profile = createProfile({ ...tools, state });
 
   return {
     state,
     factor,
     own,
+    profile,
     askProof,
     start,
     check,
@@ -329,7 +335,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
     confirmPassword,
     leave,
     leaveEverywhere,
-    openArea: (area) => update({ area, securing: false, notice: null, error: null }),
+    openArea: (area) => update({ area, securing: false, enrollment: null, switching: false, notice: null, error: null }),
     useEmail: () => own.useEmail(() => link, forgetLink),
     dropNewEmail: () => update({ ...forgetLink(), notice: "O seu e-mail continua o mesmo.", error: null }),
     switchCompany: (switching) => update({ switching, error: null }),

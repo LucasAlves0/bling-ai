@@ -251,14 +251,17 @@ class ChatPermissionTests(ChatTestCase):
 
 
 class ChatFailureTests(ChatTestCase):
-    async def ask_failing(self, status_code: int) -> str:
+    async def ask_failing(self, status_code: int, logged: str = "") -> str:
         with self.assertLogs("uvicorn.error", level="INFO") as app_log:
             response = await self.ask()
         self.assertEqual(response.status_code, status_code, response.text)
         for text in (response.text, "\n".join(app_log.output), self.sdk_log.getvalue()):
             for value in (PROVIDER_TEXT, API_KEY, QUESTION, ACCESS_TOKEN):
                 self.assertNotIn(value, text)
-        return response.json()["detail"]
+        detail = response.json()["detail"]
+        self.assertIn(logged, "\n".join(app_log.output))
+        self.assertNotRegex(detail, r"HTTP|MCP|JSON|OPENAI|código -?\d|blocos=")  # isso é para o log
+        return detail
 
     async def test_missing_and_expired_authorization_ask_to_reconnect(self):
         response = await self.ask()
@@ -278,16 +281,17 @@ class ChatFailureTests(ChatTestCase):
             (401, 502, "OPENAI_API_KEY"), (403, 502, "OPENAI_API_KEY"), (404, 502, "OPENAI_MODEL"),
             (429, 503, "limite de uso"), (400, 502, "HTTP 400"), (500, 502, "HTTP 500"),
         ):
+            shown = chat_model.TRY_AGAIN if http_status in (400, 500) else chat_model.OUT_OF_SERVICE
             with self.subTest(http_status=http_status):
                 self.model.http_status = http_status
-                self.assertIn(expected, await self.ask_failing(status_code))
+                self.assertEqual(await self.ask_failing(status_code, expected), shown)
 
     async def test_network_errors(self):
         with patch("openai._base_client.AsyncAPIClient._sleep_for_retry"):
             self.model.error = httpx2.ReadTimeout(PROVIDER_TEXT)
-            self.assertIn("tempo limite", await self.ask_failing(504))
+            self.assertEqual(await self.ask_failing(504, "tempo limite"), chat_model.TRY_AGAIN)
             self.model.error = httpx2.ConnectError(PROVIDER_TEXT)
-            self.assertIn("conectar", await self.ask_failing(502))
+            self.assertEqual(await self.ask_failing(502, "conectar"), chat_model.TRY_AGAIN)
 
     async def test_unexpected_model_output_is_rejected(self):
         await self.connect()
@@ -298,12 +302,12 @@ class ChatFailureTests(ChatTestCase):
             ([function_call(ARGUMENTS)], "incomplete"),
         ):
             self.model.output, self.model.status = output, status
-            self.assertIn("formato inesperado", await self.ask_failing(502))
+            self.assertEqual(await self.ask_failing(502, "formato inesperado"), chat_model.TRY_AGAIN)
         self.assertEqual(self.fake.calls, [])
 
     async def test_missing_configuration(self):
         with patch.object(chat_model, "load_model_settings", lambda: None):
-            self.assertIn("OPENAI_MODEL", await self.ask_failing(503))
+            self.assertEqual(await self.ask_failing(503, "OPENAI_MODEL"), chat_model.OUT_OF_SERVICE)
         self.assertEqual(self.model.requests, [])
 
 

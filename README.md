@@ -1,15 +1,22 @@
-# Bling AI
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/design/brand/teseu-escuro.svg">
+  <img src="docs/design/brand/teseu-claro.svg" alt="Teseu" width="260">
+</picture>
+
+# Teseu
+
+O repositório se chama `bling-ai`; Teseu é o nome do produto.
 
 Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 4 do [roadmap](docs/ROADMAP.md) estão concluídas. A próxima é a 5, da interface.
+**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 5 do [roadmap](docs/ROADMAP.md) estão aceitas e integradas. A entrega 5 foi validada com dados fictícios; ainda faltam testes com leitor de tela real, computador de um vendedor e celular físico.
 
 ## O que já faz
 
 - Conecta uma conta do Bling por OAuth, pelo [servidor MCP oficial](https://developer.bling.com.br/mcp-server).
 - Lista pedidos de venda por período, com paginação, detalhe e nome da situação.
 - Calcula quantidade e valor dos pedidos atendidos em um período.
-- Interpreta perguntas em português sobre pedidos e totais, com um modelo da OpenAI.
+- Interpreta perguntas em português sobre pedidos e totais, com um modelo da OpenAI. As mesmas consultas podem ser feitas por data, sem a IA.
 - Oferece tudo isso em uma página no navegador e em uma API, só para quem entrou.
 - Cadastra empresa, unidades e equipe por convites individuais, enviados por e-mail, com perfis.
 - Tem login próprio, com segundo fator, recuperação de senha, troca de empresa e saída de todos os aparelhos.
@@ -106,7 +113,7 @@ Em um terceiro PowerShell:
 
 2. Abra a caixa do simulador, em <http://127.0.0.1:8025>, e o link da mensagem. Preencha o nome e crie uma senha com pelo menos 15 caracteres. Uma frase funciona bem. Depois, entre na [página](http://bling-ai.localhost:8000/), cadastre o segundo fator e guarde os códigos de emergência.
 
-3. Na página, abra **Equipe**. Em **Unidades**, crie uma. Em **Pessoas**, convide alguém, com o perfil e a unidade. Se a senha foi digitada há mais de 10 minutos, a página pede de novo, com o código do aplicativo.
+3. Na página, abra **Administração**. Em **Unidades**, crie uma. Em **Pessoas**, convide alguém, com o perfil e a unidade. Se a senha foi digitada há mais de 10 minutos, a página pede de novo, com o código do aplicativo.
 
 4. A pessoa recebe o link no simulador. Ele vale 72 horas e funciona uma vez. Em **Convites**, dá para acompanhar o envio, reenviar e cancelar, mas nunca ver o link.
 
@@ -116,7 +123,9 @@ Em um terceiro PowerShell:
    .\.venv\Scripts\python.exe -m ops.access companies
    ```
 
-O mesmo pode ser feito pelo terminal, com `python -m app.access`. Os comandos, e quem pode convidar quem, estão em [docs/ACCESS.md](docs/ACCESS.md#cadastrar-a-equipe).
+Nome, tema, Enviar com Enter e sessões abertas ficam em **Configurações**, no menu da conta, e acompanham a pessoa em qualquer aparelho.
+
+O mesmo cadastro da equipe pode ser feito pelo terminal, com `python -m app.access`. Os comandos, e quem pode convidar quem, estão em [docs/ACCESS.md](docs/ACCESS.md#cadastrar-a-equipe).
 
 ## Usar
 
@@ -124,7 +133,8 @@ O mesmo pode ser feito pelo terminal, com `python -m app.access`. Os comandos, e
 2. Clique em **Conectar ao Bling** e conclua o login e o consentimento em até 5 minutos.
 3. Pergunte, por exemplo, "Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?". Informe as datas com o ano.
 4. Use **Próxima página**, **Ver detalhe** e **Calcular total do período**.
-5. Para sair, abra o menu com o seu nome. A sessão também termina depois de 30 minutos sem uso, ou 60 para vendedores, e no máximo em 12 horas.
+5. Em **Vendas**, a mesma consulta é feita pelas datas, sem passar pela IA e sem custo.
+6. Para sair, abra o menu com o seu nome, na lateral. A sessão também termina depois de 30 minutos sem uso, ou 60 para vendedores, e no máximo em 12 horas.
 
 **O consentimento do Bling pede leitura e escrita**, embora a aplicação só consulte. Prefira uma conta com permissões restritas. A autorização fica em memória: reiniciar o servidor exige conectar de novo ao Bling, mas não entrar de novo na aplicação.
 
@@ -196,6 +206,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)
 - [Testes](docs/TESTING.md)
 - [Fluxo de Git](docs/GIT_WORKFLOW.md)
-- [Prontidão da entrega 5](docs/NEXT_STEPS_5.md)
+- [Perfil, preferências e apelido da sessão](docs/PROFILE.md)
+- [Interface](docs/INTERFACE.md) e [sistema visual](docs/design/README.md)
 - [Dívida técnica](docs/TECHNICAL_DEBT.md)
 - [Auditoria da entrega 1](docs/PROJECT_AUDIT.md)

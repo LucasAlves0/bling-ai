@@ -142,7 +142,7 @@ test("período sem pedidos tem mensagem própria", async () => {
     consulta: { ...PAGE, quantidade: 0, tem_mais: false, proxima_pagina: null, pedidos: [] },
   });
   await ask("pergunta");
-  assert.match(text("results"), /Nenhum pedido registrado neste período/);
+  assert.match(text("results"), /Não encontrei pedidos nesse período\. Confira as datas/);
 });
 
 test("total completo e total incompleto são visualmente distintos", async () => {
@@ -156,7 +156,7 @@ test("total completo e total incompleto são visualmente distintos", async () =>
     total: { ...TOTAL, completo: false, motivo_incompleto: "A página 2 falhou." },
   });
   await ask("pergunta");
-  assert.match(text("results"), /Total incompleto.*A página 2 falhou\..*não valem como total/);
+  assert.match(text("results"), /Total incompleto.*Ainda não foi possível calcular.*A página 2 falhou\..*não valem como total/);
   assert.ok(document.querySelector("#results .incomplete .warning"));
 });
 
@@ -176,7 +176,7 @@ test("o detalhe abre, trata campos ausentes e fecha", async () => {
 
   routes.set("GET /pedidos/vendas/1001", { httpStatus: 404, detail: "Registro não encontrado no Bling." });
   await click(button("Ver detalhe"));
-  assert.equal(text("detail-body"), "Registro não encontrado no Bling.");
+  assert.deepEqual([text("detail-body"), text("detail-error"), $("detail-again").hidden], ["", "Registro não encontrado no Bling.", true]);
   await click($("detail-close"));
 });
 
@@ -213,4 +213,57 @@ test("reconectar tira da página os dados e os avisos da conexão anterior", asy
   assert.deepEqual([text("results"), text("answer"), text("error"), text("progress")], ["", "", "", ""]);
   assert.deepEqual([$("detail").open, text("detail-body")], [false, ""]);
   assert.equal($("ask").disabled, false);
+});
+
+test("uma falha temporária oferece repetir, só com um clique, sem apagar a pergunta", async () => {
+  await connect();
+  routes.set("POST /chat", { httpStatus: 504, detail: "O Bling demorou demais." });
+  await ask("quais pedidos?");
+  const sent = () => calls.filter((call) => call.path === "/chat").length;
+  const before = sent();
+  assert.deepEqual([$("again").hidden, $("question").value, text("done")], [false, "quais pedidos?", ""]);
+  await click($("again"));
+  assert.deepEqual([sent(), document.activeElement.id, $("question").value], [before + 1, "again", "quais pedidos?"]);
+  routes.set("POST /chat", { tipo: "pedidos", resposta: "ok", consulta: PAGE, total: null });
+  await click($("again"));
+  assert.deepEqual([sent(), $("again").hidden, text("error"), $("question").value], [before + 2, true, "", ""]);
+  assert.equal(document.activeElement.id, "page-title");
+});
+
+test("uma recusa que não muda sozinha não convida a repetir", async () => {
+  await connect();
+  routes.set("POST /chat", { httpStatus: 422, detail: "Informe as datas com o ano." });
+  await ask("pergunta");
+  assert.deepEqual([text("error"), $("again").hidden], ["Informe as datas com o ano.", true]);
+});
+
+test("o total leva o foco ao resultado, e o incompleto pode ser calculado de novo", async () => {
+  await connect();
+  routes.set("POST /chat", { tipo: "pedidos", resposta: "ok", consulta: PAGE, total: null });
+  await ask("pergunta");
+  routes.set("GET /pedidos/vendas/total", { ...TOTAL, completo: false, motivo_incompleto: "A página 2 falhou." });
+  await click(button("Calcular total do período"));
+  assert.deepEqual([document.activeElement.id, text("done")], ["total-title", "Página 1, com 1 pedido. O total do período está incompleto."]);
+  routes.set("GET /pedidos/vendas/total", TOTAL);
+  await click(button("Calcular de novo"));
+  assert.deepEqual([document.activeElement.id, text("done")], ["total-title", "Página 1, com 1 pedido. Total do período: R$ 1.234,50."]);
+});
+
+test("o detalhe que falhou pode ser pedido de novo sem perder o foco", async () => {
+  await connect();
+  routes.set("POST /chat", { tipo: "pedidos", resposta: "ok", consulta: PAGE, total: null });
+  await ask("pergunta");
+  routes.set("GET /pedidos/vendas/1001", { httpStatus: 502, detail: "O Bling não conseguiu executar a consulta." });
+  await click(button("Ver detalhe"));
+  assert.deepEqual([$("detail-again").hidden, text("detail-error")], [false, "O Bling não conseguiu executar a consulta."]);
+  routes.set("GET /pedidos/vendas/1001", DETAIL);
+  await click($("detail-again"));
+  assert.deepEqual([$("detail-again").hidden, text("detail-title"), text("detail-done"), document.activeElement.id], [true, "Pedido 7", "Pedido carregado.", "detail-close"]);
+  await click($("detail-close"));
+});
+
+test("a tabela pode ser alcançada pelo teclado e tem nome", () => {
+  const region = document.querySelector("#results .table");
+  assert.deepEqual([region.getAttribute("role"), region.tabIndex], ["region", 0]);
+  for (const head of region.querySelectorAll("th")) assert.ok(head.textContent.trim() && head.scope === "col");
 });

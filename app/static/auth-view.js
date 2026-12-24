@@ -2,7 +2,9 @@
 
 import { factorPanel, installFactorView } from "./factor-view.js";
 import { installOwnView, ownPanel } from "./own-view.js";
-import { $, ROLES, busy, el, hold, release } from "./ui.js";
+import { installSettingsView, settingsPanel } from "./settings-view.js";
+import { showSidebar } from "./sidebar.js";
+import { $, ROLES, busy, el, hold, initials, release } from "./ui.js";
 
 const DELIVERIES = {
   none: "Peça o link, abra a mensagem que chegar e confirme. Isto é feito uma vez só.",
@@ -15,8 +17,12 @@ const LINK_OPEN = "Você abriu o link recebido. Falta só confirmar que este end
 
 const PANELS = [
   "checking", "unavailable", "sign-in", "email-proof", "second-factor", "enrollment", "recovery-codes", "company",
-  "security", "new-password", "own-sessions", "own-email", "use-email", "leaving", "blocked", "sales", "team",
+  "use-email", "leaving", "blocked", "chat", "sales", "team",
 ];
+// As áreas da lateral e o que o servidor precisa permitir para cada uma. Uma área nova entra aqui e no HTML.
+const AREAS = { chat: "pedidos", sales: "pedidos", team: "pessoas" };
+// O título da aba, sem dizer quem está dentro.
+const NAMES = { chat: "Chat", sales: "Vendas", team: "Administração" };
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);
 
 function places(units) {
@@ -25,10 +31,9 @@ function places(units) {
 }
 
 // Quem não consulta pedidos aqui, mas administra, começa pela equipe.
-function areaOf({ step, can, area }) {
-  if (step !== "ready") return null;
-  if (!can.includes("pessoas")) return "sales";
-  return can.includes("pedidos") ? area : "team";
+function areaOf({ can, area }) {
+  const allowed = Object.keys(AREAS).filter((name) => can.includes(AREAS[name]));
+  return allowed.includes(area) ? area : allowed[0];
 }
 
 function panelFor(state) {
@@ -37,8 +42,7 @@ function panelFor(state) {
   const protection = ownPanel(state) ?? factorPanel(state);
   if (protection) return protection;
   if (state.step === "company" || (state.step === "ready" && state.switching)) return "company";
-  if (areaOf(state) === "team") return "team";
-  if (state.step === "ready") return state.can.includes("pedidos") ? "sales" : "blocked";
+  if (state.step === "ready") return areaOf(state) ?? "blocked";
   return state.step;
 }
 
@@ -58,14 +62,13 @@ export function installAuthView(auth) {
   function show(state) {
     const panel = panelFor(state);
     for (const id of PANELS) $(id).hidden = id !== panel;
-    $("areas").hidden = !["sales", "team"].includes(panel) || !state.can.includes("pessoas") || !state.can.includes("pedidos");
-    for (const area of ["sales", "team"]) {
-      if (area === panel) $(`area-${area}`).setAttribute("aria-current", "page");
-      else $(`area-${area}`).removeAttribute("aria-current");
-    }
-    $("connection").hidden = panel !== "sales" || !state.can.includes("bling");
+    showShell(state, panel);
     if (panel === shown) return;
-    if (shown === "sign-in") clearPassword($("sign-in"));
+    document.title = NAMES[panel] ? `${NAMES[panel]} · Teseu` : "Teseu";
+    if (shown === "sign-in") {
+      clearPassword($("sign-in"));
+      $("email").value = ""; // quem usar este computador depois não precisa saber quem entrou
+    }
     const first = shown === null || shown === "checking";
     shown = panel;
     // Quem usa teclado ou leitor de tela precisa saber que a tela mudou.
@@ -74,25 +77,51 @@ export function installAuthView(auth) {
     else if (!first) $(`${panel}-title`)?.focus();
   }
 
+  // A moldura da aplicação só existe para quem terminou de entrar. Antes disso, o menu da conta fica no topo.
+  function showShell({ step, can, codes }, panel) {
+    const inside = step === "ready";
+    showSidebar(inside);
+    const home = $(inside ? "sidebar-account" : "top-account");
+    if ($("account").parentElement !== home) home.append($("account"));
+    $("where").hidden = !inside;
+    // Os códigos de emergência aparecem uma vez só: nada convida a sair dali antes de guardá-los.
+    $("areas").hidden = Boolean(codes) || !Object.values(AREAS).some((needed) => can.includes(needed));
+    $("new-question").hidden = Boolean(codes) || !can.includes(AREAS.chat);
+    for (const [area, needed] of Object.entries(AREAS)) {
+      $(`area-${area}`).hidden = !can.includes(needed);
+      if (area === panel) $(`area-${area}`).setAttribute("aria-current", "page");
+      else $(`area-${area}`).removeAttribute("aria-current");
+    }
+    const selling = panel === "chat" || panel === "sales";
+    $("connection").hidden = !selling || !can.includes("bling");
+    $("connection-help").hidden = !selling || !$("connection-help").textContent;
+  }
+
   function renderAccount({ step, person, company, companies, units, busy: working }) {
     const inside = person !== null && step !== "leaving";
     $("account").hidden = !inside;
     if (!inside) {
       $("account").open = false;
+      // Escondido não basta: o texto continuaria no computador para a próxima pessoa.
+      for (const id of ["name", "initials", "role", "company", "email", "units"]) $(`account-${id}`).textContent = "";
+      $("chat-title").textContent = "Olá!";
       return;
     }
     const incomplete = INCOMPLETE.has(step);
-    $("open-security").hidden = step !== "ready";
+    for (const id of ["open-profile", "open-settings"]) $(id).hidden = step !== "ready";
     $("account-name").textContent = person.name ?? person.email;
-    $("account-company").textContent = incomplete
+    $("account-initials").textContent = initials(person.name ?? person.email);
+    $("account-role").textContent = incomplete
       ? "Entrada incompleta"
-      : (company?.nome ?? (companies.length ? "Escolha a empresa" : "Sem empresa"));
+      : (ROLES[company?.perfil] ?? (companies.length ? "Escolha a empresa" : "Sem empresa"));
+    $("account-company").textContent = company?.nome ?? "";
+    const [first] = (person.name ?? "").trim().split(/\s+/);
+    $("chat-title").textContent = first ? `Olá, ${first}!` : "Olá!";
     $("leave-everywhere").hidden = incomplete; // o servidor só aceita de quem terminou de entrar
     $("account-email").textContent = person.email;
-    $("account-role").textContent = company ? ROLES[company.perfil] : "";
-    $("account-units").textContent = places(units);
+    $("account-units").textContent = places(units) || (["owner", "admin"].includes(company?.perfil) ? "Todas as unidades" : "");
     $("switch-company").hidden = !company || companies.length < 2;
-    for (const id of ["switch-company", "open-security", "leave", "leave-everywhere"]) $(id).disabled = Boolean(working);
+    for (const id of ["open-profile", "open-settings", "switch-company", "leave", "leave-everywhere"]) $(id).disabled = Boolean(working);
   }
 
   // Só refaz a lista quando ela muda: a conferência automática tiraria o foco de quem está escolhendo.
@@ -154,6 +183,13 @@ export function installAuthView(auth) {
     $("confirm-error").textContent = confirming && !working ? (error ?? "") : "";
   }
 
+  // Enquanto não se sabe quem está aqui, o tema não muda. O controle do topo é só de quem não entrou.
+  function renderTheme({ step, preferences, trying }) {
+    const settled = !["checking", "unavailable", "leaving"].includes(step);
+    if (settled) window.teseuTheme?.follow(trying?.tema ?? preferences?.tema ?? null);
+    $("theme").hidden = !window.teseuTheme || !settled || preferences !== null;
+  }
+
   // O botão de enviar mostra o andamento e a espera pedida pelo servidor.
   function renderButton(button, working, label, state) {
     if (working) return busy(button, label);
@@ -167,10 +203,10 @@ export function installAuthView(auth) {
     renderConfirming(state);
     renderEmail(state);
     renderFactor(state);
-    renderOwn(state);
+    renderTheme(state);
     $("notice").textContent = state.unconfirmed
       ? "Não foi possível confirmar sua sessão agora. Se continuar assim, os dados sairão da tela."
-      : (state.notice ?? "");
+      : ((!settingsPanel(state) && state.notice) || ""); // com a janela aberta, o aviso aparece nela
     $("sign-in-error").textContent = state.step === "signed_out" ? (state.error ?? "") : "";
     $("sign-in").setAttribute("aria-busy", String(state.busy === "entering"));
     renderButton($("enter"), state.busy === "entering", "Entrando…", state);
@@ -183,6 +219,9 @@ export function installAuthView(auth) {
     $("leaving-title").textContent = state.error ? "Sua saída não foi confirmada" : "Saindo…";
     $("leaving-options").hidden = !state.error;
     show(state);
+    // Depois da página: a janela abre por cima dela, e o foco fica na janela.
+    renderSettings(state);
+    renderOwn(state);
   }
 
   // Aceita ou recusada, a senha sai do campo assim que o servidor responde.
@@ -195,6 +234,7 @@ export function installAuthView(auth) {
   }
 
   const renderFactor = installFactorView(auth, renderButton);
+  const renderSettings = installSettingsView(auth, renderButton);
   const renderOwn = installOwnView(auth, renderButton);
 
   $("sign-in").addEventListener("submit", (event) => {
@@ -216,24 +256,12 @@ export function installAuthView(auth) {
   $("confirm").addEventListener("cancel", (event) => auth.state.busy && event.preventDefault());
   $("confirm").addEventListener("close", () => auth.state.confirming && auth.cancelConfirming());
   $("retry-session").addEventListener("click", auth.recheck);
-  for (const area of ["sales", "team"]) $(`area-${area}`).addEventListener("click", () => auth.openArea(area));
-  $("switch-company").addEventListener("click", () => {
-    $("account").open = false;
-    auth.switchCompany(true);
-  });
+  for (const area of Object.keys(AREAS)) $(`area-${area}`).addEventListener("click", () => auth.openArea(area));
+  $("switch-company").addEventListener("click", () => auth.switchCompany(true));
   $("company-back").addEventListener("click", () => auth.switchCompany(false));
   for (const id of ["leave", "leave-again"]) $(id).addEventListener("click", auth.leave);
   $("leave-everywhere").addEventListener("click", auth.leaveEverywhere);
   $("stay").addEventListener("click", auth.recheck);
-  // Escape ou um clique fora fecham o menu.
-  document.addEventListener("keydown", ({ key }) => {
-    if (key !== "Escape" || !$("account").open) return;
-    $("account").open = false;
-    $("account").querySelector("summary").focus();
-  });
-  document.addEventListener("click", ({ target }) => {
-    if (!$("account").contains(target)) $("account").open = false;
-  });
   // Nenhuma senha digitada fica na página guardada pelo navegador ao sair dela.
   window.addEventListener("pagehide", () => {
     clearPassword($("sign-in"));
@@ -241,6 +269,8 @@ export function installAuthView(auth) {
     auth.suspend();
   });
   window.addEventListener("pageshow", ({ persisted }) => persisted && void auth.recheck());
+  // A rede voltou: só confere a sessão. O que falhou é repetido pela pessoa.
+  window.addEventListener("online", () => (auth.state.person || auth.state.step === "unavailable") && void auth.check());
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && auth.state.person) void auth.check();
   });

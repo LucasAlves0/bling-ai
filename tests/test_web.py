@@ -37,14 +37,56 @@ class WebInterfaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(page.headers["referrer-policy"], "no-referrer")
         self.assertIn("default-src 'none'", page.headers["content-security-policy"])
         paths = re.findall(r'(?:src|href)="([^"]+)"', page.text)
-        self.assertEqual(paths, ["/static/icon.svg", "/static/style.css", "/static/invitation.js", "/"])
-        for path in paths:
+        own = {"/", "/static/icon.svg", "/static/icons.svg", "/static/brand/icon-192.png", "/static/invitation.js"}
+        own |= {f"/static/fonts/dm-sans-{weight}.woff" for weight in (400, 700)}
+        own |= {f"/static/{name}.css" for name in ("tokens", "components", "layout")} | {"/static/theme.js"}
+        self.assertEqual({path.partition("#")[0] for path in paths}, own)
+        for path in own:
             self.assertEqual((await self.http.get(path)).status_code, 200, path)
+
+    async def test_unknown_address_has_a_page_and_the_api_keeps_its_answer(self):
+        browser = {"accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+        page = await self.http.get("/nao-existe?dado=particular", headers=browser)
+        self.assertEqual((page.status_code, page.headers["cache-control"]), (404, "no-store"))
+        self.assertIn("default-src 'none'", page.headers["content-security-policy"])
+        self.assertIn("Página não encontrada", page.text)
+        self.assertNotIn("particular", page.text)
+        for path in re.findall(r'(?:src|href)="([^"]+)"', page.text):
+            self.assertEqual((await self.http.get(path)).status_code, 200, path)
+        for answer in (
+            await self.http.get("/nao-existe"),
+            await self.http.post("/nao-existe", headers=browser),
+            await self.http.get("/static/nao-existe.js", headers=browser),
+        ):
+            self.assertEqual((answer.status_code, answer.json()), (404, {"detail": "Not Found"}))
+
+    async def test_fonts_come_from_here_and_carry_their_licence(self):
+        page = await self.http.get("/")
+        self.assertIn("font-src 'self'", page.headers["content-security-policy"])
+        self.assertNotIn("unsafe", page.headers["content-security-policy"])
+        font = await self.http.get("/static/fonts/dm-sans-400.woff")
+        self.assertEqual((font.status_code, font.headers["content-type"]), (200, "font/woff"))
+        self.assertIn("SIL Open Font License", (await self.http.get("/static/fonts/OFL.txt")).text)
+
+    def test_the_visible_name_is_teseu(self):
+        for file in STATIC_DIR.glob("*.html"):
+            page = file.read_text(encoding="utf-8")
+            self.assertRegex(page, r"<title>([^<]+ · )?Teseu</title>", file.name)
+            self.assertNotIn("Bling AI", page, file.name)
 
     def test_browser_code_keeps_nothing_in_the_browser(self):
         for file in STATIC_DIR.glob("*.js"):
             stored = r"localStorage|sessionStorage|indexedDB|document\.cookie|https?://|console\."
-            self.assertNotRegex(file.read_text(encoding="utf-8"), stored, file.name)
+            text = file.read_text(encoding="utf-8")
+            if file.name == "theme.js":
+                # A única exceção: uma de três palavras, em dois nomes. tests/ui/theme.test.mjs confere o que é gravado.
+                self.assertEqual(text.count("setItem("), 1)
+                self.assertIn('const CHOICES = ["light", "dark", "auto"];', text)
+                self.assertIn("setItem(key, valid(value))", text)
+                stored = stored.removeprefix("localStorage|")
+            if file.name == "ui.js":  # o nome do formato SVG, que nada busca na rede
+                text = text.replace('"http://www.w3.org/2000/svg"', "")
+            self.assertNotRegex(text, stored, file.name)
 
     def test_invitation_limits_are_those_of_the_server(self):
         page = (STATIC_DIR / "invitation.html").read_text(encoding="utf-8")

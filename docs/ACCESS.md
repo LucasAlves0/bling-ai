@@ -1,6 +1,6 @@
 # Acesso, perfis e isolamento
 
-Como o Bling AI decide quem pode fazer o quê, e em qual empresa. Este documento cobre a entrega 4 inteira e separa o que já existe do que é plano.
+Como o Teseu decide quem pode fazer o quê, e em qual empresa. Este documento cobre a entrega 4 inteira e separa o que já existe do que é plano.
 
 > **Os perfis valem em todas as rotas e no chat** desde a 4.3. Gerentes e vendedores ainda não veem pedidos: o Bling não informa a unidade de cada um, e mostrar os da empresa toda seria dar mais do que o perfil permite ([por quê](#bling-até-a-entrega-6)).
 
@@ -523,19 +523,21 @@ A análise feita antes de cada etapa, com as decisões que ainda dependem do pro
 | `app/access/accounts.py` | Conferir e-mail e senha, com o limite de tentativas |
 | `app/access/invitations.py` | Convites e aceite |
 | `app/access/team.py`, `units.py`, `trail.py` | Pessoas, unidades e consulta da trilha |
-| `app/access/own_account.py` | As próprias sessões e a troca do próprio e-mail |
+| `app/access/own_account.py` | As próprias sessões, a troca do próprio e-mail, o nome e as [preferências](PROFILE.md) |
 | `app/access/sessions.py`, `tokens.py` | Sessões e os códigos secretos de sessões e convites |
 | `app/route_rules.py`, `app/routers/guard.py` | Classificação das rotas, conferência da sessão e cookie |
 | `app/routers/sessions.py` | Entrar, escolher a empresa, confirmar a senha e sair |
 | `app/routers/team.py`, `own_account.py` | Rotas da gestão e da própria conta |
 | `app/static/auth.js`, `auth-view.js` | O estado de quem entrou, e as telas |
-| `app/static/team.js`, `team-view.js`, `own.js`, `own-view.js` | A gestão da equipe e a própria conta |
+| `app/static/team.js`, `team-view.js` | A gestão da equipe |
+| `app/static/own.js`, `own-view.js`, `profile.js`, `settings-view.js` | A própria conta |
 | `app/access/__main__.py`, `prompt.py` | Comandos de proprietários e administradores, e a senha digitada no terminal |
 | `ops/access.py` | Primeiro proprietário e primeira senha de cadastros antigos |
 | `app/routers/invitations.py`, `app/static/invitation.*` | Rotas e página do convite |
 | Migração `0004` | Perfis, trilha e último proprietário |
 | Migração `0019` | Regra da última unidade, trava por empresa, sessões próprias e troca de e-mail |
 | Migração `0020` | Teto do segundo fator em todos os caminhos, e links cancelados pela troca da senha |
+| Migração `0021` | O próprio nome, as preferências e o apelido da sessão |
 | Migração `0005` | Regras de isolamento e o novo acesso da API |
 | Migração `0006` | Catálogo fechado da trilha |
 | Migração `0007` | Senhas, convites, tentativas e o catálogo ampliado |

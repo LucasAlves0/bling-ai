@@ -1,6 +1,6 @@
 # Entrada, saída e proteção das rotas
 
-Como uma pessoa entra no Bling AI, o que ela alcança depois e como sai. São as entregas 4.2.2 a 4.4, validadas só com dados fictícios, com o Bling, a OpenAI e o e-mail simulados.
+Como uma pessoa entra no Teseu, o que ela alcança depois e como sai. São as entregas 4.2.2 a 4.4, validadas só com dados fictícios, com o Bling, a OpenAI e o e-mail simulados.
 
 O ciclo de vida da sessão, os prazos e as travas do banco estão em [SESSIONS.md](SESSIONS.md). Perfis, convites e isolamento, em [ACCESS.md](ACCESS.md).
 
@@ -280,7 +280,7 @@ Um corpo que não é JSON recebe 422 antes de a sessão ser conferida, porque o 
 
 São duas autorizações diferentes:
 
-| | Entrar no Bling AI | Conectar ao Bling |
+| | Entrar no Teseu | Conectar ao Bling |
 | --- | --- | --- |
 | Responde | Quem é a pessoa, para a nossa aplicação | O que a nossa aplicação pode ler no Bling |
 | Quem confere | Nosso PostgreSQL | O servidor do Bling, por OAuth |

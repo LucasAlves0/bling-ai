@@ -31,7 +31,9 @@ Instruções comuns a todas as IAs que colaboram neste repositório público. Lo
 | Banco, fila e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
 | Evidências iniciais e testes | [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md), [docs/TESTING.md](docs/TESTING.md) |
 | Riscos e pendências | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) |
-| Entrega 5 | [docs/NEXT_STEPS_5.md](docs/NEXT_STEPS_5.md) |
+| Perfil, preferências e apelido da sessão | [docs/PROFILE.md](docs/PROFILE.md) |
+| Interface e contratos de navegação | [docs/INTERFACE.md](docs/INTERFACE.md) |
+| Marca, sistema visual e critérios | [docs/design/README.md](docs/design/README.md), [docs/design/ACCEPTANCE.md](docs/design/ACCEPTANCE.md) |
 | Git, revisão e handoff | [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md), [docs/COLLABORATION.md](docs/COLLABORATION.md) |
 | Gestão de tarefas | [docs/TASK_MANAGEMENT.md](docs/TASK_MANAGEMENT.md) |
 | Conhecimento e RAG | [docs/KNOWLEDGE_BASE.md](docs/KNOWLEDGE_BASE.md) |
@@ -46,7 +48,7 @@ O roadmap representa o planejamento e os aceites; Issues representam execução;
 - Filtros e paginação seguem o catálogo observado. Use `Decimal`, todas as páginas e sinalize totais parciais.
 - Uma rota nova entra em `app/route_rules.py` e `PUBLIC_API` de `tests/test_app.py`; preserve classificação, sessões e controles de autorização no servidor.
 - Uma tabela de empresa usa `company_id`, chaves compostas e RLS; migrações publicadas não são editadas. Não afrouxe papéis, travas ou proteção de backup.
-- Não altere políticas, autenticação, privacidade ou contratos existentes para facilitar testes ou mudanças visuais. O guia do Teseu precisa ser fornecido, sem inventar identidade.
+- Não altere políticas, autenticação, privacidade ou contratos existentes para facilitar testes ou mudanças visuais. Preserve o guia aprovado do Teseu em [docs/design/README.md](docs/design/README.md).
 - Confira versões efetivamente instaladas e contratos do código; não introduza dependências sem justificativa.
 
 ## 4. Segurança, dados e custos
@@ -76,8 +78,8 @@ O roadmap representa o planejamento e os aceites; Issues representam execução;
 - Atualize documentação pertinente, roadmap e dívida técnica sem marcar caixas de aceite antes da decisão do proprietário.
 - O README é orientação de uso, não diário de desenvolvimento. Não liste como pronto o que é plano.
 - Respeite [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md): sem force push, sem mover tags, sem merge não autorizado. A tag `v0.1.0` marca `acd0d31`.
-- Não considere uma entrega concluída sem critérios atendidos, verificações aprovadas e aceite do proprietário.
+- Não considere uma entrega concluída sem verificações e aceite do proprietário. Registre explicitamente os critérios atendidos e quaisquer exceções aceitas, com pendências rastreáveis.
 
 ## 7. Estado de referência
 
-Na main de 24/12/2026, as entregas 1–4 estão aceitas (a 2 com validação real parcial; 3 e 4 com dados fictícios). A entrega 5 é a próxima no roadmap; o estado do trabalho local, do guia visual e da autorização deve ser confirmado, não inferido desta referência. Consulte o roadmap e PRs atuais. As entregas 6–17 não são autorizadas por este documento.
+Em 24/12/2026, as entregas 1–5 estão aceitas (a 2 com validação real parcial; 3–5 com dados fictícios). A entrega 5 está integrada à `main` em `de9c35f`, com CI aprovado, e a migração `0021` foi validada em bancos descartáveis. Leitor de tela real, computador de vendedor e celular físico permanecem pendentes; o seletor de unidade ficou para a 6.3. Consulte o [registro de aceite](docs/ROADMAP.md#5-interface-moderna-e-perfil-pessoal) e o estado remoto/local. A entrega 6 é a próxima, não iniciada nem autorizada por este documento.

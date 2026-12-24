@@ -1,6 +1,7 @@
 // Desenha o segundo fator: o código ao entrar, o cadastro, os códigos de emergência e a segurança da conta.
 
 import { passwordMistake } from "./link.js";
+import { settingsPanel } from "./settings-view.js";
 import { $, el } from "./ui.js";
 
 const CODE = {
@@ -12,20 +13,18 @@ const CODE = {
 export function reminder(factor) {
   if (!factor?.ativo) return "";
   if (!factor.codigos_guardados) {
-    return "Você ainda não disse que guardou seus códigos de emergência. Se não os tiver, gere outros em Segurança da conta.";
+    return "Você ainda não disse que guardou seus códigos de emergência. Se não os tiver, gere outros em Configurações, Segurança.";
   }
   if (factor.codigos_restantes > 2) return "";
   const left = { 0: "Seus códigos de emergência acabaram.", 1: "Resta 1 código de emergência." };
-  return `${left[factor.codigos_restantes] ?? "Restam 2 códigos de emergência."} Gere outros em Segurança da conta.`;
+  return `${left[factor.codigos_restantes] ?? "Restam 2 códigos de emergência."} Gere outros em Configurações, Segurança.`;
 }
 
-export function factorPanel({ step, codes, securing, enrollment }) {
+export function factorPanel({ step, codes, enrollment }) {
   if (step === "second_factor") return "second-factor";
   if (step === "enrollment") return "enrollment";
   if (codes && (step === "company" || step === "ready")) return "recovery-codes";
-  if (step === "ready" && securing === "password") return "new-password";
-  if (step === "ready" && securing === true) return enrollment ? "enrollment" : "security";
-  return null;
+  return step === "ready" && enrollment ? "enrollment" : null;
 }
 
 export function installFactorView(auth, renderButton) {
@@ -75,7 +74,8 @@ export function installFactorView(auth, renderButton) {
 
   function render(state) {
     const { step, enrollment, codes, busy, error, factor: mine } = state;
-    const shown = (panel) => (factorPanel(state) === panel && !busy ? (error ?? "") : "");
+    const panel = factorPanel(state) ?? settingsPanel(state);
+    const shown = (name) => (panel === name && !busy ? (error ?? "") : "");
     if (step !== "second_factor" && ($("factor-code").value || kind !== "app")) choose("app");
     $("factor-error").textContent = shown("second-factor");
     renderButton($("factor-send"), busy === "presenting", "Confirmando…", state);
@@ -109,7 +109,7 @@ export function installFactorView(auth, renderButton) {
     renderButton($("security-remove"), busy === "removing_factor", "Desativando…", state);
     $("next-code-row").hidden = !mine?.ativo;
     $("next-code").disabled = !mine?.ativo; // um campo escondido e obrigatório travaria o envio
-    if (factorPanel(state) !== "new-password") forgetPasswords();
+    if (panel !== "new-password") forgetPasswords();
     $("new-password-error").textContent = shown("new-password") || mistake;
     renderButton($("new-password-send"), busy === "changing_password", "Trocando…", state);
     $("protection").textContent = step === "ready" && !codes ? reminder(mine) : "";
@@ -159,11 +159,6 @@ export function installFactorView(auth, renderButton) {
       $("codes-copied").textContent = "O navegador não deixou copiar. Anote os códigos.";
     }
   });
-  $("open-security").addEventListener("click", () => {
-    $("account").open = false;
-    factor.secure(true);
-  });
-  $("security-back").addEventListener("click", () => factor.secure(false));
   $("security-password").addEventListener("click", () => factor.secure("password"));
   $("new-password").addEventListener("submit", changePassword);
   $("new-password-cancel").addEventListener("click", () => factor.secure(true));

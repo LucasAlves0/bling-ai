@@ -80,6 +80,8 @@ test.describe("com um link", () => {
     assert.equal($("units").textContent, "Centro, Norte");
     assert.match($("expires").textContent, /2026/);
     assert.equal($("email").value, OFFER.email);
+    // O campo serve só ao gerenciador de senhas. O texto quebra a linha, e um campo cortaria um e-mail longo.
+    assert.deepEqual([$("invited").textContent, $("email").tabIndex], [OFFER.email, -1]);
     assert.equal(document.activeElement, $("invitation-title"));
     assert.equal(stored(), 0);
   });

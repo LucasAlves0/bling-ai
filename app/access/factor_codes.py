@@ -15,7 +15,8 @@ import qrcode
 
 from app.access.tokens import hash_token
 
-ISSUER = "Bling AI"
+# O nome que aparece no aplicativo autenticador. Quem se cadastrou antes continua vendo o anterior: a chave é a mesma.
+ISSUER = "Teseu"
 STEP_SECONDS = 30
 TOLERANCE = 1  # relógios de celular adiantam e atrasam; mais que isto dobraria a chance de um palpite
 RECOVERY_CODES = 10

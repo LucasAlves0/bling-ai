@@ -1,6 +1,6 @@
 # Arquitetura
 
-Como o Bling AI funciona hoje e por que foi feito assim. O que ainda é plano está em [Arquitetura planejada](#arquitetura-planejada); as limitações, em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+Como o Teseu funciona hoje e por que foi feito assim. O que ainda é plano está em [Arquitetura planejada](#arquitetura-planejada); as limitações, em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 ## Visão geral
 
@@ -34,7 +34,7 @@ flowchart LR
 | `app/http_security.py` | Recusa Host externo, ações vindas de outra origem e corpos acima de 16 KB; leva `127.0.0.1` ao endereço da página; impede cópias no navegador; tira das respostas 422 o valor recusado |
 | `app/log_safety.py` | Logs das bibliotecas sem mensagens brutas; log de acesso sem query string |
 | `app/mcp_auth.py` | Tokens em memória e ligação entre o callback HTTP e o OAuth do SDK |
-| `app/bling_mcp.py` | Sessão MCP, lista de ferramentas permitidas e mensagens de falha fixas |
+| `app/bling_mcp.py` | Sessão MCP, lista de ferramentas permitidas e falhas com dois textos fixos: o do log e o da pessoa |
 | `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP |
 | `app/sales_orders.py` | Listagem, detalhe e situações: parâmetros e seleção de campos |
 | `app/sales_totals.py` | Critérios e soma do total, com `Decimal` |
@@ -56,10 +56,12 @@ flowchart LR
 | `ops/quarantine.py` | Revisão e liberação de um banco restaurado |
 | `ops/common_passwords.py` | Refaz a lista de senhas muito usadas. A aplicação não importa nada de `ops/` |
 | `app/web.py` | Serve a página e define seus cabeçalhos de segurança |
-| `app/static/auth.js`, `factor.js`, `own.js`, `sales.js`, `team.js` | Estado de quem entrou, da própria conta, das vendas e da equipe, sem acesso à página |
-| Os mesmos nomes com `-view.js` | Desenham cada estado; textos do Bling entram como texto, nunca como HTML |
+| `app/static/auth.js`, `factor.js`, `own.js`, `profile.js`, `sales.js`, `team.js` | Estado de quem entrou, da própria conta, das vendas e da equipe, sem acesso à página |
+| Os mesmos nomes com `-view.js`, e `settings-view.js` | Desenham cada estado; textos do Bling entram como texto, nunca como HTML |
 | `app/static/app.js` | Junta tudo: vendas e equipe só existem para uma pessoa autorizada, em uma empresa |
-| `app/static/http.js`, `ui.js` | Pedidos à API e apoios comuns às páginas |
+| `app/static/http.js`, `ui.js`, `menu.js`, `sidebar.js` | Pedidos à API e apoios comuns às páginas |
+| `app/static/theme.js`, `theme-control.js` | Aplicar o tema antes do desenho da página, e escolhê-lo |
+| `app/static/tokens.css`, `components.css`, `layout.css`, `icons.svg`, `fonts/` | O [sistema visual](design/README.md) |
 | `app/static/invitation.html`, `invitation.js` | Página do convite, separada da principal |
 | `app/static/password.html`, `password.js` | Pedir o link e redefinir a senha |
 | `app/static/link.js` | Comum às páginas abertas por um link: envio, código do endereço e conferência da senha nova |
@@ -118,7 +120,7 @@ Um token expirado é renovado pelo SDK. Se o Bling recusar o acesso durante uma 
 | Banco recusou a operação | 409, 422 ou 500, com um [código de ocorrência](DATABASE.md#erros-sem-dados) |
 | Total interrompido depois da primeira página | 200 com `completo: false` |
 
-As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do PostgreSQL não voltam na resposta nem vão para o log.
+As mensagens são escritas pela aplicação, sem códigos nem nomes de protocolo; esses ficam no log. Textos do Bling, da OpenAI e do PostgreSQL não voltam na resposta nem vão para o log.
 
 ## Decisões
 
@@ -141,7 +143,7 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 | A API inicia sem o banco | A página abre e explica a falha, e volta sozinha com ele | `/ready` precisa ser consultado para saber do banco |
 | Uma dependência global confere a sessão | Uma rota nova já nasce protegida | Uma consulta a mais até onde não faria falta |
 | Um endereço só, `bling-ai.localhost` | O cookie da sessão não vai para outros programas em `127.0.0.1` | O Windows PowerShell não resolve esse nome; o `curl.exe`, sim |
-| Interface sem framework | Poucas telas; nenhum build e nenhuma dependência em execução | Reavaliar na entrega 5 |
+| Interface sem framework | Poucas telas; nenhum build e nenhuma dependência em execução | Mantida na entrega 5. Reavaliar se surgir uma tela com muito estado compartilhado |
 | Host e origem conferidos | Outro site aberto no navegador poderia agir com o cookie da pessoa | Um cliente que não seja o navegador precisa informar a origem |
 
 ## Experimentos
@@ -152,9 +154,9 @@ As mensagens são escritas pela aplicação. Textos do Bling, da OpenAI e do Pos
 
 ## Arquitetura planejada
 
-Esta seção descreve o que ainda é planejado; o roadmap distingue o que já existe parcialmente. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
+Esta seção relaciona as entregas concluídas que fundamentam a evolução e o que ainda é planejado; o roadmap distingue o que já existe parcialmente. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
 
-- **Entrega 4 (aceita em 24/12/2026):** perfis, isolamento, convites, sessões, login, segundo fator, recuperação, permissões nas rotas e gestão de acesso implementados e validados com dados fictícios. [Acesso](ACCESS.md) e [gestão](TEAM.md). Os riscos antes de dados reais continuam em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+- **Entregas 4 e 5 (aceitas em 24/12/2026):** perfis, isolamento, convites, sessões, login, segundo fator, recuperação, permissões e gestão de acesso, interface responsiva e preferências pessoais implementados e validados com dados fictícios. [Acesso](ACCESS.md), [gestão](TEAM.md), [interface](INTERFACE.md) e [perfil](PROFILE.md). As validações físicas e os riscos antes de dados reais continuam no [roadmap](ROADMAP.md#5-interface-moderna-e-perfil-pessoal) e em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 - **Entrega 6:** autorização por empresa, protegida e persistente, no lugar das variáveis globais.
 - **Entregas 10 e 11:** histórico, memória e um contrato comum para vários provedores de IA.
 - **Entrega 16:** empacotamento, ambientes separados e hospedagem. A Azure é o destino pretendido.

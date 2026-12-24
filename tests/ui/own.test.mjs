@@ -81,7 +81,8 @@ test("sem resposta o link continua, e um clique troca o e-mail", async () => {
 test("pedir a troca, com a senha confirmada, e desistir", async () => {
   let answer;
   routes.set("GET /sessao/novo-email", new Promise((resolve) => { answer = resolve; }));
-  await click("open-security");
+  await click("open-settings");
+await click("settings-security");
   await click("security-email");
   assert.deepEqual([$("own-email-send").disabled, $("own-email-send").textContent], [true, "Carregando…"]);
   answer({ email: null, valido_ate: null });
@@ -104,13 +105,13 @@ test("pedir a troca, com a senha confirmada, e desistir", async () => {
   routes.set("POST /sessao/novo-email/cancelamento", { resultado: "cancelado" });
   await click("own-email-cancel");
   assert.equal($("own-email-pending").hidden, true);
-  assert.match($("notice").textContent, /continua o mesmo/);
+  assert.match($("settings-notice").textContent, /continua o mesmo/);
   // Outro aparelho confirmou antes: a página não diz que o e-mail continua o mesmo.
   routes.set("POST /sessao/novo-email", { httpStatus: 202, resultado: "pedido" });
   await submit("own-email");
   routes.set("POST /sessao/novo-email/cancelamento", { resultado: "nada_a_cancelar" });
   await click("own-email-cancel");
-  assert.match($("notice").textContent, /Não havia mais troca/);
+  assert.match($("settings-notice").textContent, /Não havia mais troca/);
   await click("own-email-back");
   assert.equal($("security").hidden, false);
 });
@@ -125,14 +126,61 @@ test("ver e encerrar as próprias sessões", async () => {
   routes.set("POST /sessao/abertas/3/encerramento", { encerrada: false });
   routes.set("GET /sessao/abertas", [session("1", { esta: true })]);
   lines[2].querySelector("button").click();
-  await settle();
+  assert.deepEqual([$("end-session").open, document.activeElement.id], [true, "end-session-cancel"]);
+  assert.match($("end-session-text").textContent, /^Loja A, usada em/);
+  await click("end-session-cancel");
+  assert.deepEqual([$("end-session").open, sent("POST /sessao/abertas/3/encerramento").length], [false, 0]);
+  lines[2].querySelector("button").click();
+  await click("end-session-send");
+  assert.deepEqual([$("end-session").open, document.activeElement.id], [false, "own-sessions-title"]);
   assert.equal($("own-sessions-list").children.length, 1);
-  assert.equal($("notice").textContent, "Essa sessão já tinha terminado.");
+  assert.equal($("settings-notice").textContent, "Essa sessão já tinha terminado.");
   assert.match($("own-sessions-text").textContent, /Só este navegador/);
   routes.set("GET /sessao/abertas", refused(503, null, "O banco não respondeu."));
   await click("own-sessions-back");
   await click("security-sessions");
   assert.match($("own-sessions-error").textContent, /O banco não respondeu/);
+});
+
+test("sem resposta ao encerrar, quem diz se deu certo é a lista", async () => {
+  const open = [session("1", { esta: true }), session("4", { apelido: "Caixa 1" })];
+  routes.set("GET /sessao/abertas", open);
+  routes.set("POST /sessao/abertas/4/encerramento", undefined);
+  await click("own-sessions-back");
+  await click("security-sessions");
+  const end = async () => {
+    [...$("own-sessions-list").querySelectorAll("button")].at(-1).click();
+    await click("end-session-send");
+    await settle();
+  };
+  assert.equal($("own-sessions-list").querySelector("button").getAttribute("aria-label").split(",")[0], "Encerrar Caixa 1");
+  await end();
+  assert.match($("own-sessions-error").textContent, /continua aberta/);
+  assert.equal($("own-sessions-list").children.length, 2);
+  const before = sent("POST /sessao/abertas/4/encerramento").length;
+  routes.set("GET /sessao/abertas", [open[0]]);
+  await end();
+  assert.deepEqual([$("own-sessions-error").textContent, $("settings-notice").textContent], ["", "A sessão não está mais aberta."]);
+  assert.equal(sent("POST /sessao/abertas/4/encerramento").length, before + 1); // um clique, um pedido
+});
+
+test("o apelido é só deste acesso, e uma falha mantém o que foi escrito", async () => {
+  assert.equal($("label-row").hidden, false);
+  $("label-name").value = " Caixa 2 ";
+  routes.set("POST /sessao/apelido", refused(503, null, "O banco não respondeu."));
+  await submit("label-form");
+  assert.match($("own-sessions-error").textContent, /O banco não respondeu/);
+  assert.equal($("label-name").value, " Caixa 2 ");
+  routes.set("POST /sessao/apelido", { apelido: "Caixa 2" });
+  await submit("label-form");
+  assert.deepEqual(sent("POST /sessao/apelido").at(-1), { apelido: "Caixa 2" });
+  assert.equal($("settings-notice").textContent, "Apelido salvo.");
+  assert.match($("own-sessions-list").firstChild.textContent, /^Caixa 2Sessão atual/);
+  routes.set("POST /sessao/apelido", { apelido: null });
+  $("label-name").value = "";
+  await submit("label-form");
+  assert.equal($("settings-notice").textContent, "Apelido retirado.");
+  assert.match($("own-sessions-list").firstChild.textContent, /^Este navegador/);
 });
 
 test("sair apaga o que estava na tela", async () => {

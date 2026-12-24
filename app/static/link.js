@@ -4,8 +4,7 @@
 
 import { $ } from "./ui.js";
 
-export const OFFLINE = "Não foi possível falar com a aplicação. Confira a conexão e tente novamente.";
-export const UNSTABLE = "A aplicação está com um problema temporário. Tente novamente em instantes.";
+export const UNSTABLE = "A aplicação está com um problema temporário. Tente de novo em instantes.";
 
 export async function send(path, body, seconds) {
   try {

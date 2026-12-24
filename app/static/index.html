@@ -3,41 +3,72 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Bling AI</title>
+  <title>Teseu</title>
   <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="apple-touch-icon" href="/static/brand/icon-192.png">
+  <link rel="preload" href="/static/fonts/dm-sans-400.woff" as="font" type="font/woff" crossorigin>
+  <link rel="preload" href="/static/fonts/dm-sans-700.woff" as="font" type="font/woff" crossorigin>
+  <link rel="stylesheet" href="/static/tokens.css">
+  <link rel="stylesheet" href="/static/components.css">
+  <link rel="stylesheet" href="/static/layout.css">
+  <script src="/static/theme.js"></script>
   <script type="module" src="/static/app.js"></script>
 </head>
 <body>
-  <header>
-    <h1>Bling AI</h1>
-    <div id="connection" data-status="checking" hidden>
-      <span id="connection-text" role="status">Verificando a conexão…</span>
-      <button id="connect" type="button" hidden></button>
+  <a class="skip" href="#content">Pular para o conteúdo</a>
+  <aside id="sidebar" class="sidebar" aria-label="Navegação" hidden>
+    <div class="sidebar-top">
+      <span class="brand"><svg class="fio fio-menu" aria-hidden="true"><use href="/static/icons.svg#fio-menu"></use></svg>Teseu</span>
+      <button id="close-sidebar" type="button" class="icon-button" aria-label="Recolher a navegação"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#panel"></use></svg></button>
     </div>
-    <details id="account" hidden>
-      <summary><span id="account-name"></span><span id="account-company"></span></summary>
-      <div class="menu">
-        <p id="account-email"></p>
-        <p id="account-role"></p>
-        <p id="account-units"></p>
-        <button id="switch-company" type="button" class="link">Trocar de empresa</button>
-        <button id="open-security" type="button" class="link">Segurança da conta</button>
-        <button id="leave" type="button" class="link">Sair</button>
-        <button id="leave-everywhere" type="button" class="link">Sair de todos os aparelhos</button>
-      </div>
-    </details>
+    <button id="new-question" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>Nova pergunta</button>
+    <nav id="areas" aria-label="Áreas">
+      <button id="area-chat" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Chat</button>
+      <button id="area-sales" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Vendas</button>
+      <button id="area-team" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Administração</button>
+    </nav>
+    <div id="sidebar-account"></div>
+  </aside>
+  <div id="veil" class="veil" hidden></div>
+  <div id="page" class="page">
+  <header class="topbar">
+    <button id="open-sidebar" type="button" class="icon-button" aria-label="Abrir a navegação" aria-controls="sidebar" aria-expanded="false" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#panel"></use></svg></button>
+    <h1 class="brand"><svg class="fio fio-menu" aria-hidden="true"><use href="/static/icons.svg#fio-menu"></use></svg><svg class="fio fio-login" aria-hidden="true"><use href="/static/icons.svg#fio-login"></use></svg>Teseu</h1>
+    <div id="where" hidden>
+      <strong id="account-company"></strong>
+      <span id="account-units"></span>
+    </div>
+    <div id="connection" data-status="checking" hidden>
+      <span id="connection-text" class="status" role="status">Verificando a conexão…</span>
+      <button id="connect" type="button" class="secondary" hidden></button>
+    </div>
+    <fieldset id="theme" class="theme" hidden>
+      <legend class="visually-hidden">Tema</legend>
+      <label title="Claro"><input type="radio" name="tema" value="light" checked><span class="visually-hidden">Claro</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sun"></use></svg></label>
+      <label title="Escuro"><input type="radio" name="tema" value="dark"><span class="visually-hidden">Escuro</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#moon"></use></svg></label>
+      <label title="Igual ao sistema"><input type="radio" name="tema" value="auto"><span class="visually-hidden">Igual ao sistema</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#computer"></use></svg></label>
+    </fieldset>
+    <div id="top-account">
+      <details id="account" class="menu-holder" hidden>
+        <summary><span id="account-initials" class="avatar" aria-hidden="true"></span><span><span id="account-name"></span><span id="account-role"></span></span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#more"></use></svg></summary>
+        <div class="menu">
+          <p id="account-email"></p>
+          <button id="open-profile" type="button">Meu perfil</button>
+          <button id="open-settings" type="button">Configurações</button>
+          <button id="switch-company" type="button">Trocar de empresa</button>
+          <button id="leave" type="button">Sair</button>
+          <button id="leave-everywhere" type="button">Sair de todos os aparelhos</button>
+        </div>
+      </details>
+    </div>
   </header>
-  <main>
+  <main id="content" tabindex="-1">
     <p id="notice" class="notice" role="status"></p>
     <p id="protection" class="notice"></p>
 
-    <nav id="areas" class="tabs" aria-label="Áreas" hidden>
-      <button id="area-sales" type="button">Pedidos</button>
-      <button id="area-team" type="button">Equipe</button>
-    </nav>
+    <p id="connection-help" class="notice" hidden></p>
 
-    <p id="checking">Verificando sua sessão…</p>
+    <p id="checking" class="loading">Verificando sua sessão…</p>
 
     <section id="unavailable" class="card" hidden>
       <h2 id="unavailable-title" tabindex="-1">Não foi possível verificar sua sessão</h2>
@@ -47,16 +78,19 @@
     </section>
 
     <form id="sign-in" class="card" method="post" aria-labelledby="sign-in-title" hidden>
-      <h2 id="sign-in-title" tabindex="-1">Entrar</h2>
+      <h2 id="sign-in-title" tabindex="-1">Boas-vindas de volta</h2>
+      <p class="lead">Entre com seu e-mail e senha.</p>
       <label for="email">E-mail</label>
       <input id="email" name="email" type="email" autocomplete="username" maxlength="254" required>
       <label for="password">Senha</label>
-      <input id="password" name="senha" type="password" autocomplete="current-password" required>
-      <label class="choice"><input name="mostrar" type="checkbox"> Mostrar a senha</label>
+      <div class="password">
+        <input id="password" name="senha" type="password" autocomplete="current-password" required>
+        <label class="reveal"><input name="mostrar" type="checkbox"><span class="visually-hidden">Mostrar a senha</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eye"></use></svg></label>
+      </div>
+      <p class="aside"><a href="/redefinir-senha">Esqueci minha senha</a></p>
       <p id="sign-in-error" class="warning" role="alert"></p>
       <button id="enter" type="submit" data-label="Entrar">Entrar</button>
-      <p><a href="/redefinir-senha">Esqueci minha senha</a></p>
-      <p>O acesso é por convite, enviado por quem administra a empresa.</p>
+      <p class="help">O acesso é por convite, enviado por quem administra a empresa.</p>
     </form>
 
     <section id="email-proof" class="card" aria-labelledby="email-proof-title" hidden>
@@ -74,7 +108,7 @@
       <input id="factor-code" name="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" maxlength="40" required>
       <div id="factor-lost-row" class="field" hidden>
         <label class="choice"><input id="factor-lost" type="checkbox" aria-describedby="factor-lost-help"> Perdi o celular ou não tenho mais o aplicativo</label>
-        <p id="factor-lost-help">O aplicativo antigo deixa de valer, suas outras sessões são encerradas e você cadastra outro aparelho em seguida.</p>
+        <p id="factor-lost-help" class="help">O aplicativo antigo deixa de valer, suas outras sessões são encerradas e você cadastra outro aparelho em seguida.</p>
       </div>
       <p id="factor-error" class="warning" role="alert"></p>
       <button id="factor-send" type="submit" data-label="Confirmar">Confirmar</button>
@@ -121,64 +155,6 @@
       </form>
     </section>
 
-    <section id="security" class="card" aria-labelledby="security-title" hidden>
-      <h2 id="security-title" tabindex="-1">Segurança da conta</h2>
-      <p id="security-state"></p>
-      <p id="security-required">O seu perfil em uma das empresas exige a verificação em duas etapas. Você pode trocá-la, mas não desativá-la.</p>
-      <p id="security-error" class="warning" role="alert"></p>
-      <div class="options">
-        <button id="security-start" type="button" data-label="Ativar">Ativar</button>
-        <button id="security-codes" type="button" class="secondary" data-label="Gerar novos códigos de emergência">Gerar novos códigos de emergência</button>
-        <button id="security-remove" type="button" class="secondary" data-label="Desativar">Desativar</button>
-      </div>
-      <button id="security-password" type="button" class="secondary">Trocar a senha</button>
-      <button id="security-email" type="button" class="secondary">Trocar o e-mail</button>
-      <button id="security-sessions" type="button" class="secondary">Ver sessões abertas</button>
-      <button id="security-back" type="button" class="link">Voltar</button>
-    </section>
-
-    <form id="new-password" class="card" method="post" aria-labelledby="new-password-title" hidden>
-      <h2 id="new-password-title" tabindex="-1">Trocar a senha</h2>
-      <p>Suas outras sessões serão encerradas. Esta continua aberta.</p>
-      <label for="old-password">Senha atual</label>
-      <input id="old-password" type="password" autocomplete="current-password" required>
-      <label for="next-password">Senha nova</label>
-      <input id="next-password" type="password" autocomplete="new-password" required aria-describedby="next-password-help" data-min="15" data-max="128">
-      <p id="next-password-help">Use de 15 a 128 caracteres. Você pode utilizar uma frase com espaços.</p>
-      <label for="next-repeat">Repita a senha nova</label>
-      <input id="next-repeat" type="password" autocomplete="new-password" required>
-      <div id="next-code-row" class="field" hidden>
-        <label for="next-code">Código do aplicativo autenticador</label>
-        <input id="next-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="40" required disabled>
-      </div>
-      <p id="new-password-error" class="warning" role="alert"></p>
-      <button id="new-password-send" type="submit" data-label="Trocar a senha">Trocar a senha</button>
-      <button id="new-password-cancel" type="button" class="secondary">Cancelar</button>
-    </form>
-
-    <section id="own-sessions" class="card" aria-labelledby="own-sessions-title" hidden>
-      <h2 id="own-sessions-title" tabindex="-1">Sessões abertas</h2>
-      <p id="own-sessions-text" role="status"></p>
-      <ul id="own-sessions-list" class="rows"></ul>
-      <p id="own-sessions-error" class="warning" role="alert"></p>
-      <button id="own-sessions-back" type="button" class="link">Voltar</button>
-    </section>
-
-    <form id="own-email" class="card" method="post" aria-labelledby="own-email-title" hidden>
-      <h2 id="own-email-title" tabindex="-1">Trocar o e-mail</h2>
-      <p>Hoje você entra com <strong id="own-email-current"></strong>. Ele continua valendo até você confirmar o novo.</p>
-      <div id="own-email-pending" class="field" hidden>
-        <p role="status">Pedido registrado para <strong id="own-email-address"></strong>. Abra o link que chegar nesse endereço, neste navegador, e confirme. Se nada chegar, confira o endereço e a caixa de spam.</p>
-        <button id="own-email-cancel" type="button" class="secondary" data-label="Cancelar a troca">Cancelar a troca</button>
-      </div>
-      <label for="own-email-new">Novo e-mail</label>
-      <input id="own-email-new" type="email" autocomplete="email" maxlength="254" required aria-describedby="own-email-help">
-      <p id="own-email-help">Ao concluir, suas outras sessões são encerradas, e o endereço anterior recebe um aviso.</p>
-      <p id="own-email-error" class="warning" role="alert"></p>
-      <button id="own-email-send" type="submit" data-label="Enviar o link">Enviar o link</button>
-      <button id="own-email-back" type="button" class="link">Voltar</button>
-    </form>
-
     <section id="use-email" class="card" aria-labelledby="use-email-title" hidden>
       <h2 id="use-email-title" tabindex="-1">Trocar o e-mail da sua conta?</h2>
       <p>Hoje você entra com <strong id="use-email-current"></strong>. Ao confirmar, a conta passa a usar o endereço em que você recebeu o link.</p>
@@ -190,7 +166,7 @@
     <section id="company" class="card" aria-labelledby="company-title" hidden>
       <h2 id="company-title" tabindex="-1">Escolha a empresa</h2>
       <p id="company-none" hidden>Peça um convite a quem administra a empresa e abra o link recebido. Depois, entre de novo.</p>
-      <ul id="company-list"></ul>
+      <ul id="company-list" class="choices"></ul>
       <p id="company-error" class="warning" role="alert"></p>
       <button id="company-back" type="button" class="link" hidden>Continuar na empresa atual</button>
     </section>
@@ -198,7 +174,7 @@
     <section id="leaving" class="card" aria-labelledby="leaving-title" hidden>
       <h2 id="leaving-title" tabindex="-1">Saindo…</h2>
       <p id="leaving-text" class="warning" role="alert"></p>
-      <div id="leaving-options" class="options" hidden>
+      <div id="leaving-options" class="card" hidden>
         <p>Sua sessão pode continuar aberta neste navegador. Tente de novo antes de deixar o computador.</p>
         <button id="leave-again" type="button">Tentar sair de novo</button>
         <button id="stay" type="button" class="secondary">Continuar conectado</button>
@@ -211,43 +187,69 @@
       <p id="blocked-units"></p>
     </section>
 
-    <div id="sales" hidden>
-      <h2 id="sales-title" class="visually-hidden" tabindex="-1">Pedidos de venda</h2>
-      <p id="connection-help" class="notice" hidden></p>
-
-      <form id="question-form">
-        <label for="question">Pergunte sobre os pedidos de venda</label>
-        <div class="ask-row">
-          <input id="question" type="text" maxlength="1000" autocomplete="off" required
-                 aria-describedby="question-help">
-          <button id="ask" type="submit" disabled>Perguntar</button>
+    <section id="chat" class="chat" data-empty="true" aria-labelledby="chat-title" hidden>
+      <div class="exchange">
+        <svg class="fio fio-inicio" aria-hidden="true"><use href="/static/icons.svg#fio-inicio"></use></svg>
+        <h2 id="chat-title" tabindex="-1">Olá!</h2>
+        <p class="lead">Como posso ajudar com sua loja hoje?</p>
+        <p id="asked" class="asked"></p>
+        <div class="reply">
+          <svg class="fio fio-chat" aria-hidden="true"><use href="/static/icons.svg#fio-chat"></use></svg>
+          <div class="reply-body">
+            <p id="progress" class="message loading" role="status"></p>
+            <p id="error" class="message warning" role="alert"></p>
+            <button id="again" type="button" class="secondary" hidden>Tentar de novo</button>
+            <p id="done" class="visually-hidden" role="status"></p>
+            <p id="answer" class="message" role="status"></p>
+            <div id="results" class="results"></div>
+          </div>
         </div>
-        <p id="question-help">Informe as datas com o ano. Evite escrever dados de clientes: a pergunta é enviada à OpenAI; os pedidos, não.</p>
-        <p id="ask-hint">Conecte ao Bling para perguntar.</p>
-        <div class="examples">
-          <span>Exemplos dos últimos 7 dias:</span>
-          <button id="example-orders" type="button" class="link">Pedidos registrados</button>
-          <button id="example-total" type="button" class="link">Total de vendas</button>
+      </div>
+      <form id="question-form" class="composer" method="post" aria-label="Perguntar">
+        <label for="question" class="visually-hidden">Mensagem para o Teseu</label>
+        <div class="composer-box">
+          <textarea id="question" rows="1" maxlength="1000" autocomplete="off" required placeholder="Mensagem para o Teseu" aria-describedby="question-help"></textarea>
+          <button id="ask" type="submit" aria-label="Enviar a pergunta" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#send"></use></svg></button>
         </div>
+        <p id="question-left" class="help" hidden></p>
+        <p id="ask-hint" class="help">Conecte ao Bling para perguntar.</p>
+        <div class="examples" role="group" aria-label="Exemplos dos últimos 7 dias">
+          <button id="example-orders" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Pedidos registrados</button>
+          <button id="example-total" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sales"></use></svg>Total de vendas</button>
+        </div>
+        <p id="question-help" class="help">Informe as datas com o ano. A pergunta é enviada à OpenAI, e os pedidos, não: evite escrever dados de clientes.</p>
       </form>
+    </section>
 
-      <p id="progress" class="message" role="status"></p>
-      <p id="error" class="message warning" role="alert"></p>
-      <p id="answer" class="message" role="status"></p>
-      <div id="results"></div>
-    </div>
+    <section id="sales" aria-labelledby="sales-title" hidden>
+      <div class="title">
+        <h2 id="sales-title" tabindex="-1">Vendas</h2>
+        <p class="hint">Consulta direta ao Bling pela data do pedido, sem passar pela IA.</p>
+      </div>
+      <form id="period-form" class="filters period" method="post" aria-label="Consultar um período">
+        <label>De <input id="period-start" name="de" type="date" min="2000-01-01" max="2099-12-31" required></label>
+        <label>Até <input id="period-end" name="ate" type="date" min="2000-01-01" max="2099-12-31" required></label>
+        <button id="list-orders" type="submit" disabled>Ver pedidos</button>
+        <button id="period-total" type="button" class="secondary" disabled>Calcular total</button>
+      </form>
+      <p id="listing-progress" class="message loading" role="status"></p>
+      <p id="listing-error" class="message warning" role="alert"></p>
+      <button id="listing-again" type="button" class="secondary" hidden>Tentar de novo</button>
+      <p id="listing-done" class="visually-hidden" role="status"></p>
+      <div id="listing-results" class="results"></div>
+    </section>
 
     <section id="team" aria-labelledby="team-title" hidden>
-      <h2 id="team-title" tabindex="-1">Equipe</h2>
-      <nav class="tabs" aria-label="Partes da equipe">
-        <button id="show-people" type="button">Pessoas</button>
-        <button id="show-invitations" type="button">Convites</button>
-        <button id="show-units" type="button">Unidades</button>
-        <button id="show-trail" type="button">Registro</button>
+      <h2 id="team-title" tabindex="-1">Administração</h2>
+      <nav class="tabs" aria-label="Partes da administração">
+        <button id="show-people" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Pessoas</button>
+        <button id="show-invitations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Convites</button>
+        <button id="show-units" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Unidades</button>
+        <button id="show-trail" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>Registro</button>
       </nav>
       <p id="team-notice" class="message" role="status"></p>
       <p id="team-error" class="message warning" role="alert"></p>
-      <p id="team-loading" class="hint" role="status"></p>
+      <p id="team-loading" class="loading" role="status"></p>
       <div id="team-failed" class="message" hidden>
         <p id="team-failed-text" class="warning" role="alert"></p>
         <button id="team-retry" type="button" class="secondary">Tentar de novo</button>
@@ -263,13 +265,13 @@
             <select name="perfil"><option value="">Todos</option><option value="owner">Proprietário</option><option value="admin">Administrador</option><option value="manager">Gerente</option><option value="seller">Vendedor</option></select>
           </label>
           <label>Unidade <select id="people-unit" name="unidade"><option value="">Todas</option></select></label>
-          <button type="submit">Procurar</button>
+          <button type="submit" class="secondary">Procurar</button>
         </form>
         <div id="people-results" hidden>
-          <div class="page-heading"><p id="people-total" role="status"></p><button id="people-invite" type="button">Convidar uma pessoa</button></div>
+          <div class="heading"><p id="people-total" role="status"></p><button id="people-invite" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>Convidar uma pessoa</button></div>
           <p id="people-empty" class="empty" hidden>Ninguém foi encontrado com estes filtros.</p>
           <ul id="people-list" class="rows"></ul>
-          <nav id="people-pages" aria-label="Páginas de pessoas" hidden>
+          <nav id="people-pages" class="pages" aria-label="Páginas de pessoas" hidden>
             <button id="people-previous" type="button" class="secondary">Página anterior</button>
             <span id="people-page"></span>
             <button id="people-next" type="button" class="secondary">Próxima página</button>
@@ -278,12 +280,12 @@
       </div>
 
       <div id="team-invitations" hidden>
-        <div class="page-heading">
+        <div class="heading">
           <p>O link vai só para o e-mail convidado. Ninguém mais o vê.</p>
           <button id="invitations-refresh" type="button" class="secondary">Atualizar</button>
         </div>
         <div id="invitations-results" hidden>
-          <button id="invitations-invite" type="button">Convidar uma pessoa</button>
+          <button id="invitations-invite" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>Convidar uma pessoa</button>
           <p id="invitations-empty" class="empty" hidden>Nenhum convite em aberto.</p>
           <ul id="invitations-list" class="rows"></ul>
         </div>
@@ -309,7 +311,7 @@
           <label>Resultado
             <select name="resultado"><option value="">Todos</option><option value="succeeded">Feito</option><option value="denied">Recusado por falta de permissão</option><option value="failed">Não foi concluído</option></select>
           </label>
-          <button type="submit">Filtrar</button>
+          <button type="submit" class="secondary">Filtrar</button>
         </form>
         <div id="trail-results" hidden>
           <p id="trail-empty" class="empty" hidden>Nenhum registro com estes filtros.</p>
@@ -319,9 +321,145 @@
       </div>
     </section>
   </main>
+  </div>
+
+  <dialog id="settings" class="settings" aria-labelledby="settings-title">
+    <div class="dialog-heading">
+      <h2 id="settings-title">Configurações</h2>
+      <button id="settings-close" type="button" class="icon-button" aria-label="Fechar as configurações"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"></use></svg></button>
+    </div>
+    <nav class="settings-areas" aria-label="Categorias">
+      <button id="settings-general" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sliders"></use></svg>Geral</button>
+      <button id="settings-profile" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>Perfil</button>
+      <button id="settings-security" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#shield"></use></svg>Segurança</button>
+    </nav>
+    <div class="settings-choose field">
+      <label for="settings-area">Categoria</label>
+      <select id="settings-area"><option value="general">Geral</option><option value="profile">Perfil</option><option value="security">Segurança</option></select>
+    </div>
+    <div class="settings-body">
+    <p id="settings-notice" class="notice" role="status"></p>
+
+    <section id="general" class="card" aria-labelledby="general-title" hidden>
+      <h3 id="general-title" tabindex="-1">Geral</h3>
+      <fieldset id="theme-cards">
+        <legend>Tema</legend>
+        <div class="theme-cards">
+          <label><input type="radio" name="tema-da-conta" value="light"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sun"></use></svg><span>Claro</span></label>
+          <label><input type="radio" name="tema-da-conta" value="dark"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#moon"></use></svg><span>Escuro</span></label>
+          <label><input type="radio" name="tema-da-conta" value="auto"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#computer"></use></svg><span>Sistema</span></label>
+        </div>
+      </fieldset>
+      <dl class="setting"><dt>Idioma</dt><dd>Português (Brasil)</dd></dl>
+      <div class="setting">
+        <div>
+          <label for="enter-sends">Enviar com Enter</label>
+          <p id="enter-help" class="help"></p>
+        </div>
+        <input id="enter-sends" type="checkbox" role="switch" class="switch" aria-describedby="enter-help">
+      </div>
+      <p id="general-status" class="saved" role="status"></p>
+      <p id="general-error" class="warning" role="alert"></p>
+    </section>
+
+    <form id="profile" class="card" method="post" aria-labelledby="profile-title" hidden>
+      <h3 id="profile-title" tabindex="-1">Perfil</h3>
+      <div class="who">
+        <span id="profile-initials" class="avatar" aria-hidden="true"></span>
+        <div><strong id="profile-current"></strong><p id="profile-role" class="help"></p></div>
+      </div>
+      <label for="profile-name">Nome de exibição</label>
+      <input id="profile-name" type="text" autocomplete="name" minlength="2" maxlength="120" required aria-describedby="profile-help profile-error">
+      <p id="profile-help" class="help">É o nome que aparece para você e para quem administra a empresa.</p>
+      <p id="profile-error" class="warning" role="alert"></p>
+      <dl>
+        <div><dt>E-mail</dt><dd id="profile-email"></dd></div>
+        <div><dt>Empresa</dt><dd id="profile-company"></dd></div>
+        <div><dt>Unidades</dt><dd id="profile-units"></dd></div>
+      </dl>
+      <button id="profile-change-email" type="button" class="link">Trocar o e-mail</button>
+      <p id="profile-status" class="saved" role="status"></p>
+      <button id="profile-send" type="submit" data-label="Salvar alterações">Salvar alterações</button>
+    </form>
+
+    <section id="security" class="card" aria-labelledby="security-title" hidden>
+      <h3 id="security-title" tabindex="-1">Segurança</h3>
+      <p id="security-state"></p>
+      <p id="security-required">O seu perfil em uma das empresas exige a verificação em duas etapas. Você pode trocá-la, mas não desativá-la.</p>
+      <p id="security-error" class="warning" role="alert"></p>
+      <div class="card">
+        <button id="security-start" type="button" data-label="Ativar">Ativar</button>
+        <button id="security-codes" type="button" class="secondary" data-label="Gerar novos códigos de emergência">Gerar novos códigos de emergência</button>
+        <button id="security-remove" type="button" class="danger" data-label="Desativar">Desativar</button>
+      </div>
+      <button id="security-password" type="button" class="secondary">Trocar a senha</button>
+      <button id="security-email" type="button" class="secondary">Trocar o e-mail</button>
+      <button id="security-sessions" type="button" class="secondary">Dispositivos e sessões</button>
+    </section>
+
+    <form id="new-password" class="card" method="post" aria-labelledby="new-password-title" hidden>
+      <h3 id="new-password-title" tabindex="-1">Trocar a senha</h3>
+      <p>Suas outras sessões serão encerradas. Esta continua aberta.</p>
+      <label for="old-password">Senha atual</label>
+      <input id="old-password" type="password" autocomplete="current-password" required>
+      <label for="next-password">Senha nova</label>
+      <input id="next-password" type="password" autocomplete="new-password" required aria-describedby="next-password-help" data-min="15" data-max="128">
+      <p id="next-password-help" class="help">Use de 15 a 128 caracteres. Você pode utilizar uma frase com espaços.</p>
+      <label for="next-repeat">Repita a senha nova</label>
+      <input id="next-repeat" type="password" autocomplete="new-password" required>
+      <div id="next-code-row" class="field" hidden>
+        <label for="next-code">Código do aplicativo autenticador</label>
+        <input id="next-code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="40" required disabled>
+      </div>
+      <p id="new-password-error" class="warning" role="alert"></p>
+      <button id="new-password-send" type="submit" data-label="Trocar a senha">Trocar a senha</button>
+      <button id="new-password-cancel" type="button" class="secondary">Cancelar</button>
+    </form>
+
+    <section id="own-sessions" class="card" aria-labelledby="own-sessions-title" hidden>
+      <h3 id="own-sessions-title" tabindex="-1">Dispositivos e sessões</h3>
+      <p id="own-sessions-text" role="status"></p>
+      <div id="label-row" class="field" hidden>
+        <form id="label-form" class="inline" method="post" aria-label="Apelido deste acesso">
+          <label for="label-name">Apelido deste acesso</label>
+          <input id="label-name" type="text" maxlength="40" autocomplete="off" aria-describedby="label-help">
+          <button id="label-send" type="submit" class="secondary" data-label="Salvar apelido">Salvar apelido</button>
+        </form>
+        <p id="label-help" class="help">Por exemplo, “Caixa 1” ou “Notebook pessoal”. Serve só para você reconhecer este acesso na lista abaixo. Vale até ele terminar: ao entrar de novo, você escolhe outro.</p>
+      </div>
+      <ul id="own-sessions-list" class="rows"></ul>
+      <p id="own-sessions-error" class="warning" role="alert"></p>
+      <button id="own-sessions-back" type="button" class="link">Voltar</button>
+    </section>
+
+    <form id="own-email" class="card" method="post" aria-labelledby="own-email-title" hidden>
+      <h3 id="own-email-title" tabindex="-1">Trocar o e-mail</h3>
+      <p>Hoje você entra com <strong id="own-email-current"></strong>. Ele continua valendo até você confirmar o novo.</p>
+      <div id="own-email-pending" class="field" hidden>
+        <p role="status">Pedido registrado para <strong id="own-email-address"></strong>. Abra o link que chegar nesse endereço, neste navegador, e confirme. Se nada chegar, confira o endereço e a caixa de spam.</p>
+        <button id="own-email-cancel" type="button" class="secondary" data-label="Cancelar a troca">Cancelar a troca</button>
+      </div>
+      <label for="own-email-new">Novo e-mail</label>
+      <input id="own-email-new" type="email" autocomplete="email" maxlength="254" required aria-describedby="own-email-help">
+      <p id="own-email-help" class="help">Ao concluir, suas outras sessões são encerradas, e o endereço anterior recebe um aviso.</p>
+      <p id="own-email-error" class="warning" role="alert"></p>
+      <button id="own-email-send" type="submit" data-label="Enviar o link">Enviar o link</button>
+      <button id="own-email-back" type="button" class="link">Voltar</button>
+    </form>
+    </div>
+  </dialog>
+
+  <dialog id="end-session" class="form-dialog" aria-labelledby="end-session-title" aria-describedby="end-session-text">
+    <div class="card">
+      <h2 id="end-session-title">Encerrar esta sessão?</h2>
+      <p id="end-session-text"></p>
+      <button id="end-session-send" type="button" data-label="Encerrar a sessão">Encerrar a sessão</button>
+      <button id="end-session-cancel" type="button" class="secondary">Voltar</button>
+    </div>
+  </dialog>
 
   <dialog id="access" class="form-dialog" aria-labelledby="access-title">
-    <form id="access-form" method="post">
+    <form id="access-form" method="post" aria-labelledby="access-title">
       <h2 id="access-title">Acesso</h2>
       <div id="access-email-row" class="field">
         <label for="access-email">E-mail</label>
@@ -332,14 +470,14 @@
       <fieldset id="access-units-row">
         <legend>Unidades em que atua</legend>
         <div id="access-units"></div>
-        <p id="access-no-units">Nenhuma unidade ativa. O proprietário precisa criar uma antes.</p>
+        <p id="access-no-units" class="help">Nenhuma unidade ativa. O proprietário precisa criar uma antes.</p>
       </fieldset>
       <fieldset id="access-extras">
         <legend>Permissões adicionais</legend>
         <label id="access-custos-row" class="choice"><input id="access-custos" type="checkbox"> Ver custos e margens</label>
         <label id="access-curadoria-row" class="choice"><input id="access-curadoria" type="checkbox"> Fazer a curadoria de conteúdos</label>
       </fieldset>
-      <p id="access-help">A pessoa recebe um link neste e-mail. As permissões adicionais podem ser dadas depois que ela entrar.</p>
+      <p id="access-help" class="help">A pessoa recebe um link neste e-mail. As permissões adicionais podem ser dadas depois que ela entrar.</p>
       <div id="access-summary" role="status">
         <strong>Ao salvar:</strong>
         <ul id="access-changes"></ul>
@@ -352,7 +490,7 @@
   </dialog>
 
   <dialog id="rename" class="form-dialog" aria-labelledby="rename-title">
-    <form id="rename-form" method="post">
+    <form id="rename-form" method="post" aria-labelledby="rename-title">
       <h2 id="rename-title">Renomear</h2>
       <label for="rename-name">Nome</label>
       <input id="rename-name" type="text" maxlength="120" autocomplete="off" required>
@@ -372,13 +510,15 @@
     </div>
   </dialog>
 
-  <dialog id="confirm" aria-labelledby="confirm-title">
-    <form id="confirm-form" method="post">
+  <dialog id="confirm" class="form-dialog" aria-labelledby="confirm-title">
+    <form id="confirm-form" method="post" aria-labelledby="confirm-title">
       <h2 id="confirm-title">Confirme sua senha</h2>
       <p id="confirm-text"></p>
       <label for="confirm-password">Senha</label>
-      <input id="confirm-password" name="senha" type="password" autocomplete="current-password" required>
-      <label class="choice"><input name="mostrar" type="checkbox"> Mostrar a senha</label>
+      <div class="password">
+        <input id="confirm-password" name="senha" type="password" autocomplete="current-password" required>
+        <label class="reveal"><input name="mostrar" type="checkbox"><span class="visually-hidden">Mostrar a senha</span><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eye"></use></svg></label>
+      </div>
       <div id="confirm-code-row" class="field" hidden>
         <label for="confirm-code">Código do aplicativo autenticador</label>
         <input id="confirm-code" name="codigo" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="40" required disabled>
@@ -390,10 +530,14 @@
   </dialog>
 
   <dialog id="detail" aria-labelledby="detail-title">
-    <div class="detail-heading">
+    <div class="dialog-heading">
       <h2 id="detail-title">Detalhe do pedido</h2>
-      <button id="detail-close" type="button" class="secondary">Fechar</button>
+      <button id="detail-close" type="button" class="icon-button" aria-label="Fechar"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"></use></svg></button>
     </div>
+    <p id="detail-progress" class="loading" role="status"></p>
+    <p id="detail-done" class="visually-hidden" role="status"></p>
+    <p id="detail-error" class="warning" role="alert"></p>
+    <button id="detail-again" type="button" class="secondary" hidden>Tentar de novo</button>
     <div id="detail-body"></div>
   </dialog>
 </body>
