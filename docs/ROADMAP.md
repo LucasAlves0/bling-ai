@@ -11,7 +11,7 @@ Atualizado em 23/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 1 | **Concluída**, aceita em 22/12/2026 | Inventário, testes, pipeline e documentação |
 | 2 | **Concluída**, aceita em 23/12/2026 | [Viável com restrições, validação parcial](experiments/POS_MONITORING_RESULTS.md): pedidos observados no Bling real antes do pagamento. O que não foi testado passou para 8.5 e 9.6 |
 | 3 | **Concluída**, aceita em 23/12/2026 | [Banco, migrações e papéis](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios |
-| 4 | **Em andamento**: base de segurança (PR 10) **4.1 e 4.2.1 aceitas** em 23/12/2026; 4.2.2 em revisão | [Perfis, isolamento, trilha, primeiro proprietário e convites](ACCESS.md) e [login, saída e proteção das rotas](AUTHENTICATION.md), validados com dados fictícios. Faltam e-mail comprovado, segundo fator, recuperação, permissões por perfil nas rotas e telas de gestão |
+| 4 | **Em andamento**: base de segurança (PR 10), **4.1 e 4.2.1 aceitas** em 23/12/2026; 4.2.2 em revisão | [Perfis, isolamento, trilha, primeiro proprietário e convites](ACCESS.md) e [login, saída e proteção das rotas](AUTHENTICATION.md), validados com dados fictícios. Faltam e-mail comprovado, segundo fator, recuperação, permissões por perfil nas rotas e telas de gestão |
 | 5 | Adiantada em parte | Interface local de uma página, com estados de carregamento e erro |
 | 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
 | 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
