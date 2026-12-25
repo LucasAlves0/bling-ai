@@ -218,6 +218,7 @@ class Assistant(Protocol):
 
     simulated: bool
     providers: frozenset[str]
+    resting: frozenset[str]
 
     async def check(self, use: CompanyUse, who: Identity, choice: str | None) -> None:
         """Levanta `AnswerFailed` se já se sabe que nenhum modelo pode responder."""

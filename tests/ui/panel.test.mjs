@@ -6,7 +6,7 @@ import { after, beforeEach, test } from "node:test";
 import { JSDOM } from "jsdom";
 
 import { createPanel } from "../../app/static/panel.js";
-import { installPanelView, NATURES } from "../../app/static/panel-view.js";
+import { installPanelView, NATURES, STATES } from "../../app/static/panel-view.js";
 
 const HOSTILE = "<img src=x onerror=alert(1)>";
 const dom = new JSDOM(await readFile(new URL("../../app/static/index.html", import.meta.url), "utf8"));
@@ -33,6 +33,7 @@ beforeEach(() => {
   view ??= installPanelView(new Proxy({}, { get: (_, name) => panel[name] }));
   view.forget();
   panel.reset();
+  view.allow(["resultados", "auditoria"]);
 });
 
 test("cada número diz o que é, e a falta de um não vira zero", async () => {
@@ -55,6 +56,41 @@ test("as naturezas são as do servidor", async () => {
   const source = await readFile(new URL("../../app/insights/overview.py", import.meta.url), "utf8");
   const [, names] = /class Nature\(StrEnum\):([\s\S]*?)\n\n\n/.exec(source);
   assert.deepEqual([...names.matchAll(/^ {4}[A-Z]+ = "(\w+)"/gm)].map(([, name]) => name), Object.keys(NATURES));
+});
+
+const part = (id, estado, more = {}) => ({
+  id, nome: id, estado, motivo: "motivo", ultima_vez_em: null, total: null, por_hora: null, falhas: null, tipos_de_falha: {}, esperando: null,
+  esperando_desde: null, medidas: null, p50_segundos: null, p95_segundos: null, ...more,
+});
+
+test("a saúde separa parado, sem movimento e desligado, e diz de quantas medidas são os tempos", async () => {
+  answer = () => ({ horas: 24, agora: "2026-12-25T12:00:00Z", partes: [
+    part("worker", "indisponivel"), part("arquivos", "desligado"),
+    part("vendas", "degradado", { total: 48, por_hora: 2, falhas: 3, tipos_de_falha: { [HOSTILE]: 3 }, esperando: 4, esperando_desde: "2026-12-25T11:00:00Z", medidas: 19, p50_segundos: 1.5 }),
+    part("sugestoes", "funcionando", { total: 100, por_hora: 4.2, falhas: 0, esperando: 0, medidas: 100, p50_segundos: 1.5, p95_segundos: 4 }),
+  ] });
+  await panel.start("saude");
+  assert.deepEqual(asked, ["/painel/saude"]);
+  assert.deepEqual([...$("panel-report").querySelectorAll(".status-tag")].map((tag) => tag.textContent), ["Parado", "Desligado", "Com problemas", "Funcionando"]);
+  assert.match(report(), /48 no período, 2 por hora.*4 esperando, desde.*3 com falha.*até 1,5 s; poucas medidas.*\(19 medidas\)/);
+  assert.match(report(), /95% em até 4 s \(100 medidas\)/);
+  assert.equal($("panel-report").querySelectorAll("img").length, 0);
+  assert.equal($("panel-form").hidden, true);
+  assert.equal($("panel-show-saude").getAttribute("aria-current"), "page");
+});
+
+test("as situações são as do servidor", async () => {
+  const source = await readFile(new URL("../../app/insights/health.py", import.meta.url), "utf8");
+  const [, names] = /class State\(StrEnum\):([\s\S]*?)\n\n\n/.exec(source);
+  assert.deepEqual([...names.matchAll(/^ {4}[A-Z]+ = "(\w+)"/gm)].map(([, name]) => name), Object.keys(STATES));
+});
+
+test("cada parte só aparece para quem o servidor atende, e a tela abre na primeira permitida", async () => {
+  answer = () => ({ horas: 24, agora: "2026-12-25T12:00:00Z", partes: [] });
+  view.allow(["auditoria"]);
+  assert.deepEqual([$("panel-show-visao").hidden, $("panel-show-saude").hidden], [true, false]);
+  await view.start();
+  assert.deepEqual(asked, ["/painel/saude"]);
 });
 
 test("um filtro refaz a leitura, e quem não tem identificador não é um filtro", async () => {

@@ -63,7 +63,7 @@ let offerRulesView = { render() {}, forget() {} };
 let offersView = { render() {}, forget() {} };
 let offerResultsView = { render() {}, forget() {} };
 let offerChecksView = { render() {}, forget() {}, allow() {} };
-let panelView = { render() {}, forget() {} };
+let panelView = { render() {}, forget() {}, allow() {} };
 let teamView = { render() {}, allow() {}, forget() {} };
 
 const auth = createAuth({
@@ -306,13 +306,14 @@ function followOffers(state) {
 // O painel soma o que a pessoa alcança: mudou o perfil, a empresa ou uma unidade, os números são outros.
 function followPanel(state) {
   const { step, person, company, can, units } = state;
-  const next = step === "ready" && can.includes("resultados") ? [person.email, company.id, company.perfil, ...can, ...units].join(" ") : null;
+  const next = step === "ready" && (can.includes("resultados") || can.includes("auditoria")) ? [person.email, company.id, company.perfil, ...can, ...units].join(" ") : null;
   if (next !== overseer) {
     overseer = next;
     panel.reset();
     panelView.forget();
+    panelView.allow(can);
   }
-  if (next && areaOf(state) === "panel") void panel.start();
+  if (next && areaOf(state) === "panel") void panelView.start();
 }
 
 // A lista de pessoas segue a mesma regra das vendas. Ela só é pedida quando a área é aberta.

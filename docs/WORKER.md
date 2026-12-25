@@ -26,6 +26,16 @@ Em outro terminal:
 
 Para ver a recuperação, inicie a tarefa de 20 s e **feche a janela** do worker no meio. Abra outro: em cerca de 45 s ele devolve a tarefa à fila e a conclui.
 
+## Manter o worker de pé
+
+```powershell
+.\.venv\Scripts\python.exe -m app.jobs supervise
+```
+
+É o mesmo worker, com alguém que o recomeça se ele cair. A espera entre uma tentativa e outra cresce, e depois de cinco quedas logo ao iniciar ele desiste e mostra o motivo: repetir não corrige uma senha errada. `Ctrl+C` encerra os dois. Se o supervisor for morto à força, o worker continua sozinho; confira com `check` antes de abrir outro.
+
+`check` serve a um agendador, como o do Windows. Ele termina com erro se nenhum worker está em execução, se uma tarefa espera há mais de cinco minutos ou se alguma falhou de vez em 24 horas. Ele mostra só quantidades.
+
 ## Estados
 
 ```mermaid

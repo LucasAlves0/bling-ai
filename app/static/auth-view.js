@@ -21,7 +21,7 @@ const PANELS = [
 ];
 // As áreas da lateral e o que o servidor precisa permitir para cada uma: uma das citadas basta. Uma área nova entra aqui e no HTML.
 // O chat de uma pergunta por vez fica para a instalação em que o assistente com conversas não está ativado.
-const AREAS = { talks: "conversas", chat: "pedidos", sales: "pedidos", operations: "operacoes", products: "estoque", offers: "sugestoes curadoria auditoria", panel: "resultados", team: "pessoas" };
+const AREAS = { talks: "conversas", chat: "pedidos", sales: "pedidos", operations: "operacoes", products: "estoque", offers: "sugestoes curadoria auditoria", panel: "resultados auditoria", team: "pessoas" };
 // O título da aba, sem dizer quem está dentro.
 const NAMES = { talks: "Conversas", chat: "Chat", sales: "Vendas", operations: "Operações", products: "Produtos", offers: "Sugestões", panel: "Painel", team: "Administração" };
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);

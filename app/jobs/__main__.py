@@ -35,6 +35,7 @@ from app.database.errors import DatabaseError, DatabaseFailure
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.mail import register_mail_tasks
 from app.jobs.queue import create_queue, enqueue
+from app.jobs.supervisor import GaveUp, supervise, worker_process
 from app.jobs.worker import Worker, WorkerOptions
 from app.log_safety import install_sdk_log_redaction
 from app.mail import SmtpMailer
@@ -52,6 +53,19 @@ SELECT id, task_name, status::text, attempts, scheduled_at,
 FROM fila.procrastinate_jobs AS job
 WHERE CAST(:only AS bigint) IS NULL OR id = :only
 ORDER BY id DESC LIMIT 10
+"""
+
+
+WORKER_SILENCE = 60  # segundos; o worker dá sinal a cada 10
+_CHECK = """
+SELECT EXISTS (SELECT FROM fila.procrastinate_workers
+               WHERE last_heartbeat > now() - make_interval(secs => :silence)) AS alive,
+       (SELECT count(*) FROM fila.procrastinate_jobs j WHERE j.status = 'todo'
+            AND coalesce(j.scheduled_at, (SELECT min(at) FROM fila.procrastinate_events e WHERE e.job_id = j.id))
+                < now() - interval '5 minutes') AS late,
+       (SELECT count(*) FROM fila.procrastinate_jobs f WHERE f.status = 'failed' AND EXISTS (
+            SELECT FROM fila.procrastinate_events e WHERE e.job_id = f.id AND e.type = 'failed'
+                AND e.at > now() - interval '24 hours')) AS failed
 """
 
 
@@ -117,6 +131,40 @@ async def status(database: Database, job_id: int | None) -> None:
         print(line)
 
 
+async def check(database: Database) -> None:
+    """Para um agendador do computador: o código de saída diz se alguém precisa olhar."""
+    async with database.transaction() as session:
+        found = (await session.execute(text(_CHECK), {"silence": WORKER_SILENCE})).one()
+    problems = [
+        said
+        for wrong, said in (
+            (not found.alive, "nenhum worker em execução"),
+            (found.late, f"{found.late} tarefas esperando há mais de cinco minutos"),
+            (found.failed, f"{found.failed} tarefas falharam de vez nas últimas 24 horas"),
+        )
+        if wrong
+    ]
+    if problems:
+        raise SystemExit("Atenção: " + "; ".join(problems) + ".")
+    print("Tudo certo: worker em execução, sem atraso e sem falhas nas últimas 24 horas.")
+
+
+def keep_running(options: argparse.Namespace) -> None:
+    stopped = False
+
+    def stop(*_: object) -> None:
+        nonlocal stopped
+        stopped = True
+
+    for number in _SIGNALS:
+        signal.signal(number, stop)
+    limits = [f"--concurrency={options.concurrency}", f"--grace={options.grace}", f"--stalled={options.stalled}"]
+    try:
+        supervise(worker_process(limits), lambda: stopped)
+    except GaveUp:
+        raise SystemExit("O worker cai logo ao iniciar. O motivo está nas mensagens acima.") from None
+
+
 async def demo(settings: DatabaseSettings, database: Database, options: argparse.Namespace) -> None:
     if settings.environment == "production":
         raise SystemExit("As tarefas de demonstração não existem em produção.")
@@ -150,10 +198,15 @@ async def retry(database: Database, job_id: int) -> None:
 def parse(arguments: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m app.jobs", description="Fila de tarefas em segundo plano.")
     commands = parser.add_subparsers(dest="command", required=True)
-    worker = commands.add_parser("worker", help="executa as tarefas até Ctrl+C")
-    worker.add_argument("--concurrency", type=int, default=WorkerOptions.concurrency, choices=range(1, 11))
-    worker.add_argument("--grace", type=float, default=WorkerOptions.grace_seconds, metavar="SEGUNDOS")
-    worker.add_argument("--stalled", type=float, default=WorkerOptions.stalled_seconds, metavar="SEGUNDOS")
+    for name, about in (
+        ("worker", "executa as tarefas até Ctrl+C"),
+        ("supervise", "o mesmo, e recomeça o worker se ele cair"),
+    ):
+        worker = commands.add_parser(name, help=about)
+        worker.add_argument("--concurrency", type=int, default=WorkerOptions.concurrency, choices=range(1, 11))
+        worker.add_argument("--grace", type=float, default=WorkerOptions.grace_seconds, metavar="SEGUNDOS")
+        worker.add_argument("--stalled", type=float, default=WorkerOptions.stalled_seconds, metavar="SEGUNDOS")
+    commands.add_parser("check", help="termina com erro se o worker parou, a fila atrasou ou algo falhou de vez")
     show = commands.add_parser("status", help="totais e últimas tarefas, sem os argumentos")
     show.add_argument("id", type=int, nargs="?")
     again = commands.add_parser("retry", help="repete uma tarefa que falhou de vez")
@@ -174,6 +227,8 @@ async def execute(settings: DatabaseSettings, options: argparse.Namespace) -> No
         if options.command == "worker":
             limits = WorkerOptions(options.concurrency, options.grace, options.stalled)
             await work(settings, database, limits)
+        elif options.command == "check":
+            await check(database)
         elif options.command == "status":
             await status(database, options.id)
         elif options.command == "retry":
@@ -188,6 +243,8 @@ def main(arguments: list[str] | None = None) -> None:
     options = parse(arguments)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     install_sdk_log_redaction()
+    if options.command == "supervise":
+        return keep_running(options)
     try:
         # Quem enfileira tem o acesso da API; quem executa ou acompanha, o do worker.
         settings = require_database_settings(ApiDatabase if options.command == "demo" else WorkerDatabase)
