@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 90
+PRIVATE_ROUTES = 92
 SOMEONE = str(uuid.uuid4())
 
 
@@ -333,10 +333,22 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         numbers = {"/sugestoes/avaliacao"}
         # A caixa é da própria pessoa: o perfil não muda o que ela alcança, e a sessão diz qual é o computador.
         inbox = {f"/sugestoes{path}" for path in ("", "/vistas", "/pausa", "/navegador", "/navegador/desligamento")}
-        inbox |= {f"/sugestoes/navegador/{SOMEONE}/recebimento"}
+        inbox |= {f"/sugestoes/navegador/{SOMEONE}/recebimento", f"/sugestoes/{SOMEONE}/resposta"}
+        results = {"/sugestoes/resultados"}
         self.assertEqual(
             {path for _, path in business},
-            bling | orders | team | rules | products | sales | curating | settings | numbers | inbox | {"/chat"},
+            bling
+            | orders
+            | team
+            | rules
+            | products
+            | sales
+            | curating
+            | settings
+            | numbers
+            | inbox
+            | results
+            | {"/chat"},
         )
         self.assertEqual(len([path for _, path in business if path in team]), 24)
         only_owner = "/equipe/unidades", "/equipe/vinculos/lojas", "/equipe/vinculos/depositos"
@@ -349,7 +361,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         await self.refused(business, 403, "escolher_empresa")
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)
-            seen = products | sales | inbox | {"/chat"}
+            seen = products | sales | inbox | {"/chat"} | (results if role is Role.MANAGER else set())
             closed = [route for route in business if route[1] not in seen and route != ["GET", "/sugestoes/modo"]]
             await self.refused(closed, 403, "sem_permissao")
         reading.return_value = session(role=Role.ADMIN)
@@ -358,7 +370,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
             reading.return_value = session(role=role)
             for method, path in business:
                 # Os outros fazem algo, e têm testes próprios.
-                if path not in team | rules | sales | curating | settings | numbers | inbox | {
+                if path not in team | rules | sales | curating | settings | numbers | inbox | results | {
                     "/auth/bling/connect",
                     "/chat",
                 }:

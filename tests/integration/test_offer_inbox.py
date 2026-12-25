@@ -26,6 +26,7 @@ from app.pos.projection import Projection
 
 INBOX = "/sugestoes"
 DEVICE = "/sugestoes/navegador"
+UNSAID = dict.fromkeys(("vendedor", "situacao", "total"))  # o aviso não diz, e a leitura do Bling decide
 
 
 class InboxTestCase(OfferTestCase):
@@ -58,9 +59,9 @@ class InboxTestCase(OfferTestCase):
     async def ids(self, tab: Browser) -> list[str]:
         return [one["id"] for one in (await self.inbox(tab))["sugestoes"]]
 
-    async def sell(self, number: int = 501, **changes) -> None:
-        self.bling.put(sale(number, **changes))
-        await self.follow(f"ev-{number}-{uuid.uuid4().hex[:6]}", number, **dict.fromkeys(("situacao", "total")))
+    async def sell(self, order: int = 501, **changes) -> None:
+        self.bling.put(sale(order, **changes))
+        await self.follow(f"ev-{order}-{uuid.uuid4().hex[:6]}", order, **UNSAID)
 
     def states(self) -> list[tuple[str, str | None]]:
         return self.query("SELECT state, failure FROM offer_pushes ORDER BY id")

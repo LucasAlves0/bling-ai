@@ -30,6 +30,7 @@ class Permission(StrEnum):
     CURATE = "curate"
     USE_CHAT = "use_chat"
     RECEIVE_RECOMMENDATIONS = "receive_recommendations"
+    VIEW_OFFER_RESULTS = "view_offer_results"  # o que a equipe fez com as sugestões e como as vendas terminaram
 
 
 class Reach(StrEnum):
@@ -51,12 +52,19 @@ GRANTED: Mapping[Role, Mapping[Permission, Reach]] = {
             Permission.VIEW_STOCK,
             Permission.VIEW_OPERATIONS,
             Permission.VIEW_REVENUE,
+            Permission.VIEW_OFFER_RESULTS,
         ),
         Reach.COMPANY,
     ),
     Role.MANAGER: _EVERYONE
     | dict.fromkeys(
-        (Permission.VIEW_ORDERS, Permission.VIEW_STOCK, Permission.VIEW_OPERATIONS, Permission.VIEW_REVENUE),
+        (
+            Permission.VIEW_ORDERS,
+            Permission.VIEW_STOCK,
+            Permission.VIEW_OPERATIONS,
+            Permission.VIEW_REVENUE,
+            Permission.VIEW_OFFER_RESULTS,
+        ),
         Reach.UNITS,
     ),
     Role.SELLER: _EVERYONE

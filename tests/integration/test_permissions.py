@@ -136,7 +136,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 45)
+        self.assertEqual(len(tables), 46)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -186,6 +186,7 @@ class PermissionTests(DatabaseTestCase):
                 ("actor_sale_stores", True, safe_path, api),
                 ("already_participates", True, safe_path, api),
                 ("answer_bling_attempt", True, safe_path, api),
+                ("answer_offer", True, safe_path, api),
                 ("archive_offer_rule", True, safe_path, api),
                 ("ask_offer_decision", True, safe_path, []),
                 ("authorize_computer", True, safe_path, api),
@@ -266,9 +267,11 @@ class PermissionTests(DatabaseTestCase):
                 ("next_pos_version", True, safe_path, []),
                 ("note_bling_call", True, safe_path, both),
                 ("note_listed_pos_orders", True, safe_path, worker),
+                ("note_offered_item", True, safe_path, []),
                 ("offer_inbox", True, safe_path, api),
                 ("offer_problem", True, safe_path, []),
                 ("offer_reader", True, safe_path, []),
+                ("offer_results", True, safe_path, api),
                 ("open_pos_claim", True, safe_path, []),
                 ("open_session", True, safe_path, api),
                 ("own_preferences", True, safe_path, api),
@@ -294,6 +297,7 @@ class PermissionTests(DatabaseTestCase):
                 ("read_session", True, safe_path, api),
                 ("receive_bling_event", True, safe_path, api),
                 ("receive_offer_push", True, safe_path, api),
+                ("recent_offers", True, safe_path, api),
                 ("record_account_event", False, safe_path, []),
                 ("record_delivery", True, safe_path, worker),
                 ("record_event", False, safe_path, []),
@@ -322,6 +326,7 @@ class PermissionTests(DatabaseTestCase):
                 ("resolve_bling_destination", True, safe_path, worker),
                 ("revoke_sessions", True, safe_path, []),
                 ("rotate_session", False, safe_path, []),
+                ("sale_has_item", False, safe_path, []),
                 ("save_bling_authorization", True, safe_path, api),
                 ("save_business_rules", True, safe_path, api),
                 ("save_offer_draft", True, safe_path, api),
