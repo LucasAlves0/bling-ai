@@ -208,9 +208,14 @@ class BlingConnection:
 
     # --- Consultas ----------------------------------------------------------------
 
-    def reading(self, allowed: Callable[[], Awaitable[bool]] | None = None) -> "BlingReading":
-        """`allowed` diz se quem pediu ainda pode. É perguntado de novo depois de cada espera, antes de consultar."""
-        return BlingReading(self, allowed)
+    def reading(
+        self, allowed: Callable[[], Awaitable[bool]] | None = None, generation: int | None = None
+    ) -> "BlingReading":
+        """`allowed` diz se quem pediu ainda pode. É perguntado de novo depois de cada espera, antes de consultar.
+
+        Com `generation`, só uma autorização dela serve: nada é consultado com outra.
+        """
+        return BlingReading(self, allowed, generation)
 
     async def usable(self) -> Authorization:
         authorization = await self._store.load(self.who)
@@ -659,9 +664,14 @@ class _KeptSession:
 class BlingReading:
     """Uma operação de consulta, do começo ao fim na mesma autorização, mesmo que leia várias páginas."""
 
-    def __init__(self, connection: BlingConnection, allowed: Callable[[], Awaitable[bool]] | None = None) -> None:
+    def __init__(
+        self,
+        connection: BlingConnection,
+        allowed: Callable[[], Awaitable[bool]] | None = None,
+        generation: int | None = None,
+    ) -> None:
         self._connection, self._allowed = connection, allowed
-        self._generation: int | None = None
+        self._generation = generation
         self._patience = Patience(connection.pace)
         self._keeping = False
         self._session: _KeptSession | None = None
@@ -780,7 +790,7 @@ class BlingReading:
 
     @property
     def generation(self) -> int | None:
-        """A da primeira chamada; nenhuma outra é aceita depois. None antes dela."""
+        """A pedida ou a da primeira chamada; nenhuma outra é aceita depois. None antes dela."""
         return self._generation
 
     async def _current(self) -> Authorization:

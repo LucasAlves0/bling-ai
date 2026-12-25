@@ -1,4 +1,4 @@
-"""O que o worker faz com os avisos, e a limpeza do que já cumpriu o papel."""
+"""O que o worker faz com os avisos: a tarefa de cada um, as conferências periódicas e a limpeza."""
 
 import logging
 import uuid
@@ -6,38 +6,64 @@ from collections.abc import Callable
 
 from procrastinate import App
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.access.context import service_transaction
+from app.bling_mcp import BlingConnections
+from app.config import AccessSettings, BlingSettings
 from app.database.engine import Database
+from app.integrations.storage import DatabaseConnections
 from app.jobs.queue import Backoff, Result, idempotent_task
+from app.jobs.worker import Chore
 from app.pos.intake import EVENT_TASK
+from app.pos.projection import BlingSales, Projection
 
 logger = logging.getLogger("app.jobs")
 
 TIMEOUT_SECONDS = 90
 RETRY = Backoff(max_attempts=5, first_delay=2)
+CHECK_EVERY_SECONDS = 15
+LOOK_EVERY_SECONDS = 60  # cada empresa, só de LISTING_SECONDS em LISTING_SECONDS
 
 
-async def _finish(session: AsyncSession, result: Result) -> None:
-    if result["estado"] != "encerrado":
-        values = {"event": uuid.UUID(result["evento"]), "state": "done", "outcome": "accepted"}
-        await session.execute(text("SELECT finish_bling_event(:event, :state, :outcome)"), values)
+def service_connections(database: Database, access: AccessSettings, bling: BlingSettings) -> BlingConnections:
+    """As mesmas conexões da API, abertas pelo serviço. O worker consulta e renova; nunca autoriza nem desliga."""
+    store = DatabaseConnections(lambda: database, access, bling.keys(), enter=service_transaction)
+    return BlingConnections(bling, store)
 
 
-def register_pos_tasks(database: Database) -> Callable[[App], None]:
+def pos_projection(database: Database, connections: BlingConnections) -> Projection:
+    return Projection(database, BlingSales(connections))
+
+
+def register_pos_tasks(projection: Projection) -> Callable[[App], None]:
     def register(queue: App) -> None:
-        @idempotent_task(queue, EVENT_TASK, timeout=TIMEOUT_SECONDS, effect=_finish, retry=RETRY)
+        @idempotent_task(queue, EVENT_TASK, timeout=TIMEOUT_SECONDS, retry=RETRY)
         async def process(*, attempt: int, evento: str) -> Result:
-            async with database.transaction() as session:
-                step = await session.scalar(text("SELECT begin_bling_event(:event)"), {"event": uuid.UUID(evento)})
-            return {"evento": evento, "estado": "encerrado" if step == "finished" else "novo"}
+            # A venda é gravada por `follow`, com o próprio controle de repetição: executar de novo não muda nada.
+            await projection.follow(uuid.UUID(evento))
+            return {}
 
     return register
 
 
+def pos_chores(projection: Projection) -> tuple[Chore, ...]:
+    return (
+        Chore("conferir vendas", CHECK_EVERY_SECONDS, projection.check_due),
+        Chore("procurar vendas", LOOK_EVERY_SECONDS, projection.find_missing),
+        Chore("limpeza", 3600, housekeeping),
+    )
+
+
 async def housekeeping(database: Database) -> None:
-    """Apaga avisos, tarefas e chaves já concluídos há mais de 30 dias. Os prazos estão na função do banco."""
+    """Apaga o que já cumpriu o papel: avisos e tarefas depois de 30 dias, e vendas depois de 90."""
     async with database.transaction() as session:
         found = (await session.execute(text("SELECT * FROM housekeeping()"))).one()
-    if any(found):
-        logger.info("Limpeza: %d avisos, %d tarefas e %d resultados antigos.", found.events, found.jobs, found.results)
+        sales = await session.scalar(text("SELECT forget_pos_orders()"))
+    if any((*found, sales)):
+        logger.info(
+            "Limpeza: %d avisos, %d tarefas, %d resultados e %d vendas antigos.",
+            found.events,
+            found.jobs,
+            found.results,
+            sales,
+        )

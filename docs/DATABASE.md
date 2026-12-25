@@ -81,13 +81,14 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `invitation_units` | ler, inserir | — | ler | dona |
 | `user_credentials`, `password_attempts`, `totp_factors`, `recovery_codes`, `origin_attempts` | — | — | ler | dona |
 | `sessions`, `account_events`, `outgoing_emails`, `user_preferences` | — | — | ler | dona |
-| `bling_connections`, `bling_credentials` (cifrada) | ler; **grava só por funções** | — | ler | dona |
+| `bling_connections`, `bling_credentials` (cifrada) | ler; **grava só por funções** | ler, a empresa em que entrou; **grava só por funções** | ler | dona |
 | `bling_attempts` | — | — | ler | dona |
 | `bling_store_links` | ler, só as unidades que a pessoa alcança; **grava só por funções** | — | ler | dona |
 | `bling_deposit_links` | ler, só as unidades que a pessoa alcança; **grava só por funções** | — | ler | dona |
 | `bling_person_links` | ler; **grava só por funções** | — | ler | dona |
 | `bling_health` | ler, só quem administra a empresa; **grava só por funções** | — | ler | dona |
-| `business_rules` | ler as publicadas; o rascunho, só quem administra; **grava só por funções** | — | ler | dona |
+| `business_rules` | ler as publicadas; o rascunho, só quem administra; **grava só por funções** | ler as publicadas da empresa em que entrou | ler | dona |
+| `pos_orders`, `pos_companies` | ler, só o que a pessoa alcança; **grava só por funções** | **só por funções** | ler | dona |
 | `bling_turns` | — | — | ler | dona |
 | `bling_event_sources`, `bling_events` | **só por funções** | **só por funções** | ler | dona |
 | `computers` | ler, menos o código do cookie; **grava só por funções** | — | ler | dona |
@@ -315,7 +316,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0029 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0030 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.

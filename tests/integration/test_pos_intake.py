@@ -5,67 +5,23 @@ import unittest
 import uuid
 from unittest.mock import patch
 
-import httpx
 from access_support import DAVI, HUGO, identity
-from pos_support import ACCOUNT, SECRET, message, signed
-from session_support import ANA, SETTINGS, A, B
+from pos_support import ACCOUNT, SECRET, message
+from sale_support import IntakeTestCase
+from session_support import ANA, A, B
 from sqlalchemy import text
 from support import eventually
 from test_bling_storage import KEY, NEXT_KEY, settings
-from test_links import LinkTestCase
 
 from app.access.permissions import AccessDenied
-from app.application import create_app
-from app.config import MigrationDatabase, PosSettings, WorkerDatabase
+from app.config import MigrationDatabase
 from app.database.errors import DatabaseError, DatabaseUnavailable
 from app.integrations.codes import Connector
-from app.jobs.queue import create_queue
-from app.jobs.worker import Chore, Worker, WorkerOptions
-from app.pos.intake import SourceChanged, register_source, remove_source
-from app.pos.worker import housekeeping, register_pos_tasks
+from app.jobs.worker import Chore
+from app.pos.intake import SourceChanged, remove_source
+from app.pos.worker import housekeeping
 from ops import bling as ops_bling
 from ops.server import connect
-
-EVENTS = "SELECT event_id, state, outcome, attempts FROM bling_events WHERE company_id = %s ORDER BY id"
-JOBS = "SELECT count(*) FROM fila.procrastinate_jobs WHERE status::text = ANY(%s)"
-
-
-class IntakeTestCase(LinkTestCase):
-    async def asyncSetUp(self) -> None:
-        await super().asyncSetUp()
-        self.keys = settings(KEY).keys()
-        self.app = create_app(SETTINGS, settings(KEY), pos=PosSettings(_env_file=None, events=True))
-        self.app.state.database = self.database
-        self.http = httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url=SETTINGS.public_url)
-        self.addAsyncCleanup(self.http.aclose)
-        self.mine = await self.source()
-
-    async def source(self, actor=ANA, company=A, account=ACCOUNT, secret=SECRET) -> uuid.UUID:
-        return await register_source(
-            self.database, self.keys, identity(actor, company), Connector.BLING_MCP, account, secret
-        )
-
-    async def send(self, content=None, source=None, secret=SECRET) -> int:
-        answer = await self.http.post(f"/eventos/bling/{source or self.mine}", **signed(content or message(), secret))
-        return answer.status_code
-
-    def events(self, company=A) -> list[tuple]:
-        return self.query(EVENTS, company)
-
-    def jobs(self, *states) -> int:
-        return self.value(JOBS, list(states or ("todo",)))
-
-    async def work(self, database=None, **options) -> None:
-        queue = create_queue(self.settings(WorkerDatabase), register_pos_tasks(database or self.worker))
-        worker = Worker(
-            database or self.worker, queue, WorkerOptions(poll_seconds=0.1, reconnect_seconds=0.2), **options
-        )
-        task = asyncio.create_task(worker.run())
-        try:
-            await eventually(lambda: self.jobs("todo", "doing") == 0)
-        finally:
-            worker.stop()
-            await asyncio.wait_for(task, 30)
 
 
 class IntakeTests(IntakeTestCase):
@@ -81,7 +37,7 @@ class IntakeTests(IntakeTestCase):
         self.assertNotIn(ACCOUNT, str(self.query("SELECT args::text FROM fila.procrastinate_jobs WHERE %s = 1", 1)))
         with self.assertLogs("app.jobs", "INFO"):
             await self.work()
-        self.assertEqual(self.events(), [("ev-1", "done", "accepted", 1)])
+        self.assertEqual(self.events(), [("ev-1", "done", "applied", 1)])
 
     async def test_a_repeated_event_counts_once_and_different_events_never_merge(self):
         same = message(501, "ev-1")
@@ -146,7 +102,7 @@ class ConnectionTests(IntakeTestCase):
         with self.assertLogs("app.jobs", "INFO"):
             await self.work()
         self.assertEqual(
-            [row[:3] for row in self.events()], [("antes", "ignored", "old_connection"), ("nova", "done", "accepted")]
+            [row[:3] for row in self.events()], [("antes", "ignored", "old_connection"), ("nova", "done", "applied")]
         )
         self.assertEqual(
             self.query("SELECT generation FROM bling_events WHERE company_id = %s ORDER BY id", A), [(1,), (2,)]
@@ -208,20 +164,21 @@ class RecoveryTests(IntakeTestCase):
         await self.send()
         async with self.worker.transaction() as session:
             event = await session.scalar(text("SELECT args ->> 'evento' FROM fila.procrastinate_jobs"))
-            self.assertEqual(await session.scalar(text("SELECT begin_bling_event(:id)"), {"id": event}), "process")
+            self.assertEqual(await session.scalar(text("SELECT step FROM claim_pos_order(:id)"), {"id": event}), "read")
         # O primeiro worker caiu aqui: contou a execução e não gravou o fim.
         with self.assertLogs("app.jobs", "INFO"):
             await self.work()
-        self.assertEqual(self.events(), [("ev-1", "done", "accepted", 2)])
+        self.assertEqual(self.events(), [("ev-1", "done", "applied", 2)])
         async with self.worker.transaction() as session:
-            self.assertEqual(await session.scalar(text("SELECT begin_bling_event(:id)"), {"id": event}), "finished")
+            step = await session.scalar(text("SELECT step FROM claim_pos_order(:id)"), {"id": event})
+            self.assertEqual(step, "finished")
 
     async def test_cleaning_keeps_what_is_pending_and_what_a_replay_would_need(self):
         for name in ("antigo", "parado", "recente"):
             await self.send(message(event_id=name))
         old = "now() - interval '40 days'"
         self.query(
-            "UPDATE bling_events SET state = 'done', outcome = 'accepted', finished_at = now() "
+            "UPDATE bling_events SET state = 'done', outcome = 'applied', finished_at = now() "
             "WHERE event_id <> 'parado'"
         )
         self.query(f"UPDATE bling_events SET received_at = {old} WHERE event_id <> 'recente'")  # noqa: S608
@@ -236,7 +193,7 @@ class RecoveryTests(IntakeTestCase):
         self.query(f"UPDATE fila.procrastinate_events SET at = {old} WHERE job_id = %s", finished)  # noqa: S608
         with self.assertLogs("app.jobs", "INFO") as logs:
             await housekeeping(self.worker)
-        self.assertIn("1 avisos, 1 tarefas e 1 resultados", logs.output[0])
+        self.assertIn("1 avisos, 1 tarefas, 1 resultados e 0 vendas", logs.output[0])
         self.assertEqual({row[0] for row in self.events()}, {"parado", "recente"})
         self.assertEqual((self.jobs(), self.value("SELECT count(*) FROM task_results")), (2, 3))
         await housekeeping(self.worker)  # de novo, não há mais o que apagar

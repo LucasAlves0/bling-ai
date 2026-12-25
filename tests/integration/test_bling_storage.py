@@ -230,10 +230,13 @@ class IsolationTests(StorageTestCase):
             with self.subTest(statement=statement), self.assertRaises(DatabaseError):
                 async with self.raw(ANA, A) as session:
                     await session.execute(text(statement))
-        for statement in ("SELECT status FROM bling_connections", "SELECT disconnect_bling('bling_mcp')"):
-            with self.subTest(statement=statement), self.assertRaises(DatabaseError):
-                async with self.open(WorkerDatabase).transaction() as session:
-                    await session.execute(text(statement))
+        # O worker lê a conexão só da empresa em que entrou (ServiceTests), e nunca a administra.
+        worker = self.open(WorkerDatabase)
+        async with worker.transaction() as session:
+            self.assertEqual((await session.execute(text("SELECT status FROM bling_connections"))).all(), [])
+        with self.assertRaises(DatabaseError):
+            async with worker.transaction() as session:
+                await session.execute(text("SELECT disconnect_bling('bling_mcp')"))
 
     async def test_a_connector_does_not_use_the_access_of_another(self):
         rest = self.new_store(connector=Connector.BLING_REST)
