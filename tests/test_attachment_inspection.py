@@ -26,6 +26,7 @@ import ctypes, os, runpy, socket, subprocess, sys
 sys.path.append(sys.argv[2])
 module = runpy.run_path(sys.argv[1], run_name="isolado")
 module["_rehearse"]("pdf"); module["_rehearse"]("jpeg")
+"x".encode("idna")  # no Linux, depois das portas nem isto pode ser lido do disco, e o endereço não seria tentado
 module["_close_the_doors"]()
 for attempt in (
     lambda: open(sys.argv[1]),
