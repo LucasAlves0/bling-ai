@@ -8,8 +8,8 @@ import asyncio
 import logging
 import uuid
 from collections import defaultdict
-from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager, suppress
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, Protocol
@@ -135,8 +135,13 @@ class _Bearer(httpx2.Auth):
     Não usa o fluxo do SDK, que diante de uma recusa começaria um login: uma consulta nunca abre o navegador.
     """
 
-    def __init__(self, connection: "BlingConnection", authorization: Authorization) -> None:
-        self._connection, self._authorization = connection, authorization
+    def __init__(
+        self,
+        connection: "BlingConnection",
+        authorization: Authorization,
+        confirm: Callable[[], Awaitable[None]] | None = None,
+    ) -> None:
+        self._connection, self._authorization, self._confirm = connection, authorization, confirm
         self.failure: Exception | None = None  # a causa real: o SDK pode embrulhar ou trocar a exceção
         self.refused: Refused | None = None  # a última resposta de erro, com o status que o SDK não conta
 
@@ -152,6 +157,9 @@ class _Bearer(httpx2.Auth):
             # Outra requisição da mesma consulta pode ter renovado enquanto esta voltava.
             if self._authorization is used:
                 self._authorization = await self._connection.renewed(used)
+            # A requisição recusada vai sair de novo, e a renovação pode ter demorado.
+            if self._confirm is not None:
+                await self._confirm()
         except Exception as exc:
             self.failure = exc
             return
@@ -211,7 +219,7 @@ class BlingConnection:
     def reading(
         self, allowed: Callable[[], Awaitable[bool]] | None = None, generation: int | None = None
     ) -> "BlingReading":
-        """`allowed` diz se quem pediu ainda pode. É perguntado de novo depois de cada espera, antes de consultar.
+        """`allowed` diz se quem pediu ainda pode. É perguntado de novo imediatamente antes de cada consulta.
 
         Com `generation`, só uma autorização dela serve: nada é consultado com outra.
         """
@@ -261,10 +269,11 @@ class BlingConnection:
         authorization: Authorization,
         call: Callable[[Client], Awaitable[T]],
         read_timeout: float | None = None,
+        confirm: Callable[[], Awaitable[None]] | None = None,
     ) -> T:
         if authorization.expired:
             authorization = await self.renewed(authorization)
-        bearer = _Bearer(self, authorization)
+        bearer = _Bearer(self, authorization, confirm)
         try:
             async with self._session(bearer, read_timeout) as client:
                 return await call(client)
@@ -626,11 +635,13 @@ class _KeptSession:
     vez de interromper o que estiver acontecendo entre duas páginas.
     """
 
-    def __init__(self, connection: BlingConnection, authorization: Authorization) -> None:
+    def __init__(
+        self, connection: BlingConnection, authorization: Authorization, confirm: Callable[[], Awaitable[None]]
+    ) -> None:
         self.authorization = authorization
         self.catalog: Catalog | None = None
         self._calls: asyncio.Queue[tuple[Callable[[Client], Awaitable[Any]], asyncio.Future] | None] = asyncio.Queue()
-        self._task = asyncio.create_task(connection.use(authorization, self._serve, QUERY_TIMEOUT_SECONDS))
+        self._task = asyncio.create_task(connection.use(authorization, self._serve, QUERY_TIMEOUT_SECONDS, confirm))
 
     @property
     def over(self) -> bool:
@@ -672,6 +683,8 @@ class BlingReading:
     ) -> None:
         self._connection, self._allowed = connection, allowed
         self._generation = generation
+        self._conditions: list[Callable[[], Awaitable[None]]] = []
+        self._refusal: Exception | None = None  # a causa real: o SDK embrulha o que é levantado dentro da sessão dele
         self._patience = Patience(connection.pace)
         self._keeping = False
         self._session: _KeptSession | None = None
@@ -686,19 +699,56 @@ class BlingReading:
             self._keeping = False
             await self._drop(now=False)
 
+    @contextmanager
+    def only_while(self, condition: Callable[[], Awaitable[None]]) -> Iterator[None]:
+        """Mais uma conferência antes de cada consulta do bloco. Ela recusa com uma exceção, que chega a quem pediu.
+
+        Serve ao que é mais estreito do que a permissão: quem perde uma unidade e mantém outra continua podendo ver
+        estoque, mas não o daquela.
+        """
+        self._conditions.append(condition)
+        try:
+            yield
+        finally:
+            self._conditions.remove(condition)
+
+    async def _confirm(self) -> None:
+        """Imediatamente antes de uma consulta sair. O que já saiu não volta; o que se garante é não sair outra."""
+        try:
+            if self._allowed is not None and not await self._allowed():
+                raise AccessDenied()
+            if await self._connection.generation() != self._generation:
+                raise ConnectionChanged()
+            for condition in self._conditions:
+                await condition()
+        except Exception as exc:
+            self._refusal = exc
+            raise
+
     async def _drop(self, *, now: bool) -> None:
         session, self._session = self._session, None
         if session is not None:
             await session.close(now=now)
 
     async def _use[T](self, authorization: Authorization, call: Callable[[Client], Awaitable[T]]) -> T:
+        self._refusal = None
+        try:
+            return await self._send(authorization, call)
+        except Exception:
+            if self._refusal is not None:
+                raise self._refusal from None
+            raise
+
+    async def _send[T](self, authorization: Authorization, call: Callable[[Client], Awaitable[T]]) -> T:
         if not self._keeping:
-            return await self._connection.use(authorization, call, read_timeout=QUERY_TIMEOUT_SECONDS)
+            return await self._connection.use(
+                authorization, call, read_timeout=QUERY_TIMEOUT_SECONDS, confirm=self._confirm
+            )
         # Um acesso renovado abre outra: a sessão nunca sobrevive à autorização que a abriu.
         if self._session is not None and (self._session.over or self._session.authorization != authorization):
             await self._drop(now=False)
         if self._session is None:
-            self._session = _KeptSession(self._connection, authorization)
+            self._session = _KeptSession(self._connection, authorization, self._confirm)
         try:
             return await self._session.ask(call)
         except BaseException:
@@ -744,6 +794,8 @@ class BlingReading:
             catalog = (kept and kept.catalog) or read_catalog(await list_tools(client))
             if kept:
                 kept.catalog = catalog
+            # Abrir a sessão, ler o catálogo e as páginas anteriores também são esperas (D6-09).
+            await self._confirm()
             return await call(client, catalog)
 
         def left() -> float:
@@ -757,7 +809,8 @@ class BlingReading:
             authorization = await self._current()
             try:
                 if await self._connection.wait_turn(left) or attempt:
-                    # Durante a espera a pessoa pode ter saído, e a empresa, desconectado.
+                    # Durante a espera a pessoa pode ter saído, e a empresa, desconectado. É conferido de novo antes da
+                    # consulta; aqui, evita até a abertura de uma sessão com o acesso de antes.
                     if self._allowed is not None and not await self._allowed():
                         raise AccessDenied()
                     authorization = await self._current()
@@ -770,6 +823,8 @@ class BlingReading:
             except _NOT_COMMUNICATION:
                 raise
             except Exception as exc:
+                if exc is self._refusal:  # uma condição de quem pediu, e não uma falha da comunicação
+                    raise
                 again = self._patience.wait(exc, attempt, left()) if attempt else None
                 if isinstance(exc, BlingLimited):
                     limited = True
