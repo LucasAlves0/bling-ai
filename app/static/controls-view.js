@@ -20,9 +20,11 @@ function row(control, panel) {
   off.setAttribute("aria-label", `Desligar: ${about.name}`);
   const actions = el("div", { className: "actions" });
   const idle = () => actions.replaceChildren(...(control.ligado && control.pode_desligar ? [off] : []));
+  const explained = el("p", { textContent: control.ligado ? `Ao desligar: ${about.stops}` : `Para ligar: ${about.back}` });
   const question = el("p", { className: "message warning", role: "alert" });
   off.addEventListener("click", () => {
     question.textContent = `Desligar agora? ${about.stops}`;
+    explained.hidden = true;  // a pergunta já diz o que para
     const yes = el("button", { type: "button", className: "danger", textContent: "Sim, desligar" });
     const no = el("button", { type: "button", className: "secondary", textContent: "Cancelar" });
     yes.addEventListener("click", () => {
@@ -31,6 +33,7 @@ function row(control, panel) {
     });
     no.addEventListener("click", () => {
       question.textContent = "";
+      explained.hidden = false;
       idle();
       off.focus();
     });
@@ -39,7 +42,7 @@ function row(control, panel) {
   });
   idle();
   return el("li", {}, el("div", {}, el("strong", { textContent: about.name }), state,
-    el("p", { textContent: control.ligado ? about.stops : `Para ligar: ${about.back}` }), question), actions);
+    explained, question), actions);
 }
 
 export function controls(found, _filters, panel) {
