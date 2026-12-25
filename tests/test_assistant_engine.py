@@ -105,7 +105,8 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
         return [part async for part in assistant.write(self.use, WHO, begun)]
 
     async def lookup(self, name: str = tools.ORDERS, text: str = ASKED, products=None, **arguments) -> list:
-        proposed = ToolProposed(name, {**(ORDERS if name == tools.ORDERS else PLAIN), **arguments})
+        common = {tools.ORDERS: ORDERS, tools.MISSING: {}}.get(name, PLAIN)
+        proposed = ToolProposed(name, {**common, **arguments})
         return await self.write(proposed, Ended(Finish.TOOL), text=text, products=products)
 
 
