@@ -339,6 +339,10 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **14.4 · Regras de alertas** — Configurar nova venda, cancelamento, valor alto, pedido parado, estoque baixo, meta e queda de vendas. Definir condições, destinatários, horários e limites de repetição.
 - [ ] **14.5 · Auditoria e controles** — Disponibilizar histórico de alterações, sessões, bloqueios e falhas de acesso. Centralizar suspensão de integrações, modelos e recomendações sem exibir chaves ou conversas privadas por padrão.
 
+| Etapa | Situação |
+| --- | --- |
+| 14.1 | Implementada e em revisão, com dados fictícios. Metas e devoluções dependem de decisões do proprietário. [Painel](PANEL.md) |
+
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
 ## 15. Recomendações aprendidas com as vendas

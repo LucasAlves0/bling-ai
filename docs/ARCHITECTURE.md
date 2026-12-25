@@ -52,6 +52,7 @@ flowchart LR
 | `app/database/errors.py` | Erros do banco sem os valores que os causaram |
 | `app/database/models.py` | Empresas, unidades, pessoas, senhas, vínculos, convites, sessões, trilhas e resultados de tarefas |
 | `app/database/migrations/` | Mudanças de estrutura, aplicadas à parte da API |
+| `app/insights/` | [O painel](PANEL.md) de quem acompanha a loja. Só lê o que as outras partes já guardaram |
 | `app/attachments/` | [Fotos e documentos](ATTACHMENTS.md) da conversa: o que é aceito e onde fica |
 | `app/database/seed.py` | Dados fictícios de demonstração |
 | `app/jobs/` | Fila, worker e linha de comando |

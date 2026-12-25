@@ -19,6 +19,8 @@ import { installOperationsView } from "./operations-view.js";
 import { createOperations } from "./operations.js";
 import { createFiles, createUpload } from "./files.js";
 import { installFilesView } from "./files-view.js";
+import { installPanelView } from "./panel-view.js";
+import { createPanel } from "./panel.js";
 import { installProductsView } from "./products-view.js";
 import { createProducts } from "./products.js";
 import { installSalesView } from "./sales-view.js";
@@ -45,6 +47,7 @@ let curator = null;
 let checker = null;
 let receiver = null;
 let reviewer = null;
+let overseer = null;
 let wantsOffers = window.location.hash === "#sugestoes"; // quem abriu por um aviso do navegador
 let watching = false;
 let seated = null;
@@ -60,6 +63,7 @@ let offerRulesView = { render() {}, forget() {} };
 let offersView = { render() {}, forget() {} };
 let offerResultsView = { render() {}, forget() {} };
 let offerChecksView = { render() {}, forget() {}, allow() {} };
+let panelView = { render() {}, forget() {} };
 let teamView = { render() {}, allow() {}, forget() {} };
 
 const auth = createAuth({
@@ -137,6 +141,11 @@ const offerResults = createOfferResults({
   onChange: (state) => offerResultsView.render(state),
 });
 
+const panel = createPanel({
+  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  onChange: (state) => panelView.render(state),
+});
+
 const offers = createOffers({
   request: createRequest({ fetch, onSession: () => void auth.check() }),
   notices: createBrowserNotices(window),
@@ -176,6 +185,7 @@ function follow(state) {
   followOperations(state);
   followInbox(state);
   followOffers(state);
+  followPanel(state);
   const here = step === "ready" ? `${person.email} ${company.id}` : null;
   if (here !== seated) {
     seated = here;
@@ -293,6 +303,18 @@ function followOffers(state) {
   if (here) void offerChecks.start(can.includes("auditoria"));
 }
 
+// O painel soma o que a pessoa alcança: mudou o perfil, a empresa ou uma unidade, os números são outros.
+function followPanel(state) {
+  const { step, person, company, can, units } = state;
+  const next = step === "ready" && can.includes("resultados") ? [person.email, company.id, company.perfil, ...can, ...units].join(" ") : null;
+  if (next !== overseer) {
+    overseer = next;
+    panel.reset();
+    panelView.forget();
+  }
+  if (next && areaOf(state) === "panel") void panel.start();
+}
+
 // A lista de pessoas segue a mesma regra das vendas. Ela só é pedida quando a área é aberta.
 function followTeam(state) {
   const { step, person, company, can } = state;
@@ -339,6 +361,7 @@ offersView = installOffersView(offers, { open: () => auth.openArea("offers") });
 offerRulesView = installOfferRulesView(offerRules);
 offerResultsView = installOfferResultsView(offerResults);
 offerChecksView = installOfferChecksView(offerChecks);
+panelView = installPanelView(panel);
 teamView = installTeamView(team, { connect: () => void sales.connect() });
 renderSales(sales.state);
 talksView.render(talks.state);

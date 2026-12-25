@@ -89,6 +89,8 @@ class Entry:
     seen: bool
     answers: tuple[Answer, ...]
     ending: Ending
+    unit_id: uuid.UUID | None = None
+    person_id: uuid.UUID | None = None
 
 
 @dataclass(frozen=True)
@@ -172,6 +174,8 @@ def _entry(row: Any) -> Entry:
         seen=row.seen,
         answers=tuple(map(Answer, row.answers)),
         ending=ending(row),
+        unit_id=row.unit_id,
+        person_id=row.person_id,
     )
 
 

@@ -96,6 +96,7 @@ PUBLIC_API = {
     ("GET", "/anexos/{id_anexo}/conteudo"),
     ("POST", "/anexos/{id_anexo}/exclusao"),
     ("POST", "/anexos/{id_anexo}/dados"),
+    ("GET", "/painel/visao"),
     ("POST", "/chat"),
     ("POST", "/convites/consulta"),
     ("POST", "/convites/aceite"),
