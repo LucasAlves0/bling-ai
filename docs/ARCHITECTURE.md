@@ -125,6 +125,7 @@ Um acesso vencido é renovado uma vez, mesmo com várias consultas simultâneas.
 | Endereço antigo, `127.0.0.1` | 421, ou redirecionamento nas páginas |
 | Parâmetro inválido | 422, sem repetir o valor enviado |
 | Corpo acima de 16 KB | 413 |
+| Corpo que não termina de chegar em 15 s | 408, e a conexão é fechada |
 | Convite inexistente; vencido, cancelado, usado ou sem efeito | 404; 410 |
 | Identidade não confirmada no convite | 403, com a mesma mensagem para todos os motivos |
 | Tentativas demais, ou cálculos de senha demais | 429 ou 503, com `Retry-After` |
@@ -135,6 +136,8 @@ Um acesso vencido é renovado uma vez, mesmo com várias consultas simultâneas.
 | Banco indisponível | 503 em tudo o que exige sessão |
 | Banco recusou a operação | 409, 422 ou 500, com um [código de ocorrência](DATABASE.md#erros-sem-dados) |
 | Total interrompido depois da primeira página | 200 com `completo: false` |
+
+**Pedidos lentos.** Os 15 s valem para o corpo inteiro, e não para cada pedaço: um byte de vez em quando não renova o prazo. Isso acontece antes da sessão, da rota e do banco, então um pedido parado não ocupa nada disso. O envio de arquivos tem o próprio prazo, de 60 s, e poucos lugares ao mesmo tempo ([como](ATTACHMENTS.md)). A aplicação não vê o que acontece antes do corpo: quem demora a mandar os cabeçalhos e quem abre conexões demais precisam ser contidos pelo servidor que ficar na frente dela (DT-56).
 
 As mensagens são escritas pela aplicação, sem códigos nem nomes de protocolo; esses ficam no log. Textos do Bling, da OpenAI e do PostgreSQL não voltam na resposta nem vão para o log.
 

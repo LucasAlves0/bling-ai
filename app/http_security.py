@@ -3,6 +3,7 @@
 Outro site aberto no mesmo navegador não pode ler dados da API nem disparar ações nela.
 """
 
+import asyncio
 import re
 from urllib.parse import urlsplit
 
@@ -26,6 +27,8 @@ COMPUTER_COOKIE = "__Host-computador"
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # A maior mensagem aceita, a do chat, tem 1000 caracteres: em JSON, no máximo 12 KB.
 MAX_BODY_BYTES = 16 * 1024
+# Para o corpo inteiro, e não para cada pedaço: um byte de vez em quando renovaria o prazo para sempre.
+BODY_SECONDS = 15
 # A única exceção: quem lê este corpo é a rota, aos poucos e até o limite dela, depois de conferir a sessão.
 UPLOAD_PATH = re.compile(r"/conversas/[0-9a-fA-F-]{36}/anexos")
 
@@ -104,10 +107,13 @@ class NoStoreMiddleware:
 
 
 class BodyLimitMiddleware:
-    """Lê o corpo até o limite antes de entregá-lo, então o tamanho declarado não precisa ser verdade."""
+    """Lê o corpo até o limite antes de entregá-lo, então o tamanho declarado não precisa ser verdade.
 
-    def __init__(self, app: ASGIApp) -> None:
-        self.app = app
+    Quem não termina de enviar em `seconds` recebe 408. Até lá, nenhuma rota, sessão ou conexão com o banco foi usada.
+    """
+
+    def __init__(self, app: ASGIApp, seconds: float = BODY_SECONDS) -> None:
+        self.app, self.seconds = app, seconds
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         upload = scope["type"] == "http" and scope["method"] == "POST" and UPLOAD_PATH.fullmatch(scope["path"])
@@ -115,15 +121,22 @@ class BodyLimitMiddleware:
             await self.app(scope, receive, send)
             return
         body, more = bytearray(), True
-        while more:
-            message = await receive()
-            if message["type"] == "http.disconnect":
-                return
-            body += message.get("body", b"")
-            more = message.get("more_body", False)
-            if len(body) > MAX_BODY_BYTES:
-                await JSONResponse({"detail": "Pedido grande demais."}, status_code=413)(scope, receive, send)
-                return
+        try:
+            async with asyncio.timeout(self.seconds):
+                while more:
+                    message = await receive()
+                    if message["type"] == "http.disconnect":
+                        return
+                    body += message.get("body", b"")
+                    more = message.get("more_body", False)
+                    if len(body) > MAX_BODY_BYTES:
+                        break
+        except TimeoutError:
+            await self._refuse(408, "O pedido demorou demais para chegar.")(scope, receive, send)
+            return
+        if len(body) > MAX_BODY_BYTES:
+            await self._refuse(413, "Pedido grande demais.")(scope, receive, send)
+            return
         delivered = False
 
         async def replay() -> Message:
@@ -134,6 +147,11 @@ class BodyLimitMiddleware:
             return {"type": "http.request", "body": bytes(body), "more_body": False}
 
         await self.app(scope, replay, send)
+
+    @staticmethod
+    def _refuse(status: int, detail: str) -> JSONResponse:
+        # O resto do corpo ainda pode chegar: a conexão não serve para outro pedido.
+        return JSONResponse({"detail": detail}, status_code=status, headers={"Connection": "close"})
 
 
 async def explain_validation(_: Request, exc: RequestValidationError) -> JSONResponse:

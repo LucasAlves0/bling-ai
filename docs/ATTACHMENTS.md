@@ -22,7 +22,7 @@ Os limites ficam em `app/attachments/files.py` e são conferidos de novo no banc
 
 1. A página cria a conversa, se ainda não houver uma, e manda cada arquivo sozinho no corpo do pedido.
 2. A rota confere a sessão, a empresa e a permissão antes de ler o corpo.
-3. Ela lê aos poucos e para no limite. O tamanho que o navegador declara só serve para recusar mais cedo.
+3. Ela lê aos poucos e para no limite, de tamanho ou de tempo (60 s para o arquivo inteiro). O tamanho que o navegador declara só serve para recusar mais cedo.
 4. Os primeiros bytes dizem o formato. O nome e o tipo informados não valem nada.
 5. Terminada a leitura, a pessoa é conferida outra vez, na transação que grava. Quem saiu ou perdeu o acesso no meio não deixa nada guardado.
 6. O arquivo fica em quarentena. Ninguém consegue abri-lo, nem quem o mandou.

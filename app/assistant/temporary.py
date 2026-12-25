@@ -72,9 +72,12 @@ class Passing:
         async with company_transaction(self.database, self.who) as operation:
             if not await deliverable(operation, whole):
                 return None
-            stopped = await operation.session.scalar(self._gone().returning(ChatTemporaryRun.stopped))
-        if stopped is not False:
-            return None
+            # Prazo e parada na mesma instrução que entrega, como na conversa guardada. O prazo é lido de novo no fim:
+            # a instrução pode ter esperado por quem segurava a linha.
+            alive = ChatTemporaryRun.deadline_at > func.clock_timestamp()
+            taken = self._gone().where(ChatTemporaryRun.stopped.is_(False), alive).returning(alive)
+            if not await operation.session.scalar(taken):
+                return None
         return replace(
             self.begun.answer,
             state=State.DONE,
