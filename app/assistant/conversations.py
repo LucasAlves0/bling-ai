@@ -18,8 +18,9 @@ from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.capabilities import refusal
-from app.access.context import Identity, company_transaction
+from app.access.context import Identity, Operation, company_transaction
 from app.access.permissions import Access, Permission, Reach
+from app.assistant.proof import Proof, holds
 from app.database.engine import Database
 from app.database.models import Attachment, ChatAnswer, ChatQuestion, ChatTemporaryRun, Conversation
 
@@ -111,7 +112,7 @@ class Opened:
 
 @dataclass(frozen=True)
 class Whole:
-    """Uma resposta inteira, com o que ler de novo vai exigir."""
+    """Uma resposta inteira, com o que ler de novo vai exigir e, se ela tem dados da loja, a prova do que foi lido."""
 
     kind: Kind
     body: str
@@ -119,6 +120,7 @@ class Whole:
     needs: Permission | None = None
     units: frozenset[uuid.UUID] | None = None
     uses: frozenset[uuid.UUID] = frozenset()  # os arquivos que entraram na resposta
+    proof: Proof | None = None
 
 
 class SourceGone(Exception):
@@ -132,6 +134,14 @@ def title_of(question: str) -> str:
         return text
     cut = text[: TITLE - 1]
     return f"{cut.rsplit(' ', 1)[0] if ' ' in cut[20:] else cut}…"
+
+
+async def deliverable(operation: Operation, whole: Whole) -> bool:
+    """Se a resposta pode sair e ser guardada agora. A entrega vale pelo que o banco diz nesta transação."""
+    units = sorted(whole.units) if whole.units is not None else None
+    if not still_sees(operation.access, whole.needs, units):
+        return False
+    return whole.proof is None or await holds(operation, whole.proof)
 
 
 def still_sees(access: Access, needs: str | None, units: Sequence[uuid.UUID] | None) -> bool:
@@ -532,7 +542,7 @@ async def finish(database: Database, who: Identity, answer: uuid.UUID, whole: Wh
     """
     units = sorted(whole.units) if whole.units is not None else None
     async with company_transaction(database, who) as operation:
-        if not still_sees(operation.access, whole.needs, units):
+        if not await deliverable(operation, whole):
             return None
         if whole.uses:
             # Travados até gravar: ou a exclusão chega antes, e não há resposta, ou depois, e ela só aponta para o nada.

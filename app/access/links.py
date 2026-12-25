@@ -25,6 +25,7 @@ from app.database.models import (
     BlingStoreLink,
     CompanyMembership,
     Unit,
+    UnitMembership,
     User,
 )
 from app.integrations import codes
@@ -137,6 +138,9 @@ class DepositScope:
     generation: int
     whole_company: bool
     units: dict[str, UnitRef]  # pelo código do depósito
+    reached: frozenset[uuid.UUID] = frozenset()  # as unidades em que a pessoa atuava nesta leitura
+    # Quando cada unidade e cada vínculo começou a valer. Tirar e devolver dá outra marca: não é o mesmo alcance.
+    since: frozenset[tuple[uuid.UUID, datetime]] = frozenset()
 
 
 async def deposit_scope(
@@ -147,21 +151,44 @@ async def deposit_scope(
     unit: uuid.UUID | None = None,
 ) -> DepositScope:
     async with company_transaction(database, identity) as operation:
-        reach = operation.access.reach(permission)
-        if reach is None:
-            raise AccessDenied()
-        if unit is not None:
-            here = Unit.id == unit, Unit.company_id == identity.company_id, Unit.deactivated_at.is_(None)
-            if not await operation.session.scalar(select(Unit.id).where(*here)):
-                raise AccessDenied()  # de outra empresa, desativada ou inexistente: a mesma resposta
-            operation.access.require(permission, unit)
-        connection = await _connection(operation, connector)
-        found = await _places(operation, PlaceKind.DEPOSIT, connector, connection)
-        return DepositScope(
-            connection.generation if connection else 0,
-            reach is Reach.COMPANY,
-            {link.external_id: link.unit for link in found if link.holds},
+        return await read_deposit_scope(operation, permission, connector, unit)
+
+
+async def read_deposit_scope(
+    operation: Operation,
+    permission: Permission,
+    connector: Connector = Connector.BLING_MCP,
+    unit: uuid.UUID | None = None,
+) -> DepositScope:
+    access, session = operation.access, operation.session
+    reach = access.reach(permission)
+    if reach is None:
+        raise AccessDenied()
+    if unit is not None:
+        here = Unit.id == unit, Unit.company_id == access.company_id, Unit.deactivated_at.is_(None)
+        if not await session.scalar(select(Unit.id).where(*here)):
+            raise AccessDenied()  # de outra empresa, desativada ou inexistente: a mesma resposta
+        access.require(permission, unit)
+    connection = await _connection(operation, connector)
+    found = [link for link in await _places(operation, PlaceKind.DEPOSIT, connector, connection) if link.holds]
+    works = UnitMembership
+    joined = await session.execute(
+        select(works.unit_id, works.updated_at).where(
+            works.company_id == access.company_id, works.user_id == access.user_id, works.deactivated_at.is_(None)
         )
+    )
+    return DepositScope(
+        connection.generation if connection else 0,
+        reach is Reach.COMPANY,
+        {link.external_id: link.unit for link in found},
+        access.units,
+        frozenset((*((link.id, link.confirmed_at) for link in found), *(tuple(row) for row in joined))),
+    )
+
+
+async def connection_generation(operation: Operation, connector: Connector = Connector.BLING_MCP) -> int:
+    connection = await _connection(operation, connector)
+    return connection.generation if connection else 0
 
 
 async def list_links(database: Database, identity: Identity, connector: Connector = Connector.BLING_MCP) -> Links:

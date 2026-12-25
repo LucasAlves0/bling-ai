@@ -54,7 +54,8 @@ async def list_products(
     if source is None:
         raise QueryFailed(Failure.UNAVAILABLE, NO_SOURCE)
     read_scope = partial(deposit_scope, database_of(request), identity_of(request), Permission.VIEW_STOCK, unit=unidade)
-    return await company_use(request).run(
+    found = await company_use(request).run(
         Permission.VIEW_STOCK,
         lambda bling: find_products(bling, source, read_scope, por, busca, pagina, limite, unidade),
     )
+    return found.response

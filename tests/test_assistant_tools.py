@@ -10,12 +10,13 @@ from unittest.mock import AsyncMock
 from product_support import SimulatedProducts
 from test_assistant_engine import NOW, EngineTestCase, answered
 
+from app.access.links import DepositScope
 from app.access.permissions import Permission, Role
 from app.assistant import tools
 from app.assistant.context import Lookup, Place
 from app.assistant.conversations import Kind
 from app.assistant.streaming import AnswerFailed, Failure
-from app.products.service import ProductsResponse, ProductView, StockState, StockView
+from app.products.service import Found, ProductsResponse, ProductView, StockState, StockView
 from app.products.source import SearchBy
 from app.sales_service import RuleRef, SalesTotalResponse, TotalCriteria
 
@@ -65,11 +66,14 @@ class ProductTests(EngineTestCase):
     def setUp(self):
         super().setUp()
         self.use.run = self.run_use
+        self.scope = DepositScope(1, True, {})
         self.result = ProductsResponse(
             pagina=1, tem_mais=False, proxima_pagina=None, produtos=[], avisos=[], escopo="Todos os depósitos",
             fonte="Simulada", simulada=True, estoque_em=NOW, defasado=False,
         )  # fmt: skip
-        self.find = self.replace(tools, "find_products", AsyncMock(side_effect=lambda *_, **__: self.result))
+        self.find = self.replace(
+            tools, "find_products", AsyncMock(side_effect=lambda *_, **__: Found(self.result, self.scope))
+        )
 
     async def run_use(self, permission, call, **_):
         self.assertEqual(permission, Permission.VIEW_STOCK)
@@ -110,9 +114,11 @@ class ProductTests(EngineTestCase):
         self.assertEqual(whole.detail["avisos"], ["Um.", "Os saldos têm mais de 15 minutos."])
 
     async def test_a_seller_answer_keeps_the_units_it_needed(self):
-        self.use.role = Role.SELLER
+        """As da leitura. O perfil de agora, que aqui já é outro, não entra na conta."""
+        read = frozenset({uuid.uuid4(), uuid.uuid4()})
+        self.use.role, self.scope = Role.SELLER, DepositScope(1, False, {}, read)
         _, whole = await self.ask(produtos=[self.product()])
-        self.assertEqual(whole.units, frozenset())
+        self.assertEqual((whole.units, whole.proof.deposits, whole.proof.generation), (read, self.scope, 1))
 
     async def test_the_unit_is_one_the_person_reaches(self):
         north, south = Place(uuid.uuid4(), "Norte"), Place(uuid.uuid4(), "Sul")

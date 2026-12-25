@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 from app.access.capabilities import refusal
 from app.access.context import Identity
+from app.access.links import DepositScope
 from app.access.permissions import Access, Permission, Role
 from app.assistant import engine, tools
 from app.assistant.catalog import Model
@@ -23,7 +24,7 @@ from app.assistant.settings import Policy
 from app.assistant.streaming import AnswerFailed, Failure
 from app.business_rules.policy import INITIAL
 from app.business_rules.versions import RulesVersion
-from app.products.service import ProductsResponse, ProductView, StockState, StockView
+from app.products.service import Found, ProductsResponse, ProductView, StockState, StockView
 from app.sales_service import RuleRef, SalesOrdersResponse, SalesTotalResponse, TotalCriteria
 from ops.evaluation.dataset import Shop
 
@@ -51,7 +52,7 @@ class Use:
     async def require(self, _: Permission) -> None:
         return None
 
-    async def run(self, _: Permission, call: Any) -> Any:
+    async def run(self, _: Permission, call: Any, *, unit: Any = None) -> Any:
         return await call(SimpleNamespace(generation=1))
 
 
@@ -97,7 +98,7 @@ class Store:
             regra=RuleRef(versao=1, publicada_em=self.now),
         )  # fmt: skip
 
-    async def products(self, *_: Any) -> ProductsResponse:
+    async def products(self, *_: Any) -> Found:
         await self._read(Permission.VIEW_STOCK)
         known = not self.shop.sem_saldo
         stock = StockView(
@@ -108,10 +109,11 @@ class Store:
         found = ProductView(
             id="1", codigo="0012-A", descricao="Retentor Exemplo", ativo=True, preco=None, estoque=stock
         )
-        return ProductsResponse(
+        response = ProductsResponse(
             pagina=1, tem_mais=False, proxima_pagina=None, produtos=[found], avisos=[], escopo="Todos os depósitos",
             fonte="Loja de mentira", simulada=True, estoque_em=self.now, defasado=False,
         )  # fmt: skip
+        return Found(response, DepositScope(1, self.use.role in (Role.OWNER, Role.ADMIN), {}))
 
     @asynccontextmanager
     async def spending(
