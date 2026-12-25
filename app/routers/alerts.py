@@ -158,7 +158,7 @@ async def list_alerts(request: Request) -> AlertsView:
         found, on = await alerts.read_mine(database, who), await alerts.is_on(database, who)
     return AlertsView(
         ligados=on,
-        retidos=sum(one.held for one in found),
+        retidos=sum(one.more + 1 for one in found if one.held),  # uma linha só, com a quantidade
         alertas=[
             AlertView(
                 id=one.id,

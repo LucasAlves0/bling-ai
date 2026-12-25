@@ -419,6 +419,7 @@ class PermissionTests(DatabaseTestCase):
                 ("unlink_bling_store", True, safe_path, api),
                 ("unsubscribe_push", True, safe_path, api),
                 ("use_factor", False, safe_path, []),
+                ("valid_alerts", True, safe_path, []),
                 ("view_bling_attempt", True, safe_path, api),
                 ("view_invitation", True, safe_path, api),
                 ("view_password_reset", True, safe_path, api),

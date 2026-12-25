@@ -92,6 +92,8 @@ Um alerta diz que **algo aconteceu na loja** e pede atenção de quem a acompanh
 - **Tudo é conferido de novo a cada leitura:** empresa ligada, versão em vigor, prazo, conexão com o Bling, situação da venda, perfil e unidade. Quem perde o acesso deixa de ver na leitura seguinte.
 - **Uma venda gera no máximo um alerta por regra.** Um pedido que andou e parou de novo é outro caso.
 - **Nada some em silêncio.** O que cai no intervalo da regra é contado no alerta anterior da mesma unidade. O que passa de 60 por hora na empresa aparece como uma quantidade.
+- **Cada venda de um grupo é conferida sozinha**, a cada leitura. Se a primeira deixa de valer, a seguinte passa a representar as que restaram, sem criar outro alerta. Se uma mudou de unidade, ela sai da conta desta e aparece na outra: a quantidade nunca inclui o que a pessoa não alcança.
+- Marcar como visto vale para todas as que o grupo contava naquele momento.
 - Um alerta vale por 24 horas e é apagado depois de 30 dias. O limite é de 20 regras por empresa.
 - O worker avalia a cada 15 segundos, só com o que já está no banco. A tela aberta se atualiza a cada minuto, sem prolongar a sessão.
 

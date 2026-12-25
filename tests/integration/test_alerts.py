@@ -185,6 +185,146 @@ class LifeTests(AlertTestCase):
         self.assertEqual((self.kept(), len(await self.sales())), (5, 5))
 
 
+class GroupTests(AlertTestCase):
+    """Uma venda agrupada é conferida sozinha: ela não depende da que chegou antes, nem é contada para quem não a vê."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        await self.post("/ligacao", ligados=True)
+        self.rule_id, self.version = await self.rule(intervalo_minutos=60)
+        for order in (1, 2, 3):
+            await self.sell(order)
+            await evaluate(self.worker)
+        self.assertEqual(await self.shown(), [("Depósito", "1", 2)])
+
+    async def shown(self, person=ANA, company=A) -> list[tuple]:
+        found = (await self.seen_by(person, company))["alertas"]
+        return sorted((one["unidade"], one["numero"], one["outros"]) for one in found)
+
+    def sale(self, number: int, **values) -> None:
+        for name, value in values.items():
+            self.query(f"UPDATE pos_orders SET {name} = %s WHERE number = %s", value, str(number))  # noqa: S608
+
+    async def test_the_others_stay_when_the_first_no_longer_applies(self):
+        for change, back in (
+            ({"stage": "cancelled"}, {"stage": "open"}),
+            ({"doubt": "no_answer"}, {"doubt": None}),
+            ({"generation": 99}, {"generation": 1}),
+        ):
+            with self.subTest(change=change):
+                self.sale(1, **change)
+                self.assertEqual(await self.shown(), [("Depósito", "2", 1)])
+                await evaluate(self.worker)  # e o worker não cria outro no lugar
+                self.assertEqual((await self.shown(), self.kept()), ([("Depósito", "2", 1)], 3))
+                self.sale(1, **back)
+                self.assertEqual(await self.shown(), [("Depósito", "1", 2)])
+        for number, left in ((2, [("Depósito", "1", 1)]), (1, [("Depósito", "3", 0)]), (3, [])):
+            self.sale(number, stage="cancelled")
+            self.assertEqual(await self.shown(), left)
+
+    async def test_a_count_never_says_what_happens_in_another_unit(self):
+        self.sale(1, store_ref="102")  # a primeira foi para o Norte, que é do Bruno
+        self.assertEqual(await self.shown(BRUNO), [("Norte", "1", 0)])
+        self.assertEqual(await self.shown(), [("Depósito", "2", 1), ("Norte", "1", 0)])
+        self.sale(1, store_ref="101")
+        self.sale(3, store_ref="102")  # e agora uma das agrupadas
+        self.assertEqual(await self.shown(BRUNO), [("Norte", "3", 0)])
+        self.assertEqual(await self.shown(), [("Depósito", "1", 1), ("Norte", "3", 0)])
+
+    async def test_a_link_that_moved_takes_its_sales_along(self):
+        self.query("UPDATE bling_store_links SET unit_id = %s WHERE external_id = '101'", NORTE)
+        self.assertEqual(await self.shown(BRUNO), [("Norte", "1", 2)])
+        self.query("UPDATE bling_store_links SET ended_at = now(), end_reason = 'removed' WHERE external_id = '101'")
+        self.assertEqual((await self.shown(BRUNO), await self.shown(ANA)), ([], [(None, "1", 2)]))
+
+    async def test_each_one_expires_on_its_own(self):
+        self.query("UPDATE alerts SET expires_at = now() WHERE grouped_into IS NULL")
+        self.assertEqual(await self.shown(), [("Depósito", "2", 1)])
+
+    async def test_nothing_old_comes_back(self):
+        for off, on in (
+            ((f"/regras/{self.rule_id}/pausa", {}), ("/regras/ativacao", {"versao": self.version})),
+            (("/ligacao", {"ligados": False}), ("/ligacao", {"ligados": True})),
+        ):
+            await self.post(off[0], **off[1])
+            self.assertEqual(await self.shown(), [])
+            await self.post(on[0], **on[1])
+            self.sale(1, stage="cancelled")  # sem a primeira, as outras também não voltam
+            await evaluate(self.worker)
+            self.assertEqual(await self.shown(), [])
+        await self.sell(4)
+        await evaluate(self.worker)
+        self.assertEqual(await self.shown(), [("Depósito", "4", 0)])
+
+    async def test_another_version_does_not_inherit_the_group(self):
+        second = (await self.post("/regras", **(NEW | {"regra": self.rule_id, "titulo": "Outra"})))["versao"]
+        await self.post("/regras/simulacao", versao=second)
+        await self.post("/regras/ativacao", versao=second)
+        self.sale(1, stage="cancelled")
+        await evaluate(self.worker)
+        self.assertEqual(await self.shown(), [])
+
+    async def test_seen_is_of_everything_the_person_was_told(self):
+        (told,) = (await self.seen_by())["alertas"]
+        await self.post("/vistos", ids=[told["id"]])
+        await self.sell(4)
+        await evaluate(self.worker)
+        self.sale(1, stage="cancelled")
+        (left,) = (await self.seen_by())["alertas"]
+        self.assertEqual((left["numero"], left["outros"], left["visto"]), ("2", 2, True))
+        for number in (2, 3):
+            self.sale(number, stage="cancelled")
+        (left,) = (await self.seen_by())["alertas"]
+        self.assertEqual((left["numero"], left["visto"]), ("4", False))  # desta ninguém tinha falado
+        self.assertEqual({user for (user,) in self.query("SELECT user_id FROM alert_reads")}, {ANA})
+
+    async def test_a_new_one_waits_its_turn_even_without_the_first(self):
+        """O intervalo da regra continua valendo: a que entrou agora se junta às que restaram."""
+        self.sale(1, stage="cancelled")
+        await self.sell(4)
+        await evaluate(self.worker)
+        self.assertEqual(await self.shown(), [("Depósito", "2", 2)])
+
+    async def test_the_same_codes_in_the_other_company_change_nothing(self):
+        self.query(
+            "INSERT INTO pos_orders (company_id, connector, generation, order_ref, number, store_ref, stage, "
+            "created_at, observed_at) SELECT %s, connector, generation, order_ref, number, store_ref, 'cancelled', "
+            "now(), now() "
+            "FROM pos_orders WHERE company_id = %s",
+            B,
+            A,
+        )
+        self.assertEqual((await self.shown(), await self.shown(DAVI, B)), ([("Depósito", "1", 2)], []))
+
+    async def test_a_pause_in_the_middle_of_the_evaluation(self):
+        """O worker e quem administra ao mesmo tempo, dez vezes: o que vale é a leitura, e ela diz não."""
+        for order in range(4, 14):
+            await self.sell(order)
+            pausing = self.post(f"/regras/{self.rule_id}/pausa")
+            await asyncio.gather(evaluate(self.worker), pausing, evaluate(self.open(WorkerDatabase)))
+            self.assertEqual(await self.shown(), [])
+            await self.post("/regras/ativacao", versao=self.version)
+        repeated = "SELECT 1 FROM alerts GROUP BY rule_id, sale_id, occurrence HAVING count(*) > 1"
+        self.assertEqual(self.query(repeated), [])
+
+    async def test_what_was_held_is_counted_whole(self):
+        """Trezentas retidas são trezentas, e as de outra unidade não entram na conta de quem não as alcança."""
+        self.query(
+            "INSERT INTO pos_orders (company_id, connector, generation, order_ref, number, store_ref, stage, doubt, "
+            "created_at, observed_at) SELECT company_id, connector, generation, 'x' || g, 'x' || g, CASE WHEN g <= 40 "
+            "THEN '102' ELSE store_ref END, 'open', NULL, now(), now() FROM pos_orders, generate_series(1, 300) g "
+            "WHERE number = '1'"
+        )
+        self.query(
+            "INSERT INTO alerts (company_id, rule_id, version_id, sale_id, occurrence, happened_at, held, created_at, "
+            "expires_at) SELECT a.company_id, a.rule_id, a.version_id, o.id, 0, now(), true, now(), "
+            "now() + interval '1 hour' FROM alerts a, pos_orders o WHERE a.grouped_into IS NULL AND o.number LIKE 'x%%'"
+        )
+        for person, held, shown in ((ANA, 300, 1), (BRUNO, 40, 0)):
+            view = await self.seen_by(person)
+            self.assertEqual((view["retidos"], len(view["alertas"])), (held, shown))
+
+
 class PeopleTests(AlertTestCase):
     async def test_each_person_sees_only_what_they_reach_now(self):
         await self.post("/ligacao", ligados=True)
