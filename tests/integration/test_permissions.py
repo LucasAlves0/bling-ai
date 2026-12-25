@@ -124,7 +124,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 33)
+        self.assertEqual(len(tables), 35)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -171,6 +171,7 @@ class PermissionTests(DatabaseTestCase):
                 ("answer_bling_attempt", True, safe_path, api),
                 ("authorize_computer", True, safe_path, api),
                 ("begin_acceptance", True, safe_path, api),
+                ("begin_bling_event", True, safe_path, worker),
                 ("begin_bling_renewal", True, safe_path, api),
                 ("begin_factor_check", True, safe_path, api),
                 ("begin_password_reset", True, safe_path, api),
@@ -208,7 +209,9 @@ class PermissionTests(DatabaseTestCase):
                 ("factor_state", True, safe_path, api),
                 ("fail_bling_renewal", True, safe_path, api),
                 ("find_bling_attempt", True, safe_path, api),
+                ("find_bling_event_source", True, safe_path, api),
                 ("finish_acceptance", True, safe_path, []),
+                ("finish_bling_event", True, safe_path, worker),
                 ("finish_bling_renewal", True, safe_path, api),
                 ("finish_factor_check", True, safe_path, api),
                 ("finish_password_reset", True, safe_path, api),
@@ -216,6 +219,7 @@ class PermissionTests(DatabaseTestCase):
                 ("forget_email_proof", False, safe_path, []),
                 ("guard_extra_permissions", False, safe_path, []),
                 ("hold_bling", True, safe_path, api),
+                ("housekeeping", True, safe_path, worker),
                 ("invitation_of_code", False, safe_path, []),
                 ("invitation_state", False, safe_path, []),
                 ("keep_a_unit", True, safe_path, []),
@@ -246,6 +250,7 @@ class PermissionTests(DatabaseTestCase):
                 ("queue_email", False, safe_path, []),
                 ("queue_notice", False, safe_path, []),
                 ("read_session", True, safe_path, api),
+                ("receive_bling_event", True, safe_path, api),
                 ("record_account_event", False, safe_path, []),
                 ("record_delivery", True, safe_path, worker),
                 ("record_event", False, safe_path, []),
@@ -253,7 +258,9 @@ class PermissionTests(DatabaseTestCase):
                 ("refuse_bling_authorization", True, safe_path, api),
                 ("refuse_change", False, safe_path, []),
                 ("refuse_password", True, safe_path, api),
+                ("register_bling_event_source", True, safe_path, api),
                 ("release_attempt", False, safe_path, []),
+                ("remove_bling_event_source", True, safe_path, api),
                 ("remove_computer", True, safe_path, api),
                 ("remove_factor", True, safe_path, api),
                 ("renew_recovery_codes", True, safe_path, api),

@@ -48,6 +48,8 @@ export const ACTIONS = {
   "store_link.removed": "Loja do Bling desligada",
   "deposit_link.confirmed": "Depósito do Bling ligado a uma unidade",
   "deposit_link.removed": "Depósito do Bling desligado",
+  "event_source.registered": "Avisos de venda do Bling cadastrados",
+  "event_source.removed": "Avisos de venda do Bling retirados",
   "person_link.confirmed": "Vendedor ou operador ligado a uma pessoa",
   "person_link.removed": "Vendedor ou operador desligado",
   "computer.authorized": "Computador autorizado",

@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI
 
 from app.bling_mcp import BlingConnections
 from app.business_rules.versions import RulesUnreadable
-from app.config import AccessSettings, BlingSettings
+from app.config import AccessSettings, BlingSettings, PosSettings
 from app.database.engine import database_lifespan, install_database
 from app.http_security import install_http_security
 from app.integrations.storage import DatabaseConnections
@@ -17,6 +17,7 @@ from app.routers import (
     bling_auth,
     business_rules,
     chat,
+    events,
     integrations,
     invitations,
     links,
@@ -48,8 +49,15 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             await app.state.bling.close()
 
 
-def create_app(settings: AccessSettings, bling: BlingSettings, product_source: ProductSource | None = None) -> FastAPI:
+def create_app(
+    settings: AccessSettings,
+    bling: BlingSettings,
+    product_source: ProductSource | None = None,
+    pos: PosSettings | None = None,
+) -> FastAPI:
+    pos = pos or PosSettings(_env_file=None)
     bling.check(settings)
+    pos.check(settings)
     production = settings.environment == "production"
     if production and product_source is not None and product_source.simulated:
         raise RuntimeError("Uma fonte simulada de produtos não pode ser usada em produção.")
@@ -62,8 +70,10 @@ def create_app(settings: AccessSettings, bling: BlingSettings, product_source: P
     )
     app.state.access = settings
     app.state.product_source = product_source
+    app.state.pos = pos
+    app.state.bling_keys = bling.keys()
     # O banco só existe depois de iniciar; por isso a função, e não o valor.
-    connections = DatabaseConnections(lambda: app.state.database, settings, bling.keys())
+    connections = DatabaseConnections(lambda: app.state.database, settings, app.state.bling_keys)
     app.state.bling = BlingConnections(bling, connections)
     app.add_exception_handler(AccessRefused, explain_refusal)
     app.add_exception_handler(QueryFailed, explain_failed_query)
@@ -83,6 +93,7 @@ def create_app(settings: AccessSettings, bling: BlingSettings, product_source: P
         products,
         chat,
         invitations,
+        events,
     ):
         app.include_router(module.router)
     install_web_interface(app)

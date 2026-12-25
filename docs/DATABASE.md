@@ -67,7 +67,7 @@ Cada processo entra no banco com um papel que só faz o necessário. Assim, um d
 | `bling_ai` (`POSTGRES_USER`) | `ops.provision`, `ops.backup restore` e `discard` | `POSTGRES_PASSWORD` | Tudo: é o administrador do servidor |
 | `bling_ai_migracao` | Alembic, dados fictícios e `ops.access` | `POSTGRES_MIGRATION_PASSWORD` | É dono das tabelas e muda a estrutura deste banco. Não é filtrado por empresa |
 | `bling_ai_api` | API e `app.jobs demo` | `POSTGRES_API_PASSWORD` | Cadastros da empresa atual, convites, funções [do aceite](ACCESS.md#como-um-vínculo-nasce), [das sessões](SESSIONS.md#funções-e-permissões) e [da conexão com o Bling](BLING.md#onde-o-acesso-fica) e criação de tarefas |
-| `bling_ai_worker` | `app.jobs worker`, `status` e `retry` | `POSTGRES_WORKER_PASSWORD` | Execução das tarefas, duas funções para os [e-mails](WORKER.md#e-mails), uma mensagem por vez, e a que [escolhe um computador](LINKS.md#para-onde-vai-um-aviso) |
+| `bling_ai_worker` | `app.jobs worker`, `status` e `retry` | `POSTGRES_WORKER_PASSWORD` | Execução das tarefas, duas funções para os [e-mails](WORKER.md#e-mails), uma mensagem por vez, a que [escolhe um computador](LINKS.md#para-onde-vai-um-aviso) e as dos [avisos do caixa](POS_EVENTS.md) |
 | `bling_ai_backup` | `ops.backup create` | `POSTGRES_BACKUP_PASSWORD` | Ler todas as empresas, sem gravar |
 
 Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais são recusadas.
@@ -84,11 +84,12 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `bling_connections`, `bling_credentials` (cifrada) | ler; **grava só por funções** | — | ler | dona |
 | `bling_attempts` | — | — | ler | dona |
 | `bling_store_links` | ler, só as unidades que a pessoa alcança; **grava só por funções** | — | ler | dona |
-| `bling_deposit_links` | ler, só as unidades que a pessoa alcança; **grava só por funções** | — | — | dona |
+| `bling_deposit_links` | ler, só as unidades que a pessoa alcança; **grava só por funções** | — | ler | dona |
 | `bling_person_links` | ler; **grava só por funções** | — | ler | dona |
 | `bling_health` | ler, só quem administra a empresa; **grava só por funções** | — | ler | dona |
 | `business_rules` | ler as publicadas; o rascunho, só quem administra; **grava só por funções** | — | ler | dona |
 | `bling_turns` | — | — | ler | dona |
+| `bling_event_sources`, `bling_events` | **só por funções** | **só por funções** | ler | dona |
 | `computers` | ler, menos o código do cookie; **grava só por funções** | — | ler | dona |
 | `audit_events` | ler, inserir sem escolher data nem autor do registro | — | ler | dona |
 | `task_results` | — | ler, inserir | ler | dona |
@@ -314,7 +315,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0027 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0029 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.

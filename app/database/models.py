@@ -7,6 +7,7 @@ e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 
 
 import uuid
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -19,6 +20,7 @@ from sqlalchemy import (
     Index,
     LargeBinary,
     MetaData,
+    Numeric,
     SmallInteger,
     String,
     Text,
@@ -861,6 +863,89 @@ class Computer(Base):
     seen_at: Mapped[datetime]
     ended_at: Mapped[datetime | None]
     end_reason: Mapped[str | None] = mapped_column(String(20))
+
+
+class BlingEventSource(Base):
+    """Por onde chegam os avisos de uma empresa. O segredo, cifrado, só confere a assinatura."""
+
+    __tablename__ = "bling_event_sources"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        _member("created_by", "fk_bling_event_sources_created_by"),
+        CheckConstraint(_CONNECTORS, name="connector_known"),
+        CheckConstraint("account ~ '^[!-~]+$'", name="account_plain"),
+        CheckConstraint(
+            "num_nonnulls(key_version, secret) = CASE WHEN ended_at IS NULL THEN 2 ELSE 0 END",
+            name="ended_keeps_no_secret",
+        ),
+        Index(
+            "uq_bling_event_sources_open",
+            "company_id",
+            "connector",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)  # vem de quem cadastra: faz parte do que foi cifrado
+    company_id: Mapped[uuid.UUID]
+    connector: Mapped[str] = mapped_column(String(20))
+    account: Mapped[str] = mapped_column(String(100))  # o companyId dos avisos
+    generation: Mapped[int]
+    account_id: Mapped[str | None] = mapped_column(String(200))
+    key_version: Mapped[int | None] = mapped_column(SmallInteger)
+    secret: Mapped[bytes | None]
+    created_by: Mapped[uuid.UUID]
+    created_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+
+
+class BlingEvent(Base):
+    """Um aviso de venda aceito, sem nada de quem comprou. Os códigos valem na geração em que ele chegou."""
+
+    __tablename__ = "bling_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("company_id", "connector", "event_id"),
+        CheckConstraint("kind::text IN ('created', 'updated', 'deleted')", name="kind_known"),
+        CheckConstraint("state::text IN ('pending', 'done', 'ignored', 'failed')", name="state_known"),
+        CheckConstraint(
+            "num_nonnulls(outcome, finished_at) = CASE state WHEN 'pending' THEN 0 ELSE 2 END", name="finished_whole"
+        ),
+        Index(
+            "ix_bling_events_pending",
+            "company_id",
+            "connector",
+            "order_ref",
+            postgresql_where=text("state = 'pending'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    connector: Mapped[str] = mapped_column(String(20))
+    generation: Mapped[int]
+    event_id: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(20))
+    order_ref: Mapped[str] = mapped_column(String(64))
+    store_ref: Mapped[str | None] = mapped_column(String(64))  # "0": o Bling declarou que não há
+    seller_ref: Mapped[str | None] = mapped_column(String(64))
+    status_ref: Mapped[str | None] = mapped_column(String(64))
+    total: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    occurred_at: Mapped[datetime]  # segundo o Bling
+    received_at: Mapped[datetime]
+    state: Mapped[str] = mapped_column(String(20), server_default=text("'pending'"))
+    outcome: Mapped[str | None] = mapped_column(String(40))
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    finished_at: Mapped[datetime | None]
 
 
 class BusinessRules(Base):
