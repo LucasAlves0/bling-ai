@@ -3,6 +3,7 @@
 import asyncio
 import unittest
 import uuid
+from functools import partial
 from unittest.mock import patch
 
 from access_support import DAVI, HUGO, identity
@@ -18,6 +19,7 @@ from app.assistant import streaming
 from app.assistant.conversations import Kind, State, Whole
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown
 from app.config import AccessSettings, BlingSettings
+from app.routers.guard import AccessRefused, Reason
 
 PRIVATE = "Pergunta com um segredo"
 
@@ -120,6 +122,18 @@ class StreamTests(AssistantTestCase):
             self.assertEqual(events[-1][1]["situacao"]["falha"], shown)
             self.assertNotIn(PRIVATE, str(events) + str(getattr(log, "output", "")))
             self.assertEqual((await self.last(conversation))["falha"], shown)
+
+    async def test_a_refusal_of_the_guard_during_the_answer(self):
+        """A conferência de acesso também recusa com uma exceção HTTP, que não pode virar um defeito interno."""
+
+        async def refused(status: int):
+            raise AccessRefused(status, Reason.NOT_ALLOWED, "Frase da recusa.")
+
+        for status, state, phrase in ((403, "falhou", True), (401, "interrompida", False)):
+            self.assistant.script = [partial(refused, status)]
+            *_, (kind, end) = await self.ask(await self.new()).rest()
+            self.assertEqual((kind, end["situacao"]["estado"]), ("fim", state))
+            self.assertEqual("Frase da recusa." in str(end), phrase)
 
     async def test_an_endless_answer_is_cut(self):
         self.assistant.script = [Piece("x" * 1000)] * 13
