@@ -103,7 +103,7 @@ class StreamTests(AssistantTestCase):
     async def test_a_model_that_hangs_meets_the_deadline(self):
         self.assistant.script = [Piece("Um"), asyncio.Event().wait]
         conversation = await self.new()
-        with patch.object(store.ask, "__defaults__", (2,)):
+        with patch.object(store.ask, "__defaults__", (2, *store.ask.__defaults__[1:])):
             events = await self.ask(conversation).rest()
         end = events[-1][1]
         self.assertEqual((end["situacao"]["estado"], end["situacao"]["falha"]), ("falhou", "demorou"))

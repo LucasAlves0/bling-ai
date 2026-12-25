@@ -107,8 +107,16 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
         transport = httpx.ASGITransport(app=app or self.app)
         async with httpx.AsyncClient(transport=transport, base_url=BASE) as http:
             answer = await http.post(path or self.path, **(request or signed(message())))
-        self.assertNotIn("501", answer.text)
+        said = answer.json() if answer.content else {}
+        said.pop("ocorrencia", None)  # um código aleatório, que às vezes contém o mesmo número
+        self.assertNotIn("501", str(said))
         return answer.status_code
+
+    async def test_an_occurrence_that_looks_like_the_sale_is_not_the_sale(self):
+        with patch("app.database.errors.secrets.token_hex", return_value="50134afc0877"):
+            down = DatabaseUnavailable()
+        with patch("app.routers.events.receive", AsyncMock(side_effect=down)):
+            self.assertEqual(await self.send(), 503)
 
     async def test_starts_turned_off(self):
         with patch("app.routers.events.receive", AsyncMock(side_effect=AssertionError("desligada"))):
