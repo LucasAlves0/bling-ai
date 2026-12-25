@@ -384,6 +384,7 @@ Cada regra está em um lugar só:
 | [Resultados das sugestões](OFFERS.md#como-os-resultados-são-contados) | `VIEW_OFFER_RESULTS` | Empresa toda; o gerente, só as unidades dele |
 | [Painel](PANEL.md): indicadores | `VIEW_OFFER_RESULTS` | Empresa toda; o gerente, só as unidades dele |
 | [Painel](PANEL.md#saúde): saúde | `VIEW_AUDIT` | Empresa toda; do worker, só o último sinal |
+| [Painel](PANEL.md#controles): o que está ligado e as contagens da trilha | `VIEW_AUDIT` | Empresa toda; desligar segue a permissão de cada serviço |
 | [Painel](PANEL.md#alertas): ver alertas | `VIEW_OFFER_RESULTS`, e o perfil escolhido na regra | Gerente, só as próprias unidades |
 | [Painel](PANEL.md#alertas): regras, simulação e ligação | `MANAGE_RULES`, só do proprietário | Empresa toda |
 | [Painel](PANEL.md#uso-da-ia): uso da IA e quando avisar | `MANAGE_ASSISTANT`, só do proprietário | Empresa toda |

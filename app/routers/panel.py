@@ -12,13 +12,16 @@ from pydantic import BaseModel, Field
 from app.access.permissions import Permission
 from app.assistant.catalog import CATALOG
 from app.assistant.usage import Total
+from app.insights.controls import Switch, read_controls
 from app.insights.health import Part, State, diagnose, judge_bling
 from app.insights.overview import SMALL, Group, Nature, Overview, Sales, read_overview
 from app.insights.spending import Room, Slice, read_spending, warn_at
+from app.integrations.codes import Connector
 from app.offers.metrics import P95_FROM
+from app.pos.intake import SourceChanged, remove_source
 from app.pos.operations import PlaceRef
 from app.routers.assistant import dollars
-from app.routers.guard import company_use, database_of
+from app.routers.guard import AccessRefused, Reason, company_use, database_of
 from app.routers.team import Done, identity_of, team_refusals
 
 router = APIRouter(prefix="/painel", tags=["painel"])
@@ -389,4 +392,80 @@ async def change_warning(wanted: WarnAt, request: Request) -> Done:
     """Só muda quando a tela avisa. Quem impede uma chamada são os limites do assistente."""
     with team_refusals():
         await warn_at(database_of(request), identity_of(request), wanted.avisar_em)
+    return Done()
+
+
+class ControlView(BaseModel):
+    id: Switch
+    ligado: bool
+    pode_desligar: bool
+
+
+class TallyView(BaseModel):
+    acao: str
+    feitas: int
+    recusadas: int
+    falhas: int
+    ultima_em: datetime
+
+
+class SessionsView(BaseModel):
+    abertas: int
+    pessoas: int
+    encerradas: dict[str, int] = Field(description="Nas últimas 24 horas, por motivo.")
+
+
+class ControlsView(BaseModel):
+    dias: int
+    controles: list[ControlView]
+    trilha: list[TallyView]
+    sessoes: SessionsView
+    sem_dados: dict[str, str]
+
+
+NOT_SHOWN = {
+    "Conversas": "São de cada pessoa. Ninguém as lê por aqui, nem o proprietário, e não há decisão que permita isso.",
+    "Senhas erradas": "Pertencem à conta da pessoa, que pode atuar em outra empresa. Ela as vê no próprio perfil.",
+    "Chaves e segredos": "Nunca aparecem em nenhuma tela.",
+}
+
+
+@router.get("/controles")
+async def controls(request: Request, dias: Annotated[Days, Query()] = Days.WEEK) -> ControlsView:
+    """O que está ligado na empresa e o que mudou, sem nomes, conversas ou segredos."""
+    view = await (await company_use(request).connection(Permission.VIEW_AUDIT)).view()
+    with team_refusals():
+        found = await read_controls(
+            database_of(request),
+            identity_of(request),
+            timedelta(days=dias),
+            bling=view.access,
+            events_enabled=request.app.state.pos.events,
+        )
+    return ControlsView(
+        dias=dias,
+        controles=[ControlView(id=one.switch, ligado=one.on, pode_desligar=one.can) for one in found.controls],
+        trilha=[
+            TallyView(
+                acao=one.action,
+                feitas=one.succeeded,
+                recusadas=one.denied,
+                falhas=one.failed,
+                ultima_em=one.last_at,
+            )
+            for one in found.trail
+        ],
+        sessoes=SessionsView(abertas=found.sessions, pessoas=found.people, encerradas=found.ended),
+        sem_dados=NOT_SHOWN,
+    )
+
+
+@router.post("/controles/avisos/desligamento")
+async def stop_events(request: Request) -> Done:
+    """Para de aceitar os avisos de venda do Bling. Voltar exige registrar a fonte de novo, com outro segredo."""
+    try:
+        with team_refusals():
+            await remove_source(database_of(request), identity_of(request), Connector.BLING_MCP)
+    except SourceChanged:
+        raise AccessRefused(409, Reason.CONFLICT, "Os avisos já estavam desligados. Abra a tela de novo.") from None
     return Done()

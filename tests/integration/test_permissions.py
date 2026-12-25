@@ -264,6 +264,7 @@ class PermissionTests(DatabaseTestCase):
                 ("close_own_session", True, safe_path, api),
                 ("close_person_emails", True, safe_path, []),
                 ("close_session", True, safe_path, api),
+                ("company_sessions", True, safe_path, api),
                 ("confirm_email_change", True, safe_path, api),
                 ("confirm_recovery_codes", True, safe_path, api),
                 ("count_refusal", False, safe_path, []),

@@ -99,6 +99,23 @@ Um alerta diz que **algo aconteceu na loja** e pede atenção de quem a acompanh
 
 Quatro tipos pedidos estão bloqueados, e a tela explica: estoque baixo (DT-49), metas, queda de vendas e alertas por horário. Falta uma fonte comprovada ou uma decisão do proprietário, e nenhuma foi suposta.
 
+## Controles
+
+`GET /painel/controles`, para o proprietário e o administrador: o que está ligado, quantas sessões estão abertas e quantas mudanças a trilha registrou. A trilha completa continua em Administração.
+
+| Controle | O que para na hora |
+| --- | --- |
+| Conexão com o Bling | Consultas, avisos que esperavam e as ligações de lojas e pessoas |
+| Avisos de venda do Bling | A chegada de vendas novas; sobra a conferência periódica |
+| Sugestões de venda | A avaliação e as sugestões na tela dos vendedores |
+| Assistente e modelos | Respostas em andamento, de todas as conversas |
+| Alertas da loja | A lista de todos e a criação de novos |
+
+- **Nenhuma permissão nova.** Cada botão usa a rota que já existia, com a conferência, a trilha e a senha recente dela. O administrador pode desconectar o Bling, como já podia; os outros quatro são só do proprietário.
+- **Desligar cancela o que esperava, e ligar de novo começa do zero.** Um teste liga os cinco, deixa algo de cada um em andamento, desliga e religa: nada antigo volta.
+- Só contagens: nenhum nome, conversa, chave ou segredo. Senhas erradas pertencem à conta da pessoa e aparecem no perfil dela.
+- **Ninguém lê a conversa de outra pessoa, nem o proprietário.** Uma [proposta de política](decisions/0003-leitura-de-conversas.md) espera a decisão dele, e nada foi habilitado.
+
 ## O que o painel não mostra
 
 | Pedido no roadmap | Por que ainda não |

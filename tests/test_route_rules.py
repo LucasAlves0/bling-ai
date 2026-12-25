@@ -112,6 +112,8 @@ COMPANY = {
     "POST /painel/alertas/regras/{id_regra}/pausa": Permission.MANAGE_RULES,
     "POST /painel/alertas/regras/{id_regra}/arquivamento": Permission.MANAGE_RULES,
     "POST /painel/alertas/ligacao": Permission.MANAGE_RULES,
+    "GET /painel/controles": Permission.VIEW_AUDIT,
+    "POST /painel/controles/avisos/desligamento": Permission.MANAGE_UNITS,
     "POST /chat": Permission.USE_CHAT,
     "POST /equipe/pessoas/consulta": Permission.MANAGE_PEOPLE,
     "GET /equipe/pessoas/{id_pessoa}": Permission.MANAGE_PEOPLE,
@@ -184,6 +186,7 @@ OWN_ACCOUNT = {
 }
 # O que amplia, retira ou expõe um acesso. Encerrar sessões e cancelar um convite só contêm um problema: não esperam.
 WITH_PASSWORD = {
+    "POST /painel/controles/avisos/desligamento",
     "POST /assistente/configuracao",
     "POST /equipe/vinculos/depositos/{id_vinculo}/remocao",
     "POST /equipe/vinculos/depositos",
@@ -226,9 +229,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (153, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (155, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 153 + 4)
+        self.assertEqual(len(check_routes(app)), 155 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         address = "https://loja.example"

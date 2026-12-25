@@ -1,6 +1,7 @@
 // Desenha o painel. Nenhum número aparece sem dizer o que é: fato, incompleto ou inconclusivo.
 
 import { alerts, keepFresh } from "./alerts-view.js";
+import { controls } from "./controls-view.js";
 import { $, el, missing, moment } from "./ui.js";
 
 export const NATURES = { fato: "Fato", estimativa: "Estimativa", incompleto: "Incompleto", inconclusivo: "Inconclusivo" };
@@ -139,6 +140,7 @@ const PARTS = {
   saude: { needs: "auditoria", draw: health, about: "O que trabalha sozinho no Teseu, nas últimas 24 horas. Abrir esta tela não consulta o Bling." },
   uso: { needs: "assistente", draw: usage, about: "Quanto o assistente usou em 30 dias. Nenhuma pergunta nem resposta aparece aqui." },
   alertas: { needs: "resultados", draw: alerts, about: "O que aconteceu nas vendas acompanhadas e pede atenção. Aparece só aqui: nada é enviado para fora." },
+  controles: { needs: "auditoria", draw: controls, about: "O que está ligado na empresa e o que mudou. Conversas, senhas e chaves não aparecem." },
 };
 
 export function installPanelView(panel) {

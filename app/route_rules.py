@@ -247,6 +247,10 @@ RULES: Mapping[str, Rule] = {
     "POST /painel/alertas/regras/{id_regra}/pausa": _company(Permission.MANAGE_RULES, "Para uma regra na hora"),
     "POST /painel/alertas/regras/{id_regra}/arquivamento": _company(Permission.MANAGE_RULES, "Tira uma regra da lista"),
     "POST /painel/alertas/ligacao": _company(Permission.MANAGE_RULES, "Liga ou desliga os alertas da empresa"),
+    "GET /painel/controles": _company(Permission.VIEW_AUDIT, "O que está ligado e quantas mudanças houve"),
+    "POST /painel/controles/avisos/desligamento": _company(
+        Permission.MANAGE_UNITS, "Para de aceitar os avisos de venda do Bling", recent_password=True
+    ),
     "POST /sugestoes/pausa": _company(Permission.RECEIVE_RECOMMENDATIONS, "A própria pessoa para de receber"),
     "POST /sugestoes/navegador": _company(Permission.RECEIVE_RECOMMENDATIONS, "Liga os avisos deste navegador"),
     "POST /sugestoes/navegador/desligamento": _company(
