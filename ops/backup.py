@@ -253,6 +253,7 @@ def create(server: Server, folder: Path) -> Path:
         frozen.read_only = True
         # O pg_dump e o retrato leem a mesma fotografia, mesmo que alguém grave enquanto isso.
         snapshot = frozen.execute("SELECT pg_export_snapshot()").fetchone()[0]
+        taken_at = frozen.execute("SELECT clock_timestamp()").fetchone()[0]
         before = _sequence_positions(live)
         # Só as que existem: o pg_dump ignora em silêncio um nome errado e copiaria tudo.
         exists = "SELECT to_regclass(%s) IS NOT NULL"
@@ -269,7 +270,8 @@ def create(server: Server, folder: Path) -> Path:
         content["tabelas"] |= {name: dict(_EMPTY) for name in empty}
         manifest = {
             "formato": _FORMAT,
-            "criado_em": now.isoformat(timespec="seconds"),
+            # Pelo relógio do banco, o mesmo das exclusões (ops/erasures.py): o deste computador pode ser outro.
+            "criado_em": taken_at.isoformat(),
             "banco": settings.db,
             "versao_do_servidor": frozen.info.server_version,
             "sha256": _sha256(dump),
@@ -368,7 +370,13 @@ def restore(server: Server, path: Path, target: str | None = None) -> tuple[str,
             with connect(settings, target) as restored:
                 fingerprint = _fingerprint(restored)
             write_mark(
-                connection, server, target, origem=manifest["banco"], sha256=manifest["sha256"], conteudo=fingerprint
+                connection,
+                server,
+                target,
+                origem=manifest["banco"],
+                sha256=manifest["sha256"],
+                criado_em=manifest["criado_em"],
+                conteudo=fingerprint,
             )
         except BaseException:
             # O banco nasceu nesta execução e não ficou pronto. O oid confirma que ainda é o mesmo.

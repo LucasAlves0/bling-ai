@@ -249,4 +249,4 @@ Os limites de conversas e de fixadas valem com várias abas e vários processos 
 ## Pendente
 
 - **O prazo de guarda**, que é uma decisão do proprietário. Quando houver um, a tela precisa informá-lo antes de ele valer.
-- O que foi apagado continua nos backups feitos antes, até eles vencerem. Restaurar um deles traz de volta o que a pessoa apagou.
+- O que foi apagado continua nos backups feitos antes, até eles vencerem. Ao restaurar um deles, o que já tinha sido apagado [é apagado de novo](BACKUP.md#o-que-alguém-apagou) antes de alguém entrar.
