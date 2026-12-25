@@ -29,10 +29,11 @@ MATRIX = {
             P.VIEW_STOCK,
             P.VIEW_REVENUE,
             P.VIEW_OPERATIONS,
+            P.VIEW_OFFER_RESULTS,
         },
         set(),
     ),
-    Role.MANAGER: (EVERYONE, {P.VIEW_ORDERS, P.VIEW_STOCK, P.VIEW_REVENUE, P.VIEW_OPERATIONS}),
+    Role.MANAGER: (EVERYONE, {P.VIEW_ORDERS, P.VIEW_STOCK, P.VIEW_REVENUE, P.VIEW_OPERATIONS, P.VIEW_OFFER_RESULTS}),
     Role.SELLER: (EVERYONE, {P.VIEW_ORDERS, P.VIEW_STOCK, P.VIEW_OPERATIONS}),
 }
 
@@ -89,9 +90,10 @@ class MatrixTests(unittest.TestCase):
                 "auditoria",
                 "regras",
                 "curadoria",
+                "resultados",
             },
-            Role.ADMIN: {"chat", "estoque", "operacoes", "sugestoes", "pessoas", "auditoria"},
-            Role.MANAGER: {"chat", "estoque", "operacoes", "sugestoes"},
+            Role.ADMIN: {"chat", "estoque", "operacoes", "sugestoes", "resultados", "pessoas", "auditoria"},
+            Role.MANAGER: {"chat", "estoque", "operacoes", "sugestoes", "resultados"},
             Role.SELLER: {"chat", "estoque", "operacoes", "sugestoes"},
         }
         bling = {"bling", "pedidos", "faturamento"}

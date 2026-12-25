@@ -25,8 +25,27 @@ export function installOffersView(offers, { open }) {
       el("p", {}, "Ofereça também ", el("strong", { textContent: named(offer.sugerido) }), "."),
       offer.observacao ? el("p", { textContent: offer.observacao }) : null,
       el("p", { className: "hint", textContent: `${offer.unidade} · havia ${amount(offer.disponivel)} em estoque ao sugerir` }),
-      until);
+      until,
+      answers(offer));
   }
+
+  // Quem responde é a pessoa: a página nunca supõe que a peça foi oferecida.
+  function answers(offer) {
+    const button = (answer, textContent, className) => {
+      const made = el("button", { type: "button", className, textContent, onclick: () => void offers.answer(offer.id, answer) });
+      made.setAttribute("aria-label", `${textContent}: ${offer.sugerido.descricao}, ${saleName(offer).toLowerCase()}`);
+      return made;
+    };
+    return el("div", { className: "actions" },
+      offer.oferecida ? null : button("ja_ofereci", "Já ofereci", ""),
+      button("dispensada", offer.oferecida ? "Não quis" : "Dispensar", "secondary"),
+      button("incompativel", "Incompatível", "secondary"));
+  }
+
+  const recent = (offer) => el("li", { className: "card" },
+    el("p", {}, `${saleName(offer)}: `, el("strong", { textContent: named(offer.sugerido) }), ` para quem levou ${named(offer.levou)}.`),
+    offer.oferecida ? el("p", { className: "hint", textContent: "Você disse que ofereceu." }) : null,
+    answers(offer));
 
   // Por que não há nada, se há um motivo. O que a pessoa pode resolver vem primeiro.
   function reason({ modo, avisos_liberados: allowed, computador_autorizado: authorized, pausada: paused }) {
@@ -57,6 +76,7 @@ export function installOffersView(offers, { open }) {
       drawn = null;
       announced = "";
       $("offers-inbox-list").replaceChildren();
+      $("offers-recent-list").replaceChildren();
     },
     render(state, showing) {
       const { view, busy, error, lost } = state;
@@ -81,13 +101,16 @@ export function installOffersView(offers, { open }) {
       $("offers-pause").textContent = view.pausada ? "Retomar sugestões" : "Pausar sugestões";
       $("offers-pause").disabled = busy;
       drawNotices(state);
-      const next = JSON.stringify([valid, reason(view)]);
+      $("offers-recent").hidden = !view.recentes.length;
+      const next = JSON.stringify([valid, view.recentes, reason(view)]);
       if (next !== drawn) {
         drawn = next;
         $("offers-inbox-list").replaceChildren(valid.length
           ? el("ul", { className: "stack plain" }, ...valid.map(card))
           : el("p", { className: "empty", textContent: reason(view) }));
+        $("offers-recent-list").replaceChildren(el("ul", { className: "stack plain" }, ...view.recentes.map(recent)));
       }
+      for (const button of document.querySelectorAll("#offers-inbox-list button, #offers-recent-list button")) button.disabled = busy;
       for (const node of $("offers-inbox-list").querySelectorAll("[data-until]")) node.textContent = left(node.dataset.until, offers.now());
     },
   };

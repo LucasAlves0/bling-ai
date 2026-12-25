@@ -1130,6 +1130,8 @@ class Offer(Base):
             ondelete="RESTRICT",
         ),
         CheckConstraint("(withdrawn_at IS NULL) = (withdrawal IS NULL)", name="withdrawn_whole"),
+        CheckConstraint("added_when::text IN ('after', 'before', 'unclear')", name="added_when_known"),
+        CheckConstraint("(added_at IS NULL) = (added_when IS NULL)", name="added_whole"),
         _member("user_id", "fk_offers_user_id"),
         ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
         UniqueConstraint("company_id", "id"),
@@ -1148,6 +1150,7 @@ class Offer(Base):
     computer_id: Mapped[uuid.UUID]  # sem chave: os computadores não voltam de uma cópia de segurança
     mode: Mapped[str] = mapped_column(String(20))
     sale_revision: Mapped[int]
+    seller_ref: Mapped[str | None] = mapped_column(String(64))  # de quem era a venda ao sugerir
     available: Mapped[Decimal] = mapped_column(Numeric(20, 4))
     created_at: Mapped[datetime]
     expires_at: Mapped[datetime]
@@ -1155,6 +1158,31 @@ class Offer(Base):
     seen_at: Mapped[datetime | None]  # esteve à vista
     withdrawn_at: Mapped[datetime | None]
     withdrawal: Mapped[str | None] = mapped_column(String(40))  # o motivo; não tem volta
+    added_at: Mapped[datetime | None]  # a primeira leitura com Y na venda
+    added_when: Mapped[str | None] = mapped_column(String(20))  # depois ou antes de a pessoa ver, pelos avisos do Bling
+
+
+class OfferAnswer(Base):
+    """O que a pessoa disse que fez. Uma linha nunca muda; só as funções da migração 0036 leem e gravam."""
+
+    __tablename__ = "offer_answers"
+    __table_args__ = (
+        CheckConstraint("kind::text IN ('offered', 'dismissed', 'incompatible')", name="kind_known"),
+        ForeignKeyConstraint(
+            ["company_id", "offer_id"],
+            ["offers.company_id", "offers.id"],
+            name="fk_offer_answers_offers",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("offer_id", "kind", name="uq_offer_answers_once"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    offer_id: Mapped[uuid.UUID]
+    kind: Mapped[str] = mapped_column(String(20))
+    sale_revision: Mapped[int]
+    created_at: Mapped[datetime]
 
 
 class OfferPreference(Base):

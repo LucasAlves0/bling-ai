@@ -24,6 +24,7 @@ _NAMES = {
     Permission.MANAGE_RULES: "regras",
     Permission.CURATE: "curadoria",
     Permission.RECEIVE_RECOMMENDATIONS: "sugestoes",
+    Permission.VIEW_OFFER_RESULTS: "resultados",
     Permission.MANAGE_PEOPLE: "pessoas",
     Permission.MANAGE_UNITS: "unidades",
     Permission.VIEW_AUDIT: "auditoria",

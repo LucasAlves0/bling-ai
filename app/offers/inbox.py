@@ -1,7 +1,7 @@
 """As sugestões que valem agora para quem está neste computador, e o que a pessoa escolheu sobre recebê-las.
 
 Quem pergunta é provado pela sessão, e o computador, pelo vínculo dela. O banco confere a validade de cada sugestão em
-toda leitura (migração 0035): o que mudou na venda, na regra, na pessoa ou no computador vale na hora.
+toda leitura (migrações 0035 e 0036): o que mudou na venda, na regra, na pessoa ou no computador vale na hora.
 """
 
 import uuid
@@ -20,7 +20,12 @@ from app.config import AccessSettings
 from app.database.engine import Database
 from app.integrations.secrets import ConnectionKeys
 from app.offers.push import Target, address_hash, seal_target
+from app.offers.results import Answer
 from app.offers.settings import Mode
+
+
+class AnswerRefused(Exception):
+    """A resposta não foi guardada. A mensagem pode ser mostrada."""
 
 
 @dataclass(frozen=True)
@@ -33,7 +38,7 @@ class Reader:
     live: bool
 
     async def ask(self, call: str, **values: Any) -> Row:
-        """`call` é uma função da migração 0035, que devolve a etapa da sessão em `step`."""
+        """`call` é uma função das migrações 0035 e 0036, que devolve a etapa da sessão em `step`."""
         values |= {"session": hash_token(self.session), **limits(self.access)}
         async with self.database.transaction() as session:
             found = (await session.execute(text(call), values)).one()
@@ -84,6 +89,51 @@ def _offer(row: dict[str, Any]) -> OfferView:
         expires_at=moment("expires_at"),
         seen_at=moment("seen_at"),
     )
+
+
+@dataclass(frozen=True)
+class RecentOffer:
+    """Uma que já saiu da tela, mas que a pessoa ainda pode responder."""
+
+    id: uuid.UUID
+    order: str | None
+    trigger: str
+    trigger_code: str | None
+    offer: str
+    offer_code: str | None
+    unit: str
+    created_at: datetime
+    offered: bool  # já disse que ofereceu
+
+
+async def recent_offers(reader: Reader) -> tuple[RecentOffer, ...]:
+    found = await reader.ask("SELECT * FROM recent_offers(:session, :idle, :seller_idle)")
+    return tuple(
+        RecentOffer(
+            id=uuid.UUID(row["id"]),
+            order=row["number"],
+            trigger=row["trigger"],
+            trigger_code=row["trigger_code"],
+            offer=row["offer"],
+            offer_code=row["offer_code"],
+            unit=row["unit"],
+            created_at=datetime.fromisoformat(row["created_at"]),
+            offered=row["offered"],
+        )
+        for row in found.offers
+    )
+
+
+async def answer(reader: Reader, offer: uuid.UUID, kind: Answer) -> None:
+    """O que a pessoa fez com a sugestão. Repetir a mesma resposta não muda nada."""
+    call = "SELECT * FROM answer_offer(:session, :offer, :kind, :idle, :seller_idle)"
+    result = (await reader.ask(call, offer=offer, kind=kind.value)).result
+    if result == "missing":
+        raise AnswerRefused("Esta sugestão não está mais disponível para você.")
+    if result == "late":
+        raise AnswerRefused("O prazo para responder a esta sugestão passou.")
+    if result == "conflict":
+        raise AnswerRefused("Você já respondeu a esta sugestão.")
 
 
 async def read_inbox(reader: Reader) -> Inbox:

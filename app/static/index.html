@@ -301,11 +301,26 @@
         </div>
         <p id="offers-inbox-error" class="message warning" role="alert"></p>
         <div id="offers-inbox-list"></div>
+        <div id="offers-recent" class="stack" hidden>
+          <h4>Recentes</h4>
+          <p class="hint">Já saíram da tela, mas você ainda pode dizer o que fez.</p>
+          <div id="offers-recent-list"></div>
+        </div>
         <div id="offers-notices" class="card" hidden>
           <h4>Avisos do navegador</h4>
           <p id="offers-notices-text"></p>
           <div class="actions"><button id="offers-notices-change" type="button" class="secondary" hidden>Ligar avisos</button></div>
         </div>
+      </section>
+      <section id="offer-results" class="stack" aria-labelledby="offer-results-title" hidden>
+        <h3 id="offer-results-title" tabindex="-1">Resultados</h3>
+        <div class="filters">
+          <label>Período <select id="offer-results-days"><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option></select></label>
+          <button id="offer-results-refresh" type="button" class="secondary">Atualizar</button>
+        </div>
+        <p id="offer-results-loading" class="loading" role="status"></p>
+        <p id="offer-results-error" class="message warning" role="alert"></p>
+        <div id="offer-results-report" class="card"></div>
       </section>
       <section id="offer-checks" class="stack" aria-labelledby="offer-checks-title">
         <h3 id="offer-checks-title" tabindex="-1">Avaliação das vendas</h3>

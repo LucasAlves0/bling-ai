@@ -198,6 +198,12 @@ RULES: Mapping[str, Rule] = {
     "POST /sugestoes/vistas": _company(
         Permission.RECEIVE_RECOMMENDATIONS, "A página mostrou as sugestões", activity=False
     ),
+    "POST /sugestoes/{id_sugestao}/resposta": _company(
+        Permission.RECEIVE_RECOMMENDATIONS, "O que a pessoa fez com a sugestão"
+    ),
+    "GET /sugestoes/resultados": _company(
+        Permission.VIEW_OFFER_RESULTS, "O que aconteceu com as sugestões, ao alcance da pessoa"
+    ),
     "POST /sugestoes/pausa": _company(Permission.RECEIVE_RECOMMENDATIONS, "A própria pessoa para de receber"),
     "POST /sugestoes/navegador": _company(Permission.RECEIVE_RECOMMENDATIONS, "Liga os avisos deste navegador"),
     "POST /sugestoes/navegador/desligamento": _company(

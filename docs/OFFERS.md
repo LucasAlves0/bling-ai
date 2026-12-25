@@ -102,6 +102,48 @@ Para ligar em um teste com dados fictícios, gere a chave e copie a linha para o
 
 Trocar a chave encerra as inscrições: cada pessoa liga de novo.
 
+## O que a pessoa responde
+
+Em cada sugestão há três respostas: **Já ofereci**, **Dispensar** e **Incompatível**. A página nunca supõe uma delas, e nada muda no Bling.
+
+- **Uma vez só.** Repetir o clique não muda nada. "Já ofereci" pode ser completada por uma das outras; as outras são finais.
+- **Responder retira a sugestão**, e nenhum aviso que ainda esperava sai depois.
+- **Por 4 horas**, em Recentes, mesmo que a venda já tenha andado. Só quem recebeu, no computador autorizado e enquanto atuar naquela unidade.
+- **Incompatível é um recado para rever a regra.** Ela não muda sozinha: quem cuida das regras decide.
+
+## Como os resultados são contados
+
+Proprietário, administrador e gerente veem os Resultados na área Sugestões. O gerente vê só as unidades dele, e o vendedor não vê os da equipe.
+
+**Tudo é observado, e nada prova que a sugestão causou a compra.** A pessoa poderia levar a peça de qualquer jeito. Não apresente estes números como venda gerada pelo Teseu.
+
+| Passo | O que é | Onde |
+| --- | --- | --- |
+| Oportunidade | Uma regra servia para a venda, com ou sem destino e estoque | Só a empresa toda: a avaliação não guarda a unidade |
+| Criada | A sugestão nasceu, no modo que avisa. As decididas em silêncio são contadas à parte | `offers` |
+| Chegou à página | A página da pessoa a recebeu | `delivered_at` |
+| Chegou como aviso | O navegador recebeu | `offer_pushes.received_at` |
+| Vista | Ficou à vista, ou foi respondida. **É a base das contas abaixo** | `seen_at` |
+| Respondida | O que a pessoa disse | `offer_answers` |
+
+Cada sugestão vista está em exatamente um destes fins, lido da venda como ela está agora:
+
+| Fim | Entra na conta? |
+| --- | --- |
+| Finalizada com a peça, incluída **depois** de a sugestão ser vista | Sim, no numerador |
+| Finalizada sem a peça, ou a peça entrou e saiu | Sim, só no denominador |
+| A peça já estava antes de a pessoa ver | Não |
+| Finalizada com a peça, sem saber quando ela entrou | Não |
+| Finalizada por outro vendedor | Não |
+| Ainda aberta, cancelada, excluída ou sem confirmação do Bling | Não |
+
+- **O momento da inclusão vem dos avisos do Bling**, e não de quando o Teseu leu. Se uma conferência achou a peça sem um aviso, ou se os avisos lidos juntos são dos dois lados, o momento é desconhecido.
+- **A conta acompanha a venda.** Uma finalizada que é cancelada depois sai dela.
+- **Percentual só a partir de 20 vendas** no denominador. Antes, a tela mostra "3 de 8".
+- **Período de até 30 dias.** As vendas acompanhadas são apagadas após 90 dias sem mudança, e as sugestões delas vão junto.
+
+As regras da conta estão em `app/offers/results.py`, em um lugar só.
+
 ## Desempenho medido
 
 Carga sintética, com 1 a 50 vendas mudando **no mesmo instante** e cada aviso enviado duas vezes. São de verdade a entrada, a fila, o worker, o banco, a conexão MCP e o limite de 3 consultas por segundo; o Bling é simulado e responde em 0,15 s. Segundos, da mudança na venda até a decisão, com um worker:
@@ -139,11 +181,12 @@ Sem a variável, rodam só 1 e 5 vendas. `OFFER_LOAD_WORKERS` muda a quantidade 
 | Decisões, sugestões e modo | Migração `0033`: `offer_decisions`, `offers` e `offer_settings` |
 | Tempos | Migração `0034` e `app/offers/metrics.py` |
 | Caixa, pausa, inscrições e avisos | Migração `0035` e `app/offers/inbox.py` |
+| Respostas e momento da inclusão | Migração `0036` e `app/offers/results.py` |
 | Envio ao navegador | `app/offers/push.py`, com `http-ece` e `py-vapid`, e `app/static/push-worker.js` |
 | Condições e escolha | `app/offers/engine.py` |
 | Avaliação, no worker | `app/offers/evaluation.py` |
 | Rascunho, publicação e histórico | `app/offers/rules.py` |
 | Rotas | `app/routers/offer_rules.py` e `offers.py`, em `/sugestoes` |
-| Tela | `app/static/offers.js`, `offer-rules.js`, `offer-checks.js` e as `-view.js` delas; `browser-notices.js` |
+| Tela | `app/static/offers.js`, `offer-rules.js`, `offer-checks.js`, `offer-results.js` e as `-view.js` delas; `browser-notices.js` |
 
 O banco recusa mudar uma versão publicada, publicar sem evidência e gravar sem a curadoria, mesmo que a aplicação erre.
