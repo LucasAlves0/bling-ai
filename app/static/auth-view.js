@@ -19,8 +19,8 @@ const PANELS = [
   "checking", "unavailable", "sign-in", "email-proof", "second-factor", "enrollment", "recovery-codes", "company",
   "use-email", "leaving", "blocked", "chat", "sales", "operations", "products", "offers", "team",
 ];
-// As áreas da lateral e o que o servidor precisa permitir para cada uma. Uma área nova entra aqui e no HTML.
-const AREAS = { chat: "pedidos", sales: "pedidos", operations: "operacoes", products: "estoque", offers: "curadoria", team: "pessoas" };
+// As áreas da lateral e o que o servidor precisa permitir para cada uma: uma das citadas basta. Uma área nova entra aqui e no HTML.
+const AREAS = { chat: "pedidos", sales: "pedidos", operations: "operacoes", products: "estoque", offers: "curadoria auditoria", team: "pessoas" };
 // O título da aba, sem dizer quem está dentro.
 const NAMES = { chat: "Chat", sales: "Vendas", operations: "Operações", products: "Produtos", offers: "Sugestões", team: "Administração" };
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);
@@ -32,7 +32,7 @@ function places(units) {
 
 // Quem não consulta pedidos aqui, mas administra, começa pela equipe.
 export function areaOf({ can, area }) {
-  const allowed = Object.keys(AREAS).filter((name) => can.includes(AREAS[name]));
+  const allowed = Object.keys(AREAS).filter((name) => AREAS[name].split(" ").some((one) => can.includes(one)));
   return allowed.includes(area) ? area : allowed[0];
 }
 

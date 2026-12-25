@@ -318,7 +318,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0034 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0035 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.

@@ -21,6 +21,7 @@ from app.access.permissions import AccessDenied
 from app.offers import rules
 from app.offers.engine import Reason
 from app.offers.evaluation import OfferEvaluator, Outcome
+from app.offers.metrics import STEPS
 from app.offers.settings import Mode
 from app.pos.projection import Projection
 
@@ -294,6 +295,30 @@ class ModeTests(OfferTestCase):
             with self.assertRaises(AccessDenied), self.assertLogs("app.access", "WARNING"):
                 await self.turn(Mode.OFF, person)
         self.assertEqual((await owner.get(path)).json(), before)
+
+    async def test_the_numbers_say_what_happened_and_nothing_else(self):
+        await self.prepare(Mode.SHADOW)
+        owner = await self.tab()
+        path = "/sugestoes/avaliacao"
+        self.assertEqual((await owner.get(path)).json()["avaliadas"], 0)
+        await self.follow()
+        await self.new_evaluator().catch_up()
+        view = (await owner.get(path)).json()
+        self.assertEqual((view["dias"], view["avaliadas"], view["esperando"], view["incompleta"]), (7, 1, 0, False))
+        self.assertEqual((view["resultados"], view["consultas_de_estoque"]), ({"em_silencio": 1}, 1))
+        self.assertEqual({step: one["medidas"] for step, one in view["tempos"].items()}, dict.fromkeys(STEPS, 1))
+        for one in view["tempos"].values():
+            self.assertGreaterEqual(one["maximo"], 0)
+            self.assertEqual((one["p95"], one["p99"]), (None, None))  # uma medida não faz um percentil
+        self.query("UPDATE offer_decisions SET created_at = created_at - interval '2 days'")
+        self.assertEqual((await owner.get(f"{path}?dias=1")).json()["avaliadas"], 0)
+        with patch("app.offers.metrics.LIMIT", 1):
+            self.assertTrue((await owner.get(path)).json()["incompleta"])
+        self.assertEqual((await owner.get(f"{path}?dias=31")).status_code, 422)
+        self.assertEqual((await (await self.tab(HUGO)).get(path)).status_code, 200)
+        self.assertEqual((await (await self.tab(DAVI, B)).get(path)).json()["avaliadas"], 0)
+        for person in (BRUNO, FABIO):
+            self.assertEqual((await (await self.tab(person)).get(path)).status_code, 403)
 
     async def test_the_loop_survives_anything(self):
         with (
