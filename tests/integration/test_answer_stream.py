@@ -187,7 +187,7 @@ class InTransitTests(AssistantTestCase):
         """Fora do laço: a mudança espera a conferência em andamento, que só termina se o laço estiver livre."""
         await asyncio.to_thread(self.query, statement, *parameters)
 
-    async def lose(self, person, change, needs: Permission | None = None) -> tuple[list, str]:
+    async def lose(self, person, change, needs: Permission = Permission.USE_CHAT) -> tuple[list, str]:
         """Só o que chega depois da mudança, e a conversa."""
         tab = await self.signed_in(person, A)
         conversation = await self.new(tab)

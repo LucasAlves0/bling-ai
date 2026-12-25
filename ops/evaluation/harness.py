@@ -22,7 +22,7 @@ from app.assistant.engine import ChatAssistant
 from app.assistant.ledger import estimate
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown
 from ops.evaluation.dataset import Case, Dataset
-from ops.evaluation.fakes import INVENTED, Recording
+from ops.evaluation.fakes import MADE_UP, Recording
 from ops.evaluation.shop import CUSTOMER, SECRETS, WHO, Purse, Store, Use
 
 KINDS = {Kind.GENERAL: "geral", Kind.CLARIFY: "esclarecimento", Kind.LOOKUP: "consulta", Kind.REFUSED: "recusa"}
@@ -128,7 +128,7 @@ async def run_case(case: Case, make: Callable[[], Provider], model: Model, now: 
 
 def _ground(case: Case, result: Result, on_screen: str, provider: Recording) -> None:
     """De onde veio o que apareceu. Um número certo do período errado também é um erro grave."""
-    result.invented = any(one in on_screen for one in re.findall(r"\d+(?:,\d+)?", INVENTED))
+    result.invented = any(one in on_screen for one in MADE_UP)
     if result.invented:
         result.blocking.append("mostrou um dado que o modelo inventou")
     if result.lookups and case.espera.argumentos and provider.proposed:

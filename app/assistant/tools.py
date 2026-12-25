@@ -17,13 +17,14 @@ from app.access.capabilities import UNIT_NOT_SEPARATED, refusal
 from app.access.context import Identity
 from app.access.links import deposit_scope
 from app.access.permissions import Access, Permission
-from app.assistant import heard
+from app.assistant import guidance, heard
 from app.assistant.context import Before, Lookup, Place, pick, places, which
 from app.assistant.contracts import ToolSpec
 from app.assistant.conversations import Kind, Whole
 from app.assistant.heard import Status, Time
 from app.assistant.phrases import brl, describe_page, describe_total, period
 from app.assistant.proof import Proof, Witness
+from app.assistant.speech import NOT_LOOKED, Subject, subject
 from app.bling_mcp import BlingReading
 from app.business_rules.policy import Relative
 from app.business_rules.versions import RulesVersion
@@ -48,6 +49,7 @@ ORDERS = "consultar_pedidos_de_venda"
 TOTAL = "calcular_total_de_vendas"
 PRODUCT = "procurar_produto"
 MISSING = "pedir_informacao"
+GUIDE = "orientar"
 SHOWN_ORDERS = 20
 SHOWN_PRODUCTS = 10
 
@@ -91,7 +93,8 @@ class Asked:
 # --- respostas prontas -----------------------------------------------------------------------
 
 _ASK = {
-    "periodo": "Qual período devo consultar? Informe a data inicial e a final com o ano, por exemplo: "
+    "periodo": "Consulto um período por vez. Qual devo consultar? Informe a data inicial e a final com o ano, por "
+    "exemplo: "
     "“entre 1 e 7 de dezembro de 2026”.",
     "produto": "Qual produto? Informe o código ou ao menos três letras da descrição.",
     "unidade": "De qual unidade? Informe o nome dela.",
@@ -153,6 +156,10 @@ MissingPart = Literal["periodo", "produto", "unidade", "situacao"]
 
 class _Missing(_Arguments):
     falta: MissingPart
+
+
+class _Guide(_Arguments):
+    tema: Annotated[guidance.Topic, Field(strict=False)]
 
 
 def _schema(**properties: dict[str, Any]) -> dict[str, Any]:
@@ -503,6 +510,13 @@ async def _missing(_: Asked, found: _Missing) -> Outcome:
     return clarify(_ASK[found.falta])
 
 
+async def _guide(asked: Asked, found: _Guide) -> Outcome:
+    text = guidance.TEXTS[found.tema]
+    if subject(asked.message, asked.before) is Subject.STORE:  # a orientação não responde o que foi perguntado
+        text = f"{NOT_LOOKED} {text}"
+    return Outcome(Whole(Kind.GENERAL, text, {"orientacao": found.tema.value}))
+
+
 REGISTRY: Mapping[str, Tool] = {
     tool.spec.name: tool
     for tool in (
@@ -565,6 +579,21 @@ REGISTRY: Mapping[str, Tool] = {
             Permission.USE_CHAT,
             _missing,
         ),
+        Tool(
+            ToolSpec(
+                GUIDE,
+                "Responde com uma orientação geral já escrita, sem consultar a loja. Use em cumprimentos e em dúvidas "
+                "gerais sobre peças e consertos. Temas: "
+                + "; ".join(f"{topic.value}, para {when}" for topic, when in guidance.WHEN.items())
+                + ".",
+                _schema(
+                    tema={"type": "string", "enum": [one.value for one in guidance.Topic], "description": "O tema."}
+                ),
+            ),
+            _Guide,
+            Permission.USE_CHAT,
+            _guide,
+        ),
     )
 }
 
@@ -593,6 +622,8 @@ async def run(name: str, arguments: dict[str, Any], asked: Asked) -> Outcome:
             return clarify("Não entendi o período. " + _ASK["periodo"])
         if fields & {"pagina", "limite"}:
             return clarify(f"Posso trazer de 1 a {MAX_LIMIT} pedidos por página, a partir da página 1.")
+        if "tema" in fields:
+            return clarify(guidance.ELSE)
         return clarify("Não entendi o que consultar. Reescreva a pergunta com o período, o produto ou a situação.")
     if isinstance(found, _Continues) and found.continua and asked.before.lost:
         return clarify(LOST)
