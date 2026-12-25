@@ -15,10 +15,24 @@ class Speaker(StrEnum):
     ASSISTANT = "assistant"
 
 
+class Capability(StrEnum):
+    """O que um modelo sabe fazer. Faltando uma que a pergunta exige, ela não é enviada a ele."""
+
+    TOOLS = "tools"
+    IMAGES = "images"
+
+
+@dataclass(frozen=True)
+class Image:
+    media_type: str
+    data: bytes = field(repr=False)
+
+
 @dataclass(frozen=True)
 class Message:
     speaker: Speaker
     text: str
+    images: tuple[Image, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -40,8 +54,14 @@ class Prompt:
     @property
     def size(self) -> int:
         """Quantos caracteres saem daqui. Serve para limitar e estimar, e não para cobrar."""
+        # Imagens não entram na conta: cada provedor as mede de um jeito.
         tools = sum(len(tool.name) + len(tool.description) + len(str(tool.parameters)) for tool in self.tools)
         return len(self.instructions) + sum(len(message.text) for message in self.messages) + tools
+
+    @property
+    def needs(self) -> frozenset[Capability]:
+        images = any(message.images for message in self.messages)
+        return frozenset(({Capability.TOOLS} if self.tools else set()) | ({Capability.IMAGES} if images else set()))
 
 
 class Finish(StrEnum):
@@ -53,7 +73,10 @@ class Finish(StrEnum):
 
 @dataclass(frozen=True)
 class Usage:
-    """O que o provedor disse que contou. None é desconhecido, e nunca zero."""
+    """O que o provedor disse que contou. None é desconhecido, e nunca zero.
+
+    `input_tokens` é a entrada toda, e `cached_tokens` é a parte dela que veio do cache do provedor.
+    """
 
     input_tokens: int | None = None
     output_tokens: int | None = None
