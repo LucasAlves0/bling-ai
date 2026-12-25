@@ -3,6 +3,7 @@
 import types
 import unittest
 import uuid
+from contextlib import nullcontext
 from datetime import date
 from decimal import Decimal
 from unittest.mock import AsyncMock
@@ -77,7 +78,7 @@ class ProductTests(EngineTestCase):
 
     async def run_use(self, permission, call, **_):
         self.assertEqual(permission, Permission.VIEW_STOCK)
-        return await call(types.SimpleNamespace(generation=1))
+        return await call(types.SimpleNamespace(generation=1, only_while=nullcontext))
 
     @staticmethod
     def product(available: str | None = "18", state: StockState = StockState.AVAILABLE, code: str | None = "RET-1"):
