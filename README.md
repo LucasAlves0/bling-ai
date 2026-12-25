@@ -9,7 +9,7 @@ O repositório se chama `bling-ai`; Teseu é o nome do produto.
 
 Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 5 do [roadmap](docs/ROADMAP.md) estão aceitas e integradas. A entrega 5 foi validada com dados fictícios; ainda faltam testes com leitor de tela real, computador de um vendedor e celular físico.
+**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 5 do [roadmap](docs/ROADMAP.md) estão aceitas e integradas. As entregas 6 a 9 estão implementadas e em revisão, só com o Bling simulado: veja-as na [demonstração local](docs/DEMO.md). A entrega 5 foi validada com dados fictícios; ainda faltam testes com leitor de tela real, computador de um vendedor e celular físico.
 
 ## O que já faz
 
@@ -20,6 +20,10 @@ Assistente de IA para consultar informações do ERP Bling em português. Está 
 - Oferece tudo isso em uma página no navegador e em uma API, só para quem entrou.
 - Cadastra empresa, unidades e equipe por convites individuais, enviados por e-mail, com perfis.
 - Tem login próprio, com segundo fator, recuperação de senha, troca de empresa e saída de todos os aparelhos.
+- Conecta uma conta do Bling por empresa, com o acesso cifrado, e mostra a situação da integração.
+- Guarda as regras de cálculo em versões e compara períodos.
+- Acompanha as vendas do caixa e sugere uma peça que costuma faltar, por regras da equipe e sem IA. **Desligado por padrão:** só foi testado com avisos simulados.
+- Mostra produtos e estoque por unidade. **Ainda sem ligação com o Bling:** só com um catálogo simulado.
 - Permite ao proprietário e aos administradores cuidar de pessoas, convites e unidades pela página, com registro do que foi feito.
 
 A aplicação nunca cria nem altera registros no Bling.
@@ -189,7 +193,7 @@ Um programa separado, desligado por padrão, verifica se é possível avisar o v
 - Uma conta do Bling por empresa.
 - Quem perder o celular e todos os códigos de emergência não tem como recuperar a conta.
 - Cada pergunta é independente; "hoje" e "esta semana" ainda não funcionam.
-- Pedidos são filtrados só por data. Não há consulta de produtos nem de estoque.
+- Produtos, estoque, vendas do caixa e sugestões ainda não foram validados com o Bling real. O [roteiro](docs/REAL_VALIDATION.md) está pronto e não foi executado.
 - O total percorre todas as páginas, então períodos longos demoram.
 
 A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
@@ -210,6 +214,9 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - [Gestão da equipe, das próprias sessões e do próprio e-mail](docs/TEAM.md)
 - [Entrada, saída e proteção das rotas](docs/AUTHENTICATION.md)
 - [Sessões, cookie e classificação das rotas](docs/SESSIONS.md)
+- [Regras de cálculo](docs/RULES.md), [pedidos e totais](docs/SALES.md) e [produtos e estoque](docs/PRODUCTS.md)
+- [Avisos do caixa](docs/POS_EVENTS.md), [Central de Operações](docs/OPERATIONS.md) e [sugestões de venda](docs/OFFERS.md)
+- [Demonstração local](docs/DEMO.md) e [roteiro da validação na loja](docs/REAL_VALIDATION.md)
 - [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)
 - [Testes](docs/TESTING.md)
 - [Fluxo de Git](docs/GIT_WORKFLOW.md)

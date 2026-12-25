@@ -129,6 +129,17 @@ npm audit
 | `integration/test_container.py` | `compose.yaml` real: exposição, persistência, queda e volta do banco |
 | `integration/test_backup.py` | Cópia, restauração, conferência, execuções simultâneas, falhas em cada etapa, recusas de exclusão e isolamento preservado |
 | `test_web.py` | Arquivos servidos, cabeçalhos, fontes locais, nome visível e o que o navegador não pode guardar |
+| `test_business_rules.py`, `integration/test_rules_storage.py`, `ui/rules.test.mjs` | Regras de negócio em versões: conteúdo, publicação, concorrência e histórico |
+| `test_products.py`, `integration/test_deposits.py`, `ui/products.test.mjs` | Produtos e estoque com fonte simulada, e depósitos por unidade |
+| `integration/test_links.py`, `ui/links.test.mjs`, `ui/integrations.test.mjs` | Vínculos, computadores, destino de um aviso e a tela de integrações |
+| `test_pos_events.py`, `integration/test_pos_intake.py`, `integration/test_pos_projection.py` | Aviso do Bling: assinatura, repetição, ordem, pausa, exclusão e vários workers |
+| `integration/test_operations.py`, `integration/test_operations_updates.py`, `ui/operations.test.mjs` | Central de Operações: quem vê o quê, e a tela atualizada igual a uma aberta agora |
+| `test_offer_engine.py`, `integration/test_offers.py`, `integration/test_offer_rules.py`, `ui/offer-rules.test.mjs` | Regras de sugestão e motor: cada condição reprova sozinha, e uma venda gera no máximo uma sugestão |
+| `test_offer_metrics.py`, `integration/test_offer_load.py`, `ui/offer-checks.test.mjs` | De 1 a 50 vendedores ao mesmo tempo, com o destinatário de cada sugestão conferido, pausa do Bling e conta trocada |
+| `test_push.py`, `integration/test_offer_inbox.py`, `ui/offers.test.mjs` | Caixa de sugestões e aviso do navegador: para onde vai, o que leva, validade e desligamento |
+| `test_offer_endings.py`, `integration/test_offer_results.py`, `ui/offer-results.test.mjs` | O que a pessoa respondeu, como a venda terminou e o que um número pode afirmar |
+| `integration/test_store_journey.py` | As entregas 6 a 9 em uma história só, em duas empresas com os mesmos códigos |
+| `integration/test_demo.py` | A [demonstração local](DEMO.md) abre, funciona e apaga o próprio banco |
 | `ui/sales.test.mjs` | Estado das vendas e chamadas à API |
 | `ui/auth.test.mjs` | Estado de quem entrou: respostas fora de ordem, várias abas, espera e falta de confirmação |
 | `ui/entry.test.mjs` | Página real de entrada: cada etapa, foco, teclado, erros e o que some ao sair |
