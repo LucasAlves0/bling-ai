@@ -32,6 +32,25 @@ De uma pessoa, em uma empresa. **Ninguém mais a lê:** nem o proprietário, nem
 - Cada resposta tem um prazo de 60 s, contado no banco. Se o processo cair, ela passa a valer como interrompida quando ele acaba.
 - Apagar uma conversa apaga tudo na mesma transação, inclusive a resposta que estava sendo escrita. Não há lixeira.
 
+## Como a resposta chega
+
+`POST /conversas/{id}/perguntas` guarda a pergunta e transmite a resposta em `text/event-stream`:
+
+| Evento | O que traz |
+| --- | --- |
+| `inicio` | Os IDs da conversa, da pergunta e da resposta, e o número da tentativa |
+| `texto` | Um trecho. Nada aqui é definitivo |
+| `dados` | O resultado de uma consulta, para a tela. Não é guardado |
+| `fim` | Sempre o último: o estado que ficou guardado e, se algo deu errado, uma frase pronta |
+
+- A cada segundo, antes de mostrar dados e antes de guardar, o banco confere de novo a sessão, o perfil, o pedido de parada e se a conversa ainda existe. Nenhuma transação fica aberta na espera.
+- Sair, trocar de empresa, ser bloqueado ou perder o perfil encerra a resposta, mesmo com o modelo em silêncio.
+- **Se a transmissão cair, releia a conversa.** Ela diz o que ficou guardado. Nada é gerado de novo sozinho.
+- Tentar de novo é um gesto da pessoa, e só da última pergunta que falhou, foi parada ou interrompida.
+- As falhas têm uma lista fechada, em `Failure`. O texto do provedor não chega ao banco, à página nem ao log.
+
+A área **Conversas** só aparece quando `/sessao` devolve `conversas`, isto é, com um assistente ativado.
+
 ## Limites
 
 | O quê | Limite |

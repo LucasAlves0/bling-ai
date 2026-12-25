@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 
+from app.assistant import streaming
 from app.bling_mcp import BlingConnections
 from app.business_rules.versions import RulesUnreadable
 from app.config import AccessSettings, BlingSettings, PosSettings
@@ -32,6 +33,7 @@ from app.routers import (
     sessions,
     team,
 )
+from app.routers.conversations import Assistant
 from app.routers.failures import explain_failed_query
 from app.routers.guard import (
     AccessRefused,
@@ -50,6 +52,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         try:
             yield
         finally:  # antes de fechar o banco: uma renovação em andamento ainda precisa gravar o acesso novo
+            await streaming.settled()
             await app.state.bling.close()
 
 
@@ -58,6 +61,7 @@ def create_app(
     bling: BlingSettings,
     product_source: ProductSource | None = None,
     pos: PosSettings | None = None,
+    assistant: Assistant | None = None,
 ) -> FastAPI:
     pos = pos or PosSettings(_env_file=None)
     bling.check(settings)
@@ -65,6 +69,8 @@ def create_app(
     production = settings.environment == "production"
     if production and product_source is not None and product_source.simulated:
         raise RuntimeError("Uma fonte simulada de produtos não pode ser usada em produção.")
+    if production and assistant is not None and assistant.simulated:
+        raise RuntimeError("Um assistente simulado não pode ser usado em produção.")
     app = FastAPI(
         title="Teseu API",
         lifespan=_lifespan,
@@ -74,6 +80,7 @@ def create_app(
     )
     app.state.access = settings
     app.state.product_source = product_source
+    app.state.assistant = assistant
     app.state.pos = pos
     app.state.bling_keys = bling.keys()
     # O banco só existe depois de iniciar; por isso a função, e não o valor.

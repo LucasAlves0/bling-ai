@@ -2,7 +2,7 @@
 
 import { areaOf, installAuthView } from "./auth-view.js";
 import { createAuth } from "./auth.js";
-import { createRequest } from "./http.js";
+import { createRequest, createStream } from "./http.js";
 import { installMenus } from "./menu.js";
 import { installOfferRulesView } from "./offer-rules-view.js";
 import { createOfferResults } from "./offer-results.js";
@@ -19,6 +19,8 @@ import { installProductsView } from "./products-view.js";
 import { createProducts } from "./products.js";
 import { installSalesView } from "./sales-view.js";
 import { createSales } from "./sales.js";
+import { installTalksView } from "./talks-view.js";
+import { createTalks } from "./talks.js";
 import { installTeamView } from "./team-view.js";
 import { createTeam } from "./team.js";
 import { installSidebar } from "./sidebar.js";
@@ -29,6 +31,7 @@ const CHANNEL = "bling-ai-sessao";
 const EMAIL_LINKS = { "/confirmar-email": "verify", "/novo-email": "change" };
 const fetch = window.fetch.bind(window);
 
+let talker = null;
 let owner = null;
 let manager = null;
 let shopper = null;
@@ -43,6 +46,7 @@ let seated = null;
 let bling = null;
 let renderAuth = () => {};
 let renderSales = () => {};
+let talksView = { render() {}, forget() {} };
 let productsView = { render() {}, forget() {} };
 let operationsView = { render() {}, forget() {} };
 let offerRulesView = { render() {}, forget() {} };
@@ -64,6 +68,12 @@ const sales = createSales({
     renderSales(state);
     followBling(state.connection.status);
   },
+});
+
+const talks = createTalks({
+  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  stream: createStream({ fetch, onSession: () => void auth.check() }),
+  onChange: (state) => talksView.render(state),
 });
 
 const team = createTeam({
@@ -135,6 +145,7 @@ function follow(state) {
     sales.reset(); // antes de desenhar: com o detalhe de um pedido aberto, a tela nova não receberia o foco
     $("question").value = "";
   }
+  followTalks(state);
   const managing = followTeam(state);
   followProducts(state);
   followOperations(state);
@@ -148,6 +159,18 @@ function follow(state) {
   renderAuth(state);
   if (changed && owner) void sales.start();
   if (managing) void team.start();
+}
+
+// As conversas são da pessoa, em uma empresa. O perfil e as unidades também contam: eles decidem o que uma resposta mostra.
+function followTalks(state) {
+  const { step, person, company, can, units } = state;
+  const next = step === "ready" && can.includes("conversas") ? [person.email, company.id, company.perfil, ...can, ...units].join(" ") : null;
+  if (next !== talker) {
+    talker = next;
+    talks.reset();
+    talksView.forget();
+  }
+  if (next && areaOf(state) === "talks") void talks.open();
 }
 
 // A conexão andou por qualquer caminho, até em outra aba: a tela de integrações mostra a situação nova.
@@ -257,8 +280,16 @@ document.addEventListener("visibilitychange", () => {
 installThemeControl();
 installMenus();
 installSidebar();
-renderSales = installSalesView(sales, { openChat: () => auth.openArea("chat"), enterSends: () => auth.state.preferences?.enter_envia ?? true });
+const enterSends = () => auth.state.preferences?.enter_envia ?? true;
+renderSales = installSalesView(sales, { openChat: () => auth.openArea("chat"), enterSends, talksOpen: () => talker !== null });
+$("new-question").addEventListener("click", () => {
+  if (talker === null) return;
+  auth.openArea("talks");
+  talks.start();
+  $("talk-question").focus();
+});
 renderAuth = installAuthView(auth);
+talksView = installTalksView(talks, { enterSends });
 productsView = installProductsView(products);
 operationsView = installOperationsView(operations);
 offersView = installOffersView(offers, { open: () => auth.openArea("offers") });
@@ -267,6 +298,7 @@ offerResultsView = installOfferResultsView(offerResults);
 offerChecksView = installOfferChecksView(offerChecks);
 teamView = installTeamView(team, { connect: () => void sales.connect() });
 renderSales(sales.state);
+talksView.render(talks.state);
 productsView.render(products.state);
 operationsView.render(operations.state);
 offerRulesView.render(offerRules.state);

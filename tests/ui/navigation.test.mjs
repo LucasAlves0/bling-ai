@@ -322,7 +322,22 @@ test.describe("navegação", () => {
   });
 
   test("nenhum destino que ainda não existe aparece na navegação", () => {
-    assert.doesNotMatch($("sidebar").textContent, /biblioteca|alerta|histórico|fixad|recente|anexo|estoque|conversas/i);
+    assert.doesNotMatch($("sidebar").textContent, /biblioteca|alerta|histórico|fixad|recente|anexo|estoque/i);
+  });
+
+  test("com o assistente ativado, as conversas tomam o lugar do chat", async () => {
+    routes.set("GET /conversas", { fixadas: [], recentes: [], proximo: null });
+    await see({ ...ANA, pode: [...ALL, "conversas"] });
+    assert.deepEqual([$("area-talks").hidden, $("area-chat").hidden], [false, true]);
+    await click("new-question");
+    assert.deepEqual([$("talks").hidden, $("chat").hidden, document.activeElement.id], [false, true, "talk-question"]);
+    assert.equal(asked("GET /conversas").length, 1);
+    $("talk-question").value = "rascunho";
+    // Quem só tem o chat, como um vendedor, também conversa. Em outra empresa, a tela começa vazia.
+    await see({ ...ANA, empresa: { ...B, perfil: "seller" }, pode: ["chat", "conversas"] });
+    assert.deepEqual([$("talks").hidden, $("talk-question").value], [false, ""]);
+    await see(ANA);
+    assert.deepEqual([$("area-talks").hidden, $("area-chat").hidden, $("talks").hidden], [true, false, true]);
   });
 
   // Por último: daqui em diante não há mais ninguém dentro.

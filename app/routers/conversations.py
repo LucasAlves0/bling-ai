@@ -1,17 +1,20 @@
 """As conversas da própria pessoa. Nenhuma rota daqui recebe de quem elas são: isso vem da sessão."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Iterator
+from contextlib import aclosing, contextmanager
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal, Protocol
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field, StringConstraints
 
+from app.access.context import Identity
+from app.access.permissions import AccessDenied, Permission
 from app.assistant import conversations as store
-from app.assistant.conversations import Answer, BadCursor, Conflict, Kind, NotFound, State, Summary
-from app.routers.guard import AccessRefused, Reason, database_of
+from app.assistant.conversations import Answer, BadCursor, Begun, Conflict, Kind, NotFound, State, Summary
+from app.assistant.streaming import AnswerFailed, EventStream, Failure, Written, answer_events
+from app.routers.guard import AccessRefused, CompanyUse, Reason, company_use, database_of
 from app.routers.team import Done, identity_of
 
 router = APIRouter(prefix="/conversas", tags=["conversas"])
@@ -193,4 +196,99 @@ async def change_conversation(id_conversa: UUID, wanted: ConversationChange, req
 async def erase_conversation(id_conversa: UUID, request: Request) -> Done:
     """Apaga a conversa com tudo o que há nela. Não há como desfazer."""
     await store.erase(database_of(request), identity_of(request), id_conversa)
+    return Done()
+
+
+class Assistant(Protocol):
+    """Quem escreve as respostas. Sem um, as conversas ficam desligadas."""
+
+    simulated: bool
+
+    def write(self, use: CompanyUse, who: Identity, begun: Begun) -> AsyncIterator[Written]: ...
+
+
+class NewQuestion(BaseModel):
+    chave: UUID = Field(description="Escolhida pela página. O mesmo pedido nunca vira duas perguntas.")
+    mensagem: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+
+
+class NewAttempt(BaseModel):
+    tentativa: Annotated[int, Field(ge=1, le=1000)] = Field(description="A que falhou. A nova é a seguinte.")
+
+
+class Rating(BaseModel):
+    valor: Literal[-1, 1] | None
+
+
+def _assistant_of(request: Request) -> Assistant:
+    assistant: Assistant | None = request.app.state.assistant
+    if assistant is None:
+        raise AccessRefused(503, Reason.UNAVAILABLE, "O assistente com conversas ainda não está ativado.")
+    return assistant
+
+
+async def _explained(written: AsyncIterator[Written]) -> AsyncIterator[Written]:
+    """Uma recusa da consulta já tem a frase dela. O fim da sessão, quem conta é a própria transmissão."""
+    async with aclosing(written):
+        try:
+            async for part in written:
+                yield part
+        except AccessRefused as refused:
+            if refused.status == 401:
+                raise AccessDenied from None
+            raise AnswerFailed(Failure.LOOKUP, refused.detail) from None
+
+
+def _stream(request: Request, assistant: Assistant, begun: Begun) -> EventStream:
+    use = company_use(request)
+
+    async def allowed() -> None:
+        await use.require(Permission.USE_CHAT)
+
+    return EventStream(
+        answer_events(
+            use.database,
+            identity_of(request),
+            begun,
+            lambda: _explained(assistant.write(use, identity_of(request), begun)),
+            allowed,
+            lambda answer: answer_view(answer).model_dump(mode="json"),
+        )
+    )
+
+
+@router.post("/{id_conversa}/perguntas", response_class=EventStream)
+async def ask(id_conversa: UUID, asked: NewQuestion, request: Request) -> EventStream:
+    """Guarda a pergunta e transmite a resposta: `inicio`, `texto` e `dados`, e sempre um `fim`.
+
+    Se a transmissão cair antes do `fim`, releia a conversa: ela diz o que ficou guardado. Nada é gerado de novo.
+    """
+    assistant = _assistant_of(request)
+    with conversation_refusals():
+        begun = await store.ask(database_of(request), identity_of(request), id_conversa, asked.chave, asked.mensagem)
+    return _stream(request, assistant, begun)
+
+
+@router.post("/{id_conversa}/perguntas/{id_pergunta}/tentativa", response_class=EventStream)
+async def try_again(id_conversa: UUID, id_pergunta: UUID, wanted: NewAttempt, request: Request) -> EventStream:
+    """Outra tentativa da última pergunta, só depois de ela falhar, ser parada ou interrompida."""
+    assistant = _assistant_of(request)
+    with conversation_refusals():
+        begun = await store.retry(
+            database_of(request), identity_of(request), id_conversa, id_pergunta, wanted.tentativa
+        )
+    return _stream(request, assistant, begun)
+
+
+@router.post("/respostas/{id_resposta}/parada")
+async def stop(id_resposta: UUID, request: Request) -> Done:
+    """Para a resposta que está sendo escrita. Se ela terminou antes, vale a que terminou."""
+    await store.close(database_of(request), identity_of(request), id_resposta, State.STOPPED)
+    return Done()
+
+
+@router.post("/respostas/{id_resposta}/avaliacao")
+async def rate(id_resposta: UUID, wanted: Rating, request: Request) -> Done:
+    with conversation_refusals():
+        await store.rate(database_of(request), identity_of(request), id_resposta, wanted.valor)
     return Done()

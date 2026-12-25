@@ -266,6 +266,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 | Subentrega | Situação |
 | --- | --- |
 | 10.1 | Implementada e em revisão. [De quem é uma conversa](ASSISTANT.md#de-quem-é-uma-conversa) |
+| 10.2 | Implementada e em revisão, com um assistente simulado. [Como a resposta chega](ASSISTANT.md#como-a-resposta-chega) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

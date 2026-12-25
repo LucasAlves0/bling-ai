@@ -14,7 +14,7 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import Row, delete, exists, func, or_, select, tuple_, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import distinct_on, insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.capabilities import refusal
@@ -265,7 +265,7 @@ async def opened(database: Database, who: Identity, conversation: uuid.UUID, bef
         answers = await session.scalars(
             select(ChatAnswer)
             .where(ChatAnswer.question_id.in_([question.id for question in page]))
-            .distinct(ChatAnswer.question_id)
+            .ext(distinct_on(ChatAnswer.question_id))
             .order_by(ChatAnswer.question_id, ChatAnswer.attempt.desc())
         )
         now = await session.scalar(select(func.clock_timestamp()))

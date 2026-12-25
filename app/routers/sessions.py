@@ -327,6 +327,8 @@ async def current(request: Request) -> SessionView:
     if session.step is Step.READY:
         access = await company_use(request).access()
         may = capabilities(access)
+        if request.app.state.assistant is not None and "chat" in may:
+            may.append("conversas")
         obstacle = refusal(access, Permission.VIEW_ORDERS)
         places = await _places(request, access)
         scope = await _scope(request, access)
