@@ -4,6 +4,7 @@ Cada mudança acontece em um ponto exato: depois que o Bling respondeu e antes d
 """
 
 import asyncio
+import re
 import unittest
 import uuid
 from unittest.mock import patch
@@ -24,6 +25,11 @@ from app.routers.guard import CompanyUse
 
 ORDERS = "Pedidos entre 1 e 7 de dezembro de 2026"
 SECRET = "9711"  # a soma dos dois depósitos: só existe em uma resposta com as duas unidades
+
+
+def without_ids(found: object) -> str:
+    """Um identificador sorteado às vezes contém os mesmos quatro algarismos."""
+    return re.sub(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "", str(found))
 
 
 class AfterTheReadingTests(AnswerTestCase):
@@ -85,8 +91,8 @@ class AfterTheReadingTests(AnswerTestCase):
         end = events[-1][1]["situacao"]
         self.assertEqual(([kind for kind, _ in events], end["texto"], end["detalhes"]), (["inicio", "fim"], None, None))
         self.assertIn(end["estado"], ("interrompida", "falhou"))
-        self.assertNotIn(SECRET, str(events))
-        self.assertNotIn(SECRET, str(self.query("SELECT * FROM chat_answers")))
+        self.assertNotIn(SECRET, without_ids(events))
+        self.assertNotIn(SECRET, without_ids(self.query("SELECT * FROM chat_answers")))
         self.assertEqual(self.query("SELECT 1 FROM chat_answers WHERE state = 'done'"), [])
         self.assertEqual(self.query("SELECT 1 FROM chat_temporary_runs"), [])
 
