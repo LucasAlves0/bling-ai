@@ -51,6 +51,7 @@ TRANSIENT = frozenset(
         "public.bling_turns",
         "public.bling_event_sources",  # o segredo dos avisos; quem conectar de novo cadastra outra vez
         "public.bling_events",
+        "public.push_subscriptions",  # cada pessoa liga os avisos de novo no próprio navegador
         "public.computers",  # a restauração não sabe quais computadores foram retirados depois da cópia
     }
 )

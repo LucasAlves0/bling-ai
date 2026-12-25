@@ -26,6 +26,7 @@ class Kind(StrEnum):
     URL = "url"
     ANSWER = "answer"
     WEBHOOK = "webhook"  # confere quem enviou um aviso; não dá acesso a nada
+    PUSH = "push"  # o endereço de um navegador, para avisar sobre sugestões
 
 
 @dataclass(frozen=True)

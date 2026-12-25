@@ -1129,6 +1129,7 @@ class Offer(Base):
             name="fk_offers_offer_rule_versions",
             ondelete="RESTRICT",
         ),
+        CheckConstraint("(withdrawn_at IS NULL) = (withdrawal IS NULL)", name="withdrawn_whole"),
         _member("user_id", "fk_offers_user_id"),
         ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
         UniqueConstraint("company_id", "id"),
@@ -1150,6 +1151,90 @@ class Offer(Base):
     available: Mapped[Decimal] = mapped_column(Numeric(20, 4))
     created_at: Mapped[datetime]
     expires_at: Mapped[datetime]
+    delivered_at: Mapped[datetime | None]  # chegou à página da pessoa
+    seen_at: Mapped[datetime | None]  # esteve à vista
+    withdrawn_at: Mapped[datetime | None]
+    withdrawal: Mapped[str | None] = mapped_column(String(40))  # o motivo; não tem volta
+
+
+class OfferPreference(Base):
+    """Quem pediu para não receber sugestões. Só as funções da migração 0035 leem e gravam, como nas duas abaixo."""
+
+    __tablename__ = "offer_preferences"
+    __table_args__ = (_member("user_id", "fk_offer_preferences_user_id"),)
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    paused_at: Mapped[datetime | None]
+
+
+class PushSubscription(Base):
+    """Um navegador em que alguém ligou os avisos. O endereço é cifrado pela aplicação e apagado ao encerrar."""
+
+    __tablename__ = "push_subscriptions"
+    __table_args__ = (
+        _member("user_id", "fk_push_subscriptions_user_id"),
+        ForeignKeyConstraint(
+            ["computer_id"], ["computers.id"], name="fk_push_subscriptions_computers", ondelete="CASCADE"
+        ),
+        CheckConstraint("octet_length(endpoint_hash) = 32", name="endpoint_is_hashed"),
+        CheckConstraint(
+            "(ended_at IS NULL) = (end_reason IS NULL) AND (ended_at IS NULL) = (sealed IS NOT NULL)",
+            name="ended_whole",
+        ),
+        _reasons("left", "replaced", "computer_ended", "gone", "unreadable"),
+        *(
+            Index(f"uq_push_subscriptions_{name}", name, unique=True, postgresql_where=text("ended_at IS NULL"))
+            for name in ("endpoint_hash", "computer_id")
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    computer_id: Mapped[uuid.UUID]
+    endpoint_hash: Mapped[bytes]
+    key_version: Mapped[int] = mapped_column(SmallInteger)
+    sealed: Mapped[bytes | None]
+    created_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    end_reason: Mapped[str | None] = mapped_column(String(20))
+
+
+class OfferPush(Base):
+    """Um aviso ao navegador. Aceito pelo serviço, recebido pelo navegador e visto pela pessoa são coisas diferentes."""
+
+    __tablename__ = "offer_pushes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "offer_id"],
+            ["offers.company_id", "offers.id"],
+            name="fk_offer_pushes_offers",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("offer_id", "subscription_id", name="uq_offer_pushes_once"),
+        CheckConstraint(
+            "state::text IN ('created', 'sending', 'accepted', 'received', 'failed', 'expired', 'withdrawn', "
+            "'unsubscribed', 'skipped')",
+            name="state_known",
+        ),
+        CheckConstraint("failure::text ~ '^[a-z_]{3,40}$'", name="failure_is_a_code"),
+        Index("ix_offer_pushes_waiting", "created_at", postgresql_where=text("state::text IN ('created', 'sending')")),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    offer_id: Mapped[uuid.UUID]
+    subscription_id: Mapped[uuid.UUID]  # sem chave: as inscrições não voltam de uma cópia de segurança
+    state: Mapped[str] = mapped_column(String(20), server_default=text("'created'"))
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    created_at: Mapped[datetime]
+    claimed_at: Mapped[datetime | None]
+    sent_at: Mapped[datetime | None]  # a primeira tentativa
+    accepted_at: Mapped[datetime | None]
+    received_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+    failure: Mapped[str | None] = mapped_column(String(40))
 
 
 class PosCompany(Base):

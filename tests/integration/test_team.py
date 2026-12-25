@@ -586,6 +586,7 @@ class TeamRouteTests(SessionRouteTestCase):
             "estoque",
             "operacoes",
             "curadoria",
+            "sugestoes",
         }
         self.assertEqual(set(view["pode"]) - {"chat"}, may)
         self.assertEqual((await owner.post("/equipe/pessoas/consulta")).json()["total"], 4)

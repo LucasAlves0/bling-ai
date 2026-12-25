@@ -39,6 +39,7 @@ from app.offers.engine import (
     about_stock,
     in_order,
 )
+from app.offers.push import OfferPusher
 from app.offers.rules import published_rules
 from app.pos.projection import Place, Stage
 from app.products.service import available_in
@@ -129,10 +130,17 @@ def _refused(checks: Sequence[Check], *skipping: Reason) -> Reason | None:
 
 class OfferEvaluator:
     def __init__(
-        self, database: Database, access: AccessSettings, stock: StockReader | None, *, live: bool = False
+        self,
+        database: Database,
+        access: AccessSettings,
+        stock: StockReader | None,
+        *,
+        live: bool = False,
+        pusher: OfferPusher | None = None,
     ) -> None:
         # `live` é a chave do servidor. Sem ela, nenhuma empresa avisa ninguém, qualquer que seja a escolha dela.
         self._database, self._access, self._stock, self._live = database, access, stock, live
+        self._pusher = pusher
 
     async def judge(self, sale: uuid.UUID | None = None) -> bool:
         """Decide sobre esta venda, ou sobre a decisão mais antiga que espera. Falso se não havia nenhuma."""
@@ -145,6 +153,8 @@ class OfferEvaluator:
             if decision is None:
                 return False
             await self._decide(decision)
+            if self._pusher is not None:
+                await self._pusher.deliver(most=1)  # a venda está acontecendo: não espera a próxima passada
         except Exception as exc:
             # A decisão continua esperando, e `catch_up` tenta de novo. O acompanhamento da venda segue.
             logger.warning("Avaliação de uma sugestão interrompida: %s", describe_failure(exc).code)

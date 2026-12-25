@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 84
+PRIVATE_ROUTES = 90
 SOMEONE = str(uuid.uuid4())
 
 
@@ -331,9 +331,12 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         # Qualquer um sabe se a avaliação está ligada. Ligar é só do proprietário, e os números, de quem administra.
         settings = {"/operacoes/inatividade", "/sugestoes/modo"}
         numbers = {"/sugestoes/avaliacao"}
+        # A caixa é da própria pessoa: o perfil não muda o que ela alcança, e a sessão diz qual é o computador.
+        inbox = {f"/sugestoes{path}" for path in ("", "/vistas", "/pausa", "/navegador", "/navegador/desligamento")}
+        inbox |= {f"/sugestoes/navegador/{SOMEONE}/recebimento"}
         self.assertEqual(
             {path for _, path in business},
-            bling | orders | team | rules | products | sales | curating | settings | numbers | {"/chat"},
+            bling | orders | team | rules | products | sales | curating | settings | numbers | inbox | {"/chat"},
         )
         self.assertEqual(len([path for _, path in business if path in team]), 24)
         only_owner = "/equipe/unidades", "/equipe/vinculos/lojas", "/equipe/vinculos/depositos"
@@ -346,7 +349,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         await self.refused(business, 403, "escolher_empresa")
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)
-            seen = products | sales | {"/chat"}
+            seen = products | sales | inbox | {"/chat"}
             closed = [route for route in business if route[1] not in seen and route != ["GET", "/sugestoes/modo"]]
             await self.refused(closed, 403, "sem_permissao")
         reading.return_value = session(role=Role.ADMIN)
@@ -355,7 +358,10 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
             reading.return_value = session(role=role)
             for method, path in business:
                 # Os outros fazem algo, e têm testes próprios.
-                if path not in team | rules | sales | curating | settings | numbers | {"/auth/bling/connect", "/chat"}:
+                if path not in team | rules | sales | curating | settings | numbers | inbox | {
+                    "/auth/bling/connect",
+                    "/chat",
+                }:
                     answer = await self.http.request(method, path)
                     self.assertNotIn(answer.status_code, (401, 403), path)
 

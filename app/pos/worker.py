@@ -15,6 +15,7 @@ from app.integrations.storage import DatabaseConnections
 from app.jobs.queue import Backoff, Result, idempotent_task
 from app.jobs.worker import Chore
 from app.offers.evaluation import BlingStock, OfferEvaluator
+from app.offers.push import OfferPusher
 from app.pos.intake import EVENT_TASK
 from app.pos.projection import BlingSales, Projection
 from app.products.source import ProductSource
@@ -25,6 +26,7 @@ TIMEOUT_SECONDS = 90
 RETRY = Backoff(max_attempts=5, first_delay=2)
 CHECK_EVERY_SECONDS = 15
 OFFERS_EVERY_SECONDS = 10
+PUSH_EVERY_SECONDS = 10
 LOOK_EVERY_SECONDS = 60  # cada empresa, só de LISTING_SECONDS em LISTING_SECONDS
 
 
@@ -41,8 +43,10 @@ def offer_evaluator(
     products: ProductSource | None = None,
     *,
     live: bool = False,
+    pusher: OfferPusher | None = None,
 ) -> OfferEvaluator:
-    return OfferEvaluator(database, access, BlingStock(connections, products) if products else None, live=live)
+    stock = BlingStock(connections, products) if products else None
+    return OfferEvaluator(database, access, stock, live=live, pusher=pusher)
 
 
 def pos_projection(database: Database, connections: BlingConnections, offers: OfferEvaluator) -> Projection:
@@ -60,8 +64,9 @@ def register_pos_tasks(projection: Projection) -> Callable[[App], None]:
     return register
 
 
-def pos_chores(projection: Projection, offers: OfferEvaluator) -> tuple[Chore, ...]:
+def pos_chores(projection: Projection, offers: OfferEvaluator, pusher: OfferPusher) -> tuple[Chore, ...]:
     return (
+        Chore("avisar navegadores", PUSH_EVERY_SECONDS, pusher.deliver),
         Chore("avaliar sugestões", OFFERS_EVERY_SECONDS, offers.catch_up),
         Chore("conferir vendas", CHECK_EVERY_SECONDS, projection.check_due),
         Chore("procurar vendas", LOOK_EVERY_SECONDS, projection.find_missing),

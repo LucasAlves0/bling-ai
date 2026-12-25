@@ -45,6 +45,7 @@ TEMPORARY = (
     "computers",
     "origin_attempts",
     "outgoing_emails",
+    "push_subscriptions",
     "sessions",
 )
 

@@ -192,6 +192,20 @@ RULES: Mapping[str, Rule] = {
     "POST /sugestoes/regras/{id_regra}/publicacao": _company(Permission.CURATE, "Põe uma regra em vigor"),
     "POST /sugestoes/regras/{id_regra}/pausa": _company(Permission.CURATE, "Pausa ou retoma uma regra"),
     "POST /sugestoes/regras/{id_regra}/arquivamento": _company(Permission.CURATE, "Tira uma regra de vigor"),
+    "GET /sugestoes": _company(
+        Permission.RECEIVE_RECOMMENDATIONS, "As sugestões da própria pessoa, neste computador", activity=False
+    ),
+    "POST /sugestoes/vistas": _company(
+        Permission.RECEIVE_RECOMMENDATIONS, "A página mostrou as sugestões", activity=False
+    ),
+    "POST /sugestoes/pausa": _company(Permission.RECEIVE_RECOMMENDATIONS, "A própria pessoa para de receber"),
+    "POST /sugestoes/navegador": _company(Permission.RECEIVE_RECOMMENDATIONS, "Liga os avisos deste navegador"),
+    "POST /sugestoes/navegador/desligamento": _company(
+        Permission.RECEIVE_RECOMMENDATIONS, "Desliga os avisos deste navegador"
+    ),
+    "POST /sugestoes/navegador/{id_aviso}/recebimento": _company(
+        Permission.RECEIVE_RECOMMENDATIONS, "O navegador pergunta se ainda mostra um aviso", activity=False
+    ),
     "GET /sugestoes/avaliacao": _company(Permission.VIEW_AUDIT, "O que a avaliação das vendas fez, em números"),
     "GET /sugestoes/modo": _company(Permission.RECEIVE_RECOMMENDATIONS, "Se as vendas são avaliadas"),
     "POST /sugestoes/modo": _company(Permission.MANAGE_RULES, "Liga ou desliga a avaliação das vendas"),

@@ -1,6 +1,7 @@
 """Toda rota precisa de uma classificação, seja qual for a forma de criá-la."""
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,12 @@ COMPANY = {
     "GET /sugestoes/modo": Permission.RECEIVE_RECOMMENDATIONS,
     "POST /sugestoes/modo": Permission.MANAGE_RULES,
     "GET /sugestoes/avaliacao": Permission.VIEW_AUDIT,
+    "GET /sugestoes": Permission.RECEIVE_RECOMMENDATIONS,
+    "POST /sugestoes/vistas": Permission.RECEIVE_RECOMMENDATIONS,
+    "POST /sugestoes/pausa": Permission.RECEIVE_RECOMMENDATIONS,
+    "POST /sugestoes/navegador": Permission.RECEIVE_RECOMMENDATIONS,
+    "POST /sugestoes/navegador/desligamento": Permission.RECEIVE_RECOMMENDATIONS,
+    "POST /sugestoes/navegador/{id_aviso}/recebimento": Permission.RECEIVE_RECOMMENDATIONS,
     "POST /chat": Permission.USE_CHAT,
     "POST /equipe/pessoas/consulta": Permission.MANAGE_PEOPLE,
     "GET /equipe/pessoas/{id_pessoa}": Permission.MANAGE_PEOPLE,
@@ -176,9 +183,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (105, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (111, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 105 + 4)
+        self.assertEqual(len(check_routes(app)), 111 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         address = "https://loja.example"
@@ -235,12 +242,16 @@ class TableTests(unittest.TestCase):
                 "GET /pedidos/vendas/periodos",
                 "GET /sessao",
                 "POST /sessao/computador",
+                "GET /sugestoes",
+                "POST /sugestoes/vistas",
+                "POST /sugestoes/navegador/{id_aviso}/recebimento",
             }
             | confirming,
         )
         page = "".join(path.read_text(encoding="utf-8") for path in STATIC_DIR.glob("*.js"))
         for name in automatic - confirming:  # se a página mudar de rota, a lista acima precisa ser revista
-            self.assertIn(name.split(" ")[1], page)
+            for part in re.split(r"\{\w+\}", name.split(" ")[1]):
+                self.assertIn(part, page)
 
     def test_rules_need_a_reason_and_a_meaning(self):
         with self.assertRaisesRegex(ValueError, "motivo"):

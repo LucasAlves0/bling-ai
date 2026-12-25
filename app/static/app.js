@@ -7,6 +7,9 @@ import { installMenus } from "./menu.js";
 import { installOfferRulesView } from "./offer-rules-view.js";
 import { createOfferChecks } from "./offer-checks.js";
 import { installOfferChecksView } from "./offer-checks-view.js";
+import { createBrowserNotices } from "./browser-notices.js";
+import { createOffers } from "./offers.js";
+import { installOffersView } from "./offers-view.js";
 import { createOfferRules } from "./offer-rules.js";
 import { installOperationsView } from "./operations-view.js";
 import { createOperations } from "./operations.js";
@@ -30,6 +33,8 @@ let shopper = null;
 let watcher = null;
 let curator = null;
 let checker = null;
+let receiver = null;
+let wantsOffers = window.location.hash === "#sugestoes"; // quem abriu por um aviso do navegador
 let watching = false;
 let seated = null;
 let bling = null;
@@ -38,6 +43,7 @@ let renderSales = () => {};
 let productsView = { render() {}, forget() {} };
 let operationsView = { render() {}, forget() {} };
 let offerRulesView = { render() {}, forget() {} };
+let offersView = { render() {}, forget() {} };
 let offerChecksView = { render() {}, forget() {}, allow() {} };
 let teamView = { render() {}, allow() {}, forget() {} };
 
@@ -87,6 +93,18 @@ const offerChecks = createOfferChecks({
   onChange: (state) => offerChecksView.render(state),
 });
 
+const offers = createOffers({
+  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  notices: createBrowserNotices(window),
+  timers: { set: (work, delay) => window.setTimeout(work, delay), clear: (timer) => window.clearTimeout(timer) },
+  onChange: renderOffers,
+});
+
+const seesOffers = () => auth.state.step === "ready" && areaOf(auth.state) === "offers" && !auth.state.switching;
+function renderOffers(state) {
+  offersView.render(state, seesOffers());
+}
+
 // O link do e-mail traz um código depois do "#". Ele sai do endereço antes de qualquer outra coisa.
 function takeLink() {
   const { pathname, hash } = window.location;
@@ -111,6 +129,7 @@ function follow(state) {
   const managing = followTeam(state);
   followProducts(state);
   followOperations(state);
+  followInbox(state);
   followOffers(state);
   const here = step === "ready" ? `${person.email} ${company.id}` : null;
   if (here !== seated) {
@@ -158,6 +177,25 @@ function followOperations(state) {
   operations.watch(here && document.visibilityState === "visible");
 }
 
+// A caixa é da pessoa, neste computador. Ela é perguntada em qualquer área, para o aviso aparecer no meio de uma venda.
+function followInbox(state) {
+  const { step, person, company, can, computer } = state;
+  const next = step === "ready" && can.includes("sugestoes") ? [person.email, company.id, computer?.situacao].join(" ") : null;
+  if (next !== receiver) {
+    receiver = next;
+    offers.reset();
+    offersView.forget();
+  }
+  if (next && wantsOffers) {
+    wantsOffers = false;
+    window.history.replaceState(null, "", "/");
+    window.queueMicrotask(() => auth.openArea("offers"));
+  }
+  const tab = document.visibilityState === "visible";
+  offers.follow({ present: next !== null, tab, area: next !== null && seesOffers() });
+  renderOffers(offers.state);
+}
+
 // As regras são da empresa: quem deixou de cuidar delas, ou mudou de empresa, não continua vendo.
 function followOffers(state) {
   const { step, person, company, can } = state;
@@ -169,6 +207,7 @@ function followOffers(state) {
   }
   $("offers-rules").hidden = !next;
   const here = step === "ready" && ["curadoria", "auditoria"].some((one) => can.includes(one)) ? [person.email, company.id, ...can].join(" ") : null;
+  $("offer-checks").hidden = !here;
   if (here !== checker) {
     checker = here;
     offerChecksView.allow(can);
@@ -193,7 +232,10 @@ function followTeam(state) {
   return next && !team.state.open && areaOf(state) === "team";
 }
 
-document.addEventListener("visibilitychange", () => operations.watch(watching && document.visibilityState === "visible"));
+document.addEventListener("visibilitychange", () => {
+  operations.watch(watching && document.visibilityState === "visible");
+  followInbox(auth.state);
+});
 
 installThemeControl();
 installMenus();
@@ -202,6 +244,7 @@ renderSales = installSalesView(sales, { openChat: () => auth.openArea("chat"), e
 renderAuth = installAuthView(auth);
 productsView = installProductsView(products);
 operationsView = installOperationsView(operations);
+offersView = installOffersView(offers, { open: () => auth.openArea("offers") });
 offerRulesView = installOfferRulesView(offerRules);
 offerChecksView = installOfferChecksView(offerChecks);
 teamView = installTeamView(team, { connect: () => void sales.connect() });
@@ -210,5 +253,9 @@ productsView.render(products.state);
 operationsView.render(operations.state);
 offerRulesView.render(offerRules.state);
 offerChecksView.render(offerChecks.state);
+window.setInterval(offers.tick, 15000);
+window.navigator.serviceWorker?.addEventListener("message", ({ data }) => {
+  if (data?.abrir === "sugestoes" && auth.state.step === "ready") auth.openArea("offers");
+});
 renderAuth(auth.state);
 void auth.start(...takeLink());
