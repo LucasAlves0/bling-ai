@@ -335,7 +335,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         # A caixa é da própria pessoa: o perfil não muda o que ela alcança, e a sessão diz qual é o computador.
         inbox = {f"/sugestoes{path}" for path in ("", "/vistas", "/pausa", "/navegador", "/navegador/desligamento")}
         inbox |= {f"/sugestoes/navegador/{SOMEONE}/recebimento", f"/sugestoes/{SOMEONE}/resposta"}
-        results = {"/sugestoes/resultados"}
+        results = {"/sugestoes/resultados", "/painel/visao"}
         # As conversas também são só da própria pessoa, em qualquer perfil. Quem garante é o banco.
         talks = {path for _, path in business if path.startswith(("/conversa", "/memoria", "/anexos"))} | {
             "/assistente/modelos"
