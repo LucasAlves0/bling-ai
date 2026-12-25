@@ -14,6 +14,7 @@ from session_support import ANA, SETTINGS, A
 from support import eventually
 from test_bling_storage import KEY, settings
 from test_links import LinkTestCase
+from test_session_routes import Browser
 
 from app.application import create_app
 from app.config import PosSettings, WorkerDatabase
@@ -104,6 +105,17 @@ class IntakeTestCase(LinkTestCase):
     async def send(self, content=None, source=None, secret=SECRET) -> int:
         answer = await self.http.post(f"/eventos/bling/{source or self.mine}", **signed(content or message(), secret))
         return answer.status_code
+
+    async def tab(self, person=ANA, company=A) -> Browser:
+        """Uma aba de alguém que já entrou."""
+        return Browser(self.http, await self.enter(person, company))
+
+    async def follow(self, name="ev-1", order=501, kind="order.updated", source=None, secret=SECRET, **changes) -> None:
+        """Um aviso chega e é respondido."""
+        content = message(order, name, kind, **changes)
+        content |= {"companyId": changes.pop("account", None) or content["companyId"]}
+        self.assertEqual(await self.send(content, source, secret), 204)
+        await self.projection.follow(self.event(name))
 
     def publish_rules(self, company=A, actor=ANA, rules=None) -> None:
         self.query("UPDATE business_rules SET ended_at = now() WHERE company_id = %s AND ended_at IS NULL", company)

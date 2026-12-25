@@ -185,6 +185,11 @@ RULES: Mapping[str, Rule] = {
     ),
     "GET /produtos": _company(Permission.VIEW_STOCK, "Procura produtos e o estoque ao alcance da pessoa"),
     "GET /produtos/situacao": _company(Permission.VIEW_STOCK, "Diz se produtos e estoque podem ser consultados"),
+    "GET /operacoes": _company(Permission.VIEW_OPERATIONS, "As vendas acompanhadas ao alcance da pessoa"),
+    "POST /operacoes/inatividade": _company(Permission.MANAGE_RULES, "Muda quando uma venda aparece como parada"),
+    "POST /operacoes/{id_venda}/conferencia": _company(
+        Permission.VIEW_OPERATIONS, "Pede que a venda seja lida de novo"
+    ),
     "POST /equipe/vinculos/pessoas": _company(
         Permission.MANAGE_PEOPLE, "Liga um vendedor ou operador do Bling a uma pessoa", recent_password=True
     ),

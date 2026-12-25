@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 70
+PRIVATE_ROUTES = 73
 SOMEONE = str(uuid.uuid4())
 
 
@@ -323,17 +323,23 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         # Cada pessoa alcança o estoque das próprias unidades; quais são, quem decide é o banco.
         products = {"/produtos", "/produtos/situacao"}
         self.assertEqual(len(rules), 6)
-        self.assertEqual({path for _, path in business}, bling | orders | team | rules | products | {"/chat"})
+        # As vendas acompanhadas, também: a regra está na leitura da tabela. Todas dependem do banco.
+        sales = {"/operacoes", f"/operacoes/{SOMEONE}/conferencia"}
+        self.assertEqual(
+            {path for _, path in business},
+            bling | orders | team | rules | products | sales | {"/chat", "/operacoes/inatividade"},
+        )
         self.assertEqual(len([path for _, path in business if path in team]), 24)
         only_owner = "/equipe/unidades", "/equipe/vinculos/lojas", "/equipe/vinculos/depositos"
         units = [route for route in business if route[0] == "POST" and route[1].startswith(only_owner)]
         self.assertEqual(len(units), 7)
         changing = [route for route in business if route[0] == "POST" and route[1] in rules]
         self.assertEqual(len(changing), 5)
+        changing.append(["POST", "/operacoes/inatividade"])
         await self.refused(business, 403, "escolher_empresa")
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)
-            closed = [route for route in business if route[1] not in products | {"/chat"}]
+            closed = [route for route in business if route[1] not in products | sales | {"/chat"}]
             await self.refused(closed, 403, "sem_permissao")
         reading.return_value = session(role=Role.ADMIN)
         await self.refused(units + changing, 403, "sem_permissao")
@@ -341,7 +347,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
             reading.return_value = session(role=role)
             for method, path in business:
                 # Os outros fazem algo, e têm testes próprios.
-                if path not in team | rules | {"/auth/bling/connect", "/chat"}:
+                if path not in team | rules | sales | {"/operacoes/inatividade", "/auth/bling/connect", "/chat"}:
                     answer = await self.http.request(method, path)
                     self.assertNotIn(answer.status_code, (401, 403), path)
 

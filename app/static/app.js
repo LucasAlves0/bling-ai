@@ -1,9 +1,11 @@
 // Junta quem entrou (auth), as vendas (sales) e a equipe (team). Sem uma pessoa autorizada, não há dados na página.
 
-import { installAuthView } from "./auth-view.js";
+import { areaOf, installAuthView } from "./auth-view.js";
 import { createAuth } from "./auth.js";
 import { createRequest } from "./http.js";
 import { installMenus } from "./menu.js";
+import { installOperationsView } from "./operations-view.js";
+import { createOperations } from "./operations.js";
 import { installProductsView } from "./products-view.js";
 import { createProducts } from "./products.js";
 import { installSalesView } from "./sales-view.js";
@@ -21,11 +23,13 @@ const fetch = window.fetch.bind(window);
 let owner = null;
 let manager = null;
 let shopper = null;
+let watcher = null;
 let seated = null;
 let bling = null;
 let renderAuth = () => {};
 let renderSales = () => {};
 let productsView = { render() {}, forget() {} };
+let operationsView = { render() {}, forget() {} };
 let teamView = { render() {}, allow() {}, forget() {} };
 
 const auth = createAuth({
@@ -58,6 +62,11 @@ const products = createProducts({
   onChange: (state) => productsView.render(state),
 });
 
+const operations = createOperations({
+  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  onChange: (state) => operationsView.render(state),
+});
+
 // O link do e-mail traz um código depois do "#". Ele sai do endereço antes de qualquer outra coisa.
 function takeLink() {
   const { pathname, hash } = window.location;
@@ -81,6 +90,7 @@ function follow(state) {
   }
   const managing = followTeam(state);
   followProducts(state);
+  followOperations(state);
   const here = step === "ready" ? `${person.email} ${company.id}` : null;
   if (here !== seated) {
     seated = here;
@@ -99,7 +109,8 @@ function followBling(status) {
 }
 
 // O estoque depende das unidades da pessoa: se elas mudarem, o que está na tela não vale mais.
-function followProducts({ step, person, company, can, units, obstacle, area }) {
+function followProducts(state) {
+  const { step, person, company, can, units, obstacle } = state;
   const next = step === "ready" && can.includes("estoque") ? [person.email, company.id, company.perfil, ...units].join(" ") : null;
   if (next !== shopper) {
     shopper = next;
@@ -108,11 +119,24 @@ function followProducts({ step, person, company, can, units, obstacle, area }) {
   }
   $("products-note").textContent = obstacle ?? "";
   $("products-note").hidden = !obstacle;
-  if (next && (area === "products" || !can.includes("pedidos"))) void products.start();
+  if (next && areaOf(state) === "products") void products.start();
+}
+
+// O que cada pessoa vê das vendas do caixa depende do perfil, das unidades e da empresa.
+function followOperations(state) {
+  const { step, person, company, can, units } = state;
+  const next = step === "ready" && can.includes("operacoes") ? [person.email, company.id, company.perfil, ...units].join(" ") : null;
+  if (next !== watcher) {
+    watcher = next;
+    operations.reset();
+    operationsView.forget();
+  }
+  if (next && areaOf(state) === "operations") void operations.start();
 }
 
 // A lista de pessoas segue a mesma regra das vendas. Ela só é pedida quando a área é aberta.
-function followTeam({ step, person, company, can, area }) {
+function followTeam(state) {
+  const { step, person, company, can } = state;
   const next = step === "ready" && can.includes("pessoas") ? [person.email, company.id, company.perfil, ...can].join(" ") : null;
   if (next !== manager) {
     manager = next;
@@ -120,7 +144,7 @@ function followTeam({ step, person, company, can, area }) {
     team.reset();
     teamView.forget();
   }
-  return next && !team.state.open && (area === "team" || !(can.includes("pedidos") || can.includes("estoque")));
+  return next && !team.state.open && areaOf(state) === "team";
 }
 
 installThemeControl();
@@ -129,8 +153,10 @@ installSidebar();
 renderSales = installSalesView(sales, { openChat: () => auth.openArea("chat"), enterSends: () => auth.state.preferences?.enter_envia ?? true });
 renderAuth = installAuthView(auth);
 productsView = installProductsView(products);
+operationsView = installOperationsView(operations);
 teamView = installTeamView(team, { connect: () => void sales.connect() });
 renderSales(sales.state);
 productsView.render(products.state);
+operationsView.render(operations.state);
 renderAuth(auth.state);
 void auth.start(...takeLink());

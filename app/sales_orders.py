@@ -23,6 +23,8 @@ from app.tool_response import (
     read_list,
 )
 
+NOBODY = "0"  # como o Bling diz "sem vendedor" ou "sem loja". Não informar é outra coisa: None
+
 LIST_TOOL = "listSalesOrders"
 DETAIL_TOOL = "getSalesOrder"
 MODULES_TOOL = "listStatusModules"

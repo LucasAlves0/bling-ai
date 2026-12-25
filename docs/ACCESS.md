@@ -32,6 +32,7 @@ O perfil pertence ao **vínculo** entre a pessoa e a empresa. A mesma pessoa pod
 | Ver a trilha administrativa | sim | sim | — | — |
 | Ver pedidos | empresa | empresa | suas unidades | suas unidades |
 | Ver estoque | empresa | empresa | suas unidades | suas unidades |
+| Ver as vendas acompanhadas | empresa | empresa | suas unidades | as próprias, nas suas unidades |
 | Ver faturamento | empresa | empresa | suas unidades | — |
 | Ver custos e margens | empresa | se liberado | se liberado, nas suas unidades | nunca |
 | Curadoria | sim | se liberada | se liberada | se liberada |
@@ -43,7 +44,7 @@ O perfil pertence ao **vínculo** entre a pessoa e a empresa. A mesma pessoa pod
 - **O chat não amplia nada.** Ele só consulta o que a pessoa já pode ver.
 - **O último proprietário ativo não pode sair, ser rebaixado nem desativado**, nem por dois pedidos ao mesmo tempo.
 
-**Administrador e unidades**, por decisão do proprietário do projeto em 23/12/2026: ele consulta as unidades e o estoque de toda a empresa e define em quais unidades gerentes e vendedores atuam. Não cria, edita nem desativa unidades, não gerencia proprietários ou outros administradores e não altera os próprios privilégios. A consulta de estoque ainda não existe; é da entrega 7.
+**Administrador e unidades**, por decisão do proprietário do projeto em 23/12/2026: ele consulta as unidades e o estoque de toda a empresa e define em quais unidades gerentes e vendedores atuam. Não cria, edita nem desativa unidades, não gerencia proprietários ou outros administradores e não altera os próprios privilégios.
 
 A tabela está em `app/access/permissions.py`. `tests/test_access.py` a repete por extenso, para que uma mudança acidental falhe.
 

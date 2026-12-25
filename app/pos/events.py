@@ -13,12 +13,11 @@ from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 
-from app.sales_orders import read_amount, read_reference
+from app.sales_orders import NOBODY, read_amount, read_reference
 
 SIGNATURE_HEADER = "X-Bling-Signature-256"
 _SIGNATURE = re.compile(r"sha256=([0-9a-fA-F]{64})")
 _PLAIN = re.compile(r"[!-~]{1,100}")
-NOBODY = "0"  # como o Bling diz "sem vendedor" ou "sem loja". Não informar é outra coisa: None
 
 
 class EventKind(StrEnum):

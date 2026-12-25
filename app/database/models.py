@@ -920,6 +920,7 @@ class BlingEvent(Base):
         CheckConstraint(
             "num_nonnulls(outcome, finished_at) = CASE state WHEN 'pending' THEN 0 ELSE 2 END", name="finished_whole"
         ),
+        Index("ix_bling_events_received", "company_id", "received_at"),
         Index("ix_bling_events_order", "company_id", "connector", "order_ref", "occurred_at"),
         Index(
             "ix_bling_events_pending",
@@ -953,10 +954,12 @@ class PosCompany(Base):
     """O contador de mudanças das vendas de uma empresa: a página pede só o que mudou depois do número que ela tem."""
 
     __tablename__ = "pos_companies"
+    __table_args__ = (CheckConstraint("inactive_minutes BETWEEN 5 AND 480", name="inactivity_bounded"),)
 
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
     version: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     listed_at: Mapped[datetime | None]
+    inactive_minutes: Mapped[int] = mapped_column(server_default=text("20"))
 
 
 class PosOrder(Base):
@@ -989,6 +992,7 @@ class PosOrder(Base):
     store_ref: Mapped[str | None] = mapped_column(String(64))
     seller_ref: Mapped[str | None] = mapped_column(String(64))
     status_ref: Mapped[str | None] = mapped_column(String(64))
+    status_name: Mapped[str | None] = mapped_column(String(80))
     stage: Mapped[str] = mapped_column(String(20), server_default=text("'unknown'"))
     doubt: Mapped[str | None] = mapped_column(String(40), server_default=text("'not_read'"))
     total: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))

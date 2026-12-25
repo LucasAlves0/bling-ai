@@ -24,6 +24,7 @@ class Permission(StrEnum):
     VIEW_AUDIT = "view_audit"
     VIEW_ORDERS = "view_orders"
     VIEW_STOCK = "view_stock"
+    VIEW_OPERATIONS = "view_operations"  # as vendas acompanhadas; o vendedor, só as próprias
     VIEW_REVENUE = "view_revenue"
     VIEW_COSTS = "view_costs"
     CURATE = "curate"
@@ -48,13 +49,18 @@ GRANTED: Mapping[Role, Mapping[Permission, Reach]] = {
             Permission.VIEW_AUDIT,
             Permission.VIEW_ORDERS,
             Permission.VIEW_STOCK,
+            Permission.VIEW_OPERATIONS,
             Permission.VIEW_REVENUE,
         ),
         Reach.COMPANY,
     ),
     Role.MANAGER: _EVERYONE
-    | dict.fromkeys((Permission.VIEW_ORDERS, Permission.VIEW_STOCK, Permission.VIEW_REVENUE), Reach.UNITS),
-    Role.SELLER: _EVERYONE | dict.fromkeys((Permission.VIEW_ORDERS, Permission.VIEW_STOCK), Reach.UNITS),
+    | dict.fromkeys(
+        (Permission.VIEW_ORDERS, Permission.VIEW_STOCK, Permission.VIEW_OPERATIONS, Permission.VIEW_REVENUE),
+        Reach.UNITS,
+    ),
+    Role.SELLER: _EVERYONE
+    | dict.fromkeys((Permission.VIEW_ORDERS, Permission.VIEW_STOCK, Permission.VIEW_OPERATIONS), Reach.UNITS),
 }
 
 # O que pode ser ligado para uma pessoa, além do perfil. O proprietário já tem tudo.
