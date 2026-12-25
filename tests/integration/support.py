@@ -19,6 +19,7 @@ import uuid
 from collections.abc import Callable
 from functools import cache
 from pathlib import Path
+from unittest.mock import patch
 
 import psycopg
 from alembic import command
@@ -32,6 +33,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from isolation import block_external_access  # noqa: E402
 
 from app.config import AdminDatabase, ApiDatabase, DatabaseSettings, MigrationDatabase  # noqa: E402
+from app.database import engine  # noqa: E402
 from app.database.engine import Database  # noqa: E402
 from ops.provision import ROLES, provision, provision_database  # noqa: E402
 from ops.server import Server  # noqa: E402
@@ -128,6 +130,9 @@ class DatabaseTestCase(unittest.IsolatedAsyncioTestCase):
     """Um banco novo, já migrado, por teste."""
 
     migrated = True
+    # Em uso, quem espera 5 s por uma conexão recebe 503. Aqui, isso transformaria uma máquina ocupada em um defeito que
+    # não existe. Os testes que são sobre esse prazo o escolhem.
+    pool_seconds = 60
 
     def setUp(self) -> None:
         self.name = f"{_PREFIX}{uuid.uuid4().hex[:12]}"
@@ -145,9 +150,19 @@ class DatabaseTestCase(unittest.IsolatedAsyncioTestCase):
         return server
 
     def open(self, kind: type[DatabaseSettings] = ApiDatabase, **changes) -> Database:
-        database = Database(self.settings(kind, **changes))
+        with patch.object(engine, "POOL_TIMEOUT_SECONDS", self.pool_seconds):
+            database = Database(self.settings(kind, **changes))
         self.addAsyncCleanup(database.close)
+        self.addAsyncCleanup(self._end_tasks)  # antes de fechar: a última registrada roda primeiro
         return database
+
+    @staticmethod
+    async def _end_tasks() -> None:
+        """Um `gather` que falha deixa as outras tarefas vivas, com transações abertas que impedem apagar o banco."""
+        left = asyncio.all_tasks() - {asyncio.current_task()}
+        for task in left:
+            task.cancel()
+        await asyncio.gather(*left, return_exceptions=True)
 
     def query(self, statement: str, *parameters) -> list[tuple]:
         """Confere pelo lado de fora, sem passar pelo código testado."""
