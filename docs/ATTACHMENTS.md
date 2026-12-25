@@ -55,11 +55,25 @@ A cópia do PDF é lida de novo antes de ser aprovada. A busca pelo que age perc
 | --- | --- | --- |
 | Prazo de 20 segundos | sim | sim |
 | 768 MB de memória e limite de processador | *Job Object* | `setrlimit` |
-| Criar outros processos | *Job Object* | `setrlimit` |
+| Criar outros processos | *Job Object* | `setrlimit` e filtro do kernel |
 | Ver senhas e chaves da aplicação | não recebe as variáveis de ambiente | igual |
-| Abrir arquivos e usar a rede | o Python recusa | o Python recusa, e nenhum arquivo pode crescer |
+| Criar e alterar arquivos | integridade baixa | filtro do kernel |
+| Ler arquivos | **só o Python recusa** | filtro do kernel |
+| Usar a rede | **só o Python recusa** | filtro do kernel |
+| Ver ou sinalizar outros processos | não medido | filtro do kernel |
 
-**Limite conhecido:** as duas últimas barreiras são do Python. Se um defeito no código nativo de um leitor desse a alguém o controle do processo, ele agiria com o usuário do worker: leria o que esse usuário lê e chegaria à rede. Fechar isso exige um usuário próprio ou um contêiner sem rede, e é uma decisão da hospedagem (DT-52).
+O filtro do Linux (seccomp) libera só as chamadas que calcular, ler a entrada e escrever a resposta pedem; qualquer outra é recusada, venha do Python ou de um código nativo. Ele é ligado depois de os leitores serem carregados e antes de o arquivo ser lido, e não pode ser desligado. Se não puder ser ligado, o arquivo não é aberto.
+
+`tests/test_attachment_isolation.py` faz o papel do código nativo: tenta cada item, sem causar dano, por funções que o bloqueio do Python não vê.
+
+**O que falta (DT-52, ainda aberta):**
+
+- **No Windows**, um código nativo malicioso ainda leria o que o usuário do worker lê e chegaria à rede. Ele serve para desenvolver, não para receber arquivos de verdade.
+- O filtro foi medido em x86-64. A lista de ARM64 foi escrita, mas não executada.
+- O worker continua com um usuário só. Na hospedagem, a recomendação é um contêiner próprio para a análise: Linux, sem rede, sem as senhas da API, com usuário sem privilégios e disco só de leitura. É uma decisão da hospedagem.
+- Não há um analisador de ameaças de verdade.
+
+Até isso ser resolvido, os anexos continuam desligados.
 
 ### O que se teme e o que responde a isso
 
@@ -68,7 +82,8 @@ A cópia do PDF é lida de novo antes de ser aprovada. A busca pelo que age perc
 | Arquivo com dois formatos ao mesmo tempo | Só um formato é lido, e só o que foi entendido passa para a cópia |
 | Arquivo pequeno que cresce ao abrir | Limite de pixels antes de abrir, de memória, de tempo e de tamanho da cópia |
 | Defeito em um leitor | Processo separado, sem segredos e sem banco. A queda recusa o arquivo |
-| Resposta falsa do processo | Só códigos conhecidos e números dentro do esperado são aceitos |
+| Resposta falsa do processo | Só códigos conhecidos, números dentro do esperado e uma cópia do mesmo formato são aceitos. Uma resposta sem fim, enorme ou malformada só estraga aquele arquivo |
+| Processo que não termina, ou worker que desiste | O prazo ou o cancelamento encerram o processo. O arquivo volta à fila quando o prazo dele vence |
 | Trocar o arquivo depois de aprovado | A API não grava o conteúdo. Aprovar troca o conteúdo na mesma gravação |
 | Nome que vira caminho | O nome não chega ao processo, e nenhum arquivo é criado |
 | Texto que dá ordens à IA | O arquivo e o texto dele não vão para o modelo. Só vão os cinco dados que a pessoa conferiu, e o modelo continua sem escolher acesso, período ou loja |
