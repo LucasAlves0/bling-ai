@@ -23,8 +23,10 @@ O Bling envia um aviso quando um pedido é criado, alterado ou excluído. O cami
 
 ## Regras
 
-- **Um aviso conta uma vez** por empresa e conector, mesmo que chegue oito vezes ao mesmo tempo. Dois avisos diferentes nunca viram um, ainda que tragam os mesmos valores.
+- **Um aviso conta uma vez** por conexão, mesmo que chegue oito vezes ao mesmo tempo. Outra conta pode usar o mesmo identificador, e o aviso dela é outro. Se a mesma conta conectar de novo, um reenvio é lido mais uma vez: o que a conexão anterior não terminou foi descartado com ela. Dois avisos diferentes nunca viram um, ainda que tragam os mesmos valores.
 - **Um aviso vale na conexão em que chegou.** Se a empresa conectar de novo ao Bling, o que estava na fila é descartado sem nenhuma consulta: o mesmo código pode ser de outro pedido, em outra conta. O endereço também para, até o proprietário cadastrar outra vez.
+- **A venda espera desde que o aviso é aceito**, e não desde que alguém começa a lê-lo. Terminar uma leitura não apaga a espera de um aviso mais novo.
+- **As travas seguem uma só ordem:** conexão, venda, avisos, contador da empresa. Uma função nova que trave duas delas segue a mesma ordem, ou duas podem esperar uma pela outra.
 - **Aviso com mais de 5 dias não entra.** O Bling insiste por até 3.
 - **A limpeza roda a cada hora**, no worker, e apaga o que terminou há mais de 30 dias. O que está pendente fica. Como 30 é maior que 5, um aviso apagado não volta.
 
@@ -56,7 +58,17 @@ O aviso só diz que algo mudou. Quem diz como a venda está é o Bling, lido dep
 | Reler vendas abertas, desconhecidas ou com dúvida | A cada 15 s procura as que estão na hora. Cada uma, de 15 em 15 min, por 2 dias | 5 por vez |
 | Retomar avaliações de [sugestões](OFFERS.md) que ficaram pelo caminho | A cada 10 s | 20 por vez |
 | Enviar [avisos ao navegador](OFFERS.md#avisos-do-navegador), se estiverem ligados | Ao criar a sugestão, e a cada 10 s | 20 por vez |
-| Procurar vendas que nenhum aviso contou | 10 min por empresa, ontem e hoje | 2 páginas de 100 |
+| Procurar vendas que nenhum aviso contou | 10 min por empresa, ontem e hoje | 2 páginas de 100 por minuto, até a última |
+| Reler uma venda que acabou de terminar | Uma vez, 6 h depois da última mudança | 5 por vez |
+
+### Até onde se procurou
+
+A procura guarda em que página está, continua dali e recomeça depois da última. Uma conexão nova ou 2 horas sem terminar também a fazem recomeçar. `pos_companies.covered_at` diz quando foi a última volta que terminou, e `covered_whole`, se ela chegou ao fim da lista. **Isso não prova que nada ficou de fora:**
+
+- a lista anda enquanto é lida, e uma venda nova empurra as outras de página. A volta seguinte encontra a que foi pulada;
+- ela não traz os itens. Uma troca de itens sem mudar o total, em uma venda terminada, só aparece na releitura de 6 h depois;
+- com mais de 5 mil vendas em dois dias, a volta para na página 50 e se declara incompleta;
+- nada anterior a ontem é procurado.
 
 Se o Bling pedir uma pausa, a rodada para. A conferência nunca gera uma recomendação.
 
@@ -89,3 +101,4 @@ O comando pede a senha da pessoa e o segredo do aplicativo, que fica cifrado com
 | `app/pos/worker.py` | Tarefas, rotinas e limpeza |
 | Migração `0028` | `bling_event_sources`, `bling_events` e as funções |
 | Migração `0029` | `pos_orders`, `pos_companies`, o serviço e as funções |
+| Migração `0037` | Identidade por conexão, ordem das travas, espera e procura por trechos |

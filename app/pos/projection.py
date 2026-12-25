@@ -10,7 +10,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Protocol
@@ -35,7 +35,9 @@ SETTLES_IN_SECONDS = 600
 CATALOG_SECONDS = 3600
 CHECKS_PER_ROUND = 5
 LISTING_SECONDS = 600
-LISTING_PAGES = 2
+LISTING_STEP_SECONDS = 50  # entre dois trechos da mesma varredura: menos que a volta do worker, de 60
+LISTING_PAGES = 2  # por trecho: as consultas são as mesmas que as pessoas usam
+LISTING_END = 50  # páginas de uma varredura. Uma loja com mais de 5 mil vendas em dois dias não termina
 LISTING_LIMIT = 100
 
 
@@ -111,6 +113,15 @@ class ListedSale:
     total: Decimal | None
 
 
+@dataclass(frozen=True)
+class Listing:
+    """Um trecho da varredura das vendas do dia."""
+
+    sales: list[ListedSale]
+    next: int | None  # a próxima página; None: acabou
+    whole: bool = True  # falso: acabou sem chegar à última
+
+
 class SaleSource(Protocol):
     """O Bling, para quem acompanha vendas. `ConnectionChanged` se a geração pedida não for a de agora."""
 
@@ -118,7 +129,7 @@ class SaleSource(Protocol):
 
     async def statuses(self, place: Place) -> list[dict[str, Any]]: ...
 
-    async def listed(self, place: Place, start: date, end: date) -> list[ListedSale]: ...
+    async def listed(self, place: Place, start: date, end: date, page: int) -> Listing: ...
 
 
 class BlingSales:
@@ -143,15 +154,21 @@ class BlingSales:
             self._catalogs[place] = self._clock() + CATALOG_SECONDS, known
         return known
 
-    async def listed(self, place: Place, start: date, end: date) -> list[ListedSale]:
+    async def listed(self, place: Place, start: date, end: date, page: int) -> Listing:
         found, reading = [], self._reading(place)
+        following: int | None = page
+        whole = True
         async with reading.kept_open():
-            for page in range(1, LISTING_PAGES + 1):
-                answer = await list_sales_orders(reading, start, end, page, LISTING_LIMIT)
+            for number in range(page, page + LISTING_PAGES):
+                answer = await list_sales_orders(reading, start, end, number, LISTING_LIMIT)
                 found += [_listed(order) for order in answer.orders]
-                if not answer.has_more:
+                # Sem o indicador, uma página cheia ainda pode ter continuação. Uma vazia que a promete é contradição.
+                more = len(answer.orders) >= LISTING_LIMIT if answer.has_more is None else answer.has_more
+                following = number + 1 if more and answer.orders and number < LISTING_END else None
+                if following is None:
+                    whole = not more
                     break
-        return [sale for sale in found if sale is not None]
+        return Listing([sale for sale in found if sale is not None], following, whole)
 
 
 def _listed(order: dict[str, Any]) -> ListedSale | None:
@@ -249,31 +266,42 @@ class Projection:
         return CHECKS_PER_ROUND
 
     async def find_missing(self, _: Database | None = None) -> int:
-        """Procura entre as vendas de ontem e de hoje as que nenhum aviso contou."""
+        """Procura entre as vendas de ontem e de hoje as que nenhum aviso contou, um trecho por vez.
+
+        A varredura continua de onde parou, mesmo em outro worker, e recomeça depois de terminar. Uma venda nova
+        empurra as outras de página, então uma volta sozinha pode pular alguma: a seguinte a encontra.
+        """
         async with self._database.transaction() as session:
-            place = (
-                await session.execute(text("SELECT * FROM claim_pos_listing(:every)"), {"every": LISTING_SECONDS})
+            claim = (
+                await session.execute(
+                    text("SELECT * FROM claim_pos_listing(:every, :step)"),
+                    {"every": LISTING_SECONDS, "step": LISTING_STEP_SECONDS},
+                )
             ).one()
-        if place.company is None:
+        if claim.company is None:
             return 0
-        place = Place(place.company, place.connector, place.generation)
-        # Em UTC, "hoje" já pode ser amanhã na loja. Com o dia anterior, o dia dela está sempre incluído.
-        today = datetime.now(UTC).date()
+        place = Place(claim.company, claim.connector, claim.generation)
         try:
-            found = await self._source.listed(place, today - timedelta(days=1), today)
+            found = await self._source.listed(place, claim.start, claim.start + timedelta(days=1), claim.page)
         except ConnectionChanged:
             return 0
         orders = [
             {"pedido": sale.order, "situacao": sale.status, "total": None if sale.total is None else str(sale.total)}
-            for sale in found
+            for sale in found.sales
         ]
         async with self._database.transaction() as session:
             return await session.scalar(
-                text("SELECT note_listed_pos_orders(:company, :connector, :generation, CAST(:orders AS jsonb))"),
+                text(
+                    "SELECT note_listed_pos_orders(:company, :connector, :generation, :claim, :next, :whole, "
+                    "CAST(:orders AS jsonb))"
+                ),
                 {
                     "company": place.company,
                     "connector": place.connector,
                     "generation": place.generation,
+                    "claim": claim.claim,
+                    "next": found.next,
+                    "whole": found.whole,
                     "orders": json.dumps(orders),
                 },
             )

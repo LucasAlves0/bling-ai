@@ -6,7 +6,7 @@ e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -914,7 +914,8 @@ class BlingEvent(Base):
             ["bling_connections.company_id", "bling_connections.connector"],
             ondelete="RESTRICT",
         ),
-        UniqueConstraint("company_id", "connector", "event_id"),
+        # O identificador é da conta que enviou o aviso: outra conexão pode trazer o mesmo.
+        UniqueConstraint("company_id", "connector", "generation", "event_id", name="uq_bling_events_once"),
         CheckConstraint("kind::text IN ('created', 'updated', 'deleted')", name="kind_known"),
         CheckConstraint("state::text IN ('pending', 'done', 'ignored', 'failed')", name="state_known"),
         CheckConstraint(
@@ -1275,6 +1276,14 @@ class PosCompany(Base):
     version: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     listed_at: Mapped[datetime | None]
     inactive_minutes: Mapped[int] = mapped_column(server_default=text("20"))
+    # A procura pelas vendas do dia, que nenhum aviso contou: em que página está e quando foi a última completa.
+    listing_generation: Mapped[int | None]
+    listing_claim: Mapped[int] = mapped_column(server_default=text("0"))
+    listing_page: Mapped[int] = mapped_column(server_default=text("1"))
+    listing_start: Mapped[date | None]
+    listing_begun_at: Mapped[datetime | None]
+    covered_at: Mapped[datetime | None]
+    covered_whole: Mapped[bool | None]  # falso: parou antes da última página
 
 
 class PosOrder(Base):

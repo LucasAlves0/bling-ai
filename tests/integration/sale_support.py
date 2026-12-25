@@ -22,7 +22,7 @@ from app.integrations.codes import Connector
 from app.jobs.queue import create_queue
 from app.jobs.worker import Worker, WorkerOptions
 from app.pos.intake import register_source
-from app.pos.projection import ListedSale, Place, Projection
+from app.pos.projection import ListedSale, Listing, Place, Projection
 from app.pos.worker import register_pos_tasks
 from app.sales_orders import SaleItem, SaleSnapshot
 from app.tool_response import ResourceNotFound
@@ -50,6 +50,8 @@ class FakeSales:
         self.days: dict[uuid.UUID, list[ListedSale] | Exception] = defaultdict(list)
         self.reads: list[tuple[Place, str]] = []
         self.listings: list[Place] = []
+        self.pages: list[int] = []
+        self.paged: int | None = None  # quantas vendas em cada página; None: todas na primeira
         self.gates: dict[int, asyncio.Event] = {}  # pela ordem da leitura, a partir de 1
 
     def put(self, *sales: SaleSnapshot | Exception, company=A, order: str | None = None) -> None:
@@ -74,11 +76,16 @@ class FakeSales:
     async def statuses(self, place: Place) -> list[dict]:
         return STATUSES
 
-    async def listed(self, place: Place, start, end) -> list[ListedSale]:
+    async def listed(self, place: Place, start, end, page: int) -> Listing:
         self.listings.append(place)
-        if isinstance(self.days[place.company], Exception):
-            raise self.days[place.company]
-        return self.days[place.company]
+        found = self.days[place.company]
+        if isinstance(found, Exception):
+            raise found
+        self.pages.append(page)
+        if self.paged is None:
+            return Listing(found, None)
+        part = found[(page - 1) * self.paged : page * self.paged]
+        return Listing(part, page + 1 if page * self.paged < len(found) else None)
 
 
 class IntakeTestCase(LinkTestCase):
@@ -131,7 +138,8 @@ class IntakeTestCase(LinkTestCase):
         )
 
     def event(self, name: str) -> uuid.UUID:
-        return self.value("SELECT id FROM bling_events WHERE event_id = %s", name)
+        """O mais novo com este nome: outra conexão pode ter usado o mesmo."""
+        return self.value("SELECT id FROM bling_events WHERE event_id = %s ORDER BY id DESC", name)
 
     def events(self, company=A) -> list[tuple]:
         return self.query(
