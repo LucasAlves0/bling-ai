@@ -173,6 +173,12 @@ class DatabaseTestCase(unittest.IsolatedAsyncioTestCase):
     def value(self, statement: str, *parameters):
         return self.query(statement, *parameters)[0][0]
 
+    def waiting(self) -> int:
+        """Quantos esperam uma trava, só neste banco: outros testes rodam no mesmo servidor."""
+        return self.value(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        )
+
 
 async def eventually(condition: Callable[[], object], seconds: float = 60) -> None:
     """Espera uma condição, em vez de dormir um tempo fixo que falharia em uma máquina lenta.

@@ -228,6 +228,8 @@ Um modelo só aparece para a equipe quando três coisas valem: está no catálog
 | Perguntas por conversa | 300 |
 | Conversas fixadas | 20 |
 
+Os limites de conversas e de fixadas valem com várias abas e vários processos ao mesmo tempo. Criar e fixar esperam a vez na lista **daquela pessoa naquela empresa** (`_hold_the_list`); ninguém mais espera. A ordem das travas é sempre lista, conversa e lugar de resposta.
+
 ## Pendente
 
 - **O prazo de guarda**, que é uma decisão do proprietário. Quando houver um, a tela precisa informá-lo antes de ele valer.

@@ -180,7 +180,7 @@ class SettlementTests(BudgetTestCase):
             another = {"id": uuid.uuid4()}
             await operation.session.execute(text(reserve), another)
             waiting = asyncio.create_task(settled())
-            while not self.value("SELECT count(*) FROM pg_locks WHERE NOT granted"):
+            while not self.waiting():
                 self.assertFalse(waiting.done())
                 await asyncio.sleep(0)
         self.assertTrue(await waiting)
