@@ -52,17 +52,18 @@ Uma procura que terminou há um minuto não diz nada sobre os dias de antes: ela
 
 ## Saúde
 
-`GET /painel/saude`, para proprietário e administrador, na última hora, em 24 horas ou em 7 dias. **Nada é consultado fora do banco.** Do worker, que atende todas as empresas, sai só quando ele deu o último sinal; o resto é da própria empresa, em contagens e tempos. Nenhum pedido, nome, identificador, texto ou mensagem de erro.
+`GET /painel/saude`, para proprietário e administrador, na última hora, em 24 horas ou em 7 dias. **Nada é consultado fora do banco.** Do worker, que atende todas as empresas, saem só o horário do último sinal e duas respostas, sim ou não: se há uma tarefa atrasada e se alguma andou nos últimos dois minutos. O resto é da própria empresa, em contagens e tempos. Nenhum pedido, nome, identificador, texto ou mensagem de erro.
 
 | Situação | Quer dizer |
 | --- | --- |
 | Funcionando | Há movimento, sem atraso nem falhas demais |
 | Com problemas | Espera de mais de 2 minutos, três ou mais avisos na terceira tentativa, ou falhas em pelo menos 3 casos e 10% do total |
-| Parado | Ninguém está trabalhando nisso: worker sem sinal há 1 minuto, Bling sem acesso ou conexão trocada |
+| Parado | Ninguém está trabalhando nisso: worker sem sinal há 1 minuto, ou com sinal e nenhuma tarefa andando; vendas esperando avaliação há mais de 2 minutos e nenhuma avaliada desde então; Bling sem acesso ou conexão trocada |
 | Sem movimento | Está pronto, e nada chegou. Pode ser só falta de vendas |
 | Desligado | Alguém o desligou, ou este servidor não o oferece |
 
-- O que espera conta mesmo se chegou antes do período: é o mais antigo que mostra uma fila parada.
+- O que espera conta mesmo se chegou antes do período, nos avisos, nos arquivos e nas sugestões: é o mais antigo que mostra uma fila parada.
+- **Sinal de vida não é progresso.** O sinal só prova que o processo existe. O estado vem da idade do que espera e do que terminou desde então.
 - A metade mais rápida (p50) aparece sempre; o limite de 95% dos casos (p95), só com 20 medidas ou mais, junto com a quantidade.
 - Os tempos medidos até hoje são de simulação. **Eles não são uma promessa de velocidade.**
 - O descanso de um provedor de IA vale para o processo que o percebeu. Com mais de uma API, cada uma mostra o próprio.

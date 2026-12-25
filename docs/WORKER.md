@@ -32,7 +32,7 @@ Para ver a recuperação, inicie a tarefa de 20 s e **feche a janela** do worker
 .\.venv\Scripts\python.exe -m app.jobs supervise
 ```
 
-É o mesmo worker, com alguém que o recomeça se ele cair. A espera entre uma tentativa e outra cresce, e depois de cinco quedas logo ao iniciar ele desiste e mostra o motivo: repetir não corrige uma senha errada. `Ctrl+C` encerra os dois.
+É o mesmo worker, com alguém que o recomeça se ele cair. A espera entre uma tentativa e outra cresce, e depois de cinco quedas seguidas ele desiste e mostra o motivo: repetir não corrige uma senha errada. `Ctrl+C` encerra os dois.
 
 | Situação | O que acontece, no Windows e no Linux |
 | --- | --- |
@@ -41,7 +41,21 @@ Para ver a recuperação, inicie a tarefa de 20 s e **feche a janela** do worker
 | O worker não termina | 35 s depois do pedido, ele é encerrado à força, e a tarefa volta à fila |
 | O supervisor é morto à força | O worker percebe, termina o que faz e sai. Não fica um worker sem dono |
 
-Um worker vivo, mas travado sem ninguém pedir para parar, não é recomeçado pelo supervisor: ele deixa de dar sinal, a fila devolve as tarefas dele e `check` acusa.
+### Um worker vivo que não trabalha
+
+Só é recomeçado quem está **comprovadamente** preso. Há dois casos:
+
+| O que travou | Como se sabe | O que acontece |
+| --- | --- | --- |
+| O laço de eventos: um cálculo sem `await`, uma chamada que bloqueia | O worker manda um sinal ao supervisor a cada 5 s, de dentro do laço. Faltou por 120 s | Encerrado à força: quem não gira não consegue atender a um pedido |
+| A fila: o laço gira, e nenhuma tarefa começa | Há tarefa na hora há mais de 120 s, há lugar livre para ela, e nenhuma começou nesse tempo. O worker confere no banco, e só conclui na terceira vez seguida | Ele mesmo termina, com o código 70, depois de esperar as tarefas em andamento |
+
+- **Uma tarefa longa não é uma trava.** Enquanto ela usa `await`, o sinal continua. Com todos os lugares ocupados, a fila está cheia, e não presa. Com o banco fora do ar, nada é concluído.
+- **Não vira uma tempestade.** As esperas são as mesmas, de 1 a 16 s. Quem travou só recomeça a contagem depois de meia hora de trabalho, então a sexta trava seguida encerra o supervisor, com o motivo.
+- A tarefa interrompida volta à fila, como em qualquer queda, e a chave dela impede o efeito repetido.
+- Um computador que dormiu não conta como silêncio.
+- Uma rotina periódica (procurar vendas, avaliar, limpar) que passa de 5 minutos é interrompida e tentada na volta seguinte. Antes, uma volta presa impedia todas as outras.
+- Sem o supervisor, o worker com a fila presa também sai com 70, e ninguém o recomeça.
 
 `check` serve a um agendador, como o do Windows. Ele termina com erro se nenhum worker está em execução, se uma tarefa espera há mais de cinco minutos ou se alguma falhou de vez em 24 horas. Ele mostra só quantidades.
 
@@ -135,7 +149,7 @@ async def read_sale(*, attempt: int, sale_id: str) -> dict:
 - Registre a função em `_queue`, em `app/jobs/__main__.py`.
 - Se `effect` grava em uma tabela nova para o worker, [conceda o acesso](DATABASE.md#papéis-e-permissões) em uma migração.
 
-Use `async` com pausas reais. Um cálculo longo sem `await` impede o worker de avisar que está vivo, e outro pode assumir a tarefa.
+Use `async` com pausas reais. Um cálculo longo sem `await` impede o worker de avisar que está vivo: outro pode assumir a tarefa, e em dois minutos o supervisor o encerra.
 
 ## Por que o Procrastinate
 
