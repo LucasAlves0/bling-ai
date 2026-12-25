@@ -17,7 +17,7 @@ Atualizado em 25/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 7 | Implementada, **em revisão** | [Regras em versões](RULES.md), [pedidos, totais e comparações](SALES.md) e [produtos e estoque](PRODUCTS.md). Produtos só com catálogo simulado |
 | 8 | 8.1 a 8.4 implementadas, **em revisão** | [Entrada dos avisos](POS_EVENTS.md) e [Central de Operações](OPERATIONS.md), com avisos simulados. Falta a 8.5, na loja |
 | 9 | 9.1 a 9.5 implementadas, **em revisão** | [Regras, motor, avisos e resultados](OFFERS.md), com tudo simulado. Falta a 9.6, na loja |
-| 10 | Adiantada em parte | Perguntas independentes sobre pedidos e totais, sem histórico |
+| 10 | **Em desenvolvimento** | [Conversas privadas](ASSISTANT.md), com dados fictícios e sem modelo real. O chat de uma pergunta por vez continua |
 | 11 | Adiantada em parte | Um provedor, sem medição de consumo |
 | 12 a 17 | Não iniciadas | — |
 
@@ -262,6 +262,10 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **10.3 · Perguntas e ferramentas** — Responder sobre o setor e o uso do Bling, pedir dados faltantes e consultar pedidos, totais, catálogo ou estoque só quando necessário. Usar contrato comum de IA e validar permissões no servidor.
 - [ ] **10.4 · Continuidade da conversa** — Preservar período, loja, peça e filtros para pedidos como “agora só os cancelados” e “e na outra unidade?”. Confirmar referências ambíguas e revalidar acesso.
 - [ ] **10.5 · Memória controlada** — Separar histórico, preferências pessoais e conhecimento aprovado da loja. Permitir ver, corrigir, desligar e apagar memórias. Incluir conversa temporária e informar limites de retenção.
+
+| Subentrega | Situação |
+| --- | --- |
+| 10.1 | Implementada e em revisão. [De quem é uma conversa](ASSISTANT.md#de-quem-é-uma-conversa) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

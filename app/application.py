@@ -17,6 +17,7 @@ from app.routers import (
     bling_auth,
     business_rules,
     chat,
+    conversations,
     events,
     integrations,
     invitations,
@@ -98,6 +99,7 @@ def create_app(
         offer_rules,
         offers,
         chat,
+        conversations,
         invitations,
         events,
     ):

@@ -77,6 +77,8 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **`PDV_EVENTS`, `PDV_OFFERS` e `PDV_PUSH` começam desligadas** e são recusadas em produção. Não afrouxe `PosSettings.check` antes da 8.5 e da 9.6.
 - **O aviso do navegador só leva um identificador.** O conteúdo é pedido na hora de mostrar, por quem está com a sessão aberta. O endereço do navegador é cifrado e nunca vai para o log.
 - **Um resultado é observado, e nunca prova causa.** Não troque "incluída depois da sugestão" por "venda gerada". Um momento desconhecido fica fora da conta.
+- **Uma conversa é só da pessoa.** Não crie leitura administrativa, nem função com `SECURITY DEFINER` que leia `conversations`, `chat_questions` ou `chat_answers` de outra pessoa. É uma decisão do proprietário, ainda não tomada. Regras em [ASSISTANT.md](ASSISTANT.md).
+- **Uma resposta com dados da loja guarda `needs` e `units`**, e toda leitura confere os dois. Os registros do Bling não são guardados.
 - **A Central só mostra o que o Bling registrou.** Ela não é o total de vendas, e uma lacuna é dita, não escondida.
 
 ### Como o chat funciona

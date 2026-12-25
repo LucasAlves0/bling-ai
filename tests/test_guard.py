@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 92
+PRIVATE_ROUTES = 97
 SOMEONE = str(uuid.uuid4())
 
 
@@ -335,6 +335,8 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         inbox = {f"/sugestoes{path}" for path in ("", "/vistas", "/pausa", "/navegador", "/navegador/desligamento")}
         inbox |= {f"/sugestoes/navegador/{SOMEONE}/recebimento", f"/sugestoes/{SOMEONE}/resposta"}
         results = {"/sugestoes/resultados"}
+        # As conversas também são só da própria pessoa, em qualquer perfil. Quem garante é o banco.
+        talks = {path for _, path in business if path.startswith("/conversas")}
         self.assertEqual(
             {path for _, path in business},
             bling
@@ -348,6 +350,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
             | numbers
             | inbox
             | results
+            | talks
             | {"/chat"},
         )
         self.assertEqual(len([path for _, path in business if path in team]), 24)
@@ -361,7 +364,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         await self.refused(business, 403, "escolher_empresa")
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)
-            seen = products | sales | inbox | {"/chat"} | (results if role is Role.MANAGER else set())
+            seen = products | sales | inbox | talks | {"/chat"} | (results if role is Role.MANAGER else set())
             closed = [route for route in business if route[1] not in seen and route != ["GET", "/sugestoes/modo"]]
             await self.refused(closed, 403, "sem_permissao")
         reading.return_value = session(role=Role.ADMIN)
@@ -370,7 +373,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
             reading.return_value = session(role=role)
             for method, path in business:
                 # Os outros fazem algo, e têm testes próprios.
-                if path not in team | rules | sales | curating | settings | numbers | inbox | results | {
+                if path not in team | rules | sales | curating | settings | numbers | inbox | results | talks | {
                     "/auth/bling/connect",
                     "/chat",
                 }:
