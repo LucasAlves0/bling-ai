@@ -1,0 +1,189 @@
+"""Classificação de risco por caminho e por sinal no diff, e a escolha dos especialistas.
+
+É uma triagem, não uma prova: ela decide quem olha primeiro. O orquestrador pode acrescentar um especialista, com
+justificativa, e não pode retirar um que a triagem marcou como de risco alto.
+"""
+
+import re
+from dataclasses import dataclass, field
+from fnmatch import fnmatch
+
+SPECIALISTS = ("security", "ai", "quality")
+AGENTS = {"security": "teseu-security-reviewer", "ai": "teseu-ai-reviewer", "quality": "teseu-quality-reviewer"}
+MODES = ("quick", "standard", "deep")
+
+# (padrão, assunto, pesos). 3 é risco alto; 1 é só um sinal.
+_PATHS = (
+    ("app/access/*", "acesso e sessões", {"security": 3}),
+    ("app/route_rules.py", "rotas e autorização", {"security": 3}),
+    ("app/http_security.py", "rotas e autorização", {"security": 3}),
+    ("app/web.py", "rotas e autorização", {"security": 3}),
+    ("app/routers/*", "rotas e autorização", {"security": 2, "quality": 1}),
+    ("app/routers/chat.py", "assistente", {"ai": 3, "security": 2}),
+    ("app/routers/conversations.py", "assistente", {"ai": 2, "security": 3}),
+    ("app/routers/memory.py", "assistente", {"ai": 2, "security": 2}),
+    ("app/assistant/*", "assistente", {"ai": 3, "security": 1, "quality": 1}),
+    ("app/assistant/streaming.py", "transmissão da resposta", {"security": 3}),
+    ("app/assistant/fence.py", "travas e revogação", {"security": 3}),
+    ("app/assistant/conversations.py", "conversas privadas", {"security": 3, "quality": 2}),
+    ("app/assistant/temporary.py", "conversas privadas", {"security": 3, "quality": 2}),
+    ("app/assistant/retention.py", "conversas privadas", {"security": 2, "quality": 2}),
+    ("app/assistant/ledger.py", "orçamento", {"ai": 3, "quality": 3}),
+    ("app/assistant/providers/*", "provedores de modelo", {"ai": 3, "security": 1}),
+    ("app/chat_model.py", "provedores de modelo", {"ai": 3}),
+    ("app/attachments/*", "anexos", {"security": 3, "ai": 1, "quality": 1}),
+    ("app/bling_mcp.py", "conexão com o Bling", {"security": 3, "ai": 1}),
+    ("app/mcp_auth.py", "conexão com o Bling", {"security": 3}),
+    ("app/integrations/*", "conexão com o Bling", {"security": 3}),
+    ("app/keyring.py", "credenciais", {"security": 3}),
+    ("app/log_safety.py", "credenciais", {"security": 3}),
+    ("app/config.py", "configuração", {"security": 1, "quality": 1}),
+    ("app/database/migrations/*", "migrações", {"security": 3, "quality": 3}),
+    ("app/database/*", "banco", {"security": 2, "quality": 2}),
+    ("app/jobs/*", "fila e worker", {"quality": 3}),
+    ("app/pos/*", "vendas do caixa", {"quality": 3, "security": 2}),
+    ("app/offers/*", "sugestões de venda", {"quality": 3, "security": 2}),
+    ("app/insights/*", "painel e indicadores", {"quality": 3, "security": 2}),
+    ("app/business_rules/*", "regras de negócio", {"quality": 3}),
+    ("app/sales_*.py", "consultas de vendas", {"quality": 3, "security": 1}),
+    ("app/products/*", "consultas de produtos", {"quality": 3, "security": 1}),
+    ("app/static/*", "interface", {"quality": 2}),
+    ("app/*", "aplicação", {"quality": 1}),
+    ("ops/backup.py", "backup", {"security": 3, "quality": 2}),
+    ("ops/provision.py", "banco", {"security": 3, "quality": 1}),
+    ("ops/evaluation/*", "avaliação do assistente", {"ai": 2, "quality": 1}),
+    ("ops/*", "operação", {"security": 1, "quality": 2}),
+    ("tests/*", "testes", {"quality": 1}),
+    (".github/workflows/*", "CI", {"quality": 2, "security": 1}),
+    ("compose.yaml", "ambiente", {"quality": 1, "security": 1}),
+    ("requirements*.txt", "dependências", {"security": 2, "quality": 1}),
+    ("package*.json", "dependências", {"security": 1, "quality": 1}),
+    (".claude/*", "toolkit", {"quality": 1}),
+    ("tools/teseu/*", "toolkit", {"quality": 2}),
+)
+
+# Só em linhas acrescentadas ou retiradas de código. Retirar uma trava é tão arriscado quanto acrescentar.
+_SIGNALS = (
+    (r"for update|with_for_update|advisory|\block table\b|skip locked", "travas", {"security": 2, "quality": 2}),
+    (r"row level security|create policy|bypassrls|security definer|\bgrant\b|\brevoke\b", "RLS", {"security": 3}),
+    (r"eventsource|event-stream|streamingresponse", "transmissão", {"security": 2}),
+    (r"\bcompany_id\b|\bunit_id\b|set_config", "empresa e unidade", {"security": 1}),
+    (r"\bprompt\b|\bgrounding\b|tool_call|system_message", "modelo", {"ai": 2}),
+    (r"\bbudget\b|\breserve|\bsettle|micro_?usd|max_tokens", "orçamento", {"ai": 2, "quality": 1}),
+    (r"asyncio\.(gather|create_task|taskgroup)|\bheartbeat\b|\blease\b", "concorrência", {"quality": 2}),
+    (r"subprocess|\beval\(|\bexec\(|pickle|innerhtml", "execução ou injeção", {"security": 2}),
+)
+
+# Documentos por assunto. O leitor recebe só estes, e não os 40 arquivos de docs/.
+_DOCS = (
+    ("app/assistant/*", ("docs/ASSISTANT.md",)),
+    ("app/routers/conversations.py", ("docs/ASSISTANT.md",)),
+    ("app/routers/chat.py", ("docs/ASSISTANT.md",)),
+    ("app/attachments/*", ("docs/ATTACHMENTS.md",)),
+    ("app/access/sessions.py", ("docs/SESSIONS.md",)),
+    ("app/routers/sessions.py", ("docs/SESSIONS.md",)),
+    ("app/access/*", ("docs/ACCESS.md",)),
+    ("app/route_rules.py", ("docs/ACCESS.md",)),
+    ("app/integrations/*", ("docs/INTEGRATIONS.md", "docs/BLING.md")),
+    ("app/bling_mcp.py", ("docs/INTEGRATIONS.md",)),
+    ("app/mcp_auth.py", ("docs/BLING.md",)),
+    ("app/jobs/*", ("docs/WORKER.md",)),
+    ("app/pos/*", ("docs/POS_EVENTS.md", "docs/OPERATIONS.md")),
+    ("app/offers/*", ("docs/OFFERS.md",)),
+    ("app/insights/*", ("docs/PANEL.md",)),
+    ("app/business_rules/*", ("docs/RULES.md",)),
+    ("app/sales_*.py", ("docs/SALES.md",)),
+    ("app/products/*", ("docs/PRODUCTS.md",)),
+    ("app/database/*", ("docs/DATABASE.md",)),
+    ("ops/backup.py", ("docs/BACKUP.md",)),
+    ("app/static/*", ("docs/INTERFACE.md",)),
+)
+MAX_DOCS = 5
+# Acima disto, o diff é dividido por assunto em vez de lido de uma vez.
+LARGE_DIFF = 2500
+
+
+@dataclass
+class Triage:
+    scores: dict[str, int]
+    topics: list[str]
+    signals: list[str]
+    level: str
+    specialists: list[str]
+    why: dict[str, list[str]] = field(default_factory=dict)
+
+
+def classify(files: list[str], diff: str = "") -> Triage:
+    scores = dict.fromkeys(SPECIALISTS, 0)
+    why: dict[str, set[str]] = {name: set() for name in SPECIALISTS}
+    topics: dict[str, None] = {}
+    signals: dict[str, None] = {}
+    for path in files:
+        for pattern, topic, weights in _PATHS:
+            if fnmatch(path, pattern):
+                topics[topic] = None
+                _add(scores, why, weights, f"{topic} ({pattern})")
+    changed = _code_lines(diff)
+    for pattern, topic, weights in _SIGNALS:
+        if re.search(pattern, changed, re.IGNORECASE):
+            signals[topic] = None
+            _add(scores, why, weights, f"sinal no diff: {topic}")
+    top = max(scores.values())
+    return Triage(
+        scores=scores,
+        topics=list(topics),
+        signals=list(signals),
+        level={0: "nenhum", 1: "baixo", 2: "médio"}.get(top, "alto"),
+        specialists=sorted((n for n in SPECIALISTS if scores[n]), key=lambda n: (-scores[n], SPECIALISTS.index(n))),
+        why={name: sorted(reasons) for name, reasons in why.items() if reasons},
+    )
+
+
+def choose(triage: Triage, mode: str) -> list[str]:
+    """Quem é chamado. `quick` não chama ninguém: a própria sessão revisa o diff."""
+    if mode not in MODES:
+        raise ValueError(f"modo desconhecido: {mode}")
+    if mode == "quick":
+        return []
+    if mode == "deep":
+        # A qualidade entra sempre: é quem confere testes e regressões da entrega inteira.
+        return sorted({*triage.specialists, "quality"}, key=SPECIALISTS.index)
+    high = [name for name in triage.specialists if triage.scores[name] >= 3]
+    return high or triage.specialists[:1]
+
+
+def documents(files: list[str]) -> list[str]:
+    found: dict[str, None] = {}
+    for pattern, names in _DOCS:
+        if any(fnmatch(path, pattern) for path in files):
+            found.update(dict.fromkeys(names))
+    return list(found)[:MAX_DOCS]
+
+
+def groups(files: list[str]) -> dict[str, list[str]]:
+    """Os arquivos por pasta de assunto, para dividir um diff grande em leituras independentes."""
+    parts: dict[str, list[str]] = {}
+    for path in files:
+        pieces = path.split("/")
+        parts.setdefault("/".join(pieces[:2]) if len(pieces) > 2 else pieces[0], []).append(path)
+    return parts
+
+
+def _add(scores, why, weights, reason) -> None:
+    for name, weight in weights.items():
+        # O maior peso, e não a soma: cem arquivos de interface não valem uma política de RLS.
+        scores[name] = max(scores[name], weight)
+        why[name].add(reason)
+
+
+def _code_lines(diff: str) -> str:
+    """Linhas alteradas em arquivos de código. Um documento que cita `FOR UPDATE` não é um risco."""
+    kept, code = [], False
+    for line in diff.splitlines():
+        if line.startswith("+++ ") or line.startswith("--- "):
+            if line != "+++ /dev/null" and line != "--- /dev/null":
+                name = line[6:]
+                code = name.endswith((".py", ".js", ".mjs", ".sql", ".yml", ".yaml")) and not name.startswith("tests/")
+        elif code and line[:1] in "+-":
+            kept.append(line[1:])
+    return "\n".join(kept)

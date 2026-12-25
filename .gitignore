@@ -12,8 +12,10 @@ backups/
 *.dump
 *.parcial
 
-# Cópias de trabalho e configuração local do Claude
-.claude/
+# Cópias de trabalho e configuração local do Claude. Só o toolkit (docs/TOOLKIT.md) é versionado.
+.claude/*
+!.claude/skills/
+!.claude/agents/
 
 # Ferramentas de desenvolvimento
 .coverage*
