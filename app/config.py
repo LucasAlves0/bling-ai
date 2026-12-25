@@ -215,6 +215,8 @@ class ChatSettings(BaseSettings):
 
     # Dias sem uso até uma conversa ser apagada. Vazio: fica até a pessoa apagar. Decisão pendente do proprietário.
     retention_days: int | None = Field(None, ge=30, le=3650)
+    # O mesmo para os arquivos já usados em uma pergunta. Os que ninguém usou saem em 24 horas, sempre.
+    file_retention_days: int | None = Field(None, ge=30, le=3650)
 
     model_config = SettingsConfigDict(
         env_prefix="CHAT_",
