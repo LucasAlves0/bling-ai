@@ -13,7 +13,7 @@ from app.config import ApiDatabase, WorkerDatabase
 from app.database.errors import DatabaseFailure
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.queue import Backoff, create_queue, enqueue, idempotent_task, record_once
-from app.jobs.worker import Worker, WorkerOptions, recover_interrupted
+from app.jobs.worker import Chore, Stuck, Worker, WorkerOptions, recover_interrupted
 
 EFFECT = text("INSERT INTO efeitos (name) VALUES (:name)")
 FAST = Backoff(max_attempts=3, first_delay=0.01)
@@ -104,6 +104,62 @@ class EnqueueTests(QueueTestCase):
     async def test_unknown_task_is_refused(self):
         with self.assertRaises(TaskNotFound):
             await self.put("inexistente", "k1")
+
+
+class StuckTests(QueueTestCase):
+    """AUD-02-04: o worker dava sinal de vida e nada mais, e ninguém o substituía."""
+
+    def older(self, minutes: int = 10) -> None:
+        self.query("UPDATE fila.procrastinate_events SET at = at - make_interval(mins => %s)", minutes)
+
+    async def test_one_that_takes_nothing_ends_and_the_next_does_the_work(self):
+        await self.put(EVENT, "k1")
+        self.older()
+        queue, told = self.queue(), []
+
+        async def beats_only(**_) -> None:
+            await asyncio.Event().wait()
+
+        queue.run_worker_async = beats_only  # a fila gira, dá sinal e não pega nada
+        options = WorkerOptions(stuck_seconds=0.8)
+        worker = Worker(self.database, queue, options, on_stuck=lambda: told.append(True))
+        with self.assertRaises(Stuck):
+            await asyncio.wait_for(worker.run(), 30)
+        self.assertEqual((told, self.count("todo")), ([True], 1))
+        await self.drain()
+        self.assertEqual(self.count("succeeded"), 1)
+
+    async def test_a_long_task_a_full_queue_and_an_empty_one_are_not_stuck(self):
+        free = []
+        queue = self.queue(self.effect_task("longa", timeout=60, until=lambda: free))
+        async with self.worker(queue, concurrency=1, stuck_seconds=0.8) as worker:
+            await asyncio.sleep(2)  # vazia
+            await self.put("longa", "a", queue, label="a")
+            await eventually(lambda: self.running == 1)
+            await self.put("longa", "b", queue, label="b")  # não há lugar para ela
+            self.older()
+            await asyncio.sleep(2.5)
+            self.assertFalse(worker._stopping.is_set())
+            self.assertEqual((self.count("doing"), self.count("todo")), (1, 1))
+            free.append(True)
+            await eventually(lambda: self.count("succeeded") == 2)
+        self.assertEqual(self.value("SELECT count(*) FROM efeitos"), 2)  # cada efeito, uma vez
+
+    async def test_a_chore_that_hangs_does_not_stop_the_next_ones(self):
+        turns = []
+
+        async def hangs(_) -> None:
+            turns.append(len(turns))
+            if len(turns) == 1:
+                await asyncio.Event().wait()
+
+        worker = Worker(self.database, self.queue(), WorkerOptions(), [Chore("presa", 0.1, hangs, limit_seconds=0.5)])
+        with self.assertLogs("app.jobs", "WARNING") as log:
+            task = asyncio.create_task(worker.run())
+            await eventually(lambda: len(turns) >= 3)
+            worker.stop()
+            await asyncio.wait_for(task, 30)
+        self.assertIn("Rotina adiada: presa erro=TimeoutError", str(log.output))
 
 
 class ProcessingTests(QueueTestCase):

@@ -5,6 +5,7 @@ import asyncio
 import logging
 import signal
 import sys
+import threading
 import uuid
 from collections.abc import Callable
 
@@ -36,8 +37,18 @@ from app.insights.alerts import alert_chore
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.mail import register_mail_tasks
 from app.jobs.queue import create_queue, enqueue
-from app.jobs.supervisor import MARGIN_SECONDS, GaveUp, supervise, when_released, worker_process
-from app.jobs.worker import Worker, WorkerOptions
+from app.jobs.supervisor import (
+    MARGIN_SECONDS,
+    PULSE_SECONDS,
+    STUCK,
+    GaveUp,
+    leave_after,
+    pulse_line,
+    supervise,
+    when_released,
+    worker_process,
+)
+from app.jobs.worker import Stuck, Worker, WorkerOptions
 from app.log_safety import install_sdk_log_redaction
 from app.mail import SmtpMailer
 from app.offers.push import OfferPusher, push_transport
@@ -97,7 +108,8 @@ async def work(
         cleaning_chore(chat.file_retention_days),
         alert_chore(),
     )
-    worker = Worker(database, queue, options, chores)
+    leaving = threading.Thread(target=leave_after, args=(options.grace_seconds + MARGIN_SECONDS,), daemon=True)
+    worker = Worker(database, queue, options, chores, on_stuck=leaving.start)
     stopped = False
 
     def stop(*_: object) -> None:
@@ -113,13 +125,25 @@ async def work(
 
     for number in _SIGNALS:
         signal.signal(number, stop)
+
+    async def pulse(beat: Callable[[], None]) -> None:
+        while True:
+            beat()
+            await asyncio.sleep(PULSE_SECONDS)
+
+    helpers = [watch()]
     if supervised:  # o supervisor também tem um prazo, um pouco menor: este só vale se ele não existir mais
         when_released(stop, options.grace_seconds + 2 * MARGIN_SECONDS)
-    watcher = asyncio.create_task(watch())
+        helpers.append(pulse(pulse_line()))
+    running = [asyncio.create_task(helper) for helper in helpers]
     try:
         await worker.run()
+    except Stuck:
+        logging.getLogger("app.jobs").error("Há tarefas na hora e lugar para elas, e nenhuma começa. Encerrando.")
+        raise SystemExit(STUCK) from None
     finally:
-        watcher.cancel()
+        for helper in running:
+            helper.cancel()
         await connections.close()  # uma renovação em andamento já gastou o código anterior
 
 
@@ -168,7 +192,7 @@ def keep_running(options: argparse.Namespace) -> None:
     try:
         supervise(worker_process(limits), lambda: stopped, options.grace + MARGIN_SECONDS)
     except GaveUp:
-        raise SystemExit("O worker cai logo ao iniciar. O motivo está nas mensagens acima.") from None
+        raise SystemExit("O worker cai ou trava seguidas vezes. O motivo está nas mensagens acima.") from None
 
 
 async def demo(settings: DatabaseSettings, database: Database, options: argparse.Namespace) -> None:
