@@ -11,8 +11,8 @@ from test_assistant_engine import NOW, EngineTestCase
 
 from app.access.permissions import Permission, Role
 from app.assistant import tools
-from app.assistant.conversations import Failure, Kind
-from app.assistant.streaming import AnswerFailed
+from app.assistant.conversations import Kind
+from app.assistant.streaming import AnswerFailed, Failure
 from app.products.service import ProductsResponse, ProductView, StockState, StockView
 from app.sales_service import RuleRef, SalesTotalResponse, TotalCriteria
 
