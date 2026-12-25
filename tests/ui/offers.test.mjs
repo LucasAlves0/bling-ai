@@ -17,7 +17,7 @@ const offer = (id, more = {}) => ({
 });
 const inbox = (sugestoes = [], more = {}) => ({
   agora: after_(0), modo: "live", avisos_liberados: true, computador_autorizado: true, pausada: false,
-  navegador: { liberados: false, chave: null, ligados: false }, sugestoes, ...more,
+  navegador: { liberados: false, chave: null, ligados: false }, sugestoes, recentes: [], ...more,
 });
 const A = { id: "a", nome: "Loja A", perfil: "seller" };
 const person = (more = {}) => ({
@@ -145,6 +145,25 @@ test("pausar e retomar valem na hora, e uma falha é dita", async () => {
   await click($("offers-pause"));
   assert.match($("offers-inbox-error").textContent, /indisponível/);
   assert.equal($("offers-pause").disabled, false);
+});
+
+test("a resposta é da pessoa, e o que já saiu da tela ainda pode ser respondido", async () => {
+  await click($("area-offers"));
+  await become(person(), inbox([offer("1")]));
+  const buttons = (id) => [...$(id).querySelectorAll("button")];
+  assert.deepEqual(buttons("offers-inbox-list").map(({ textContent }) => textContent), ["Já ofereci", "Dispensar", "Incompatível"]);
+  assert.equal(buttons("offers-inbox-list")[0].getAttribute("aria-label"), "Já ofereci: Anel de vedação, venda 901");
+  assert.equal($("offers-recent").hidden, true);
+  routes.set("POST /sugestoes/1/resposta", { resultado: "feito" });
+  routes.set("GET /sugestoes", inbox([], { recentes: [{ ...offer("1"), oferecida: true }] }));
+  await click(buttons("offers-inbox-list")[0]);
+  assert.deepEqual(asked("POST /sugestoes/1/resposta").map(({ body }) => body), [{ resposta: "ja_ofereci" }]);
+  assert.match($("offers-recent-list").textContent, /Venda 901: Anel de vedação para quem levou Bomba.*Você disse que ofereceu/);
+  assert.deepEqual(buttons("offers-recent-list").map(({ textContent }) => textContent), ["Não quis", "Incompatível"]);
+  routes.set("POST /sugestoes/1/resposta", { httpStatus: 409, detail: "Você já respondeu a esta sugestão." });
+  await click(buttons("offers-recent-list")[0]);
+  assert.match($("offers-inbox-error").textContent, /já respondeu/);
+  assert.equal($("offer-results").hidden, true); // o vendedor não vê os números da equipe
 });
 
 test("trocar de pessoa limpa a tela antes da resposta, e a resposta atrasada não aparece", async () => {

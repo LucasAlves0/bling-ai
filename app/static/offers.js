@@ -121,6 +121,7 @@ export function createOffers({
     },
     tick: () => state.view && onChange(state), // o tempo passou: uma pode ter vencido
     refresh: ask,
+    answer: (id, resposta) => act(() => post(`${id}/resposta`, { resposta })),
     pause: (pausada) => act(() => post("pausa", { pausada })),
     allowNotices: () =>
       act(async () => {

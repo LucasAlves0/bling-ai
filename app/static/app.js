@@ -5,6 +5,8 @@ import { createAuth } from "./auth.js";
 import { createRequest } from "./http.js";
 import { installMenus } from "./menu.js";
 import { installOfferRulesView } from "./offer-rules-view.js";
+import { createOfferResults } from "./offer-results.js";
+import { installOfferResultsView } from "./offer-results-view.js";
 import { createOfferChecks } from "./offer-checks.js";
 import { installOfferChecksView } from "./offer-checks-view.js";
 import { createBrowserNotices } from "./browser-notices.js";
@@ -34,6 +36,7 @@ let watcher = null;
 let curator = null;
 let checker = null;
 let receiver = null;
+let reviewer = null;
 let wantsOffers = window.location.hash === "#sugestoes"; // quem abriu por um aviso do navegador
 let watching = false;
 let seated = null;
@@ -44,6 +47,7 @@ let productsView = { render() {}, forget() {} };
 let operationsView = { render() {}, forget() {} };
 let offerRulesView = { render() {}, forget() {} };
 let offersView = { render() {}, forget() {} };
+let offerResultsView = { render() {}, forget() {} };
 let offerChecksView = { render() {}, forget() {}, allow() {} };
 let teamView = { render() {}, allow() {}, forget() {} };
 
@@ -91,6 +95,11 @@ const offerRules = createOfferRules({
 const offerChecks = createOfferChecks({
   request: createRequest({ fetch, onSession: () => void auth.check() }),
   onChange: (state) => offerChecksView.render(state),
+});
+
+const offerResults = createOfferResults({
+  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  onChange: (state) => offerResultsView.render(state),
 });
 
 const offers = createOffers({
@@ -214,7 +223,15 @@ function followOffers(state) {
     offerChecks.reset();
     offerChecksView.forget();
   }
+  const seen = step === "ready" && can.includes("resultados") ? [person.email, company.id, ...can, ...state.units].join(" ") : null;
+  $("offer-results").hidden = !seen;
+  if (seen !== reviewer) {
+    reviewer = seen;
+    offerResults.reset();
+    offerResultsView.forget();
+  }
   if (areaOf(state) !== "offers") return;
+  if (seen) void offerResults.start();
   if (next) void offerRules.start();
   if (here) void offerChecks.start(can.includes("auditoria"));
 }
@@ -246,6 +263,7 @@ productsView = installProductsView(products);
 operationsView = installOperationsView(operations);
 offersView = installOffersView(offers, { open: () => auth.openArea("offers") });
 offerRulesView = installOfferRulesView(offerRules);
+offerResultsView = installOfferResultsView(offerResults);
 offerChecksView = installOfferChecksView(offerChecks);
 teamView = installTeamView(team, { connect: () => void sales.connect() });
 renderSales(sales.state);

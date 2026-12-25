@@ -34,6 +34,7 @@ O perfil pertence ao **vínculo** entre a pessoa e a empresa. A mesma pessoa pod
 | Ver estoque | empresa | empresa | suas unidades | suas unidades |
 | Ver as vendas acompanhadas | empresa | empresa | suas unidades | as próprias, nas suas unidades |
 | Ver faturamento | empresa | empresa | suas unidades | — |
+| Ver os resultados das sugestões | empresa | empresa | suas unidades | — |
 | Ver custos e margens | empresa | se liberado | se liberado, nas suas unidades | nunca |
 | Curadoria | sim | se liberada | se liberada | se liberada |
 | Usar o chat e receber recomendações | sim | sim | sim | sim |
@@ -379,7 +380,8 @@ Cada regra está em um lugar só:
 | [Regras de negócio](RULES.md): ver; mudar e publicar | `VIEW_REVENUE`; `MANAGE_RULES`, só do proprietário | Empresa toda |
 | [Regras de sugestão](OFFERS.md): ver, escrever, simular, publicar e pausar | `CURATE` | Empresa toda, em qualquer perfil que a recebeu |
 | Avaliação das vendas: ver se está ligada; ver os números; ligar e desligar | `RECEIVE_RECOMMENDATIONS`; `VIEW_AUDIT`; `MANAGE_RULES`, só do proprietário | Empresa toda |
-| [Receber sugestões](OFFERS.md#como-a-pessoa-recebe), pausar e ligar os avisos do navegador | `RECEIVE_RECOMMENDATIONS` | Só as da própria pessoa, no computador autorizado |
+| [Resultados das sugestões](OFFERS.md#como-os-resultados-são-contados) | `VIEW_OFFER_RESULTS` | Empresa toda; o gerente, só as unidades dele |
+| [Receber sugestões](OFFERS.md#como-a-pessoa-recebe), responder, pausar e ligar os avisos do navegador | `RECEIVE_RECOMMENDATIONS` | Só as da própria pessoa, no computador autorizado |
 | Conectar o Bling, situação e ferramentas | `MANAGE_BLING` | O mesmo |
 | Pessoas e convites | `MANAGE_PEOPLE` | Qualquer empresa. O perfil de cada pessoa é conferido na operação |
 | Ver unidades; criar, renomear e desativar | `MANAGE_PEOPLE`; `MANAGE_UNITS` | Qualquer empresa |
