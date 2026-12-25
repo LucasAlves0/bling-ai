@@ -1,5 +1,6 @@
 """As rotas de vendas. O que cada consulta faz está em app/sales_service.py."""
 
+from datetime import UTC, datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -11,13 +12,17 @@ from app.routers.guard import company_use
 from app.sales_service import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
+    ComparisonResponse,
     IsoDate,
+    RelativePeriodsResponse,
     SalesOrdersResponse,
     SalesTotalResponse,
     StatusGroup,
+    comparison_of,
     fetch_order,
     fetch_statuses,
     orders_of,
+    periods_of,
     total_of,
 )
 
@@ -90,6 +95,24 @@ async def get_sales_total(
     números cobrem só as páginas somadas antes da falha.
     """
     return await total_of(company_use(request), data_inicial, data_final, unidade)
+
+
+@router.get("/pedidos/vendas/comparacao")
+async def get_sales_comparison(
+    data_inicial: Annotated[IsoDate, Query(description="Início do período atual.")],
+    data_final: Annotated[IsoDate, Query(description="Fim do período atual.")],
+    base_inicial: Annotated[IsoDate, Query(description="Início do período com que se compara.")],
+    base_final: Annotated[IsoDate, Query(description="Fim do período com que se compara.")],
+    request: Request,
+) -> ComparisonResponse:
+    """Compara dois períodos escolhidos por quem pergunta. Nenhum é suposto como o equivalente do outro."""
+    return await comparison_of(company_use(request), (data_inicial, data_final), (base_inicial, base_final))
+
+
+@router.get("/pedidos/vendas/periodos")
+async def get_relative_periods(request: Request) -> RelativePeriodsResponse:
+    """As datas de hoje, desta semana e deste mês, como a empresa os definiu nas regras. Não consulta o Bling."""
+    return await periods_of(company_use(request), datetime.now(UTC))
 
 
 @router.get("/pedidos/vendas/{id_pedido}")

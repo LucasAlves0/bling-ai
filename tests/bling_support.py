@@ -332,6 +332,7 @@ class SalesBling(FakeBling):
         self.pages: list[dict] = []  # páginas de listSalesOrders, na ordem; vazia, usa `result`
         self.rpc_error: dict | None = None
         self.accepted_token = ACCESS_TOKEN
+        self.by_start: dict[str, dict] = {}  # a resposta de cada período, pela data inicial
         self.revoke_before_call = False
         self.call_delay = 0.0
 
@@ -371,6 +372,8 @@ class SalesBling(FakeBling):
         result = self.results.get(name, self.result)
         if name == "listSalesOrders" and self.pages:
             result = self.pages[message["params"]["arguments"]["pagina"] - 1]
+        if name == "listSalesOrders":
+            result = self.by_start.get(message["params"]["arguments"]["dataInicial"], result)
         body = {"error": self.rpc_error} if self.rpc_error else {"result": result}
         return httpx2.Response(200, json={"jsonrpc": "2.0", "id": message["id"], **body})
 

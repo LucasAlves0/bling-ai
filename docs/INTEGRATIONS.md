@@ -87,7 +87,7 @@ Conectar de novo recomeça as medidas. Nada disso guarda pedidos, valores, perí
 
 ## Limites
 
-- **O ritmo conta consultas, não requisições.** Cada consulta pelo MCP usa várias requisições HTTP (DT-05), e não se sabe quais o Bling conta. Ver DT-19.
+- **O ritmo conta consultas, não requisições.** Cada consulta pelo MCP usa mais de uma requisição HTTP ([medição](SALES.md#quantas-vezes-o-bling-é-chamado)), e não se sabe quais o Bling conta. Ver DT-19.
 - **Um limite avisado só no texto de uma ferramenta não é reconhecido.** Ele aparece como erro da ferramenta, sem repetição (DT-47).
 - **Duas empresas ligadas à mesma conta, sem prova, têm filas separadas** e podem somar mais do que o limite.
 - **O contrato é conferido pelo que o Bling publica.** Se ele mudar o significado de um campo sem mudar o contrato, ninguém percebe.

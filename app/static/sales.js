@@ -5,7 +5,7 @@ const RECONNECT = "O acesso ao Bling não está ativo. Conecte de novo e repita 
 
 const NO_CATALOG = { status: "idle", names: new Map() };
 // `again` repete a consulta que falhou, se tentar de novo puder dar certo. Só com um clique.
-const NO_RESULTS = { loading: null, answer: null, page: null, total: null, error: null, again: null };
+const NO_RESULTS = { loading: null, answer: null, page: null, total: null, comparison: null, error: null, again: null };
 const NO_DETAIL = { open: false, loading: false, id: null, order: null, error: null, temporary: false };
 
 export function createSales({
@@ -23,6 +23,7 @@ export function createSales({
     results: NO_RESULTS, // do chat
     listing: NO_RESULTS, // da consulta direta
     detail: NO_DETAIL,
+    named: false, // a empresa definiu o que são hoje, esta semana e este mês
     canTotal: true, // o faturamento é uma permissão à parte dos pedidos
     // O que o servidor deixa consultar. Sem unidades para escolher, só existe a empresa toda.
     scope: { whole: true, units: [], unit: null },
@@ -44,6 +45,7 @@ export function createSales({
   function discardConnectionData() {
     connection += 1;
     detailRequest += 1;
+    state.named = false;
     update("catalog", NO_CATALOG);
     state.asked = null;
     update("results", NO_RESULTS);
@@ -176,6 +178,7 @@ export function createSales({
   async function loadCatalog() {
     if (state.catalog.status === "loading" || state.catalog.status === "ready") return;
     const origin = connection;
+    void loadPeriods(origin);
     update("catalog", { status: "loading" });
     try {
       const { situacoes } = await request("/pedidos/vendas/situacoes");
@@ -188,19 +191,39 @@ export function createSales({
     }
   }
 
+  async function loadPeriods(origin) {
+    const found = await request("/pedidos/vendas/periodos").catch(() => null); // sem eles, ficam as datas
+    if (origin !== connection || !found) return;
+    state.named = found.periodos.length > 0;
+    onChange(state);
+  }
+
+  // As datas são pedidas a cada clique: uma página aberta desde ontem erraria o que é hoje.
+  async function namedPeriod(name) {
+    const origin = connection;
+    try {
+      const { periodos } = await request("/pedidos/vendas/periodos");
+      return origin === connection ? (periodos.find(({ nome }) => nome === name) ?? null) : null;
+    } catch (error) {
+      if (origin === connection) update("listing", { error: error.message, again: null });
+      return null;
+    }
+  }
+
   // Executa uma consulta por vez, no chat (`results`) ou na consulta direta (`listing`).
   // `keep` mantém o resultado atual na tela até a resposta chegar.
   async function run(place, loading, keep, action) {
     if (state.results.loading || state.listing.loading) return;
     const origin = connection;
-    const cleared = keep ? {} : { answer: null, page: null, total: null };
+    const cleared = keep ? {} : { answer: null, page: null, total: null, comparison: null };
     update(place, { ...cleared, loading, error: null, again: null });
     try {
       const changes = await action();
       if (origin !== connection) return;
       update(place, { ...changes, loading: null });
       if (changes.page) void loadCatalog();
-      if (changes.total?.precisa_reconectar) setConnection("reconnect");
+      const { total, comparison } = changes;
+      if ([total, comparison?.atual, comparison?.base].some((sum) => sum?.precisa_reconectar)) setConnection("reconnect");
     } catch (error) {
       const message = await explain(error, origin, place);
       const again = error.temporary || error.status === 429 ? () => run(place, loading, keep, action) : null;
@@ -255,6 +278,11 @@ export function createSales({
     });
   }
 
+  const comparePeriods = (period, base) => run("listing", "comparison", false, async () => {
+    const query = search({ ...period, base_inicial: base.data_inicial, base_final: base.data_final });
+    return { comparison: await request(`/pedidos/vendas/comparacao?${query}`) };
+  });
+
   async function openDetail(id) {
     const origin = connection;
     const current = ++detailRequest;
@@ -273,7 +301,7 @@ export function createSales({
     update("detail", NO_DETAIL);
   }
 
-  return { state, start: poll, allow, chooseUnit, reset, connect, cancelConnection, ask, clearChat, listOrders, nextPage, previousPage, calculateTotal, openDetail, closeDetail };
+  return { state, start: poll, allow, chooseUnit, reset, connect, cancelConnection, ask, clearChat, listOrders, nextPage, previousPage, calculateTotal, comparePeriods, namedPeriod, openDetail, closeDetail };
 }
 
 export function statusLabel(catalog, situacao) {
@@ -289,6 +317,11 @@ export function formatDate(value) {
   // O Bling envia 0000-00-00 quando a data não foi preenchida.
   if (!match || match[1] === "0000") return "Não informada";
   return `${match[3]}/${match[2]}/${match[1]}`;
+}
+
+export function formatInstant(value) {
+  const instant = new Date(value ?? NaN);
+  return Number.isNaN(instant.getTime()) ? "Não informado" : instant.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
 }
 
 export function formatMoney(value) {

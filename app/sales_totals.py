@@ -16,18 +16,30 @@ class InvalidOrder(Exception):
     """Falta em um pedido um dado necessário para aplicar os critérios."""
 
 
+class OrderChanged(Exception):
+    """O mesmo pedido veio duas vezes com dados diferentes: a venda mudou no meio da soma."""
+
+
 def _is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _status_id(order: dict[str, Any]) -> Any:
+    status = order.get("situacao")
+    return status.get("id") if isinstance(status, dict) else None
 
 
 class TotalAccumulator:
     """Aplica os critérios página a página. Um pedido repetido entre páginas conta uma vez."""
 
-    def __init__(self, start: date, end: date, status_ids: frozenset[int]) -> None:
-        self._start, self._end, self._status_ids = start, end, status_ids
-        self._seen: set[int] = set()
+    def __init__(
+        self, start: date, end: date, status_ids: frozenset[int], known_ids: frozenset[int] | None = None
+    ) -> None:
+        self._start, self._end, self._status_ids, self._known_ids = start, end, status_ids, known_ids
+        self._seen: dict[int, tuple[Any, ...]] = {}
         self._sum = Decimal(0)
         self.count = 0
+        self.unknown = 0  # em situações que o catálogo da conta não lista: ficam fora, e quem lê precisa saber
 
     @property
     def orders_read(self) -> int:
@@ -40,13 +52,19 @@ class TotalAccumulator:
     def add_page(self, orders: list[dict[str, Any]]) -> int:
         """Soma a página e devolve quantos pedidos eram novos. Uma página inválida não é somada."""
         new: dict[int, Decimal | None] = {}
+        read: dict[int, tuple[Any, ...]] = {}
         for order in orders:
             order_id = order.get("id")
             if not _is_int(order_id):
                 raise InvalidOrder()
-            if order_id not in self._seen:
-                new[order_id] = self._included_amount(order)
-        self._seen.update(new)
+            facts = (_status_id(order), order.get("data"), order.get("total"))
+            if (before := self._seen.get(order_id) or read.get(order_id)) is None:
+                new[order_id], read[order_id] = self._included_amount(order), facts
+            elif before != facts:
+                raise OrderChanged()
+        self._seen.update(read)
+        if self._known_ids is not None:
+            self.unknown += sum(facts[0] not in self._known_ids for facts in read.values())
         amounts = [amount for amount in new.values() if amount is not None]
         self.count += len(amounts)
         self._sum += sum(amounts, Decimal(0))
@@ -54,8 +72,7 @@ class TotalAccumulator:
 
     def _included_amount(self, order: dict[str, Any]) -> Decimal | None:
         """Valor do pedido, ou None se os critérios o deixam fora."""
-        status = order.get("situacao")
-        status_id = status.get("id") if isinstance(status, dict) else None
+        status_id = _status_id(order)
         if not _is_int(status_id):
             raise InvalidOrder()
         if status_id not in self._status_ids:

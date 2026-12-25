@@ -167,7 +167,7 @@ test("autorização expirada pede para reconectar", async () => {
 
 // Ciclo de vida da conexão: nada de uma conexão anterior pode continuar ou voltar para a tela.
 
-const NO_RESULTS = { loading: null, answer: null, page: null, total: null, error: null, again: null };
+const NO_RESULTS = { loading: null, answer: null, page: null, total: null, comparison: null, error: null, again: null };
 const NO_DETAIL = { open: false, loading: false, id: null, order: null, error: null, temporary: false };
 const EXPIRED = { httpStatus: 409, detail: "x" };
 

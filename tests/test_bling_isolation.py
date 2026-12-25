@@ -36,7 +36,7 @@ from pydantic import SecretStr
 from app.access.context import Identity
 from app.access.permissions import Role
 from app.access.sessions import Step
-from app.bling_mcp import BlingConnection, BlingConnections
+from app.bling_mcp import BlingConnection, BlingConnections, BlingReading
 from app.config import BlingConfigurationError, BlingSettings, load_bling_settings
 from app.integrations.contracts import Authorization, RemoteRevocation
 from app.mcp_auth import ConnectionChanged
@@ -279,16 +279,16 @@ class GenerationTests(SalesOrdersTestCase):
         self.fake.pages = [
             text_result({"data": [order(number)], "_meta": {"has_more": number < 3}}) for number in (1, 2, 3)
         ]
-        original, pages = BlingConnection.use, []
+        original, pages = BlingReading._use, []
 
-        async def swapping(connection, *args, **options):
-            result = await original(connection, *args, **options)
+        async def swapping(reading, *args):
+            result = await original(reading, *args)
             pages.append(1)
             if len(pages) == 3:  # módulos, transições e a primeira página
                 await self.swap()
             return result
 
-        with patch.object(BlingConnection, "use", swapping), self.assertLogs("uvicorn.error"):
+        with patch.object(BlingReading, "_use", swapping), self.assertLogs("uvicorn.error"):
             answer = await self.http.get("/pedidos/vendas/total", params=PERIOD)
         self.assertGreaterEqual(answer.status_code, 500)  # nem mesmo um total parcial
         self.assertNotIn("valor", answer.json())

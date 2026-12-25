@@ -236,6 +236,43 @@ test.describe("navegação", () => {
     assert.match(asked("GET /pedidos/vendas").at(-1).path, /&grupo=abertas$/);
   });
 
+  test("comparar sugere os dias logo antes e mostra o que não dá para afirmar", async () => {
+    await click("area-sales");
+    $("period-start").value = "2026-12-01";
+    $("period-end").value = "2026-12-07";
+    $("period-end").dispatchEvent(new window.Event("change"));
+    assert.deepEqual([$("base-start").value, $("base-end").value], ["2026-11-24", "2026-11-30"]);
+    const base = { ...TOTAL, data_inicial: "2026-11-24", data_final: "2026-11-30", completo: false, motivo_incompleto: "A página 2 falhou.", ticket_medio: null };
+    const answer = { atual: { ...TOTAL, ticket_medio: "5.00" }, base, diferenca_valor: null, diferenca_quantidade: null, variacao_percentual: null, motivo: "Um dos períodos não foi somado.", aviso: null };
+    routes.set("GET /pedidos/vendas/comparacao", answer);
+    const submit = () => $("comparison-form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+    submit();
+    await settle();
+    assert.match(asked("GET /pedidos/vendas/comparacao")[0].path, /data_inicial=2026-12-01&data_final=2026-12-07&base_inicial=2026-11-24&base_final=2026-11-30$/);
+    assert.match($("listing-results").textContent, /Comparação incompleta.*A página 2 falhou\..*Só com o total completo/);
+    assert.equal(document.activeElement.id, "listing-comparison-title");
+    routes.set("GET /pedidos/vendas/comparacao", { ...answer, base: { ...base, completo: true }, diferenca_valor: "50.30", variacao_percentual: "50.3", motivo: null, aviso: "Dias em comum." });
+    submit();
+    await settle();
+    assert.match($("listing-results").textContent, /Comparação de períodos\+R\$\s50,30\+50,3% sobre.*Dias em comum\..*Sem pedidos/);
+  });
+
+  test("os atalhos de período só existem depois que a empresa os define", async () => {
+    assert.equal($("period-shortcuts").hidden, true);
+    routes.set("GET /pedidos/vendas/periodos", { fuso: "America/Sao_Paulo", periodos: [{ nome: "mes", data_inicial: "2026-12-01", data_final: "2026-12-24" }] });
+    await see({ ...ANA, empresa: B });
+    await see(ANA);
+    calls.length = 0;
+    await click("area-sales");
+    assert.equal($("period-shortcuts").hidden, false);
+    $("period-status").value = "";
+    await click($("period-shortcuts").querySelector("[data-period=mes]"));
+    assert.deepEqual([$("period-start").value, $("period-end").value], ["2026-12-01", "2026-12-24"]);
+    assert.match(asked("GET /pedidos/vendas").at(-1).path, /data_inicial=2026-12-01&data_final=2026-12-24$/);
+    await click($("period-shortcuts").querySelector("[data-period=hoje]"));
+    assert.equal(asked("GET /pedidos/vendas").length, 1);
+  });
+
   test("o total de outro período não aparece junto dos pedidos do anterior", async () => {
     await click("area-sales");
     $("period-start").value = "2026-12-01";

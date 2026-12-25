@@ -84,6 +84,7 @@ logger = logging.getLogger("uvicorn.error")
 
 BLING_MCP_URL = "https://mcp.bling.com.br/mcp"
 QUERY_TIMEOUT_SECONDS = 60  # a consulta inteira, com as repetições
+_GOODBYE_SECONDS = 2
 RENEWAL_TIMEOUT_SECONDS = 30
 REVOCATION_TIMEOUT_SECONDS = 10
 FOLLOW_SECONDS = 1.0  # de quanto em quanto tempo uma tentativa dá sinal e procura o retorno
@@ -613,6 +614,48 @@ _NOT_COMMUNICATION = (
 )
 
 
+class _KeptSession:
+    """Uma sessão do MCP aberta entre as chamadas de uma mesma operação. Um total de dez páginas se apresenta uma vez.
+
+    Ela vive em uma tarefa própria: uma falha dela em segundo plano aparece na próxima chamada, com a causa certa, em
+    vez de interromper o que estiver acontecendo entre duas páginas.
+    """
+
+    def __init__(self, connection: BlingConnection, authorization: Authorization) -> None:
+        self.authorization = authorization
+        self.catalog: Catalog | None = None
+        self._calls: asyncio.Queue[tuple[Callable[[Client], Awaitable[Any]], asyncio.Future] | None] = asyncio.Queue()
+        self._task = asyncio.create_task(connection.use(authorization, self._serve, QUERY_TIMEOUT_SECONDS))
+
+    @property
+    def over(self) -> bool:
+        return self._task.done()
+
+    async def _serve(self, client: Client) -> None:
+        while (asked := await self._calls.get()) is not None:
+            call, answer = asked
+            result = await call(client)
+            if not answer.done():
+                answer.set_result(result)
+
+    async def ask[T](self, call: Callable[[Client], Awaitable[T]]) -> T:
+        answer: asyncio.Future[T] = asyncio.get_running_loop().create_future()
+        self._calls.put_nowait((call, answer))
+        await asyncio.wait({answer, self._task}, return_when=asyncio.FIRST_COMPLETED)
+        if not answer.done():
+            answer.cancel()
+            self._task.result()  # termina sempre com a falha: sem ela, a sessão só acaba depois de responder
+        return answer.result()
+
+    async def close(self, *, now: bool) -> None:
+        """`now` quando algo falhou. Sem falha, ela se despede do Bling, mas ninguém espera muito por isso."""
+        self._calls.put_nowait(None)
+        if not now:
+            await asyncio.wait({self._task}, timeout=_GOODBYE_SECONDS)
+        self._task.cancel()
+        await asyncio.gather(self._task, return_exceptions=True)
+
+
 class BlingReading:
     """Uma operação de consulta, do começo ao fim na mesma autorização, mesmo que leia várias páginas."""
 
@@ -620,6 +663,37 @@ class BlingReading:
         self._connection, self._allowed = connection, allowed
         self._generation: int | None = None
         self._patience = Patience(connection.pace)
+        self._keeping = False
+        self._session: _KeptSession | None = None
+
+    @asynccontextmanager
+    async def kept_open(self) -> AsyncIterator[None]:
+        """Reaproveita a sessão do MCP até o fim do bloco. Vez, permissão e geração são conferidas a cada chamada."""
+        self._keeping = True
+        try:
+            yield
+        finally:
+            self._keeping = False
+            await self._drop(now=False)
+
+    async def _drop(self, *, now: bool) -> None:
+        session, self._session = self._session, None
+        if session is not None:
+            await session.close(now=now)
+
+    async def _use[T](self, authorization: Authorization, call: Callable[[Client], Awaitable[T]]) -> T:
+        if not self._keeping:
+            return await self._connection.use(authorization, call, read_timeout=QUERY_TIMEOUT_SECONDS)
+        # Um acesso renovado abre outra: a sessão nunca sobrevive à autorização que a abriu.
+        if self._session is not None and (self._session.over or self._session.authorization != authorization):
+            await self._drop(now=False)
+        if self._session is None:
+            self._session = _KeptSession(self._connection, authorization)
+        try:
+            return await self._session.ask(call)
+        except BaseException:
+            await self._drop(now=True)
+            raise
 
     async def call_read_tool(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         """Executa uma ferramenta de leitura permitida, sem nunca começar um login."""
@@ -655,8 +729,11 @@ class BlingReading:
 
         async def checked(client: Client) -> T:
             nonlocal catalog
+            kept = self._session
             # O SDK leria o catálogo de qualquer jeito, para conferir a resposta. Antes, serve também ao pedido.
-            catalog = read_catalog(await list_tools(client))
+            catalog = (kept and kept.catalog) or read_catalog(await list_tools(client))
+            if kept:
+                kept.catalog = catalog
             return await call(client, catalog)
 
         def left() -> float:
@@ -676,7 +753,7 @@ class BlingReading:
                     authorization = await self._current()
                 attempt += 1
                 async with asyncio.timeout(max(left(), 0)):
-                    result = await self._connection.use(authorization, checked, read_timeout=QUERY_TIMEOUT_SECONDS)
+                    result = await self._use(authorization, checked)
             except RenewalLost:
                 await note(FailureCode.RENEWAL_LOST)
                 raise
