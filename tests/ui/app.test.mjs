@@ -167,7 +167,7 @@ test("total completo e total incompleto são visualmente distintos", async () =>
   await connect();
   routes.set("POST /chat", { tipo: "total", resposta: "ok", consulta: null, total: TOTAL });
   await ask("pergunta");
-  assert.match(text("results"), /Total do período.*R\$ 1\.234,50.*1 pedido atendido de 3 consultados.*Atendido/);
+  assert.match(text("results"), /Total do período.*R\$ 1\.234,50.*1 pedido de 3 consultados.*Atendido/);
 
   routes.set("POST /chat", {
     tipo: "total", resposta: "ok", consulta: null,

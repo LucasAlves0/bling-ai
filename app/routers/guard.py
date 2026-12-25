@@ -4,6 +4,7 @@
 app/route_rules.py disser isso com todas as letras.
 """
 
+import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -20,12 +21,15 @@ from app.access.context import Identity
 from app.access.permissions import Access, AccessDenied, Permission
 from app.access.sessions import CurrentSession, SessionIncomplete, Step, current_access, read_session
 from app.bling_mcp import BlingConnection, BlingConnections, BlingReading
+from app.business_rules.versions import RulesUnreadable, RulesVersion, current_rules
 from app.config import AccessSettings
 from app.database.engine import Database
 from app.database.errors import DatabaseUnavailable
 from app.http_security import SESSION_COOKIE
 from app.mcp_auth import ConnectionChanged
 from app.route_rules import RouteAccess, RouteMap
+
+logger = logging.getLogger("uvicorn.error")
 
 
 class Reason(StrEnum):
@@ -67,6 +71,11 @@ async def explain_refusal(_: Request, exc: AccessRefused) -> JSONResponse:
         body["espera"] = exc.wait
         headers = {"Retry-After": str(exc.wait)}
     return JSONResponse(body, exc.status_code, headers)
+
+
+async def explain_unreadable_rules(_: Request, exc: RulesUnreadable) -> JSONResponse:
+    logger.error("As regras de negócio gravadas não são reconhecidas.")
+    return JSONResponse({"detail": str(exc), "motivo": Reason.UNAVAILABLE}, 503)
 
 
 _WITHOUT_SESSION = {Step.EXPIRED: Reason.EXPIRED, Step.ENDED: Reason.ENDED}
@@ -144,6 +153,11 @@ class CompanyUse:
         if not await reading.is_current():
             raise AccessRefused(503, Reason.UNAVAILABLE, str(ConnectionChanged()))
         return result
+
+    async def rules(self) -> RulesVersion:
+        """As regras de negócio em vigor na empresa desta sessão. Uma consulta as lê uma vez e usa só estas."""
+        access = await self.access()
+        return await current_rules(self.database, Identity(access.user_id, access.company_id))
 
     async def access(self) -> Access:
         return await read_access(self.database, self.settings, self.current)

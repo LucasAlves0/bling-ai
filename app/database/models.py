@@ -847,3 +847,46 @@ class Computer(Base):
     seen_at: Mapped[datetime]
     ended_at: Mapped[datetime | None]
     end_reason: Mapped[str | None] = mapped_column(String(20))
+
+
+class BusinessRules(Base):
+    """Uma versão das regras de negócio. Rascunho, em vigor ou antiga: as datas dizem qual."""
+
+    __tablename__ = "business_rules"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "restored_from"],
+            ["business_rules.company_id", "business_rules.id"],
+            name="fk_business_rules_restored_from",
+            ondelete="RESTRICT",
+        ),
+        _member("edited_by", "fk_business_rules_edited_by"),
+        _member("published_by", "fk_business_rules_published_by"),
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "number"),
+        CheckConstraint("num_nonnulls(number, published_by, published_at) IN (0, 3)", name="published_whole"),
+        CheckConstraint("number > 0", name="number_positive"),
+        CheckConstraint("ended_at >= published_at", name="ended_after"),
+        CheckConstraint("ended_at IS NULL OR published_at IS NOT NULL", name="only_published_ends"),
+        CheckConstraint(
+            "jsonb_typeof(content) = 'object' AND octet_length(content::text) <= 20000", name="content_bounded"
+        ),
+        Index("uq_business_rules_draft", "company_id", unique=True, postgresql_where=text("published_at IS NULL")),
+        Index(
+            "uq_business_rules_active",
+            "company_id",
+            unique=True,
+            postgresql_where=text("published_at IS NOT NULL AND ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"))
+    number: Mapped[int | None]
+    content: Mapped[dict[str, Any]]
+    restored_from: Mapped[uuid.UUID | None]
+    edited_by: Mapped[uuid.UUID]
+    updated_at: Mapped[datetime]
+    published_by: Mapped[uuid.UUID | None]
+    published_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]

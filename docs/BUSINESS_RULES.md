@@ -11,6 +11,8 @@ A IA interpreta a pergunta, mas os critérios dos indicadores devem ser consiste
 - **Data:** data do pedido, campo `data`, com os dois limites incluídos.
 - **Valor:** campo `total` do Bling, o valor final do pedido. Desconto e frete não são recalculados.
 
+Desde a 7.1, cada empresa guarda as próprias regras em [versões](RULES.md), e a acima é a inicial.
+
 ### Ainda pendentes
 
 - **Pedidos em aberto:** quais situações formam esse grupo.

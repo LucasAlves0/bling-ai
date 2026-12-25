@@ -34,7 +34,7 @@ A lateral só existe para quem terminou de entrar. Antes disso, o menu da conta 
 | --- | --- | --- |
 | Chat | Quem tem `pedidos` | Uma pergunta por vez, com a resposta e os dados |
 | Vendas | Quem tem `pedidos`; o total exige `faturamento` | Consulta direta por data, sem passar pelo modelo |
-| Administração | Quem tem `pessoas` | [Pessoas, convites, unidades e registro](TEAM.md). [Integrações](INTEGRATIONS.md#a-tela), só com `bling` |
+| Administração | Quem tem `pessoas` | [Pessoas, convites, unidades e registro](TEAM.md). [Integrações](INTEGRATIONS.md#a-tela), só com `bling`, e [Regras](RULES.md), só com `faturamento` |
 | Conectar ao Bling, abrir e cancelar | Quem tem `bling` | No topo de todas as áreas |
 
 - **Uma área nova** entra em `AREAS`, no `auth-view.js`, com a permissão que exige, e ganha um botão e um painel no HTML. Só depois de existir no servidor: nada de botões para o que ainda não funciona.

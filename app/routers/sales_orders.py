@@ -1,9 +1,9 @@
 import logging
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any
 from uuid import UUID
@@ -14,9 +14,11 @@ from pydantic import BaseModel, BeforeValidator, Field
 from app.access.permissions import AccessDenied, Permission
 from app.bling_failures import describe_failure
 from app.bling_mcp import BlingReader
+from app.business_rules.policy import Policy, Problem, resolve
+from app.business_rules.versions import RulesVersion
 from app.database.errors import DatabaseError
 from app.mcp_auth import AuthorizationInProgress, AuthorizationRequired
-from app.routers.guard import company_use
+from app.routers.guard import CompanyUse, company_use
 from app.sales_orders import (
     SalesModuleNotFound,
     SalesStatusCatalog,
@@ -24,13 +26,7 @@ from app.sales_orders import (
     list_sales_orders,
     list_sales_statuses,
 )
-from app.sales_totals import (
-    INCLUDED_STATUS,
-    IncludedStatusNotFound,
-    InvalidOrder,
-    TotalAccumulator,
-    included_status_ids,
-)
+from app.sales_totals import InvalidOrder, TotalAccumulator
 from app.tool_response import ResourceNotFound, ToolCallFailed, UnexpectedToolResponse
 
 logger = logging.getLogger("uvicorn.error")
@@ -41,6 +37,19 @@ DEFAULT_LIMIT = 100
 MAX_LIMIT = 100
 # Trava contra uma paginação que não termina: 20 mil pedidos em um período.
 MAX_TOTAL_PAGES = 200
+
+
+class RuleNotApplicable(Exception):
+    """Falta na conta uma situação que a regra soma, ou há duas com o mesmo nome. Somar as outras seria um palpite."""
+
+    def __init__(self, name: str, problem: Problem) -> None:
+        why = "não foi encontrada na conta" if problem is Problem.MISSING else "aparece mais de uma vez na conta"
+        super().__init__(f"A situação “{name}” {why}, e o total depende dela.")
+
+
+def only_valid_period(start: date, end: date) -> None:
+    if start > end:
+        raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
 
 
 @contextmanager
@@ -62,12 +71,9 @@ def bling_errors(operation: str) -> Iterator[None]:
         raise HTTPException(
             status_code=502, detail="Não foi possível identificar o módulo de pedidos de venda no Bling."
         ) from None
-    except IncludedStatusNotFound:
-        logger.error("%s: situação do total ausente no catálogo.", operation)
-        raise HTTPException(
-            status_code=502,
-            detail=f"A situação “{INCLUDED_STATUS}” não foi encontrada na conta, e o total depende dela.",
-        ) from None
+    except RuleNotApplicable as exc:
+        logger.error("%s: a regra da empresa não se aplica à conta.", operation)
+        raise HTTPException(status_code=502, detail=str(exc)) from None
     except UnexpectedToolResponse as exc:
         logger.error("%s: formato de resposta inesperado (%s).", operation, exc.shape)
         raise HTTPException(
@@ -150,8 +156,7 @@ async def get_sales_orders(
     filtrada. A interpretação adotada é a data do pedido, devolvida no campo `data`, com os
     dois limites incluídos, como observado nas respostas reais.
     """
-    if data_inicial > data_final:
-        raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
+    only_valid_period(data_inicial, data_final)
     return await company_use(request).run(
         Permission.VIEW_ORDERS,
         lambda bling: fetch_orders_page(bling, data_inicial, data_final, pagina, limite),
@@ -187,10 +192,18 @@ async def get_sales_statuses(request: Request):
 
 
 class TotalCriteria(BaseModel):
-    situacoes: list[str] = [INCLUDED_STATUS]
+    situacoes: list[str]
     data: str = "Data do pedido"
     valor: str = "Campo total do pedido no Bling"
     lojas: str = "Todas as lojas somadas"
+
+
+class RuleRef(BaseModel):
+    """A versão que produziu o total."""
+
+    versao: int = Field(description="0 é a regra inicial do Teseu, até a empresa publicar a própria.")
+    publicada_em: datetime | None
+    substituida: bool = Field(False, description="Outra versão foi publicada durante o cálculo.")
 
 
 class SalesTotalResponse(BaseModel):
@@ -202,32 +215,48 @@ class SalesTotalResponse(BaseModel):
     quantidade: int = Field(description="Pedidos que atendem aos critérios.")
     valor: Decimal = Field(description="Soma em reais, enviada como texto para não perder precisão.")
     pedidos_consultados: int = Field(description="Pedidos lidos no período, em qualquer situação.")
-    criterios: TotalCriteria = TotalCriteria()
+    criterios: TotalCriteria
+    regra: RuleRef | None = Field(description="null só na simulação de um rascunho.")
 
 
-async def compute_total(bling: BlingReader, data_inicial: date, data_final: date) -> SalesTotalResponse:
-    """Percorre todas as páginas de um período já validado; usada também pelo chat.
+def criteria_of(policy: Policy) -> TotalCriteria:
+    return TotalCriteria(situacoes=[status.nome for status in policy.incluidas])
+
+
+async def compute_totals(
+    bling: BlingReader, data_inicial: date, data_final: date, rules: Sequence[RulesVersion], catalog: SalesStatusCatalog
+) -> list[SalesTotalResponse]:
+    """Percorre uma vez as páginas de um período já validado e aplica cada regra aos mesmos pedidos.
 
     Uma falha antes de somar a primeira página é um erro comum da consulta. Depois dela, o
     resultado parcial é devolvido com `completo` falso.
     """
+    accumulators = []
     with bling_errors("Total do período"):
-        status_ids = included_status_ids((await list_sales_statuses(bling)).statuses)
-    accumulator = TotalAccumulator(data_inicial, data_final, status_ids)
+        for version in rules:
+            found = resolve(version.policy, catalog.statuses)
+            for problem in found.blocking:
+                raise RuleNotApplicable(problem.nome, problem.problema)
+            accumulators.append(TotalAccumulator(data_inicial, data_final, found.included))
 
-    def result(reason: str | None = None, reconnect: bool = False) -> SalesTotalResponse:
+    def result(reason: str | None = None, reconnect: bool = False) -> list[SalesTotalResponse]:
         if reason is not None:
             logger.warning("Total do período incompleto: %s", reason)
-        return SalesTotalResponse(
-            data_inicial=data_inicial,
-            data_final=data_final,
-            completo=reason is None,
-            motivo_incompleto=reason,
-            precisa_reconectar=reconnect,
-            quantidade=accumulator.count,
-            valor=accumulator.amount,
-            pedidos_consultados=accumulator.orders_read,
-        )
+        return [
+            SalesTotalResponse(
+                data_inicial=data_inicial,
+                data_final=data_final,
+                completo=reason is None,
+                motivo_incompleto=reason,
+                precisa_reconectar=reconnect,
+                quantidade=accumulator.count,
+                valor=accumulator.amount,
+                pedidos_consultados=accumulator.orders_read,
+                criterios=criteria_of(version.policy),
+                regra=RuleRef(versao=version.number, publicada_em=version.published_at),
+            )
+            for version, accumulator in zip(rules, accumulators, strict=True)
+        ]
 
     for number in range(1, MAX_TOTAL_PAGES + 1):
         try:
@@ -239,7 +268,7 @@ async def compute_total(bling: BlingReader, data_inicial: date, data_final: date
                 return result(f"A autorização do Bling foi perdida na página {number}.", reconnect=True)
             return result(f"A página {number} falhou. {exc.detail}")
         try:
-            new_orders = accumulator.add_page(page.pedidos)
+            new_orders = max(accumulator.add_page(page.pedidos) for accumulator in accumulators)
         except InvalidOrder:
             return result(f"A página {number} tem um pedido sem os dados necessários para o cálculo.")
         if page.proxima_pagina is None:
@@ -247,6 +276,22 @@ async def compute_total(bling: BlingReader, data_inicial: date, data_final: date
         if new_orders == 0:
             return result(f"O Bling indicou continuação, mas a página {number} não trouxe pedidos novos.")
     return result(f"O período passa do limite de {MAX_TOTAL_PAGES} páginas. Escolha um intervalo menor.")
+
+
+async def total_of(
+    use: CompanyUse, data_inicial: date, data_final: date, unit: UUID | None = None
+) -> SalesTotalResponse:
+    """O total pela regra em vigor quando a consulta começou. Usado também pelo chat."""
+    await use.require(Permission.VIEW_REVENUE)
+    rules = await use.rules()
+
+    async def compute(bling: BlingReader) -> SalesTotalResponse:
+        catalog = await _fetch_statuses(bling)
+        return (await compute_totals(bling, data_inicial, data_final, [rules], catalog))[0]
+
+    total = await use.run(Permission.VIEW_REVENUE, compute, unit=unit)
+    total.regra.substituida = (await use.rules()).id != rules.id
+    return total
 
 
 @router.get("/pedidos/vendas/total", response_model=SalesTotalResponse)
@@ -257,16 +302,13 @@ async def get_sales_total(
     *,
     request: Request,
 ):
-    """Quantidade e valor dos pedidos atendidos do período, com todas as lojas somadas.
+    """Quantidade e valor dos pedidos do período pela regra da empresa, com todas as lojas somadas.
 
     Mede pedidos de venda, não valor faturado ou recebido. Se `completo` for false, os
     números cobrem só as páginas somadas antes da falha.
     """
-    if data_inicial > data_final:
-        raise HTTPException(status_code=422, detail="data_inicial não pode ser posterior a data_final.")
-    return await company_use(request).run(
-        Permission.VIEW_REVENUE, lambda bling: compute_total(bling, data_inicial, data_final), unit=unidade
-    )
+    only_valid_period(data_inicial, data_final)
+    return await total_of(company_use(request), data_inicial, data_final, unidade)
 
 
 @router.get("/pedidos/vendas/{id_pedido}")

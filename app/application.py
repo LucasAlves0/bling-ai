@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import Depends, FastAPI
 
 from app.bling_mcp import BlingConnections
+from app.business_rules.versions import RulesUnreadable
 from app.config import AccessSettings, BlingSettings
 from app.database.engine import database_lifespan, install_database
 from app.http_security import install_http_security
@@ -13,6 +14,7 @@ from app.integrations.storage import DatabaseConnections
 from app.route_rules import RULES, RouteAccess, check_routes
 from app.routers import (
     bling_auth,
+    business_rules,
     chat,
     integrations,
     invitations,
@@ -23,7 +25,13 @@ from app.routers import (
     sessions,
     team,
 )
-from app.routers.guard import AccessRefused, SessionGuard, explain_refusal, guard_every_route
+from app.routers.guard import (
+    AccessRefused,
+    SessionGuard,
+    explain_refusal,
+    explain_unreadable_rules,
+    guard_every_route,
+)
 from app.web import install_web_interface
 
 
@@ -51,6 +59,7 @@ def create_app(settings: AccessSettings, bling: BlingSettings) -> FastAPI:
     connections = DatabaseConnections(lambda: app.state.database, settings, bling.keys())
     app.state.bling = BlingConnections(bling, connections)
     app.add_exception_handler(AccessRefused, explain_refusal)
+    app.add_exception_handler(RulesUnreadable, explain_unreadable_rules)
     install_http_security(app, settings.public_url)
     install_database(app)
     for module in (
@@ -61,6 +70,7 @@ def create_app(settings: AccessSettings, bling: BlingSettings) -> FastAPI:
         links,
         bling_auth,
         integrations,
+        business_rules,
         sales_orders,
         chat,
         invitations,

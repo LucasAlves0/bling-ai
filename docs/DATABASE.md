@@ -86,6 +86,7 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `bling_store_links` | ler, só as unidades que a pessoa alcança; **grava só por funções** | — | ler | dona |
 | `bling_person_links` | ler; **grava só por funções** | — | ler | dona |
 | `bling_health` | ler, só quem administra a empresa; **grava só por funções** | — | ler | dona |
+| `business_rules` | ler as publicadas; o rascunho, só quem administra; **grava só por funções** | — | ler | dona |
 | `bling_turns` | — | — | ler | dona |
 | `computers` | ler, menos o código do cookie; **grava só por funções** | — | ler | dona |
 | `audit_events` | ler, inserir sem escolher data nem autor do registro | — | ler | dona |
@@ -312,7 +313,7 @@ O Alembic altera a estrutura em passos versionados, em `app/database/migrations/
 **Criar uma migração:** altere `app/database/models.py`, gere o rascunho e revise-o antes de aplicar. O Alembic não percebe renomeações (gera apagar e criar) nem mudanças nas regras `CHECK`.
 
 ```powershell
-.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0025 -m "assunto"
+.\.venv\Scripts\python.exe -m alembic revision --autogenerate --rev-id 0027 -m "assunto"
 ```
 
 - Uma migração já publicada não é editada. Corrija com outra.

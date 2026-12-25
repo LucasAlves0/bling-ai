@@ -33,6 +33,12 @@ COMPANY = {
     "GET /auth/bling/tools": Permission.MANAGE_BLING,
     "GET /integracoes": Permission.MANAGE_BLING,
     "POST /integracoes/bling/verificacao": Permission.MANAGE_BLING,
+    "GET /regras": Permission.VIEW_REVENUE,
+    "POST /regras/rascunho": Permission.MANAGE_RULES,
+    "POST /regras/rascunho/descarte": Permission.MANAGE_RULES,
+    "POST /regras/rascunho/simulacao": Permission.MANAGE_RULES,
+    "POST /regras/rascunho/publicacao": Permission.MANAGE_RULES,
+    "POST /regras/{id_versao}/restauracao": Permission.MANAGE_RULES,
     "GET /pedidos/vendas": Permission.VIEW_ORDERS,
     "GET /pedidos/vendas/situacoes": Permission.VIEW_ORDERS,
     "GET /pedidos/vendas/total": Permission.VIEW_REVENUE,
@@ -109,6 +115,7 @@ OWN_ACCOUNT = {
 }
 # O que amplia, retira ou expõe um acesso. Encerrar sessões e cancelar um convite só contêm um problema: não esperam.
 WITH_PASSWORD = {
+    "POST /regras/rascunho/publicacao",
     "POST /auth/bling/disconnect",
     "POST /equipe/vinculos/lojas",
     "POST /equipe/vinculos/lojas/{id_vinculo}/remocao",
@@ -147,9 +154,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (78, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (84, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 78 + 4)
+        self.assertEqual(len(check_routes(app)), 84 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         address = "https://loja.example"

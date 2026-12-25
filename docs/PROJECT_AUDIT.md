@@ -33,6 +33,7 @@ A arquitetura é adequada para continuar. O monólito tem responsabilidades sepa
 | Integração REST com o Bling | — | `config.py` | — | Não implementado | Restaram só variáveis sem uso (DT-15). O teste no Postman foi externo à aplicação |
 | Vínculos com o Bling e computadores | `/equipe/vinculos`, `/equipe/computadores`, `/sessao/computador` | `access/links.py`, `access/computers.py`, `integrations/destination.py`, migração `0023` | Auto | Implementado, em revisão (6.3) | Nenhum código real conferido. Pedidos por unidade bloqueados (DT-45) |
 | Persistência de tokens | `/auth/bling/disconnect` | `integrations/`, migração `0022` | Auto | Implementado, em revisão (6.2) | Só com o Bling simulado |
+| Regras de negócio em versões | `/regras` | `business_rules/`, `routers/business_rules.py`, migração `0026` | Auto | Implementado, em revisão (7.1) | Pedidos em aberto e períodos relativos esperam a decisão do proprietário |
 | Situação das integrações, novas tentativas, ritmo e contrato | `/integracoes`, `/integracoes/bling/verificacao` | `routers/integrations.py`, `integrations/catalog.py`, `integrations/resilience.py`, migração `0024` | Auto | Implementado, em revisão (6.4) | Só com o Bling simulado. Limite real não medido (DT-19) |
 
 Nenhuma funcionalidade ficou com defeito confirmado em aberto.

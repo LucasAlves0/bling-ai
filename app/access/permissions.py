@@ -20,6 +20,7 @@ class Permission(StrEnum):
     MANAGE_PEOPLE = "manage_people"
     MANAGE_UNITS = "manage_units"
     MANAGE_BLING = "manage_bling"
+    MANAGE_RULES = "manage_rules"  # o que conta como venda; só o proprietário decide
     VIEW_AUDIT = "view_audit"
     VIEW_ORDERS = "view_orders"
     VIEW_STOCK = "view_stock"

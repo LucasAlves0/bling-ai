@@ -19,7 +19,7 @@ Instruções comuns a todas as IAs que colaboram neste repositório público. Lo
 | --- | --- |
 | Visão, escopo e MVP | [docs/PRODUCT.md](docs/PRODUCT.md) |
 | Ordem, dependências e aceite | [docs/ROADMAP.md](docs/ROADMAP.md) |
-| Regras confirmadas e pendentes | [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md) |
+| Regras confirmadas e pendentes, e as versões delas | [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md), [docs/RULES.md](docs/RULES.md) |
 | Arquitetura e componentes | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Proteções e contratos técnicos obrigatórios | [docs/IMPLEMENTATION_GUARDS.md](docs/IMPLEMENTATION_GUARDS.md) |
 | Ambiente, comandos e aprendizado | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |

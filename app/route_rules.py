@@ -198,6 +198,15 @@ RULES: Mapping[str, Rule] = {
     # A página a relê sozinha enquanto alguém conecta.
     "GET /integracoes": _company(Permission.MANAGE_BLING, "Situação da integração", activity=False),
     "POST /integracoes/bling/verificacao": _company(Permission.MANAGE_BLING, "Pergunta ao Bling se está tudo certo"),
+    # Quem vê um total precisa poder ver a regra que o produziu. Mudá-la é uma decisão do proprietário.
+    "GET /regras": _company(Permission.VIEW_REVENUE, "Regras de negócio da empresa e as versões antigas"),
+    "POST /regras/rascunho": _company(Permission.MANAGE_RULES, "Grava o rascunho, que não vale para nada ainda"),
+    "POST /regras/rascunho/descarte": _company(Permission.MANAGE_RULES, "Apaga o rascunho"),
+    "POST /regras/rascunho/simulacao": _company(Permission.MANAGE_RULES, "Compara o rascunho com a regra em vigor"),
+    "POST /regras/rascunho/publicacao": _company(
+        Permission.MANAGE_RULES, "Muda o que conta como venda para toda a empresa", recent_password=True
+    ),
+    "POST /regras/{id_versao}/restauracao": _company(Permission.MANAGE_RULES, "Copia uma versão antiga ao rascunho"),
     "GET /pedidos/vendas": _company(Permission.VIEW_ORDERS, "Pedidos"),
     "GET /pedidos/vendas/situacoes": _company(Permission.VIEW_ORDERS, "Nomes das situações", activity=False),
     "GET /pedidos/vendas/total": _company(Permission.VIEW_REVENUE, "Totais"),

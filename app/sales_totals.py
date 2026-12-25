@@ -1,35 +1,19 @@
-"""Total de vendas de um período, com os critérios confirmados pela empresa em 22/12/2026.
+"""A soma de um período: quais pedidos entram, uma vez cada, e quanto valem.
 
-Entram só os pedidos na situação "Atendido", pela data do pedido, somando o campo `total`
-do Bling, com todas as lojas juntas. Pedidos em qualquer outra situação, como cancelados e
-em devolução, ficam fora.
+As situações incluídas vêm da regra da empresa (app/business_rules). Um pedido em qualquer outra, como os cancelados e
+em devolução na regra inicial, fica fora. Vale a data do pedido e o campo `total` do Bling, com todas as lojas juntas.
 """
 
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from app.sales_orders import normalize_label
-
-INCLUDED_STATUS = "Atendido"
 # Um pedido a partir de R$ 1 trilhão é dado corrompido e excederia a precisão do arredondamento.
 _AMOUNT_LIMIT = 10**12
 
 
-class IncludedStatusNotFound(Exception):
-    """O catálogo da conta não tem a situação usada no total."""
-
-
 class InvalidOrder(Exception):
     """Falta em um pedido um dado necessário para aplicar os critérios."""
-
-
-def included_status_ids(statuses: list[dict[str, Any]]) -> frozenset[int]:
-    """IDs da situação incluída, pelo nome no catálogo da conta e não por um valor fixo."""
-    ids = frozenset(s["id"] for s in statuses if normalize_label(s["nome"]) == normalize_label(INCLUDED_STATUS))
-    if not ids:
-        raise IncludedStatusNotFound()
-    return ids
 
 
 def _is_int(value: Any) -> bool:

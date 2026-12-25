@@ -1,8 +1,9 @@
 // Desenha a administração: a equipe, as unidades, os vínculos, as integrações e o registro do que foi feito.
 
+import { installRulesView } from "./rules-view.js";
 import { $, ROLES, el, icon, initials, moment, release, spaced, busy as wait } from "./ui.js";
 
-const SECTIONS = ["people", "invitations", "units", "links", "computers", "integrations", "trail"];
+const SECTIONS = ["people", "invitations", "units", "links", "computers", "integrations", "rules", "trail"];
 const NEEDS_UNIT = new Set(["manager", "seller"]);
 const PROTECTED = new Set(["owner", "admin", "manager"]); // perfis que exigem a verificação em duas etapas
 const EXTRAS = { custos: new Set(["admin", "manager"]), curadoria: new Set(["admin", "manager", "seller"]) };
@@ -48,6 +49,9 @@ export const ACTIONS = {
   "person_link.confirmed": "Vendedor ou operador ligado a uma pessoa",
   "person_link.removed": "Vendedor ou operador desligado",
   "computer.authorized": "Computador autorizado",
+  "business_rules.saved": "Rascunho das regras gravado",
+  "business_rules.published": "Regras de negócio publicadas",
+  "business_rules.discarded": "Rascunho das regras descartado",
   "computer.removed": "Computador retirado",
 };
 const CONNECTORS = { bling_mcp: "Bling: pedidos e totais", bling_rest: "Bling: avisos do caixa" };
@@ -326,7 +330,9 @@ export function installTeamView(team, { connect }) {
       [`${moment(item.quando)} · ${item.pessoa ?? "Comando local"} · ${OUTCOMES[item.resultado]}`, `Código do registro: ${item.correlacao}`])));
   }
 
-  const DRAW = { people: drawPeople, invitations: drawInvitations, units: drawUnits, links: drawLinks, computers: drawComputers, integrations: drawIntegrations, trail: drawTrail };
+  const rulesView = installRulesView(team, { button, line, ask });
+
+  const DRAW = { people: drawPeople, invitations: drawInvitations, units: drawUnits, links: drawLinks, computers: drawComputers, integrations: drawIntegrations, rules: rulesView.draw, trail: drawTrail };
 
   // Só refaz a lista quando chegam dados novos: redesenhar sempre tiraria o foco de quem usa o teclado.
   function drawSection(state) {
@@ -468,6 +474,7 @@ export function installTeamView(team, { connect }) {
       return;
     }
     drawSection(state);
+    rulesView.drawSimulation(state);
     drawDialog(state);
     $("team-notice").textContent = state.notice ?? "";
     $("team-error").textContent = state.dialog ? "" : (state.error ?? "");
@@ -539,8 +546,10 @@ export function installTeamView(team, { connect }) {
     allow(next) {
       can = next;
       $("show-integrations").hidden = !can.includes("bling");
+      $("show-rules").hidden = !can.includes("faturamento");
     },
     forget() {
+      rulesView.forget();
       for (const id of ["people-form", "unit-form", "trail-form", "access-form", "rename-form", "store-link-form", "person-link-form"]) $(id).reset();
       for (const id of ["links-people", "store-link-unit", "person-link-person", "authorize-unit"]) $(id).replaceChildren();
       for (const name of SECTIONS) {

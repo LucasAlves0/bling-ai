@@ -21,6 +21,7 @@ class Resource(StrEnum):
     CONNECTION = "connection"  # com um sistema de fora, como o Bling
     STORE_LINK = "store_link"  # uma loja do Bling e uma unidade
     PERSON_LINK = "person_link"  # um vendedor ou operador do Bling e uma pessoa
+    BUSINESS_RULES = "business_rules"  # uma versão das regras de negócio
     COMPUTER = "computer"  # onde uma pessoa atua, autorizado por quem administra
 
 
@@ -56,6 +57,9 @@ class Action(StrEnum):
     PERSON_LINK_REMOVED = "person_link.removed"
     COMPUTER_AUTHORIZED = "computer.authorized"
     COMPUTER_REMOVED = "computer.removed"
+    RULES_SAVED = "business_rules.saved"  # o rascunho
+    RULES_PUBLISHED = "business_rules.published"
+    RULES_DISCARDED = "business_rules.discarded"
 
     @property
     def resource(self) -> Resource:
