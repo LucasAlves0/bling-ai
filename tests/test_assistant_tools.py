@@ -118,7 +118,9 @@ class ProductTests(EngineTestCase):
         north, south = Place(uuid.uuid4(), "Norte"), Place(uuid.uuid4(), "Sul")
         self.replace(tools, "places", AsyncMock(return_value=(north, south)))
         _, whole = await self.ask("Tem o RET-1 na Norte?", unidade="Norte", produtos=[self.product()])
-        self.assertEqual((self.find.await_args.args[-1], str(north.id) in str(whole.detail["consulta"])), (north.id, True))
+        self.assertEqual(
+            (self.find.await_args.args[-1], str(north.id) in str(whole.detail["consulta"])), (north.id, True)
+        )
         self.find.reset_mock()
         (whole,) = await self.ask("Tem o RET-1 na Leste?", unidade="Leste")
         self.assertEqual(whole.kind, Kind.CLARIFY)
