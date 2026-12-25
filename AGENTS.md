@@ -24,6 +24,7 @@ Instruções comuns a todas as IAs que colaboram neste repositório público. Lo
 | Avisos de venda do caixa | [docs/POS_EVENTS.md](docs/POS_EVENTS.md) |
 | Vendas acompanhadas na tela | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
 | Sugestões de venda e as regras delas | [docs/OFFERS.md](docs/OFFERS.md) |
+| Demonstração local e validação na loja | [docs/DEMO.md](docs/DEMO.md), [docs/REAL_VALIDATION.md](docs/REAL_VALIDATION.md) |
 | Regras confirmadas e pendentes, e as versões delas | [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md), [docs/RULES.md](docs/RULES.md) |
 | Arquitetura e componentes | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Proteções e contratos técnicos obrigatórios | [docs/IMPLEMENTATION_GUARDS.md](docs/IMPLEMENTATION_GUARDS.md) |
@@ -90,4 +91,4 @@ O roadmap representa o planejamento e os aceites; Issues representam execução;
 
 ## 7. Estado de referência
 
-Em 24/12/2026, as entregas 1–5 estão aceitas (a 2 com validação real parcial; 3–5 com dados fictícios). A entrega 5 está integrada à `main` em `de9c35f`, com CI aprovado, e a migração `0021` foi validada em bancos descartáveis. Leitor de tela real, computador de vendedor e celular físico permanecem pendentes; o seletor de unidade ficou para a 6.3. Consulte o [registro de aceite](docs/ROADMAP.md#5-interface-moderna-e-perfil-pessoal) e o estado remoto/local. A entrega 6 foi autorizada em 24/12/2026 e está implementada em quatro PRs, em revisão e sem aceite, só com o Bling simulado.
+Em 24/12/2026, as entregas 1–5 estão aceitas (a 2 com validação real parcial; 3–5 com dados fictícios). A entrega 5 está integrada à `main` em `de9c35f`, com CI aprovado, e a migração `0021` foi validada em bancos descartáveis. Leitor de tela real, computador de vendedor e celular físico permanecem pendentes; o seletor de unidade ficou para a 6.3. Consulte o [registro de aceite](docs/ROADMAP.md#5-interface-moderna-e-perfil-pessoal) e o estado remoto/local. As entregas 6 a 9 foram autorizadas em 24/12/2026 e estão implementadas em PRs empilhados, em revisão e sem aceite, só com o Bling simulado. A 8.5 e a 9.6 não foram executadas: dependem de autorização, e o [roteiro](docs/REAL_VALIDATION.md) está pronto.

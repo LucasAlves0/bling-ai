@@ -68,6 +68,17 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **Nenhuma ferramenta de produto entra em `READ_TOOLS` por suposição.** O contrato precisa ter sido lido em uma conta real (DT-49).
 - `0000-00-00` é uma data ausente (`null`), desde o leitor.
 
+### Vendas do caixa e sugestões
+
+- **Uma sugestão nasce, muda e termina só pelas funções do banco** (`0033` a `0036`). O motor propõe; o banco confere a venda, a geração, o destino e a regra outra vez, com as linhas travadas. Funcionamento em [OFFERS.md](OFFERS.md).
+- **O que não se sabe reprova.** Estoque ausente, vendedor em dúvida, dois computadores ou uma regra da conta antiga nunca viram sugestão.
+- **Uma venda gera no máximo uma sugestão**, para uma pessoa. A chave única é da venda, e não da regra.
+- **Nenhuma IA participa** da avaliação, e nenhuma transação fica aberta enquanto o Bling responde.
+- **`PDV_EVENTS`, `PDV_OFFERS` e `PDV_PUSH` começam desligadas** e são recusadas em produção. Não afrouxe `PosSettings.check` antes da 8.5 e da 9.6.
+- **O aviso do navegador só leva um identificador.** O conteúdo é pedido na hora de mostrar, por quem está com a sessão aberta. O endereço do navegador é cifrado e nunca vai para o log.
+- **Um resultado é observado, e nunca prova causa.** Não troque "incluída depois da sugestão" por "venda gerada". Um momento desconhecido fica fora da conta.
+- **A Central só mostra o que o Bling registrou.** Ela não é o total de vendas, e uma lacuna é dita, não escondida.
+
 ### Como o chat funciona
 
 - O modelo recebe só a mensagem e o esquema de duas ferramentas: listar pedidos e calcular o total. As orientações ficam na descrição das ferramentas; não há prompt de sistema nem data atual, e os pedidos nunca são enviados ao provedor.

@@ -4,7 +4,7 @@
 
 ## Estado de progresso
 
-Atualizado em 24/12/2026. "Adiantado" indica código que já existe, mas ainda não passou pelo aceite do tópico. Evidências em [PROJECT_AUDIT.md](PROJECT_AUDIT.md); pendências em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+Atualizado em 25/12/2026. "Adiantado" indica código que já existe, mas ainda não passou pelo aceite do tópico. Evidências em [PROJECT_AUDIT.md](PROJECT_AUDIT.md); pendências em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 | Entrega | Estado | O que já existe |
 | --- | --- | --- |
@@ -13,9 +13,10 @@ Atualizado em 24/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 3 | **Concluída**, aceita em 23/12/2026 | [Banco, migrações e papéis](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios |
 | 4 | **Concluída**, aceita em 24/12/2026 | [Perfis, isolamento, trilha e convites](ACCESS.md), [entrada, saída e proteção das rotas](AUTHENTICATION.md), [segundo fator e recuperação](ACCOUNT_SECURITY.md) e [gestão da equipe](TEAM.md), validados com dados fictícios |
 | 5 | **Concluída**, aceita em 24/12/2026 com pendências de validação | Identidade Teseu, navegação, perfil e experiência de uso, com dados fictícios. [Aceite e limites](#5-interface-moderna-e-perfil-pessoal) |
-| 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
-| 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
-| 8 e 9 | Não iniciadas | — |
+| 6 | Implementada, **em revisão** | [Conexão por empresa](BLING.md), [vínculos e computadores](LINKS.md) e [situação das integrações](INTEGRATIONS.md), com o Bling simulado |
+| 7 | Implementada, **em revisão** | [Regras em versões](RULES.md), [pedidos, totais e comparações](SALES.md) e [produtos e estoque](PRODUCTS.md). Produtos só com catálogo simulado |
+| 8 | 8.1 a 8.4 implementadas, **em revisão** | [Entrada dos avisos](POS_EVENTS.md) e [Central de Operações](OPERATIONS.md), com avisos simulados. Falta a 8.5, na loja |
+| 9 | 9.1 a 9.5 implementadas, **em revisão** | [Regras, motor, avisos e resultados](OFFERS.md), com tudo simulado. Falta a 9.6, na loja |
 | 10 | Adiantada em parte | Perguntas independentes sobre pedidos e totais, sem histórico |
 | 11 | Adiantada em parte | Um provedor, sem medição de consumo |
 | 12 a 17 | Não iniciadas | — |
@@ -189,6 +190,15 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **7.3 · Totais e comparações** — Calcular em Python com Decimal e todas as páginas, sem duplicidade. Reconciliar com o ERP e evitar apresentar uma soma parcial como definitiva.
 - [ ] **7.4 · Catálogo e estoque** — Consultar código, descrição, preço permitido e saldo por unidade ou depósito. Mostrar horário de atualização e distinguir saldo zero de informação indisponível.
 
+**Andamento** — Autorizada pelo proprietário em 24/12/2026, com aceite integrado na [Issue 35](https://github.com/LucasAlves0/bling-ai/issues/35). Nada foi aceito ainda.
+
+| Etapa | Estado |
+| --- | --- |
+| 7.1 | Implementada e em revisão. [Regras em versões](RULES.md). Pedidos em aberto, fuso e períodos relativos esperam a decisão do proprietário |
+| 7.2 | Implementada e em revisão. [Pedidos](SALES.md). O filtro por situação nunca foi observado no Bling real (DT-48) |
+| 7.3 | Implementada e em revisão. [Totais e comparações](SALES.md). Falta reconciliar com o ERP real |
+| 7.4 | Implementada e em revisão, **só com catálogo simulado**. [Produtos e estoque](PRODUCTS.md). Nenhum contrato real lido (DT-49) |
+
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
 ## 8. Central de vendas ao vivo
@@ -202,6 +212,16 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **8.3 · Tela de operações** — Exibir pedidos ativos, unidades, vendedor quando identificado, duração, itens, valores permitidos e última sincronização. Usar 20 minutos como inatividade configurável.
 - [ ] **8.4 · Atualização da tela e recuperação** — Atualizar sem recarregar, recuperar lacunas após reconexão e sinalizar defasagem. Se 2 não confirmar venda em andamento, mostrar apenas os estados observados.
 - [ ] **8.5 · Cenários de venda que a prova não cobriu** — No Bling real, com autorização, repetir os cenários controlados e executar os que faltaram: desconto, troca de cliente e de vendedor, venda parada, finalização e cancelamento. Medir o tempo entre identificar a oportunidade e o último momento em que ainda dá para oferecer o produto.
+
+**Andamento** — Autorizada pelo proprietário em 24/12/2026, com aceite integrado na [Issue 40](https://github.com/LucasAlves0/bling-ai/issues/40). Nada foi aceito ainda.
+
+| Etapa | Estado |
+| --- | --- |
+| 8.1 | Implementada e em revisão, só com avisos simulados. [Entrada](POS_EVENTS.md#entrada) |
+| 8.2 | Implementada e em revisão, só com o Bling simulado. [O que é guardado](POS_EVENTS.md#o-que-o-teseu-guarda-de-cada-venda) |
+| 8.3 | Implementada e em revisão. [Central de Operações](OPERATIONS.md) |
+| 8.4 | Implementada e em revisão. [Atualização sozinha](OPERATIONS.md#atualização-sozinha) |
+| 8.5 | **Não executada.** [Roteiro pronto](REAL_VALIDATION.md#85--vendas), à espera de autorização |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
@@ -217,6 +237,17 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **9.4 · Central de notificações e Web Push** — Entregar avisos internos e notificações opcionais por dispositivo, com opt-in, pausa, expiração e desligamento global. Começar com uma sugestão por pedido e bloquear destinos incertos.
 - [ ] **9.5 · Resultado da oferta** — Registrar “Já ofereci”, “Dispensar” e “Incompatível”. Identificar inclusão posterior e permanência do item na venda finalizada, separando essas etapas.
 - [ ] **9.6 · Vendedor e aviso no caixa real** — Antes de ligar avisos: verificar se um login ligado ao cadastro de vendedor preenche o campo desde o primeiro produto; confirmar o aviso com o Frente de Caixa em primeiro plano, a partir de uma venda real; e provar que, em dois computadores, cada vendedor recebe só o seu. Sem isso, não há avisos ao vivo.
+
+**Andamento** — Autorizada pelo proprietário em 24/12/2026, com aceite integrado na [Issue 45](https://github.com/LucasAlves0/bling-ai/issues/45). Nada foi aceito ainda. A [demonstração local](DEMO.md) percorre as entregas 6 a 9.
+
+| Etapa | Estado |
+| --- | --- |
+| 9.1 | Implementada e em revisão. [Regras](OFFERS.md#regras). Faltam os pares aprovados pela equipe |
+| 9.2 | Implementada e em revisão. [Como a decisão é tomada](OFFERS.md#como-a-decisão-é-tomada) |
+| 9.3 | Implementada e em revisão, com 1 a 50 vendedores simulados. [Desempenho medido](OFFERS.md#desempenho-medido) |
+| 9.4 | Implementada e em revisão, com o serviço de avisos simulado. [Como a pessoa recebe](OFFERS.md#como-a-pessoa-recebe) |
+| 9.5 | Implementada e em revisão. [Como os resultados são contados](OFFERS.md#como-os-resultados-são-contados) |
+| 9.6 | **Não executada.** [Roteiro pronto](REAL_VALIDATION.md#96--avisos), à espera de autorização |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
