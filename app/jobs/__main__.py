@@ -14,11 +14,13 @@ from sqlalchemy import text
 from app.config import (
     AccessConfigurationError,
     ApiDatabase,
+    BlingConfigurationError,
     DatabaseConfigurationError,
     DatabaseSettings,
     MailConfigurationError,
     WorkerDatabase,
     load_access_settings,
+    load_bling_settings,
     load_mail_settings,
     require_database_settings,
 )
@@ -27,10 +29,10 @@ from app.database.errors import DatabaseError, DatabaseFailure
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.mail import register_mail_tasks
 from app.jobs.queue import create_queue, enqueue
-from app.jobs.worker import Chore, Worker, WorkerOptions
+from app.jobs.worker import Worker, WorkerOptions
 from app.log_safety import install_sdk_log_redaction
 from app.mail import SmtpMailer
-from app.pos.worker import housekeeping, register_pos_tasks
+from app.pos.worker import pos_chores, pos_projection, register_pos_tasks, service_connections
 from app.runtime import run
 
 _SIGNALS = [signal.SIGINT, signal.SIGTERM, *([signal.SIGBREAK] if sys.platform == "win32" else [])]
@@ -53,9 +55,13 @@ def _queue(settings: DatabaseSettings, *registrars: Callable[[App], None], conne
 
 async def work(settings: DatabaseSettings, database: Database, options: WorkerOptions) -> None:
     # Antes de pegar qualquer tarefa: sem um envio válido, o worker não inicia, em vez de perder convites.
-    mail = register_mail_tasks(database, SmtpMailer(load_mail_settings()), load_access_settings().public_url)
-    queue = _queue(settings, mail, register_pos_tasks(database), connections=options.concurrency + 3)
-    worker = Worker(database, queue, options, [Chore("limpeza", 3600, housekeeping)])
+    access, bling = load_access_settings(), load_bling_settings()
+    bling.check(access)
+    mail = register_mail_tasks(database, SmtpMailer(load_mail_settings()), access.public_url)
+    connections = service_connections(database, access, bling)
+    projection = pos_projection(database, connections)
+    queue = _queue(settings, mail, register_pos_tasks(projection), connections=options.concurrency + 3)
+    worker = Worker(database, queue, options, pos_chores(projection))
     stopped = False
 
     def stop(*_: object) -> None:
@@ -76,6 +82,7 @@ async def work(settings: DatabaseSettings, database: Database, options: WorkerOp
         await worker.run()
     finally:
         watcher.cancel()
+        await connections.close()  # uma renovação em andamento já gastou o código anterior
 
 
 async def status(database: Database, job_id: int | None) -> None:
@@ -169,7 +176,7 @@ def main(arguments: list[str] | None = None) -> None:
         run(execute(settings, options))
     except DatabaseConfigurationError as exc:
         raise SystemExit(f"Banco de dados: {exc}") from None
-    except (AccessConfigurationError, MailConfigurationError) as exc:
+    except (AccessConfigurationError, BlingConfigurationError, MailConfigurationError) as exc:
         raise SystemExit(f"Envio de e-mails: {exc}") from None
     except DatabaseError as exc:
         hint = ""

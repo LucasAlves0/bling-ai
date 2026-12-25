@@ -61,6 +61,8 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **Um total parcial nunca vira número final:** sem valor médio, sem diferença e sem percentual. Funcionamento em [SALES.md](SALES.md).
 - **A sessão do MCP dura uma operação**, dentro de `CompanyUse.run`. Nunca a guarde entre perguntas ou empresas.
 - **Um aviso do Bling só é confirmado depois de gravado**, com a tarefa dele, na mesma transação. A empresa vem do endereço e da assinatura, nunca do conteúdo. Regras em [POS_EVENTS.md](POS_EVENTS.md).
+- **Uma venda acompanhada só muda por `settle_pos_order`**, com o número da leitura. Não copie valores do aviso nem da lista para a venda, e não desfaça uma exclusão.
+- **O worker entra em uma empresa com `service_transaction`.** Não dê a ele leitura sem esse contexto nem funções que administram.
 - **Um saldo ausente nunca vira zero**, e o disponível nunca sai do físico. Um código de produto é texto. Regras em [PRODUCTS.md](PRODUCTS.md).
 - **Só o depósito ao alcance da pessoa é pedido ao Bling.** Não busque os outros para esconder depois.
 - **Nenhuma ferramenta de produto entra em `READ_TOOLS` por suposição.** O contrato precisa ter sido lido em uma conta real (DT-49).

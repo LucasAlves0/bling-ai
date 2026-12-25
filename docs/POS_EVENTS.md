@@ -28,6 +28,42 @@ O Bling envia um aviso quando um pedido é criado, alterado ou excluído. O cami
 - **Aviso com mais de 5 dias não entra.** O Bling insiste por até 3.
 - **A limpeza roda a cada hora**, no worker, e apaga o que terminou há mais de 30 dias. O que está pendente fica. Como 30 é maior que 5, um aviso apagado não volta.
 
+## O que o Teseu guarda de cada venda
+
+O aviso só diz que algo mudou. Quem diz como a venda está é o Bling, lido depois dele pela mesma conexão da página.
+
+| Situação | O que acontece |
+| --- | --- |
+| Vários avisos do mesmo pedido | Uma leitura responde a todos. A hora do primeiro fica guardada |
+| Aviso atrasado ou fora de ordem | Vale o mais novo. O antigo não desfaz nada |
+| Duas leituras ao mesmo tempo | Vale a que começou por último |
+| A consulta ainda não mostra o que o aviso disse | Dúvida `stale_detail` e nova tentativa. Depois de 10 minutos, vale o que o Bling responde |
+| O Bling não encontra o pedido | Dúvida `missing`. Só um aviso de exclusão encerra a venda |
+| O Bling não responde | Dúvida `no_answer`, com espera crescente. Depois de 10 falhas seguidas, só um aviso novo ou um pedido da página recomeça |
+| Pedido excluído | Fica excluído. Nenhum aviso ou leitura o traz de volta |
+| Reconexão no meio | A resposta é descartada |
+
+**Com uma dúvida, nada é recomendado.**
+
+**A etapa vem das [regras da empresa](RULES.md):** situações somadas são venda finalizada; as excluídas, cancelada; as "em aberto", aberta. Uma situação que a regra não cita fica **desconhecida**. Ficar parada não termina uma venda. Enquanto o proprietário não disser quais são os pedidos em aberto, nenhuma venda aparece como aberta.
+
+**Do cliente, nada é guardado.** Dos itens, só produto, código, descrição, quantidade e valor. As vendas saem depois de 90 dias sem mudança.
+
+### Conferência
+
+| Rotina do worker | Intervalo | Limite |
+| --- | --- | --- |
+| Reler vendas abertas, desconhecidas ou com dúvida | A cada 15 s procura as que estão na hora. Cada uma, de 15 em 15 min, por 2 dias | 5 por vez |
+| Procurar vendas que nenhum aviso contou | 10 min por empresa, ontem e hoje | 2 páginas de 100 |
+
+Se o Bling pedir uma pausa, a rodada para. A conferência nunca gera uma recomendação.
+
+**As consultas dos avisos dividem o ritmo com as da página, sem uma via reservada** ([DT-19](TECHNICAL_DEBT.md)). Um total longo pede uma página de cada vez, então um aviso espera no máximo a vez de quem já está na fila. Reservar um terço do ritmo deixaria as pessoas mais lentas o dia todo por um ganho de menos de um segundo.
+
+## O worker não é uma pessoa
+
+Ele entra em uma empresa por vez, com `service_transaction`. O banco só aceita isso do papel do worker e responde o perfil `service`, que não administra nada. Ele lê a conexão, o acesso cifrado e as regras em vigor daquela empresa, e por isso precisa de `BLING_TOKEN_KEYS`.
+
 ## Ligar
 
 Desligado por padrão, e **a API não inicia em produção com `PDV_EVENTS=true`** até a validação real.
@@ -47,5 +83,7 @@ O comando pede a senha da pessoa e o segredo do aplicativo, que fica cifrado com
 | `app/pos/events.py` | Contrato e assinatura |
 | `app/pos/intake.py` | Cadastro e entrada |
 | `app/routers/events.py` | A rota |
-| `app/pos/worker.py` | Tarefas e limpeza |
+| `app/pos/projection.py` | Leitura, dúvidas e conferência |
+| `app/pos/worker.py` | Tarefas, rotinas e limpeza |
 | Migração `0028` | `bling_event_sources`, `bling_events` e as funções |
+| Migração `0029` | `pos_orders`, `pos_companies`, o serviço e as funções |

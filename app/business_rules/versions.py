@@ -16,7 +16,7 @@ from sqlalchemy.sql import bindparam
 
 from app.access.actions import Action
 from app.access.audit import Subject
-from app.access.context import Identity, Operation, company_transaction
+from app.access.context import Entrance, Identity, Operation, company_transaction, member_transaction
 from app.access.permissions import AccessDenied, Permission
 from app.access.team import TeamChanged, administering
 from app.business_rules.policy import INITIAL, Policy
@@ -74,10 +74,10 @@ def _version(row: BusinessRules, author: str | None = None, source: int | None =
     return RulesVersion(_policy(row.content), row.number, row.id, row.published_at, row.ended_at, author, source)
 
 
-async def current_rules(database: Database, identity: Identity) -> RulesVersion:
+async def current_rules(database: Database, identity: Identity, enter: Entrance = member_transaction) -> RulesVersion:
     """A versão em vigor agora. Leia uma vez por consulta: um total usa uma regra só, do começo ao fim."""
-    async with company_transaction(database, identity) as operation:
-        row = await operation.session.scalar(
+    async with enter(database, identity) as session:
+        row = await session.scalar(
             select(BusinessRules).where(
                 BusinessRules.company_id == identity.company_id,
                 BusinessRules.published_at.is_not(None),

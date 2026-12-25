@@ -8,6 +8,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from mcp_types import CallToolResult
@@ -125,6 +126,86 @@ def parse_detail(result: CallToolResult, order_id: int) -> dict[str, Any]:
 async def get_sales_order(bling: BlingReader, order_id: int) -> dict[str, Any]:
     result = await bling.call_read_tool(DETAIL_TOOL, {"idPedidoVenda": order_id})
     return parse_detail(result, order_id)
+
+
+@dataclass(frozen=True)
+class SaleItem:
+    """O produto é o código interno do Bling, como texto. None quando o item foi digitado sem um cadastro."""
+
+    product: str | None
+    code: str | None
+    description: str | None
+    quantity: Decimal | None
+    value: Decimal | None
+
+
+@dataclass(frozen=True)
+class SaleSnapshot:
+    """O que acompanhar uma venda precisa. "0" em loja ou vendedor: o Bling declarou que não há; None: não informou."""
+
+    order: str
+    number: str | None
+    store: str | None
+    seller: str | None
+    status: str | None
+    total: Decimal | None
+    items: tuple[SaleItem, ...] = ()
+
+
+def read_amount(value: Any) -> Decimal | None:
+    """Um valor em dinheiro ou quantidade. Um número absurdo não é de uma venda, e o banco o recusaria."""
+    if isinstance(value, bool) or not isinstance(value, int | float | Decimal):
+        return None
+    number = Decimal(str(value))
+    return number if number.is_finite() and abs(number) < Decimal(10) ** 14 else None
+
+
+def read_reference(source: Any) -> str | None:
+    """O código de `{"id": 7}`, como texto. "0" se o Bling declarou que não há; None se não informou."""
+    value = source.get("id") if isinstance(source, dict) else None
+    return str(value) if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
+def _text(value: Any, limit: int) -> str | None:
+    return value.strip()[:limit] or None if isinstance(value, str) else None
+
+
+def parse_snapshot(result: CallToolResult, order: str) -> SaleSnapshot:
+    data = read_data(result)
+    if not data:
+        raise ResourceNotFound()
+    items = data.get("itens") or [] if isinstance(data, dict) else None
+    if (
+        items is None
+        or read_reference(data) != order
+        or not isinstance(items, list)
+        or not all(isinstance(item, dict) for item in items)
+    ):
+        raise UnexpectedToolResponse(describe_shape(result))
+    number = data.get("numero")
+    return SaleSnapshot(
+        order=order,
+        number=str(number) if isinstance(number, int) else _text(number, 64),
+        store=read_reference(data.get("loja")),
+        seller=read_reference(data.get("vendedor")),
+        status=read_reference(data.get("situacao")),
+        total=read_amount(data.get("total")),
+        items=tuple(
+            SaleItem(
+                product=None if (product := read_reference(item.get("produto"))) == "0" else product,
+                code=_text(item.get("codigo"), 60),
+                description=_text(item.get("descricao"), 200),
+                quantity=read_amount(item.get("quantidade")),
+                value=read_amount(item.get("valor")),
+            )
+            for item in items
+        ),
+    )
+
+
+async def read_sale(bling: BlingReader, order: str) -> SaleSnapshot:
+    """O pedido para acompanhar: com vendedor e produtos, e sem quem comprou."""
+    return parse_snapshot(await bling.call_read_tool(DETAIL_TOOL, {"idPedidoVenda": int(order)}), order)
 
 
 def normalize_label(value: Any) -> str:

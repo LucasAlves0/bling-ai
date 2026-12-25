@@ -920,6 +920,7 @@ class BlingEvent(Base):
         CheckConstraint(
             "num_nonnulls(outcome, finished_at) = CASE state WHEN 'pending' THEN 0 ELSE 2 END", name="finished_whole"
         ),
+        Index("ix_bling_events_order", "company_id", "connector", "order_ref", "occurred_at"),
         Index(
             "ix_bling_events_pending",
             "company_id",
@@ -946,6 +947,67 @@ class BlingEvent(Base):
     outcome: Mapped[str | None] = mapped_column(String(40))
     attempts: Mapped[int] = mapped_column(server_default=text("0"))
     finished_at: Mapped[datetime | None]
+
+
+class PosCompany(Base):
+    """O contador de mudanças das vendas de uma empresa: a página pede só o que mudou depois do número que ela tem."""
+
+    __tablename__ = "pos_companies"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
+    version: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    listed_at: Mapped[datetime | None]
+
+
+class PosOrder(Base):
+    """Uma venda acompanhada: o que o Bling respondeu por último, e a dúvida que houver sobre isso.
+
+    `stage` é a leitura do Teseu, pelas regras da empresa. `status_ref` é o que está no Bling.
+    """
+
+    __tablename__ = "pos_orders"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("company_id", "connector", "generation", "order_ref", name="uq_pos_orders_order"),
+        UniqueConstraint("company_id", "id"),
+        CheckConstraint("stage::text IN ('open', 'finished', 'cancelled', 'deleted', 'unknown')", name="stage_known"),
+        CheckConstraint("(deleted_at IS NOT NULL) = (stage::text = 'deleted')", name="deleted_stays"),
+        Index("ix_pos_orders_version", "company_id", "version"),
+        Index("ix_pos_orders_due", "due_at", postgresql_where=text("due_at IS NOT NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    connector: Mapped[str] = mapped_column(String(20))
+    generation: Mapped[int]
+    order_ref: Mapped[str] = mapped_column(String(64))
+    number: Mapped[str | None] = mapped_column(String(64))
+    store_ref: Mapped[str | None] = mapped_column(String(64))
+    seller_ref: Mapped[str | None] = mapped_column(String(64))
+    status_ref: Mapped[str | None] = mapped_column(String(64))
+    stage: Mapped[str] = mapped_column(String(20), server_default=text("'unknown'"))
+    doubt: Mapped[str | None] = mapped_column(String(40), server_default=text("'not_read'"))
+    total: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    rules_number: Mapped[int | None]  # com qual versão das regras a etapa foi decidida
+    revision: Mapped[int] = mapped_column(server_default=text("0"))  # quantas vezes o conteúdo mudou
+    version: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))  # o número da última mudança na empresa
+    claims: Mapped[int] = mapped_column(server_default=text("0"))  # leituras começadas
+    applied: Mapped[int] = mapped_column(server_default=text("0"))  # a mais nova que foi gravada
+    failures: Mapped[int] = mapped_column(server_default=text("0"))
+    created_at: Mapped[datetime]
+    first_event_at: Mapped[datetime | None]
+    last_event_at: Mapped[datetime | None]
+    waiting_since: Mapped[datetime | None]  # o aviso mais antigo ainda sem resposta do Bling
+    observed_at: Mapped[datetime | None]
+    changed_at: Mapped[datetime | None]
+    due_at: Mapped[datetime | None]
+    requested_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
 
 
 class BusinessRules(Base):

@@ -6,8 +6,8 @@ então a conexão volta limpa ao pool. Uma transação aberta sem ele não enxer
 """
 
 import uuid
-from collections.abc import AsyncIterator, Sequence
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 
 from sqlalchemy import ColumnElement, Row, func, select, true
@@ -94,6 +94,28 @@ async def company_transaction(database: Database, identity: Identity) -> AsyncIt
     async with database.transaction() as session:
         await _enter(session, identity.user_id, identity.company_id, identity.correlation_id)
         yield Operation(session, await load_access(session, identity), identity.correlation_id)
+
+
+# O worker age pela empresa, e não por alguém. O banco só aceita este contexto do papel dele.
+SERVICE = uuid.UUID(int=0)
+
+
+@asynccontextmanager
+async def service_transaction(database: Database, identity: Identity) -> AsyncIterator[AsyncSession]:
+    """Para o worker, com `identity.user_id` igual a `SERVICE`. Uma empresa desativada não mostra nada."""
+    async with database.transaction() as session:
+        await _enter(session, None, identity.company_id, identity.correlation_id)
+        yield session
+
+
+@asynccontextmanager
+async def member_transaction(database: Database, identity: Identity) -> AsyncIterator[AsyncSession]:
+    async with company_transaction(database, identity) as operation:
+        yield operation.session
+
+
+# Como entrar no banco em nome de uma empresa: por uma pessoa, na API, ou pelo serviço, no worker.
+Entrance = Callable[[Database, Identity], AbstractAsyncContextManager[AsyncSession]]
 
 
 async def available_companies(database: Database, user_id: uuid.UUID) -> Sequence[Row[tuple[uuid.UUID, str]]]:

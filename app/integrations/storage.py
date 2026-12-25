@@ -23,7 +23,7 @@ from sqlalchemy.types import Text
 
 from app.access.actions import Action
 from app.access.audit import audited
-from app.access.context import Identity, company_transaction
+from app.access.context import Entrance, Identity, member_transaction
 from app.access.sessions import limits
 from app.access.tokens import hash_token
 from app.config import AccessSettings
@@ -70,8 +70,10 @@ class DatabaseConnections:
         settings: AccessSettings,
         keys: ConnectionKeys,
         connector: Connector = Connector.BLING_MCP,
+        enter: Entrance = member_transaction,
     ) -> None:
         self._find_database, self._settings, self._keys, self._connector = database, settings, keys, connector
+        self._enter = enter
         self._renewing: set[asyncio.Task[Authorization]] = set()
 
     @property
@@ -87,8 +89,8 @@ class DatabaseConnections:
 
     async def _ask(self, who: Identity, call: str, **values: Any) -> Row:
         """Uma função do banco, dentro da empresa de quem pede."""
-        async with company_transaction(self._database, who) as operation:
-            return (await operation.session.execute(_statement(call), values)).one()
+        async with self._enter(self._database, who) as session:
+            return (await session.execute(_statement(call), values)).one()
 
     async def _tell(self, call: str, **values: Any) -> Row:
         """Uma função que reconhece o trabalho pelo identificador, e não pela pessoa."""
@@ -130,8 +132,8 @@ class DatabaseConnections:
         return select(table).where(table.company_id == who.company_id, table.connector == self._connector.value)
 
     async def _find(self, who: Identity) -> BlingConnection | None:
-        async with company_transaction(self._database, who) as operation:
-            return await operation.session.scalar(self._own(BlingConnection, who))
+        async with self._enter(self._database, who) as session:
+            return await session.scalar(self._own(BlingConnection, who))
 
     async def link(self, who: Identity) -> Link | None:
         found = await self._find(who)
@@ -150,11 +152,11 @@ class DatabaseConnections:
         )
 
     async def load(self, who: Identity) -> Authorization | None:
-        async with company_transaction(self._database, who) as operation:
+        async with self._enter(self._database, who) as session:
             # Em uma consulta só, os dados e os segredos são sempre da mesma versão.
             both = select(BlingConnection, BlingCredential).join(BlingCredential)
             found = (
-                await operation.session.execute(
+                await session.execute(
                     both.where(
                         BlingConnection.company_id == who.company_id,
                         BlingConnection.connector == self._connector.value,
@@ -322,14 +324,14 @@ class DatabaseConnections:
         )
 
     async def health(self, who: Identity) -> Health:
-        async with company_transaction(self._database, who) as operation:
+        async with self._enter(self._database, who) as session:
             both = select(BlingHealth).join(
                 BlingConnection,
                 (BlingConnection.company_id == BlingHealth.company_id)
                 & (BlingConnection.connector == BlingHealth.connector)
                 & (BlingConnection.generation == BlingHealth.generation),
             )
-            found = await operation.session.scalar(
+            found = await session.scalar(
                 both.where(BlingHealth.company_id == who.company_id, BlingHealth.connector == self._connector.value)
             )
         if found is None:

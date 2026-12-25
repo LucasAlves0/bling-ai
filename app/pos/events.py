@@ -12,7 +12,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+
+from app.sales_orders import read_amount, read_reference
 
 SIGNATURE_HEADER = "X-Bling-Signature-256"
 _SIGNATURE = re.compile(r"sha256=([0-9a-fA-F]{64})")
@@ -66,21 +67,6 @@ def signature_is_valid(body: bytes, header: str, secret: str) -> bool:
     return bool(secret) and hmac.compare_digest(sign(body, secret), header.lower())
 
 
-def read_code(source: Any, key: str) -> str | None:
-    """O código de `{"vendedor": {"id": 7}}`. "0" se o Bling declarou que não há; None se não informou."""
-    inner = source.get(key) if isinstance(source, dict) else None
-    value = inner.get("id") if isinstance(inner, dict) else None
-    return str(value) if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
-
-
-def read_amount(value: Any) -> Decimal | None:
-    if isinstance(value, bool) or not isinstance(value, int | float | Decimal):
-        return None
-    number = Decimal(str(value))
-    # O banco guarda até 14 dígitos antes da vírgula: um valor maior que isso não é de uma venda.
-    return number if number.is_finite() and abs(number) < Decimal(10) ** 14 else None
-
-
 def read_event(body: bytes) -> OrderEvent:
     """Chame só depois de `signature_is_valid`."""
     try:
@@ -101,7 +87,7 @@ def read_event(body: bytes) -> OrderEvent:
         occurred_at = datetime.fromisoformat(message.get("date"))
     except (TypeError, ValueError):
         raise InvalidEvent() from None
-    order = read_code({"order": data}, "order")
+    order = read_reference(data)
     if order in (None, NOBODY) or occurred_at.tzinfo is None:
         raise InvalidEvent()
     return OrderEvent(
@@ -110,8 +96,8 @@ def read_event(body: bytes) -> OrderEvent:
         account=account,
         order=order,
         occurred_at=occurred_at,
-        store=read_code(data, "loja"),
-        seller=read_code(data, "vendedor"),
-        status=read_code(data, "situacao"),
+        store=read_reference(data.get("loja")),
+        seller=read_reference(data.get("vendedor")),
+        status=read_reference(data.get("situacao")),
         total=read_amount(data.get("total")),
     )
