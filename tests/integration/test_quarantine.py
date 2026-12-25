@@ -305,7 +305,7 @@ class ReleaseTests(QuarantineTestCase):
         """O acesso pode ter sido desligado depois do backup. Nem a chave certa o traz de volta."""
         keys = BlingSettings(_env_file=None, token_keys=f"1:{Fernet.generate_key().decode()}").keys()
         who, attempt = identity(ANA), uuid.uuid4()
-        session = (await sessions.read_session(self.database, SETTINGS, await self.enter(ANA))).session_id
+        session = (await sessions.read_session(self.database, SETTINGS, await self.enter(ANA))).identity().mark
         store = DatabaseConnections(lambda: self.database, SETTINGS, keys)
         await store.begin(who, session, attempt)
         address = "https://bling.com.br/x"

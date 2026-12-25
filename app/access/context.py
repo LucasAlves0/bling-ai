@@ -8,7 +8,7 @@ então a conexão volta limpa ao pool. Uma transação aberta sem ele não enxer
 import uuid
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlalchemy import ARRAY, UUID, ColumnElement, Row, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +16,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.permissions import Access, AccessDenied, Permission, Role
 from app.database.engine import Database
 from app.database.models import Company, CompanyMembership, Unit, UnitMembership, User
+
+
+class ContextOver(AccessDenied):
+    """O vínculo acabou, ou a sessão já não está nesta empresa como estava quando a operação começou."""
+
+
+@dataclass(frozen=True)
+class SessionMark:
+    """A passagem de uma sessão por uma empresa. Voltar a ela é outra passagem, com outro número."""
+
+    session_id: uuid.UUID
+    epoch: int
 
 
 @dataclass(frozen=True)
@@ -30,6 +42,15 @@ class Identity:
     company_id: uuid.UUID
     # Liga a requisição, o log, a auditoria e as sessões que a operação encerrar.
     correlation_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    # Com ela, cada transação confere de novo que a sessão não mudou. O worker e os comandos não têm uma.
+    mark: SessionMark | None = None
+
+    def settling(self) -> "Identity":
+        """Só para encerrar o que já foi feito: devolver uma vaga, acertar um gasto, registrar uma recusa.
+
+        Isso precisa acontecer também depois de a pessoa trocar de empresa. O vínculo continua sendo exigido.
+        """
+        return replace(self, mark=None)
 
 
 @dataclass(frozen=True)
@@ -51,7 +72,7 @@ async def _enter(
 
 async def load_access(session: AsyncSession, identity: Identity) -> Access:
     """Uma ida ao banco: toda transação de uma empresa passa por aqui."""
-    member = CompanyMembership
+    member, mark = CompanyMembership, identity.mark
     units = (
         select(UnitMembership.unit_id)
         .join(Unit, Unit.id == UnitMembership.unit_id)
@@ -73,11 +94,13 @@ async def load_access(session: AsyncSession, identity: Identity) -> Access:
             member.user_id == identity.user_id,
             # Só responde se a pessoa, o vínculo e a empresa estiverem ativos.
             member.company_id == func.actor_company(),
+            # E se a sessão ainda estiver na mesma passagem: na mesma consulta, sem outra ida ao banco.
+            true() if mark is None else func.session_holds(mark.session_id, mark.epoch),
         )
     )
     row = found.one_or_none()
     if row is None:
-        raise AccessDenied()
+        raise ContextOver()
     extras = {Permission.VIEW_COSTS: row.can_view_costs, Permission.CURATE: row.can_curate}
     return Access(
         user_id=identity.user_id,
@@ -96,7 +119,11 @@ def within_reach(access: Access, permission: Permission, unit: ColumnElement[uui
 
 @asynccontextmanager
 async def company_transaction(database: Database, identity: Identity) -> AsyncIterator[Operation]:
-    """AccessDenied se a pessoa não tiver um vínculo ativo com a empresa."""
+    """ContextOver se a pessoa não tiver um vínculo ativo com a empresa, ou se a sessão dela mudou de empresa.
+
+    A conferência vale para o instante em que é feita, aqui no começo. Uma troca confirmada depois dela não desfaz esta
+    transação: é como se a operação tivesse terminado antes da troca (docs/SESSIONS.md).
+    """
     async with database.transaction() as session:
         await _enter(session, identity.user_id, identity.company_id, identity.correlation_id)
         yield Operation(session, await load_access(session, identity), identity.correlation_id)

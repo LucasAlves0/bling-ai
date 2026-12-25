@@ -16,6 +16,8 @@ from app.bling_mcp import BlingConnections
 from app.business_rules.policy import INITIAL
 from app.business_rules.versions import RulesVersion
 from app.config import AccessSettings, BlingSettings
+from app.http_security import CONTEXT_HEADER
+from app.routers import guard
 
 PERSON, COMPANY = uuid.uuid4(), uuid.uuid4()
 OWNER = Identity(PERSON, COMPANY)
@@ -45,8 +47,16 @@ async def access_of(_database, _settings, current: CurrentSession) -> Access | N
     return Access(current.user_id, current.company_id, current.role)
 
 
+async def present_context(request: httpx.Request) -> None:
+    """Como a página: diz em que sessão e empresa está. Aqui, a sessão é a que o teste simulou."""
+    current = getattr(guard.read_session, "return_value", None)
+    if isinstance(current, CurrentSession):
+        request.headers.setdefault(CONTEXT_HEADER, current.context)
+
+
 def client(**options) -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE, **options)
+    hooks = {"request": [present_context]}
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE, event_hooks=hooks, **options)
 
 
 def sign_in(case: unittest.TestCase, current: CurrentSession | None = None) -> AsyncMock:

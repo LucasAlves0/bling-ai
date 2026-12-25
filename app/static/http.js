@@ -32,14 +32,23 @@ function failureOf({ status }, data) {
   );
 }
 
-const aboutSession = ({ status, reason }) => status === 401 || (status === 403 && reason);
+export const STALE = "contexto_mudou";
+const aboutSession = ({ status, reason }) => status === 401 || (status === 403 && reason) || reason === STALE;
+const LEFT = "Você mudou de empresa ou de conta antes de esta resposta chegar. Ela não foi mostrada.";
+
+// O cookie é de todas as abas. O contexto é o que esta aba mostra: `token` vai no pedido, para o servidor recusar o que
+// saiu de uma aba parada, e `place` é a pessoa e a empresa, para não mostrar em uma o que foi pedido em outra.
+const NOWHERE = { token: null, place: null };
+export const contextHeader = ({ token }) => (token ? { "Teseu-Contexto": token } : {});
 
 // Uma resposta que chega aos poucos. Uma recusa antes do começo é a mesma de um pedido comum.
-export function createStream({ fetch, onSession = () => {} }) {
+export function createStream({ fetch, onSession = () => {}, context = () => NOWHERE }) {
   return async function* stream(path, { body, signal }) {
+    const from = context();
+    const moved = () => context().place !== from.place;
     let response;
     try {
-      response = await fetch(path, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+      response = await fetch(path, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", ...contextHeader(from) }, body: JSON.stringify(body), signal });
     } catch {
       throw new RequestFailed(0, unreachable());
     }
@@ -48,16 +57,20 @@ export function createStream({ fetch, onSession = () => {} }) {
       if (aboutSession(failure)) onSession(failure);
       throw failure;
     }
-    yield* readEvents(response.body);
+    for await (const event of readEvents(response.body)) {
+      if (moved()) throw new RequestFailed(0, LEFT, STALE);
+      yield event;
+    }
   };
 }
 
 // `onSession` recebe as recusas que falam da sessão, venham de onde vierem.
-export function createRequest({ fetch, onSession = () => {} }) {
+export function createRequest({ fetch, onSession = () => {}, context = () => NOWHERE }) {
   return async function request(path, { body, seconds, ...options } = {}) {
-    const sent = { cache: "no-store", ...options };
+    const from = context();
+    const sent = { cache: "no-store", ...(from.token && { headers: contextHeader(from) }), ...options };
     if (body !== undefined) {
-      sent.headers = { "Content-Type": "application/json" };
+      sent.headers = { ...sent.headers, "Content-Type": "application/json" };
       sent.body = JSON.stringify(body);
     }
     if (seconds) sent.signal = AbortSignal.timeout(seconds * 1000);
@@ -69,6 +82,7 @@ export function createRequest({ fetch, onSession = () => {} }) {
     } catch (error) {
       throw new RequestFailed(0, error?.name === "TimeoutError" ? NO_ANSWER : unreachable());
     }
+    if (context().place !== from.place) throw new RequestFailed(0, LEFT, STALE);
     if (response.ok && data !== null) return data;
     // Um sucesso cortado no meio não diz nada: vale o mesmo que uma queda.
     if (response.ok) throw new RequestFailed(0, OFFLINE);

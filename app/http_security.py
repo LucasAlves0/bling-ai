@@ -19,6 +19,8 @@ ALLOWED_HOSTS = ["127.0.0.1", "localhost"]
 LOOPBACK_PATHS = frozenset({"/auth/bling/callback", "/health", "/ready"})
 # O prefixo faz o próprio navegador recusar o cookie sem Secure, com Domain ou com outro Path.
 SESSION_COOKIE = "__Host-sessao"
+# Em que sessão e em que empresa a aba está. O cookie é de todas; isto, só da que fez o pedido.
+CONTEXT_HEADER = "Teseu-Contexto"
 # Reconhece um computador já autorizado. Sozinho não abre nada: vale só com a sessão da pessoa certa.
 COMPUTER_COOKIE = "__Host-computador"
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})

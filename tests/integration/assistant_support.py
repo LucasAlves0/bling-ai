@@ -8,14 +8,14 @@ from unittest.mock import patch
 
 from access_support import identity
 from app_support import BASE, app
-from session_support import ANA
+from session_support import ANA, context_of
 from test_conversations import ConversationTestCase
 from test_session_routes import Browser
 
 from app.assistant import streaming
 from app.assistant.conversations import Kind, Whole
 from app.assistant.streaming import Piece
-from app.http_security import SESSION_COOKIE
+from app.http_security import CONTEXT_HEADER, SESSION_COOKIE
 
 
 class ScriptedAssistant:
@@ -48,7 +48,7 @@ class ScriptedAssistant:
 class Reading:
     """Um POST lido como o navegador lê uma transmissão: um evento por vez, e podendo ir embora no meio."""
 
-    def __init__(self, code: str, path: str, body: dict) -> None:
+    def __init__(self, code: str, path: str, body: dict, context: str | None = None) -> None:
         self.content = json.dumps(body).encode()
         self.received: asyncio.Queue = asyncio.Queue()
         self.gone = asyncio.Event()
@@ -74,6 +74,7 @@ class Reading:
                 (b"sec-fetch-site", b"same-origin"),
                 (b"content-type", b"application/json"),
                 (b"cookie", f"{SESSION_COOKIE}={code}".encode()),
+                (CONTEXT_HEADER.lower().encode(), (context_of(code) if context is None else context).encode()),
             ],
         }
         self.task = asyncio.create_task(app(self.scope, self._receive, self._send))

@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from app.access.accounts import InvalidEmail, SignInRefused, TooManyAttempts, normalize_email
 from app.access.capabilities import capabilities, refusal
-from app.access.context import Identity, load_profile
+from app.access.context import load_profile
 from app.access.email_proof import ProofLimit, ProofRefused, delivery, prove, request_proof
 from app.access.factor_keys import FactorUnavailable
 from app.access.factors import (
@@ -183,6 +183,7 @@ class SessionView(BaseModel):
     """Antes de a pessoa provar quem é, só a etapa, o e-mail que ela digitou e a situação do envio."""
 
     etapa: StepName
+    contexto: str = Field(description="A página o envia no cabeçalho Teseu-Contexto. Muda com a sessão e a empresa.")
     email: str
     expira_em: datetime
     envio: Delivery | None = Field(None, description="Do último link pedido, na etapa do e-mail.")
@@ -285,7 +286,7 @@ async def _scope(request: Request, access: Access) -> SalesScope | None:
     if refusal(access, Permission.VIEW_ORDERS) is not None:
         return None
     try:
-        units = await selectable_units(database_of(request), Identity(access.user_id, access.company_id))
+        units = await selectable_units(database_of(request), request.state.session.identity())
     except AccessDenied:
         raise refuse_step(Step.ENDED) from None
     return SalesScope(
@@ -298,7 +299,7 @@ async def _places(request: Request, access: Access) -> list[str]:
     if access.reach(Permission.VIEW_STOCK) is not Reach.UNITS:
         return []
     try:
-        return await own_units(database_of(request), Identity(access.user_id, access.company_id))
+        return await own_units(database_of(request), request.state.session.identity())
     except AccessDenied:  # acabou entre as duas leituras
         raise refuse_step(Step.ENDED) from None
 
@@ -314,7 +315,11 @@ async def current(request: Request) -> SessionView:
     if not session.step.identified:
         sent = await delivery(database_of(request), session.user_id) if session.step is Step.EMAIL else None
         return SessionView(
-            etapa=_step_name(session.step), email=profile.email, expira_em=session.expires_at, envio=sent
+            etapa=_step_name(session.step),
+            contexto=session.context,
+            email=profile.email,
+            expira_em=session.expires_at,
+            envio=sent,
         )
     protection = await factor_state(database_of(request), session.user_id)
     companies = [CompanyLink(id=row.id, nome=row.name, perfil=row.role) for row in profile.companies]
@@ -334,6 +339,7 @@ async def current(request: Request) -> SessionView:
         scope = await _scope(request, access)
     return SessionView(
         etapa=_step_name(session.step),
+        contexto=session.context,
         nome=profile.name,
         email=profile.email,
         empresa=chosen,

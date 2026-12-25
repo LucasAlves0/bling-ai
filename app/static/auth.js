@@ -43,6 +43,7 @@ const OUT = {
   step: "signed_out", // checking | unavailable | signed_out | leaving, ou uma de STEPS
   person: null,
   company: null,
+  context: null, // em que sessão e empresa esta aba está, como o servidor disse; vai em cada pedido
   companies: [],
   can: [], // o que o servidor diz que esta pessoa pode usar aqui; ele confere de novo em cada pedido
   obstacle: null, // por que ela não consulta pedidos
@@ -110,6 +111,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
         step,
         person: { name: view.nome, email: view.email },
         company: view.empresa,
+        context: view.contexto ?? null,
         companies: view.empresas,
         can: view.pode ?? [],
         obstacle: view.impedimento,
@@ -324,6 +326,8 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
 
   return {
     state,
+    // Entrar em outra empresa muda `place`. Trocar de sessão na mesma empresa muda só `token`.
+    context: () => ({ token: state.context, place: state.company ? `${state.person.email} ${state.company.id}` : null }),
     factor,
     own,
     profile,

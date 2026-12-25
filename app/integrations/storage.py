@@ -23,7 +23,7 @@ from sqlalchemy.types import Text
 
 from app.access.actions import Action
 from app.access.audit import audited
-from app.access.context import Entrance, Identity, member_transaction
+from app.access.context import Entrance, Identity, SessionMark, member_transaction
 from app.access.sessions import limits
 from app.access.tokens import hash_token
 from app.config import AccessSettings
@@ -351,14 +351,15 @@ class DatabaseConnections:
 
     # --- a tentativa --------------------------------------------------------------
 
-    async def begin(self, who: Identity, session_id: uuid.UUID, attempt: uuid.UUID) -> bool:
+    async def begin(self, who: Identity, mark: SessionMark, attempt: uuid.UUID) -> bool:
         self._keys.require()  # antes de mandar alguém ao Bling por um acesso que não poderia ser guardado
         found = await self._ask(
             who,
-            "start_bling_attempt(:connector, :attempt, :session, :seconds, :idle, :seller_idle) AS started",
+            "start_bling_attempt(:connector, :attempt, :session, :epoch, :seconds, :idle, :seller_idle) AS started",
             connector=self._connector.value,
             attempt=attempt,
-            session=session_id,
+            session=mark.session_id,
+            epoch=mark.epoch,
             seconds=ATTEMPT_SECONDS,
             **limits(self._settings),
         )

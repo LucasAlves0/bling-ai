@@ -285,3 +285,19 @@ test("a tabela pode ser alcançada pelo teclado e tem nome", () => {
   assert.deepEqual([region.getAttribute("role"), region.tabIndex], ["region", 0]);
   for (const head of region.querySelectorAll("th")) assert.ok(head.textContent.trim() && head.scope === "col");
 });
+
+test("uma aba parada em outra empresa não age: a recusa e a volta à aba perguntam de novo onde ela está", async () => {
+  await connect();
+  const here = await routes.get("GET /sessao");
+  const known = () => calls.filter(({ path }) => path === "/sessao").length;
+  let before = known();
+  routes.set("POST /chat", { httpStatus: 409, motivo: "contexto_mudou", detail: "A empresa mudou em outra aba." });
+  await ask("Pedidos de 01/12/2026");
+  assert.equal(known(), before + 1);
+
+  before = known();
+  document.dispatchEvent(new window.Event("visibilitychange"));
+  await settle();
+  assert.equal(known(), document.visibilityState === "visible" ? before + 1 : before);
+  routes.set("GET /sessao", here);
+});

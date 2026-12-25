@@ -4,6 +4,7 @@
 da aplicação. A leitura da sessão é simulada; com o banco, em tests/integration/test_session_routes.py.
 """
 
+import dataclasses
 import re
 import unittest
 import uuid
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
-from app_support import BASE, COMPANY, SETTINGS, access_of, client, session, sign_in
+from app_support import BASE, COMPANY, SETTINGS, access_of, client, present_context, session, sign_in
 from app_support import app as real_app
 from fastapi import APIRouter, Depends, FastAPI, Request
 from isolation import block_external_access
@@ -20,7 +21,7 @@ from starlette.responses import Response
 from app.access.permissions import Access, Permission, Role
 from app.access.sessions import CurrentSession, SessionIncomplete, Step, read_session
 from app.database.engine import install_database
-from app.http_security import SESSION_COOKIE, install_http_security
+from app.http_security import CONTEXT_HEADER, SESSION_COOKIE, install_http_security
 from app.route_rules import RULES as REAL_RULES
 from app.route_rules import RouteAccess, Rule, check_routes
 from app.routers import guard
@@ -42,7 +43,7 @@ RULES = {
     "GET /aberta": Rule(RouteAccess.PUBLIC, "Teste"),
     "GET /dev": Rule(RouteAccess.DEVELOPMENT, "Teste"),
     "POST /sair": Rule(RouteAccess.LEAVING, "Teste"),
-    "GET /entrada": Rule(RouteAccess.ANY_SESSION, "Teste", steps=frozenset(LIVE)),
+    "GET /entrada": Rule(RouteAccess.ANY_SESSION, "Teste", steps=frozenset(LIVE), without_context="Teste"),
     "POST /email": Rule(RouteAccess.ANY_SESSION, "Teste", steps=frozenset({Step.EMAIL})),
     "GET /conta": Rule(RouteAccess.READY, "Teste"),
     "GET /situacao": Rule(RouteAccess.READY, "Teste", activity=False),
@@ -78,7 +79,9 @@ class GuardTestCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(access.stop)
         self.addCleanup(self.read.stop)
         self.http = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="https://127.0.0.1"
+            transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="https://127.0.0.1",
+            event_hooks={"request": [present_context]},
         )
         self.addAsyncCleanup(self.http.aclose)
 
@@ -126,6 +129,28 @@ class GuardTests(GuardTestCase):
                 self.assertEqual(await self.status("POST /sair", session(Step.NONE), headers=headers), expected)
         self.reading.assert_not_awaited()
         self.assertEqual(self.identified, [False])  # chegou uma vez, e sem sessão nem identidade
+
+    async def test_a_page_left_in_another_context_reaches_nothing(self):
+        """A sessão é boa e a pessoa pode; quem ficou para trás é a aba."""
+        current = session(Step.READY)
+        moved = dataclasses.replace(current, epoch=current.epoch + 1)
+        protected = [name for name, rule in RULES.items() if rule.needs_session and rule.access != RouteAccess.LEAVING]
+        for name in protected:
+            ready = current if RULES[name].access is not RouteAccess.ANY_SESSION else session(Step.EMAIL)
+            for said in ("", moved.context, ready.context[:-1]):
+                with self.subTest(route=name, said=said):
+                    expected = 200 if RULES[name].without_context else 409
+                    self.assertEqual(await self.status(name, ready, headers={CONTEXT_HEADER: said}), expected)
+        self.reading.return_value = current
+        answer = await self.http.get("/conta", headers={CONTEXT_HEADER: moved.context})
+        self.assertEqual(answer.json()["motivo"], "contexto_mudou")
+        self.assertNotIn(current.context, answer.text)
+
+    async def test_an_old_page_is_told_so_before_being_told_about_permissions(self):
+        """Uma permissão que falta na empresa nova não é notícia para quem perguntou na antiga."""
+        seller = session(role=Role.SELLER)
+        self.assertEqual(await self.status("GET /loja/pedidos/{numero}", seller, headers={CONTEXT_HEADER: "x"}), 409)
+        self.access.assert_not_awaited()
 
     async def test_unknown_step_is_no_session(self):
         self.assertIs(Step("etapa_futura"), Step.NONE)
@@ -218,6 +243,39 @@ class IdentityTests(unittest.TestCase):
                     session(step).identity()
         with self.assertRaises(SessionIncomplete):
             CurrentSession(Step.READY, user_id=uuid.uuid4()).identity()  # sem empresa, mesmo que diga estar pronta
+
+
+class ContextTests(unittest.TestCase):
+    def test_every_change_is_another_context_and_none_tells_the_session(self):
+        base = session(Step.READY)
+        others = [
+            dataclasses.replace(base, epoch=base.epoch + 1),
+            dataclasses.replace(base, company_id=uuid.uuid4()),
+            dataclasses.replace(base, user_id=uuid.uuid4()),
+            dataclasses.replace(base, session_id=uuid.uuid4()),
+        ]
+        self.assertEqual(len({base.context, *(one.context for one in others)}), 5)
+        self.assertEqual(base.context, dataclasses.replace(base).context)
+        for known in (base.session_id, base.user_id, base.company_id):
+            self.assertNotIn(known.hex[:8], base.context)
+        self.assertEqual(CurrentSession(Step.NONE).context, "")
+
+    def test_the_routes_that_do_not_ask_for_it_are_these(self):
+        """Uma exceção nova precisa ser pensada: sem o contexto, uma aba parada age na empresa em que outra entrou."""
+        free = {name for name, rule in REAL_RULES.items() if rule.without_context}
+        self.assertEqual(
+            free,
+            {
+                "GET /sessao",
+                "GET /anexos/{id_anexo}/conteudo",
+                "POST /sugestoes/navegador/{id_aviso}/recebimento",
+            },
+        )
+
+    def test_only_a_route_that_reads_the_session_can_be_an_exception(self):
+        for access in (RouteAccess.PUBLIC, RouteAccess.LEAVING):
+            with self.assertRaises(ValueError):
+                Rule(access, "Teste", without_context="Teste")
 
 
 class CookieTests(unittest.IsolatedAsyncioTestCase):

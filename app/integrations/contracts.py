@@ -13,7 +13,7 @@ from typing import Protocol
 
 from mcp.client.auth import AuthorizationCodeResult
 
-from app.access.context import Identity
+from app.access.context import Identity, SessionMark
 from app.integrations.catalog import Catalog
 from app.integrations.codes import FailureCode
 from app.integrations.codes import SecretsUnavailable as SecretsUnavailable
@@ -204,7 +204,7 @@ class ConnectionStore(Protocol):
 
     # Uma tentativa por vez em cada empresa. Quem a conduz é um processo; os outros a veem e podem encerrá-la.
 
-    async def begin(self, who: Identity, session_id: uuid.UUID, attempt: uuid.UUID) -> bool: ...
+    async def begin(self, who: Identity, mark: SessionMark, attempt: uuid.UUID) -> bool: ...
 
     async def show(self, who: Identity, attempt: uuid.UUID, state: str, url: str) -> bool: ...
 

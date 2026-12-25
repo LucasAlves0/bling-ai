@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
 import { createAuth } from "../../app/static/auth.js";
-import { OFFLINE, RequestFailed, createRequest } from "../../app/static/http.js";
+import { OFFLINE, RequestFailed, createRequest, createStream } from "../../app/static/http.js";
 
 // O relógio de um minuto só anda quando um teste manda, e não segura o fim dos testes.
 mock.timers.enable({ apis: ["setInterval"] });
@@ -455,6 +455,65 @@ test("pedidos: prazo, corpo, resposta cortada e recusas da sessão", async () =>
   await fails(json(403, { detail: "outra origem" }));
   await fails(json(409, { detail: "sem conexão" }));
   assert.deepEqual(sessions, ["sessao_vencida", "sem_permissao"]);
+});
+
+test("cada pedido diz em que empresa a aba está, e uma resposta de outra não aparece", async () => {
+  const sent = [];
+  const sessions = [];
+  let here = { token: "c1", place: "ana a" };
+  let reply = { ok: true, status: 200, json: async () => ({ certo: true }) };
+  const options = { context: () => here, onSession: ({ reason }) => sessions.push(reason) };
+  const request = createRequest({ ...options, fetch: async (_, { headers }) => { sent.push(headers); return reply; } });
+  await request("/x", { method: "POST", body: {} });
+  await request("/x");
+  assert.deepEqual(sent, [{ "Teseu-Contexto": "c1", "Content-Type": "application/json" }, { "Teseu-Contexto": "c1" }]);
+
+  const late = deferred();
+  reply = late.promise;
+  const waiting = request("/x");
+  here = { token: "c2", place: "ana b" };
+  late.resolve({ ok: true, status: 200, json: async () => ({ segredo: "da empresa a" }) });
+  await assert.rejects(waiting, (failure) => failure.reason === "contexto_mudou" && !/segredo/.test(failure.message));
+
+  // Trocar de sessão na mesma empresa, como ao confirmar a senha, não joga fora o que a pessoa pediu.
+  const same = deferred();
+  reply = same.promise;
+  const kept = request("/x");
+  here = { token: "c3", place: "ana b" };
+  same.resolve({ ok: true, status: 200, json: async () => ({ certo: true }) });
+  assert.deepEqual(await kept, { certo: true });
+
+  assert.deepEqual(sessions, [], "a própria página já sabe que mudou");
+  reply = { ok: false, status: 409, json: async () => ({ motivo: "contexto_mudou", detail: "Mudou em outra aba." }) };
+  await assert.rejects(request("/x"));
+  assert.deepEqual(sessions, ["contexto_mudou"]);
+});
+
+test("uma resposta escrita aos poucos para quando a aba muda de empresa", async () => {
+  let here = { token: "c1", place: "ana a" };
+  let headers;
+  const lines = ["event: texto\ndata: {\"texto\":\"um\"}\n\n", "event: texto\ndata: {\"texto\":\"dois\"}\n\n"];
+  const body = new ReadableStream({ pull(controller) { lines.length ? controller.enqueue(new TextEncoder().encode(lines.shift())) : controller.close(); } });
+  const stream = createStream({ context: () => here, fetch: async (_, options) => { headers = options.headers; return { ok: true, status: 200, body }; } });
+  const seen = [];
+  await assert.rejects(async () => {
+    for await (const { data } of stream("/x", { body: {} })) {
+      seen.push(data.texto);
+      here = { token: "c2", place: "ana b" };
+    }
+  }, { reason: "contexto_mudou" });
+  assert.deepEqual([seen, headers["Teseu-Contexto"]], [["um"], "c1"]);
+});
+
+test("a aba parada pergunta de novo onde está, sem depender do aviso entre abas", async () => {
+  const context = await inside({ ...FABIO, contexto: "c1" });
+  assert.deepEqual(context.auth.context(), { token: "c1", place: "fabio@demo.example a" });
+  context.routes["GET /sessao"] = { ...FABIO, empresa: B, contexto: "c2" };
+  await context.auth.check(); // é o que app.js faz com a recusa e quando a aba volta a ser vista
+  assert.deepEqual(context.auth.context(), { token: "c2", place: "fabio@demo.example b" });
+  context.routes["POST /sessao/saida"] = { resultado: "encerrada" };
+  await context.auth.leave();
+  assert.deepEqual(context.auth.context(), { token: null, place: null });
 });
 
 const PROVING = { etapa: "email", email: "ana@demo.example", nome: null, empresa: null, empresas: [], impedimento: null, envio: null };

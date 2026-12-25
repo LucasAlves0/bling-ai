@@ -61,7 +61,7 @@ async def bling_connect(request: Request) -> dict[str, str]:
     allowed = partial(still_allowed, database_of(request), settings, session, Permission.MANAGE_BLING)
     connection = await company_use(request).connection(Permission.MANAGE_BLING)
     try:
-        started = await connection.start(Starter(session.session_id, allowed))
+        started = await connection.start(Starter(session.identity().mark, allowed))
     except SecretsUnavailable as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from None
     if not started:

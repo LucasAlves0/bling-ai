@@ -4,6 +4,7 @@ Nada fica na memória deste processo: cada requisição pergunta ao banco, entã
 seguinte, em qualquer processo da API. Datas e prazos são os do relógio do banco.
 """
 
+import hashlib
 import logging
 import uuid
 from dataclasses import dataclass, field, replace
@@ -14,7 +15,7 @@ from sqlalchemy import text
 
 from app.access import passwords
 from app.access.accounts import ConfirmedPassword, Purpose, SignInRefused, check_attempt, confirm_password
-from app.access.context import Identity
+from app.access.context import Identity, SessionMark
 from app.access.permissions import Access, Permission, Role
 from app.access.tokens import hash_token, is_token, new_token
 from app.config import AccessSettings
@@ -95,12 +96,25 @@ class CurrentSession:
     role: Role | None = None  # na empresa escolhida, lido agora
     expires_at: datetime | None = None
     since_password: timedelta | None = None
+    epoch: int = 0  # muda a cada troca de empresa, e nunca volta
+
+    @property
+    def context(self) -> str:
+        """O que a página apresenta para dizer em que sessão e em que empresa ela está. Não é segredo e não abre nada.
+
+        Em resumo, e não às claras: a página só precisa saber se mudou, e não de qual sessão se trata.
+        """
+        if self.session_id is None:
+            return ""
+        parts = "contexto", self.session_id, self.user_id, self.company_id, self.epoch
+        return hashlib.sha256(":".join(map(str, parts)).encode()).hexdigest()[:32]
 
     def identity(self) -> Identity:
         """O único caminho entre uma sessão e os dados de uma empresa."""
         if self.step is not Step.READY or self.user_id is None or self.company_id is None:
             raise SessionIncomplete(self.step)
-        return Identity(self.user_id, self.company_id)
+        mark = None if self.session_id is None else SessionMark(self.session_id, self.epoch)
+        return Identity(self.user_id, self.company_id, mark=mark)
 
     @property
     def password_is_recent(self) -> bool:
@@ -207,7 +221,9 @@ async def read_session(
     if not step.alive:
         return CurrentSession(step)
     since = timedelta(seconds=found.confirmed_seconds)
-    known = CurrentSession(step, found.session_id, found.user_id, expires_at=found.expires_at, since_password=since)
+    known = CurrentSession(
+        step, found.session_id, found.user_id, expires_at=found.expires_at, since_password=since, epoch=found.epoch
+    )
     if not step.identified:
         return known
     return replace(known, company_id=found.company_id, role=Role(found.role) if found.role else None)
@@ -222,11 +238,12 @@ async def current_access(database: Database, settings: AccessSettings, current: 
     async with database.transaction() as session:
         found = (
             await session.execute(
-                text("SELECT * FROM session_access(:session, :user, :company, :idle, :seller_idle)"),
+                text("SELECT * FROM session_access(:session, :user, :company, :epoch, :idle, :seller_idle)"),
                 {
                     "session": current.session_id,
                     "user": current.user_id,
                     "company": current.company_id,
+                    "epoch": current.epoch,
                     **limits(settings),
                 },
             )

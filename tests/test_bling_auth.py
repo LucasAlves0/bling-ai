@@ -18,7 +18,7 @@ from mcp.client.auth import AuthorizationCodeResult, OAuthClientProvider, OAuthF
 from mcp.shared.auth import OAuthClientInformationFull, OAuthClientMetadata, OAuthMetadata
 
 from app import mcp_auth
-from app.access.context import Identity
+from app.access.context import Identity, SessionMark
 from app.bling_mcp import BlingConnections
 from app.config import BlingSettings
 from app.mcp_auth import Attempt, StagedTokens, Starter, from_bling
@@ -28,7 +28,7 @@ block_external_access()
 STATE = "state-ficticio"
 AUTH_URL = f"https://auth.bling.com.br/authorize?client_id=teste&state={STATE}"
 CALLBACK = f"{CALLBACK_BASE}/auth/bling/callback"
-STARTER = Starter(uuid.uuid4(), AsyncMock(return_value=True))
+STARTER = Starter(SessionMark(uuid.uuid4(), 1), AsyncMock(return_value=True))
 
 
 class FlowTestCase(unittest.IsolatedAsyncioTestCase):
@@ -45,7 +45,7 @@ class FlowTestCase(unittest.IsolatedAsyncioTestCase):
         """Uma tentativa como `BlingConnection.start` a cria, cada uma em uma empresa."""
         who = Identity(uuid.uuid4(), uuid.uuid4())
         attempt = Attempt(STARTER, lambda state, url: self.store.show(who, attempt.id, state, url))
-        self.assertTrue(await self.store.begin(who, STARTER.session_id, attempt.id))
+        self.assertTrue(await self.store.begin(who, STARTER.mark, attempt.id))
         return attempt, who
 
     async def start_waiting(self, url: str = AUTH_URL) -> asyncio.Task:

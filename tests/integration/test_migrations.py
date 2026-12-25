@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0056"
+HEAD = "0057"
 # Uma sessão como a API abriria na versão atual.
 OPENED = (
     "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), NULL, false, "
@@ -460,6 +460,20 @@ class MigrationTests(DatabaseTestCase):
         self.assertEqual(self.value("SELECT count(*) FROM ai_usage WHERE origin_id = attempt_id"), 1)
         command.downgrade(self.config, "0055")
         self.assertEqual(self.query(kept), before)
+
+    async def test_a_session_already_open_starts_to_be_counted(self):
+        """Quem estava dentro continua, e a primeira troca depois da 0057 já é outro contexto."""
+        command.upgrade(self.config, "0056")
+        self.query(FORMER_RECORDS)
+        self.query(OPENED + " = 'Ana'")
+        command.upgrade(self.config, "0057")
+        epoch = "SELECT epoch FROM sessions"
+        self.assertEqual(self.value(epoch), 1)
+        self.query("UPDATE sessions SET company_id = NULL")  # só há uma empresa, e a sessão já nasceu nela
+        self.assertEqual(self.value(epoch), 2)
+        command.downgrade(self.config, "0056")
+        command.upgrade(self.config, "0057")
+        self.assertEqual(self.value(epoch), 1)
 
     async def test_reversal_waits_for_whoever_is_writing(self):
         """Sem o bloqueio antes da pergunta, a reversão não veria o registro e o apagaria."""

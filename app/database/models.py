@@ -477,6 +477,7 @@ class Session(Base):
     # Quando a conferência da senha começou, e não quando a sessão foi gravada.
     password_confirmed_at: Mapped[datetime]
     factor_confirmed_at: Mapped[datetime | None]  # quando a pessoa apresentou o segundo fator, se o fez
+    epoch: Mapped[int] = mapped_column(server_default=text("1"))  # quantas empresas já passaram; só o gatilho o muda
     ended_at: Mapped[datetime | None]
     end_reason: Mapped[str | None] = mapped_column(String(20))
     # Os códigos anteriores e a hora em que cada um foi trocado, na mesma ordem. Por dois minutos, servem
@@ -715,6 +716,7 @@ class BlingAttempt(Base):
     id: Mapped[uuid.UUID] = mapped_column(unique=True)
     user_id: Mapped[uuid.UUID]
     session_id: Mapped[uuid.UUID]  # sem chave estrangeira: as sessões são temporárias
+    session_epoch: Mapped[int]  # voltar à empresa não devolve a tentativa
     base_generation: Mapped[int]
     started_at: Mapped[datetime]
     seen_at: Mapped[datetime]  # o último sinal do processo que a conduz

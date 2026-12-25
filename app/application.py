@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
 
+from app.access.permissions import AccessDenied
 from app.assistant import streaming
 from app.bling_mcp import BlingConnections
 from app.business_rules.versions import RulesUnreadable
@@ -46,6 +47,7 @@ from app.routers.failures import explain_failed_query
 from app.routers.guard import (
     AccessRefused,
     SessionGuard,
+    explain_denied,
     explain_refusal,
     explain_unreadable_rules,
     guard_every_route,
@@ -100,6 +102,7 @@ def create_app(
     connections = DatabaseConnections(lambda: app.state.database, settings, app.state.bling_keys)
     app.state.bling = BlingConnections(bling, connections)
     app.add_exception_handler(AccessRefused, explain_refusal)
+    app.add_exception_handler(AccessDenied, explain_denied)
     app.add_exception_handler(QueryFailed, explain_failed_query)
     app.add_exception_handler(RulesUnreadable, explain_unreadable_rules)
     install_http_security(app, settings.public_url)
