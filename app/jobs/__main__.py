@@ -32,6 +32,7 @@ from app.config import (
 )
 from app.database.engine import Database
 from app.database.errors import DatabaseError, DatabaseFailure
+from app.insights.alerts import alert_chore
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.mail import register_mail_tasks
 from app.jobs.queue import create_queue, enqueue
@@ -92,6 +93,7 @@ async def work(settings: DatabaseSettings, database: Database, options: WorkerOp
         *retention_chores(chat.retention_days),
         usage_chore(),
         cleaning_chore(chat.file_retention_days),
+        alert_chore(),
     )
     worker = Worker(database, queue, options, chores)
     stopped = False

@@ -74,6 +74,31 @@ Para manter o worker de pé e conferir a fila por um agendador, veja [WORKER.md]
 - Os valores ficam em dólares: nenhuma regra de câmbio foi definida.
 - **Não há custo por mil sugestões.** Elas saem de regras fixas, sem IA.
 
+## Alertas
+
+Um alerta diz que **algo aconteceu na loja** e pede atenção de quem a acompanha. Uma sugestão de venda é outra coisa: fala com o vendedor, no caixa. As duas não dividem regras, filas nem telas.
+
+| Tipo | Vale quando |
+| --- | --- |
+| Venda nova | A venda foi confirmada pelo Bling e está aberta ou finalizada |
+| Venda cancelada | As regras de negócio dizem que a situação é de cancelamento |
+| Venda de valor alto | O total passa do mínimo escolhido |
+| Pedido parado | Está aberto, sem mudança há mais do que os minutos escolhidos, e o Bling o confirmou na última meia hora |
+
+- **Tudo começa desligado.** O proprietário grava uma versão, simula, ativa, e só então liga os alertas da empresa.
+- **A simulação é uma estimativa.** Conta as vendas dos últimos 7 dias que se encaixam como estão hoje. Não refaz o passado e não cria nada.
+- **Editar cria outra versão.** A anterior continua em vigor até a nova ser simulada e ativada.
+- **Religar não traz nada de volta.** Cada ativação começa um tempo novo, e o que aconteceu antes dela nunca aparece.
+- **Tudo é conferido de novo a cada leitura:** empresa ligada, versão em vigor, prazo, conexão com o Bling, situação da venda, perfil e unidade. Quem perde o acesso deixa de ver na leitura seguinte.
+- **Uma venda gera no máximo um alerta por regra.** Um pedido que andou e parou de novo é outro caso.
+- **Nada some em silêncio.** O que cai no intervalo da regra é contado no alerta anterior da mesma unidade. O que passa de 60 por hora na empresa aparece como uma quantidade.
+- Um alerta vale por 24 horas e é apagado depois de 30 dias. O limite é de 20 regras por empresa.
+- O worker avalia a cada 15 segundos, só com o que já está no banco. A tela aberta se atualiza a cada minuto, sem prolongar a sessão.
+
+**Não há envio para fora do Teseu**, por e-mail, celular ou notificação do computador. É preciso abrir a tela.
+
+Quatro tipos pedidos estão bloqueados, e a tela explica: estoque baixo (DT-49), metas, queda de vendas e alertas por horário. Falta uma fonte comprovada ou uma decisão do proprietário, e nenhuma foi suposta.
+
 ## O que o painel não mostra
 
 | Pedido no roadmap | Por que ainda não |

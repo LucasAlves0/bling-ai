@@ -50,6 +50,8 @@ GRANTED = {
         "public.attachments": {"SELECT", "DELETE"},
         "public.attachment_contents": {"SELECT"},
         "public.attachment_fields": {"SELECT"},
+        "public.alert_settings": {"SELECT"},
+        "public.alert_rules": {"SELECT"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -165,7 +167,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 57)
+        self.assertEqual(len(tables), 61)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -204,6 +206,7 @@ class PermissionTests(DatabaseTestCase):
             self.query(query, ["bling_ai_api", "bling_ai_worker", "bling_ai_backup", "pg_monitor"]),
             [
                 ("accept_invitation", True, safe_path, api),
+                ("activate_alert_rule", True, safe_path, api),
                 ("activate_factor", True, safe_path, api),
                 ("actor_company", True, safe_path, both),
                 ("actor_curates", True, safe_path, api),
@@ -215,6 +218,10 @@ class PermissionTests(DatabaseTestCase):
                 ("actor_sale_codes", True, safe_path, api),
                 ("actor_sale_stores", True, safe_path, api),
                 ("add_attachment", True, safe_path, api),
+                ("alert_applies", True, safe_path, []),
+                ("alert_moment", True, safe_path, []),
+                ("alert_occurrence", True, safe_path, []),
+                ("alert_unit", True, safe_path, []),
                 ("already_participates", True, safe_path, api),
                 ("answer_bling_attempt", True, safe_path, api),
                 ("answer_offer", True, safe_path, api),
@@ -269,6 +276,7 @@ class PermissionTests(DatabaseTestCase):
                 ("end_bling_attempt", True, safe_path, api),
                 ("end_push_subscriptions", True, safe_path, []),
                 ("end_sessions", False, safe_path, []),
+                ("evaluate_alerts", True, safe_path, worker),
                 ("expire_ai_usage", True, safe_path, worker),
                 ("expire_conversations", True, safe_path, worker),
                 ("factor_state", True, safe_path, api),
@@ -302,6 +310,7 @@ class PermissionTests(DatabaseTestCase):
                 ("lock_for_change", True, safe_path, api),
                 ("mark_access_change", False, safe_path, []),
                 ("mark_offers_seen", True, safe_path, api),
+                ("my_alerts", True, safe_path, api),
                 ("needs_factor", False, safe_path, []),
                 ("next_pos_version", True, safe_path, []),
                 ("note_bling_call", True, safe_path, both),
@@ -372,17 +381,20 @@ class PermissionTests(DatabaseTestCase):
                 ("rotate_session", False, safe_path, []),
                 ("sale_has_item", False, safe_path, []),
                 ("sale_waits", True, safe_path, []),
+                ("save_alert_rule", True, safe_path, api),
                 ("save_assistant_settings", True, safe_path, api),
                 ("save_bling_authorization", True, safe_path, api),
                 ("save_business_rules", True, safe_path, api),
                 ("save_offer_draft", True, safe_path, api),
                 ("save_preferences", True, safe_path, api),
+                ("see_alerts", True, safe_path, api),
                 ("service_health", True, safe_path, api),
                 ("session_access", True, safe_path, api),
                 ("session_is_idle", False, safe_path, []),
                 ("session_step", False, safe_path, []),
                 ("session_to_leave", False, safe_path, []),
                 ("set_ai_warning", True, safe_path, api),
+                ("set_alerts", True, safe_path, api),
                 ("set_offer_mode", True, safe_path, api),
                 ("set_pos_inactivity", True, safe_path, api),
                 ("settle_ai_usage", True, safe_path, api),
@@ -391,8 +403,10 @@ class PermissionTests(DatabaseTestCase):
                 ("settle_origin", True, safe_path, api),
                 ("settle_pos_order", True, safe_path, worker),
                 ("show_bling_attempt", True, safe_path, api),
+                ("simulate_alert_rule", True, safe_path, api),
                 ("start_bling_attempt", True, safe_path, api),
                 ("start_factor", True, safe_path, api),
+                ("stop_alert_rule", True, safe_path, api),
                 ("store_password", False, safe_path, []),
                 ("subscribe_push", True, safe_path, api),
                 ("suspend_password", False, safe_path, []),

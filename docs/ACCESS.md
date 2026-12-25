@@ -384,6 +384,8 @@ Cada regra está em um lugar só:
 | [Resultados das sugestões](OFFERS.md#como-os-resultados-são-contados) | `VIEW_OFFER_RESULTS` | Empresa toda; o gerente, só as unidades dele |
 | [Painel](PANEL.md): indicadores | `VIEW_OFFER_RESULTS` | Empresa toda; o gerente, só as unidades dele |
 | [Painel](PANEL.md#saúde): saúde | `VIEW_AUDIT` | Empresa toda; do worker, só o último sinal |
+| [Painel](PANEL.md#alertas): ver alertas | `VIEW_OFFER_RESULTS`, e o perfil escolhido na regra | Gerente, só as próprias unidades |
+| [Painel](PANEL.md#alertas): regras, simulação e ligação | `MANAGE_RULES`, só do proprietário | Empresa toda |
 | [Painel](PANEL.md#uso-da-ia): uso da IA e quando avisar | `MANAGE_ASSISTANT`, só do proprietário | Empresa toda |
 | [Receber sugestões](OFFERS.md#como-a-pessoa-recebe), responder, pausar e ligar os avisos do navegador | `RECEIVE_RECOMMENDATIONS` | Só as da própria pessoa, no computador autorizado |
 | Conectar o Bling, situação e ferramentas | `MANAGE_BLING` | O mesmo |

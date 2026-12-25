@@ -1741,3 +1741,133 @@ class ChatTemporaryRun(Base):
     user_id: Mapped[uuid.UUID]
     stopped: Mapped[bool] = mapped_column(server_default=text("false"))
     deadline_at: Mapped[datetime]
+
+
+class AlertSettings(Base):
+    """Se a loja recebe alertas. Sem uma linha, não. Religar começa outra história: `enabled_since` anda."""
+
+    __tablename__ = "alert_settings"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
+    enabled_since: Mapped[datetime | None]
+
+
+class AlertRule(Base):
+    """Uma versão de uma regra de alerta. O conteúdo nunca muda; só o que diz se ela está em vigor."""
+
+    __tablename__ = "alert_rules"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "unit_id"],
+            ["units.company_id", "units.id"],
+            name="fk_alert_rules_units",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("company_id", "id", name="uq_alert_rules_company"),
+        UniqueConstraint("company_id", "rule_id", "number", name="uq_alert_rules_number"),
+        CheckConstraint(
+            "kind::text IN ('new_sale', 'cancelled_sale', 'high_value', 'stalled_sale')", name="kind_known"
+        ),
+        CheckConstraint("btrim(title) <> ''", name="title_filled"),
+        CheckConstraint("number > 0", name="number_positive"),
+        CheckConstraint(
+            "(kind = 'high_value') = (amount IS NOT NULL) AND (amount IS NULL OR amount > 0)", name="amount_when_high"
+        ),
+        CheckConstraint(
+            "(kind = 'stalled_sale') = (minutes IS NOT NULL) AND (minutes IS NULL OR minutes BETWEEN 5 AND 1440)",
+            name="minutes_when_stalled",
+        ),
+        CheckConstraint(
+            "cardinality(roles) >= 1 AND cardinality(roles) <= 3"
+            " AND roles <@ ARRAY['owner'::text, 'admin'::text, 'manager'::text]",
+            name="roles_known",
+        ),
+        CheckConstraint("priority::text IN ('normal', 'high')", name="priority_known"),
+        CheckConstraint("cooldown_minutes BETWEEN 0 AND 1440", name="cooldown_bounded"),
+        CheckConstraint(
+            "active_since IS NULL OR simulated_at IS NOT NULL AND archived_at IS NULL", name="active_was_simulated"
+        ),
+        Index(
+            "uq_alert_rules_active",
+            "company_id",
+            "rule_id",
+            unique=True,
+            postgresql_where=text("active_since IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"))
+    rule_id: Mapped[uuid.UUID]  # a regra, de que esta é a versão `number`
+    number: Mapped[int]
+    kind: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(80))
+    unit_id: Mapped[uuid.UUID | None]
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    minutes: Mapped[int | None]
+    roles: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    priority: Mapped[str] = mapped_column(String(10))
+    cooldown_minutes: Mapped[int]
+    ends_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
+    simulated_at: Mapped[datetime | None]
+    active_since: Mapped[datetime | None]
+    archived_at: Mapped[datetime | None]
+
+
+class Alert(Base):
+    """Uma venda que se encaixou em uma regra. Só `my_alerts` diz quem a vê, e se ainda vale."""
+
+    __tablename__ = "alerts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "version_id"],
+            ["alert_rules.company_id", "alert_rules.id"],
+            name="fk_alerts_alert_rules",
+            ondelete="RESTRICT",
+        ),
+        _of_sale("alerts"),
+        ForeignKeyConstraint(["grouped_into"], ["alerts.id"], name="fk_alerts_alerts", ondelete="CASCADE"),
+        UniqueConstraint("company_id", "id", name="uq_alerts_company"),
+        UniqueConstraint("rule_id", "sale_id", "occurrence", name="uq_alerts_once"),
+        CheckConstraint("NOT held OR grouped_into IS NULL", name="held_alone"),
+        Index("ix_alerts_recent", "company_id", "created_at"),
+        Index("ix_alerts_grouped", "grouped_into"),
+        Index("ix_alerts_sale", "company_id", "sale_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    rule_id: Mapped[uuid.UUID]
+    version_id: Mapped[uuid.UUID]
+    sale_id: Mapped[uuid.UUID]
+    unit_id: Mapped[uuid.UUID | None]
+    occurrence: Mapped[int] = mapped_column(BigInteger)
+    happened_at: Mapped[datetime]
+    grouped_into: Mapped[uuid.UUID | None]  # veio dentro do intervalo da regra: conta no alerta anterior
+    held: Mapped[bool]  # passou do limite por hora da empresa
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+
+
+class AlertRead(Base):
+    __tablename__ = "alert_reads"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "alert_id"],
+            ["alerts.company_id", "alerts.id"],
+            name="fk_alert_reads_alerts",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "user_id"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            name="fk_alert_reads_company_memberships",
+            ondelete="RESTRICT",
+        ),
+    )
+
+    alert_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    seen_at: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())

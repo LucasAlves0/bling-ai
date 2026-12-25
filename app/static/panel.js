@@ -1,6 +1,6 @@
 // O painel de quem acompanha a loja. Cada parte é lida quando aparece. Sem acesso à página.
 
-const EMPTY = { open: false, part: "visao", filters: { dias: "7", unidade: "", vendedor: "" }, data: null, loading: false, error: null, notice: null };
+const EMPTY = { open: false, part: "visao", filters: { dias: "7", unidade: "", vendedor: "" }, data: null, loading: false, error: null, notice: null, can: [] };
 
 export function createPanel({ request, onChange = () => {} }) {
   const state = structuredClone(EMPTY);
@@ -16,11 +16,18 @@ export function createPanel({ request, onChange = () => {} }) {
     return `/painel/visao?${new URLSearchParams(Object.entries(state.filters).filter(([, value]) => value))}`;
   }
 
+  // As regras e as unidades só são pedidas para quem pode mudá-las.
+  async function load() {
+    if (state.part !== "alertas") return request(address());
+    const [found, rules, units] = await Promise.all([request(address()), ...(state.can.includes("regras") ? [request("/painel/alertas/regras"), request("/equipe/unidades")] : [])]);
+    return { ...found, regras: rules ?? null, unidades: (units ?? []).filter((one) => one.ativa) };
+  }
+
   async function read() {
     const mine = ++turn;
     update({ loading: true, error: null, notice: null });
     try {
-      const data = await request(address());
+      const data = await load();
       if (mine === turn) update({ data, loading: false });
     } catch (error) {
       if (mine === turn) update({ loading: false, error: error.message });
@@ -37,6 +44,19 @@ export function createPanel({ request, onChange = () => {} }) {
       if (state.open && part === state.part) return;
       update({ open: true, part, data: null });
       await read();
+    },
+    allow: (can) => update({ can }),
+    // Só os alertas, por uma rota que não conta como atividade: a tela aberta não prolonga a sessão de ninguém.
+    async follow() {
+      if (!state.open || state.part !== "alertas" || state.loading || !state.data) return;
+      const mine = turn;
+      try {
+        const found = await request(address());
+        const changed = Object.keys(found).some((key) => JSON.stringify(found[key]) !== JSON.stringify(state.data?.[key]));
+        if (mine === turn && changed) update({ data: { ...state.data, ...found } });
+      } catch (error) {
+        if (mine === turn) update({ error: error.message });
+      }
     },
     async filter(changes) {
       update({ filters: { ...state.filters, ...changes } });

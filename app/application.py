@@ -15,11 +15,8 @@ from app.http_security import install_http_security
 from app.integrations.storage import DatabaseConnections
 from app.products.source import ProductSource
 from app.route_rules import RULES, RouteAccess, check_routes
-from app.routers import assistant as assistant_routes
 from app.routers import (
-    attachments as attachment_routes,
-)
-from app.routers import (
+    alerts,
     bling_auth,
     business_rules,
     chat,
@@ -39,6 +36,10 @@ from app.routers import (
     sales_orders,
     sessions,
     team,
+)
+from app.routers import assistant as assistant_routes
+from app.routers import (
+    attachments as attachment_routes,
 )
 from app.routers.conversations import Assistant
 from app.routers.failures import explain_failed_query
@@ -116,6 +117,7 @@ def create_app(
         products,
         operations,
         panel,
+        alerts,
         offer_rules,
         offers,
         chat,
