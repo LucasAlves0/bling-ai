@@ -137,7 +137,7 @@ body:has(#sign-in:not([hidden])) .fio-login { display: block; width: 6.5rem; hei
 /* --- pedidos --- */
 
 #sales { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
-.filters.period { grid-template-columns: repeat(2, minmax(0, 12rem)) repeat(2, max-content); }
+.filters.period { grid-template-columns: repeat(3, minmax(0, 12rem)) repeat(2, max-content); }
 .results { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.25rem; }
 .results:empty { display: none; }
 .heading { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; }

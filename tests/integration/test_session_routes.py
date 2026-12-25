@@ -337,7 +337,7 @@ class ProtectionTests(SessionRouteTestCase):
 
         question = {"mensagem": "Pedidos entre 01/12/2026 e 02/12/2026"}
         with (
-            patch("app.routers.sales_orders.list_sales_orders", side_effect=orders) as asked,
+            patch("app.sales_service.list_sales_orders", side_effect=orders) as asked,
             patch("app.routers.chat.propose_query", side_effect=model),
         ):
             for call, expected in (

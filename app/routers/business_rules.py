@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from pydantic import AwareDatetime, BaseModel, Field
 
 from app.access.permissions import Permission
@@ -12,15 +12,17 @@ from app.bling_mcp import BlingReader
 from app.business_rules import versions
 from app.business_rules.policy import Policy, Problem, Resolution, StatusProblem, resolve
 from app.routers.guard import AccessRefused, Reason, company_use, database_of
-from app.routers.sales_orders import (
+from app.routers.team import Done, identity_of, team_refusals
+from app.sales_service import (
+    Failure,
     IsoDate,
+    QueryFailed,
     SalesTotalResponse,
     bling_errors,
     compute_totals,
     list_sales_statuses,
     only_valid_period,
 )
-from app.routers.team import Done, identity_of, team_refusals
 
 router = APIRouter(prefix="/regras", tags=["regras de negócio"])
 
@@ -210,10 +212,10 @@ async def publish(wanted: Publication, request: Request) -> Done:
 
     try:
         found = await use.run(Permission.VIEW_REVENUE, check)
-    except HTTPException as exc:
-        if exc.status_code != 409:
+    except QueryFailed as exc:
+        if exc.kind is not Failure.RECONNECT:
             raise
-        raise HTTPException(409, "Conecte ao Bling para conferir as situações antes de publicar.") from None
+        raise QueryFailed(Failure.RECONNECT, "Conecte ao Bling para conferir as situações antes de publicar.") from None
     if found.problems:
         raise AccessRefused(422, Reason.REJECTED, f"A regra não foi publicada: {describe_problems(found.problems)}.")
     with team_refusals():

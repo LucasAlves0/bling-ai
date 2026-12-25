@@ -5,6 +5,7 @@ REST, se vier a existir, devolve estes mesmos valores (docs/decisions/0001-conec
 """
 
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import Any
@@ -69,26 +70,32 @@ def _pick(source: Any, fields: tuple[str, ...]) -> dict[str, Any]:
     return {key: source[key] for key in fields if key in source} if isinstance(source, dict) else {}
 
 
+def _real_dates(order: dict[str, Any]) -> dict[str, Any]:
+    """O Bling envia 0000-00-00 quando a data não foi preenchida. É uma ausência, e não um dia."""
+    return {key: None if value == "0000-00-00" else value for key, value in order.items()}
+
+
 def parse_page(result: CallToolResult) -> SalesOrdersPage:
     return SalesOrdersPage(
-        orders=[_pick(order, ORDER_FIELDS) for order in read_list(result)],
+        orders=[_real_dates(_pick(order, ORDER_FIELDS)) for order in read_list(result)],
         has_more=read_has_more(result),
     )
 
 
-async def list_sales_orders(bling: BlingReader, start: date, end: date, page: int, limit: int) -> SalesOrdersPage:
+async def list_sales_orders(
+    bling: BlingReader, start: date, end: date, page: int, limit: int, statuses: Sequence[int] = ()
+) -> SalesOrdersPage:
     """Busca uma única página; `buscar_tudo` não é usado."""
-    result = await bling.call_read_tool(
-        LIST_TOOL,
-        {
-            "dataInicial": start.isoformat(),
-            "dataFinal": end.isoformat(),
-            "pagina": page,
-            "limite": limit,
-            "fields": list(ORDER_FIELDS),
-        },
-    )
-    return parse_page(result)
+    arguments: dict[str, Any] = {
+        "dataInicial": start.isoformat(),
+        "dataFinal": end.isoformat(),
+        "pagina": page,
+        "limite": limit,
+        "fields": list(ORDER_FIELDS),
+    }
+    if statuses:  # sem filtro, nem o nome dele vai: um contrato que mudasse só nisso pararia a lista inteira
+        arguments["idsSituacoes"] = list(statuses)
+    return parse_page(await bling.call_read_tool(LIST_TOOL, arguments))
 
 
 def parse_detail(result: CallToolResult, order_id: int) -> dict[str, Any]:
@@ -102,7 +109,7 @@ def parse_detail(result: CallToolResult, order_id: int) -> dict[str, Any]:
         raise UnexpectedToolResponse(describe_shape(result))
 
     store = data.get("loja")
-    detail = _pick(data, _DETAIL_FIELDS)
+    detail = _real_dates(_pick(data, _DETAIL_FIELDS))
     detail["desconto"] = _pick(data.get("desconto"), ("valor", "unidade")) or None
     detail["frete"] = _pick(data.get("transporte"), ("frete",)).get("frete")
     detail["situacao"] = _pick(data.get("situacao"), ("id", "valor")) or None

@@ -21,10 +21,10 @@ A arquitetura é adequada para continuar. O monólito tem responsabilidades sepa
 | Renovação do acesso | interna | `bling_mcp.py` | Auto | Implementado e parcialmente validado | Nunca observada com o Bling real |
 | Catálogo de ferramentas MCP | `GET /auth/bling/tools` | `bling_mcp.py` | Auto, Real | Implementado e validado | Lido só ao conectar |
 | Restrição a ferramentas de leitura | interna | `bling_mcp.py` | Auto | Implementado e validado | O token ainda permite escrita (DT-07) |
-| Pedidos por período, com paginação | `GET /pedidos/vendas` | `sales_orders.py`, `routers/sales_orders.py` | Auto, Navegador, Real | Implementado e validado | Filtra só por data |
+| Pedidos por período, com paginação | `GET /pedidos/vendas` | `sales_orders.py`, `sales_service.py` | Auto, Navegador, Real | Implementado e validado | O filtro por situação (7.2) só com o Bling simulado (DT-48) |
 | Detalhe do pedido | `GET /pedidos/vendas/{id}` | os mesmos | Auto, Navegador, Real | Implementado e validado | Busca pelo ID interno |
 | Situações | `GET /pedidos/vendas/situacoes` | os mesmos | Auto, Navegador, Real | Implementado e validado | Situação sem transição não aparece (DT-09) |
-| Totais por período | `GET /pedidos/vendas/total` | `sales_totals.py`, `routers/sales_orders.py` | Auto, Navegador, Real | Implementado e validado | Períodos longos ainda não medidos (DT-05) |
+| Totais por período | `GET /pedidos/vendas/total` | `sales_totals.py`, `sales_service.py` | Auto, Navegador, Real | Implementado e validado | Períodos longos ainda não medidos (DT-05) |
 | Chat: listar pedidos | `POST /chat` | `chat_model.py`, `routers/chat.py` | Auto, Navegador, Real (poucas perguntas) | Implementado e parcialmente validado | Sem histórico nem períodos relativos |
 | Chat: total do período | `POST /chat` | os mesmos | Auto, Navegador, Real (uma pergunta) | Implementado e parcialmente validado | Falta um conjunto variado de perguntas (DT-11) |
 | Interface do navegador | `GET /` | `web.py`, `static/` | Auto, Navegador, Real | Implementado e validado | Uma pessoa, uso local |

@@ -77,6 +77,9 @@ export function createSales({
   }
 
   const scoped = (values) => (state.scope.unit ? { ...values, unidade: state.scope.unit } : values);
+  // Uma situação por parâmetro repetido, como a API lê uma lista.
+  const search = ({ situacoes = [], ...values }) =>
+    new URLSearchParams([...Object.entries(scoped(values)), ...situacoes.map((id) => ["situacoes", id])]);
 
   // Outra pessoa, outra empresa ou ninguém: nada do que estava na tela pode continuar, nem chegar depois.
   function reset() {
@@ -220,12 +223,13 @@ export function createSales({
     const { page } = state[place];
     if (!page || !number) return;
     await run(place, "page", true, async () => {
-      const query = new URLSearchParams(scoped({
+      const query = search({
         data_inicial: page.data_inicial,
         data_final: page.data_final,
         pagina: number,
         limite: page.limite,
-      }));
+        situacoes: page.situacoes, // os da página na tela: a regra que os definiu pode ter mudado
+      });
       return { page: await request(`/pedidos/vendas?${query}`), answer: null };
     });
   }
@@ -233,9 +237,9 @@ export function createSales({
   const nextPage = (place = "results") => goToPage(place, state[place].page?.proxima_pagina);
   const previousPage = (place = "results") => goToPage(place, (state[place].page?.pagina ?? 1) - 1);
 
-  // A consulta direta: um período escolhido no formulário, sem passar pelo modelo.
+  // A consulta direta: um período escolhido no formulário, com ou sem situação, sem passar pelo modelo.
   const listOrders = (period) => run("listing", "orders", false, async () => {
-    const query = new URLSearchParams(scoped(period));
+    const query = search(period);
     return { page: await request(`/pedidos/vendas?${query}`) };
   });
 

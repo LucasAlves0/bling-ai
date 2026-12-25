@@ -25,6 +25,7 @@ from app.routers import (
     sessions,
     team,
 )
+from app.routers.failures import explain_failed_query
 from app.routers.guard import (
     AccessRefused,
     SessionGuard,
@@ -32,6 +33,7 @@ from app.routers.guard import (
     explain_unreadable_rules,
     guard_every_route,
 )
+from app.sales_service import QueryFailed
 from app.web import install_web_interface
 
 
@@ -59,6 +61,7 @@ def create_app(settings: AccessSettings, bling: BlingSettings) -> FastAPI:
     connections = DatabaseConnections(lambda: app.state.database, settings, bling.keys())
     app.state.bling = BlingConnections(bling, connections)
     app.add_exception_handler(AccessRefused, explain_refusal)
+    app.add_exception_handler(QueryFailed, explain_failed_query)
     app.add_exception_handler(RulesUnreadable, explain_unreadable_rules)
     install_http_security(app, settings.public_url)
     install_database(app)

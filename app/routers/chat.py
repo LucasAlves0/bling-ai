@@ -11,13 +11,13 @@ from app.access.capabilities import refusal
 from app.access.permissions import Permission
 from app.chat_model import LIST_ORDERS, TOTAL_SALES, ModelFailure, propose_query
 from app.routers.guard import company_use, only_whole_company
-from app.routers.sales_orders import (
+from app.sales_service import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
     IsoDate,
     SalesOrdersResponse,
     SalesTotalResponse,
-    fetch_orders_page,
+    orders_of,
     total_of,
 )
 
@@ -89,6 +89,8 @@ def _describe_page(page: SalesOrdersResponse) -> str:
         text = f"Não encontrei pedidos registrados {period}."
     else:
         text = f"A página {page.pagina} não tem pedidos registrados {period}."
+    if page.aviso:
+        return f"{text} {page.aviso}"
     if page.proxima_pagina is None:
         return text
     if page.tem_mais:
@@ -165,10 +167,7 @@ async def chat(question: ChatRequest, request: Request):
         )
 
     if isinstance(query, _ProposedQuery):
-        page = await use.run(
-            _NEEDS[LIST_ORDERS],
-            lambda bling: fetch_orders_page(bling, query.data_inicial, query.data_final, query.pagina, query.limite),
-        )
+        page = await orders_of(use, query.data_inicial, query.data_final, query.pagina, query.limite)
         return ChatResponse(tipo="pedidos", resposta=_describe_page(page), consulta=page)
     total = await total_of(use, query.data_inicial, query.data_final)
     return ChatResponse(tipo="total", resposta=_describe_total(total), total=total)

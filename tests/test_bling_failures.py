@@ -138,11 +138,11 @@ class UnexpectedDataTests(SalesOrdersTestCase):
                 self.fake.result = text_result({"data": {**detailed_order(1), "itens": items}})
                 self.assertEqual((await self.http.get(DETAIL_PATH)).status_code, 502)
 
-    async def test_missing_dates_are_kept_as_the_erp_sent_them(self):
+    async def test_a_date_the_erp_did_not_fill_is_absent(self):
         await self.connect()
         self.fake.result = text_result({"data": [{**order(1), "data": "0000-00-00"}, {"id": 2}]})
         orders = (await self.query()).json()["pedidos"]
-        self.assertEqual((orders[0]["data"], orders[1]), ("0000-00-00", {"id": 2}))
+        self.assertEqual((orders[0]["data"], orders[1]), (None, {"id": 2}))
 
     async def test_statuses_ignore_incomplete_entries_but_not_a_wholly_unknown_format(self):
         await self.connect()

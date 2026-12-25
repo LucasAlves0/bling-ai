@@ -11,7 +11,7 @@ flowchart LR
     N[Navegador<br>app/static] -->|mesma origem, com o cookie| G[Quem é e o que pode<br>routers/guard]
     G --> R[Rotas<br>app/routers]
     G -->|sessão| D
-    R --> V[Pedidos e totais<br>sales_orders · sales_totals]
+    R --> V[Pedidos e totais<br>sales_service · sales_orders · sales_totals]
     R --> C[Interpretação da pergunta<br>chat_model]
     V --> M[Cliente MCP<br>bling_mcp + READ_TOOLS]
     C -->|mensagem e esquema das ferramentas| O[(OpenAI)]
@@ -40,9 +40,11 @@ flowchart LR
 | `app/keyring.py` | Chaves com versão, fora do banco. Usado pelo segundo fator e pelo Bling, cada um com a sua |
 | `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP |
 | `app/sales_orders.py` | Listagem, detalhe e situações: parâmetros e seleção de campos |
-| `app/sales_totals.py` | Critérios e soma do total, com `Decimal` |
+| `app/sales_totals.py` | A soma de um período, com `Decimal` |
+| `app/sales_service.py` | As consultas de vendas, para as rotas e o chat: páginas, filtros, regra da empresa e falhas com frases próprias |
+| `app/business_rules/` | [Regras de negócio em versões](RULES.md) |
 | `app/chat_model.py` | Esquema das ferramentas oferecidas ao modelo e chamada à OpenAI |
-| `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP. `guard.py` confere a sessão e a permissão antes de cada rota, e `sessions.py` entra e sai. [Detalhes](AUTHENTICATION.md) |
+| `app/routers/` | Endpoints: validação de entrada e tradução de falhas para HTTP. `guard.py` confere a sessão e a permissão antes de cada rota, e `sessions.py` entra e sai. [Detalhes](AUTHENTICATION.md) |
 | `app/mail.py` | Mensagens e envio por SMTP. [Detalhes](WORKER.md#e-mails) |
 | `app/runtime.py` | Loop de eventos compatível com o banco no Windows |
 | `app/access/` | Perfis, permissões e o que cada um permite (`capabilities.py`), empresa atual, trilha administrativa, senhas, convites, [equipe](TEAM.md) e [sessões](SESSIONS.md). [Detalhes](ACCESS.md) |

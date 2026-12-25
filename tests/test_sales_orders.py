@@ -19,12 +19,15 @@ from bling_support import (
     detailed_order,
     module,
     order,
+    sales_tools,
     text_result,
     transition,
 )
 from mcp_types import CallToolResult
 
 from app import bling_mcp
+from app.business_rules.policy import Policy
+from app.business_rules.versions import RulesVersion
 from app.sales_orders import SalesModuleNotFound, find_sales_module, parse_page
 from app.tool_response import UnexpectedToolResponse
 
@@ -85,6 +88,13 @@ class ListSalesOrdersTests(SalesOrdersTestCase):
         body = (await self.query()).json()
         self.assertEqual((body["quantidade"], body["pedidos"], body["proxima_pagina"]), (0, [], None))
 
+    async def test_an_empty_page_that_promises_more_is_not_the_end_nor_a_loop(self):
+        await self.connect()
+        self.fake.result = text_result({"data": [], "_meta": {"has_more": True}})
+        body = (await self.query(pagina=3)).json()
+        self.assertEqual((body["tem_mais"], body["proxima_pagina"]), (True, None))
+        self.assertIn("pode estar incompleta", body["aviso"])
+
     async def test_invalid_parameters_never_reach_bling(self):
         await self.connect()
         cases = [
@@ -107,6 +117,74 @@ class ListSalesOrdersTests(SalesOrdersTestCase):
         self.assertEqual(self.fake.calls, [])
 
 
+class StatusFilterTests(SalesOrdersTestCase):
+    """O contrato declara `idsSituacoes`, mas o filtro nunca foi observado no Bling real: a resposta é conferida."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        await self.connect()
+        self.fake.results = {
+            "listStatusModules": text_result({"data": [module(20, "Vendas", "")]}),
+            "listStatusModuleTransitions": text_result({"data": [transition((9, "Atendido"), (6, "Em aberto"))]}),
+            "listSalesOrders": text_result(
+                {"data": [{**order(1), "situacao": {"id": 9}}], "_meta": {"has_more": True}}
+            ),
+        }
+
+    def sent(self) -> list[dict]:
+        return [call["arguments"] for call in self.fake.calls if call["name"] == "listSalesOrders"]
+
+    def rule(self, **policy) -> None:
+        self.rules.return_value = RulesVersion(Policy.model_validate({"incluidas": [{"nome": "Atendido"}], **policy}))
+
+    async def test_only_the_chosen_statuses_are_asked_and_returned(self):
+        body = (await self.query(situacoes=[9, 6, 9])).json()
+        self.assertEqual(self.sent()[0]["idsSituacoes"], [6, 9])
+        self.assertEqual((body["situacoes"], body["quantidade"], body["proxima_pagina"]), ([6, 9], 1, 2))
+        self.assertEqual((await self.query()).json()["situacoes"], [])
+        self.assertNotIn("idsSituacoes", self.sent()[1])
+
+    async def test_a_filter_the_erp_ignores_is_an_error_and_not_a_shorter_list(self):
+        for wrong in ({"id": 6}, None, {}):
+            self.fake.results["listSalesOrders"] = text_result({"data": [{**order(1), "situacao": wrong}]})
+            with self.subTest(status=wrong), self.assertLogs("uvicorn.error", "ERROR"):
+                answer = await self.query(situacoes=9)
+                self.assertEqual(answer.status_code, 502)
+                self.assertIn("não respeitou o filtro", answer.json()["detail"])
+
+    async def test_a_contract_without_the_filter_stops_only_the_filtered_query(self):
+        self.fake.tools = sales_tools()
+        del self.fake.tools[0]["inputSchema"]["properties"]["idsSituacoes"]
+        with self.assertLogs("uvicorn.error", "ERROR"):
+            answer = await self.query(situacoes=9)
+        self.assertEqual(answer.status_code, 502)
+        self.assertIn("Consulte o período sem ele", answer.json()["detail"])
+        self.assertEqual(self.sent(), [])  # nada foi enviado
+        self.assertEqual((await self.query()).status_code, 200)
+
+    async def test_a_group_comes_from_the_rules_of_the_company(self):
+        body = (await self.query(grupo="incluidas")).json()
+        self.assertEqual(body["situacoes"], [9])
+        answer = await self.query(grupo="abertas")
+        self.assertEqual(answer.status_code, 422)
+        self.assertIn("ainda não definiu", answer.json()["detail"])
+        self.rule(abertas=[{"nome": "Em aberto"}])
+        self.fake.results["listSalesOrders"] = text_result({"data": [{**order(1), "situacao": {"id": 6}}]})
+        self.assertEqual((await self.query(grupo="abertas")).json()["situacoes"], [6])
+        self.rule(abertas=[{"nome": "Pendente"}])
+        with self.assertLogs("uvicorn.error", "ERROR"):
+            answer = await self.query(grupo="abertas")
+        self.assertEqual(answer.status_code, 502)
+        self.assertIn("“Pendente” não foi encontrada", answer.json()["detail"])
+
+    async def test_invalid_filters_never_reach_bling(self):
+        for wrong in ({"situacoes": 0}, {"situacoes": "x"}, {"situacoes": list(range(1, 52))}, {"grupo": "outro"}):
+            with self.subTest(wrong=wrong):
+                self.assertEqual((await self.query(**wrong)).status_code, 422)
+        self.assertEqual((await self.query(situacoes=9, grupo="incluidas")).status_code, 422)
+        self.assertEqual(self.fake.calls, [])
+
+
 class SalesOrderDetailTests(SalesOrdersTestCase):
     async def test_detail_uses_internal_id_and_drops_contact_data(self):
         await self.connect()
@@ -122,7 +200,7 @@ class SalesOrderDetailTests(SalesOrdersTestCase):
                 "numeroLoja": "",
                 "data": "2026-12-02",
                 "dataSaida": "2026-12-03",
-                "dataPrevista": "0000-00-00",
+                "dataPrevista": None,
                 "totalProdutos": 12.5,
                 "outrasDespesas": 0,
                 "total": 10.5,
