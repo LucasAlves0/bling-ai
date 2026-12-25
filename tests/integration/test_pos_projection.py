@@ -75,9 +75,9 @@ class FollowTests(ProjectionTestCase):
             self.bling.put(sale(number, status=status))
             await self.follow(f"ev-{number}", number, situacao=status and {"id": int(status)})
             self.assertEqual(self.sale("stage", "due_at", order=str(number))[0], stage)
-            # Uma venda terminada não precisa ser conferida; uma parada, sim, e continua aberta.
-            waits = self.sale("due_at", order=str(number))[0] is not None
-            self.assertEqual(waits, stage in ("open", "unknown"))
+            # Uma venda parada é conferida em minutos. Uma terminada, uma vez, horas depois: ainda pode ser editada.
+            soon = "SELECT due_at < now() + interval '1 hour' FROM pos_orders WHERE order_ref = %s"
+            self.assertEqual(self.value(soon, str(number)), stage in ("open", "unknown"))
 
     async def test_many_events_of_one_order_need_one_read(self):
         for number in range(1, 5):
@@ -262,6 +262,9 @@ class ReconciliationTests(ProjectionTestCase):
         self.bling.put(sale(status=DONE))
         self.late()
         self.assertEqual(await self.projection.check_due(), 1)
+        self.assertEqual(self.sale("stage"), ("finished",))
+        self.late(minutes=7 * 60)
+        self.assertEqual(await self.projection.check_due(), 1)  # nada mudou desde então, e ninguém volta a ela
         self.assertEqual(self.sale("stage", "due_at"), ("finished", None))
 
     async def test_an_event_whose_task_was_lost_is_found(self):
@@ -376,8 +379,8 @@ class ServiceTests(StorageTestCase):
         page = {"data": [{"id": 1, "situacao": {"id": 6}, "total": 10}, {"id": "x"}], "_meta": {"has_more": True}}
         self.fake.pages = [text_result(page)] * 5
         today = datetime.now(UTC).date()
-        found = await self.sales.listed(Place(A, "bling_mcp", 1), today, today)
-        self.assertEqual(found, [ListedSale("1", "6", Decimal(10))] * 2)
+        found = await self.sales.listed(Place(A, "bling_mcp", 1), today, today, 3)
+        self.assertEqual((found.sales, found.next), ([ListedSale("1", "6", Decimal(10))] * 2, 5))
         self.assertEqual(len(self.fake.calls), 2)
 
     async def test_the_service_only_sees_the_company_of_the_moment_and_administers_nothing(self):
