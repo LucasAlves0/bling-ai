@@ -9,9 +9,12 @@ from typing import Annotated
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
+from app.access.permissions import Permission
+from app.insights.health import Part, State, diagnose, judge_bling
 from app.insights.overview import SMALL, Group, Nature, Overview, Sales, read_overview
+from app.offers.metrics import P95_FROM
 from app.pos.operations import PlaceRef
-from app.routers.guard import database_of
+from app.routers.guard import company_use, database_of
 from app.routers.team import identity_of, team_refusals
 
 router = APIRouter(prefix="/painel", tags=["painel"])
@@ -176,3 +179,91 @@ async def overview(
         filtro_vendedores=[PlaceRef(id=id_, nome=name) for id_, name in found.seller_options],
         sem_dados=MISSING,
     )
+
+
+class HealthPart(BaseModel):
+    id: str
+    nome: str
+    estado: State
+    motivo: str
+    ultima_vez_em: datetime | None = Field(description="O último sinal, aviso ou resposta válida.")
+    total: int | None = Field(description="No período. null: não se conta.")
+    por_hora: float | None
+    falhas: int | None
+    tipos_de_falha: dict[str, int]
+    esperando: int | None
+    esperando_desde: datetime | None
+    medidas: int | None = Field(description="Quantas medidas formam os tempos.")
+    p50_segundos: float | None
+    p95_segundos: float | None = Field(description=f"null com menos de {P95_FROM} medidas: seria o acaso de uma delas.")
+
+
+class HealthView(BaseModel):
+    horas: int
+    agora: datetime
+    partes: list[HealthPart]
+
+
+class Hours(IntEnum):
+    HOUR = 1
+    DAY = 24
+    WEEK = 168
+
+
+# Uma classe de falha vira uma frase. Um código que não está aqui aparece como "Outro motivo".
+FAULTS = {
+    "not_read": "Ainda não consultada",
+    "stale_detail": "A consulta não mostrou a mudança avisada",
+    "missing": "Pedido não encontrado",
+    "no_answer": "O Bling não respondeu",
+    "estoque_desconhecido": "Estoque desconhecido",
+    "sem_consulta_de_estoque": "Sem uma consulta de estoque",
+    "conexao_antiga": "A conexão mudou no meio",
+    "released": "Chamada que falhou, sem custo",
+    "unknown": "Chamada sem contagem no fim",
+}
+
+
+def _health_part(one: Part, hours: int) -> HealthPart:
+    kinds: dict[str, int] = {}
+    for code, times in (one.failures or {}).items():
+        shown = FAULTS.get(code, "Outro motivo")
+        kinds[shown] = kinds.get(shown, 0) + times
+    return HealthPart(
+        id=one.id,
+        nome=one.name,
+        estado=one.state,
+        motivo=one.reason,
+        ultima_vez_em=one.last_at,
+        total=one.total,
+        por_hora=None if one.total is None else round(one.total / hours, 1),
+        falhas=one.failed,
+        tipos_de_falha=kinds,
+        esperando=one.waiting,
+        esperando_desde=one.waiting_since,
+        medidas=one.measured,
+        p50_segundos=one.p50 and round(one.p50, 2),
+        p95_segundos=one.p95 and round(one.p95, 2),
+    )
+
+
+@router.get("/saude")
+async def health(
+    request: Request,
+    horas: Annotated[Hours, Query(description="A última hora, 24 horas ou 7 dias.")] = Hours.DAY,
+) -> HealthView:
+    """Só o que já estava guardado: abrir esta tela não consulta o Bling nem um modelo."""
+    state = request.app.state
+    view = await (await company_use(request).connection(Permission.VIEW_AUDIT)).view()
+    with team_refusals():
+        found = await diagnose(
+            database_of(request),
+            identity_of(request),
+            timedelta(hours=horas),
+            bling=judge_bling(view.access, view.health),
+            events_enabled=state.pos.events,
+            assistant_installed=state.assistant is not None,
+            resting=state.assistant.resting if state.assistant else frozenset(),
+            files_enabled=state.attachments,
+        )
+    return HealthView(horas=horas, agora=found.at, partes=[_health_part(one, horas) for one in found.parts])

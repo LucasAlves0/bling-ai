@@ -150,6 +150,11 @@ class ChatAssistant:
     def providers(self) -> frozenset[str]:
         return frozenset(self._providers)
 
+    @property
+    def resting(self) -> frozenset[str]:
+        """Os provedores que este processo deixou de chamar por um instante."""
+        return frozenset(name for name in self._providers if self._cooldown.resting(name))
+
     async def _choose(
         self, use: tools.Use, who: Identity, needs: Collection[Capability], choice: str | None
     ) -> tuple[Model, ...]:

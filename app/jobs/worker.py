@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import os
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -149,7 +150,7 @@ class Worker:
             recovery = asyncio.create_task(self._recover_forever())
             stopping = asyncio.create_task(self._stopping.wait())
             chores = [asyncio.create_task(self._repeat(chore)) for chore in self._chores]
-            logger.info("Worker pronto: até %d tarefas ao mesmo tempo.", options.concurrency)
+            logger.info("Worker pronto: até %d tarefas ao mesmo tempo. PID %d", options.concurrency, os.getpid())
             try:
                 await asyncio.wait({jobs, recovery, stopping}, return_when=asyncio.FIRST_COMPLETED)
             finally:

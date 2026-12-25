@@ -377,6 +377,7 @@ class PermissionTests(DatabaseTestCase):
                 ("save_business_rules", True, safe_path, api),
                 ("save_offer_draft", True, safe_path, api),
                 ("save_preferences", True, safe_path, api),
+                ("service_health", True, safe_path, api),
                 ("session_access", True, safe_path, api),
                 ("session_is_idle", False, safe_path, []),
                 ("session_step", False, safe_path, []),

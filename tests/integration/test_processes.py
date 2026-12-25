@@ -1,5 +1,6 @@
 """Processos de verdade: worker morto no meio, parada pedida, reinício da API e linha de comando."""
 
+import os
 import re
 import signal
 import socket
@@ -53,6 +54,25 @@ class WorkerProcessTests(ProcessTestCase):
         shown = self.run_command("app.jobs", "status", "1")
         self.assertRegex(shown, r"id=1 demo\.evento succeeded")
         self.assertNotIn("ruim", shown)
+
+    async def test_the_supervisor_raises_a_fallen_worker_and_check_tells_the_scheduler(self):
+        self.assertIn("nenhum worker em execução", self.run_command("app.jobs", "check", success=False))
+        supervisor, log = self.start("app.jobs", "supervise", "--stalled", "2")
+        pids = lambda: re.findall(r"PID (\d+)", log())  # noqa: E731
+        await eventually(lambda: len(pids()) == 1)
+        self.assertIn("Tudo certo", self.run_command("app.jobs", "check"))
+        os.kill(int(pids()[0]), signal.SIGTERM)  # no Windows, morto na hora, como em uma queda
+        await eventually(lambda: len(pids()) == 2, 40)
+        self.assertIn("Outro começa em 1 s", log())
+        supervisor.send_signal(STOP)
+        self.assertEqual(supervisor.wait(40), 0, log())
+        self.assertIn("Worker encerrado.", log())
+        self.query("DELETE FROM fila.procrastinate_workers")
+        self.run_command("app.jobs", "demo", "evento", "--chave", "segredo")
+        self.query("UPDATE fila.procrastinate_events SET at = at - interval '1 hour'")
+        shown = self.run_command("app.jobs", "check", success=False)
+        self.assertIn("1 tarefas esperando", shown)
+        self.assertNotIn("segredo", shown)
 
     async def test_repeating_a_task_when_an_equal_one_waits(self):
         self.run_command("app.jobs", "demo", "evento", "--chave", "chave-reservada")

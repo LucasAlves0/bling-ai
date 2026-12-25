@@ -233,6 +233,7 @@ RULES: Mapping[str, Rule] = {
         Permission.VIEW_OFFER_RESULTS, "O que aconteceu com as sugestões, ao alcance da pessoa"
     ),
     "GET /painel/visao": _company(Permission.VIEW_OFFER_RESULTS, "Os indicadores do que a pessoa alcança"),
+    "GET /painel/saude": _company(Permission.VIEW_AUDIT, "A saúde de cada parte, em contagens e tempos"),
     "POST /sugestoes/pausa": _company(Permission.RECEIVE_RECOMMENDATIONS, "A própria pessoa para de receber"),
     "POST /sugestoes/navegador": _company(Permission.RECEIVE_RECOMMENDATIONS, "Liga os avisos deste navegador"),
     "POST /sugestoes/navegador/desligamento": _company(

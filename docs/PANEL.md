@@ -36,6 +36,27 @@ Sem nenhum caso, o valor é "Sem dados", e não zero.
 
 A tela diz qual destes motivos vale: Bling desconectado, avisos desligados, período que começa antes da conexão atual, procura por vendas sem aviso atrasada ou cortada, vendas sem confirmação, regras de negócio que mudaram no meio ou mais de 20 mil vendas.
 
+## Saúde
+
+`GET /painel/saude`, para proprietário e administrador, na última hora, em 24 horas ou em 7 dias. **Nada é consultado fora do banco.** Do worker, que atende todas as empresas, sai só quando ele deu o último sinal; o resto é da própria empresa, em contagens e tempos. Nenhum pedido, nome, identificador, texto ou mensagem de erro.
+
+| Situação | Quer dizer |
+| --- | --- |
+| Funcionando | Há movimento, sem atraso nem falhas demais |
+| Com problemas | Espera de mais de 2 minutos, três ou mais avisos na terceira tentativa, ou falhas em pelo menos 3 casos e 10% do total |
+| Parado | Ninguém está trabalhando nisso: worker sem sinal há 1 minuto, Bling sem acesso ou conexão trocada |
+| Sem movimento | Está pronto, e nada chegou. Pode ser só falta de vendas |
+| Desligado | Alguém o desligou, ou este servidor não o oferece |
+
+- O que espera conta mesmo se chegou antes do período: é o mais antigo que mostra uma fila parada.
+- A metade mais rápida (p50) aparece sempre; o limite de 95% dos casos (p95), só com 20 medidas ou mais, junto com a quantidade.
+- Os tempos medidos até hoje são de simulação. **Eles não são uma promessa de velocidade.**
+- O descanso de um provedor de IA vale para o processo que o percebeu. Com mais de uma API, cada uma mostra o próprio.
+
+**Retenção:** a saúde não guarda nada novo. Ela conta o que já existe, com os prazos de cada parte: avisos e tarefas terminadas por 30 dias, vendas e avaliações por 90. O uso de IA ainda não tem prazo.
+
+Para manter o worker de pé e conferir a fila por um agendador, veja [WORKER.md](WORKER.md#manter-o-worker-de-pé).
+
 ## O que o painel não mostra
 
 | Pedido no roadmap | Por que ainda não |
