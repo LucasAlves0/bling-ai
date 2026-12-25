@@ -58,6 +58,8 @@ PUBLIC_API = {
     ("POST", "/sugestoes/regras/{id_regra}/publicacao"),
     ("POST", "/sugestoes/regras/{id_regra}/pausa"),
     ("POST", "/sugestoes/regras/{id_regra}/arquivamento"),
+    ("GET", "/sugestoes/modo"),
+    ("POST", "/sugestoes/modo"),
     ("POST", "/chat"),
     ("POST", "/convites/consulta"),
     ("POST", "/convites/aceite"),

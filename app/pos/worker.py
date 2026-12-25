@@ -14,14 +14,17 @@ from app.database.engine import Database
 from app.integrations.storage import DatabaseConnections
 from app.jobs.queue import Backoff, Result, idempotent_task
 from app.jobs.worker import Chore
+from app.offers.evaluation import BlingStock, OfferEvaluator
 from app.pos.intake import EVENT_TASK
 from app.pos.projection import BlingSales, Projection
+from app.products.source import ProductSource
 
 logger = logging.getLogger("app.jobs")
 
 TIMEOUT_SECONDS = 90
 RETRY = Backoff(max_attempts=5, first_delay=2)
 CHECK_EVERY_SECONDS = 15
+OFFERS_EVERY_SECONDS = 10
 LOOK_EVERY_SECONDS = 60  # cada empresa, só de LISTING_SECONDS em LISTING_SECONDS
 
 
@@ -31,8 +34,19 @@ def service_connections(database: Database, access: AccessSettings, bling: Bling
     return BlingConnections(bling, store)
 
 
-def pos_projection(database: Database, connections: BlingConnections) -> Projection:
-    return Projection(database, BlingSales(connections))
+def offer_evaluator(
+    database: Database,
+    access: AccessSettings,
+    connections: BlingConnections,
+    products: ProductSource | None = None,
+    *,
+    live: bool = False,
+) -> OfferEvaluator:
+    return OfferEvaluator(database, access, BlingStock(connections, products) if products else None, live=live)
+
+
+def pos_projection(database: Database, connections: BlingConnections, offers: OfferEvaluator) -> Projection:
+    return Projection(database, BlingSales(connections), offers.judge)
 
 
 def register_pos_tasks(projection: Projection) -> Callable[[App], None]:
@@ -46,8 +60,9 @@ def register_pos_tasks(projection: Projection) -> Callable[[App], None]:
     return register
 
 
-def pos_chores(projection: Projection) -> tuple[Chore, ...]:
+def pos_chores(projection: Projection, offers: OfferEvaluator) -> tuple[Chore, ...]:
     return (
+        Chore("avaliar sugestões", OFFERS_EVERY_SECONDS, offers.catch_up),
         Chore("conferir vendas", CHECK_EVERY_SECONDS, projection.check_due),
         Chore("procurar vendas", LOOK_EVERY_SECONDS, projection.find_missing),
         Chore("limpeza", 3600, housekeeping),

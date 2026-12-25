@@ -15,9 +15,9 @@ from app.access.permissions import Role
 from app.access.team import UnitRef
 from app.application import create_app
 from app.config import AccessSettings
-from app.products.service import NO_SOURCE
-from app.products.source import Balance
-from app.tool_response import ToolCallFailed
+from app.products.service import NO_SOURCE, available_in
+from app.products.source import Balance, Balances
+from app.tool_response import ToolCallFailed, UnexpectedToolResponse
 
 CENTRO, NORTE = UnitRef(uuid.uuid4(), "Centro"), UnitRef(uuid.uuid4(), "Norte")
 
@@ -192,6 +192,27 @@ class ChangeTests(ProductTestCase):
 
         self.source.before = disconnect
         self.assertIn("Reconecte", (await self.search(status=409))["detail"])
+
+
+class AvailabilityTests(unittest.TestCase):
+    """O que a avaliação de uma sugestão usa."""
+
+    def test_the_sum_only_exists_with_every_deposit(self):
+        rows = [
+            Balance("1", "10", Decimal(2)),
+            Balance("1", "20", Decimal("0.5")),
+            Balance("2", "10", Decimal(9)),
+            Balance("3", "10", Decimal(9)),
+            Balance("3", "20", None, Decimal(4)),  # o físico não entra no lugar do disponível
+        ]
+        balances = Balances(tuple(rows), datetime.now(UTC))
+        found = available_in(balances, ["1", "2", "3", "4"], ["10", "20"])
+        self.assertEqual(found, {"1": Decimal("2.5"), "2": None, "3": None, "4": None})
+        self.assertEqual(available_in(Balances((), datetime.now(UTC)), ["1"], []), {"1": None})
+        disagree = Balances((rows[0], Balance("1", "10", Decimal(7))), datetime.now(UTC))
+        self.assertEqual(available_in(disagree, ["1"], ["10"]), {"1": None})
+        with self.assertRaises(UnexpectedToolResponse):
+            available_in(balances, ["1"], ["10", "20"])  # veio o que ninguém pediu
 
 
 if __name__ == "__main__":

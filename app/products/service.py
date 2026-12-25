@@ -5,7 +5,7 @@ esconder depois deixaria o total contar o que ela não pode ver.
 """
 
 import logging
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -123,6 +123,17 @@ def _by_deposit(balances: Balances, products: set[str], deposits: set[str]) -> d
             raise UnexpectedToolResponse("saldo que não foi pedido")
         found[key] = row if found.get(key, row) == row else None
     return found
+
+
+def available_in(balances: Balances, products: Sequence[str], deposits: Sequence[str]) -> dict[str, Decimal | None]:
+    """O disponível de cada produto, somado nestes depósitos. Nulo se faltar o saldo de algum: a soma não é o total."""
+    found = _by_deposit(balances, set(products), set(deposits))
+    totals = {}
+    for product in products:
+        rows = [found.get((product, deposit)) for deposit in deposits]
+        amounts = [row.available for row in rows if row is not None and row.available is not None]
+        totals[product] = sum(amounts, Decimal(0)) if deposits and len(amounts) == len(deposits) else None
+    return totals
 
 
 def _state(available: Decimal | None) -> StockState:

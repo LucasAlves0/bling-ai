@@ -18,10 +18,12 @@ from app.config import (
     DatabaseConfigurationError,
     DatabaseSettings,
     MailConfigurationError,
+    PosConfigurationError,
     WorkerDatabase,
     load_access_settings,
     load_bling_settings,
     load_mail_settings,
+    load_pos_settings,
     require_database_settings,
 )
 from app.database.engine import Database
@@ -32,7 +34,7 @@ from app.jobs.queue import create_queue, enqueue
 from app.jobs.worker import Worker, WorkerOptions
 from app.log_safety import install_sdk_log_redaction
 from app.mail import SmtpMailer
-from app.pos.worker import pos_chores, pos_projection, register_pos_tasks, service_connections
+from app.pos.worker import offer_evaluator, pos_chores, pos_projection, register_pos_tasks, service_connections
 from app.runtime import run
 
 _SIGNALS = [signal.SIGINT, signal.SIGTERM, *([signal.SIGBREAK] if sys.platform == "win32" else [])]
@@ -55,13 +57,16 @@ def _queue(settings: DatabaseSettings, *registrars: Callable[[App], None], conne
 
 async def work(settings: DatabaseSettings, database: Database, options: WorkerOptions) -> None:
     # Antes de pegar qualquer tarefa: sem um envio válido, o worker não inicia, em vez de perder convites.
-    access, bling = load_access_settings(), load_bling_settings()
+    access, bling, pos = load_access_settings(), load_bling_settings(), load_pos_settings()
     bling.check(access)
+    pos.check(access)
     mail = register_mail_tasks(database, SmtpMailer(load_mail_settings()), access.public_url)
     connections = service_connections(database, access, bling)
-    projection = pos_projection(database, connections)
+    # Nenhuma fonte de produtos foi comprovada no Bling real: sem ela, a avaliação registra que não consultou.
+    offers = offer_evaluator(database, access, connections, live=pos.offers)
+    projection = pos_projection(database, connections, offers)
     queue = _queue(settings, mail, register_pos_tasks(projection), connections=options.concurrency + 3)
-    worker = Worker(database, queue, options, pos_chores(projection))
+    worker = Worker(database, queue, options, pos_chores(projection, offers))
     stopped = False
 
     def stop(*_: object) -> None:
@@ -176,8 +181,13 @@ def main(arguments: list[str] | None = None) -> None:
         run(execute(settings, options))
     except DatabaseConfigurationError as exc:
         raise SystemExit(f"Banco de dados: {exc}") from None
-    except (AccessConfigurationError, BlingConfigurationError, MailConfigurationError) as exc:
-        raise SystemExit(f"Envio de e-mails: {exc}") from None
+    except (
+        AccessConfigurationError,
+        BlingConfigurationError,
+        MailConfigurationError,
+        PosConfigurationError,
+    ) as exc:
+        raise SystemExit(f"Configuração: {exc}") from None
     except DatabaseError as exc:
         hint = ""
         if isinstance(exc, DatabaseFailure) and exc.needs_setup:

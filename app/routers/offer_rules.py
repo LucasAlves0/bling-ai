@@ -12,13 +12,14 @@ from app.access.permissions import Permission
 from app.access.units import open_units
 from app.offers import rules
 from app.offers.engine import Compatibility, Line, Reason, SaleFacts, Verdict, in_order, judge, winner
+from app.offers.settings import Mode, read_mode, set_mode
 from app.products.service import NO_SOURCE, Quantity
 from app.products.source import ProductSource
 from app.routers.guard import company_use, database_of
 from app.routers.team import Done, UnitName, identity_of, team_refusals
 from app.sales_service import Failure, QueryFailed
 
-router = APIRouter(prefix="/sugestoes/regras", tags=["sugestões de venda"])
+router = APIRouter(prefix="/sugestoes", tags=["sugestões de venda"])
 
 Code = Annotated[str, StringConstraints(pattern=r"^[!-~]{1,64}$")]
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
@@ -180,7 +181,7 @@ def _view(saved: rules.Saved | None) -> VersionView | None:
     )
 
 
-@router.get("")
+@router.get("/regras")
 async def read(request: Request) -> RulesList:
     database, who = database_of(request), identity_of(request)
     with team_refusals():
@@ -204,14 +205,14 @@ async def read(request: Request) -> RulesList:
     )
 
 
-@router.get("/{id_regra}/versoes")
+@router.get("/regras/{id_regra}/versoes")
 async def history(id_regra: UUID, request: Request) -> History:
     with team_refusals():
         found = await rules.read_history(database_of(request), identity_of(request), id_regra)
     return History(versoes=[_view(one) for one in found])
 
 
-@router.post("")
+@router.post("/regras")
 async def write(wanted: Writing, request: Request) -> Done:
     """Grava o rascunho, com os dois produtos conferidos agora no Bling."""
     source, use = _source(request), company_use(request)
@@ -241,7 +242,7 @@ async def write(wanted: Writing, request: Request) -> Done:
     return Done()
 
 
-@router.post("/{id_regra}/publicacao")
+@router.post("/regras/{id_regra}/publicacao")
 async def publish(id_regra: UUID, wanted: Publication, request: Request) -> Done:
     """Confere os produtos de novo: um deles pode ter sido retirado depois que o rascunho foi escrito."""
     database, who, source = database_of(request), identity_of(request), _source(request)
@@ -257,17 +258,42 @@ async def publish(id_regra: UUID, wanted: Publication, request: Request) -> Done
     return Done()
 
 
-@router.post("/{id_regra}/pausa")
+@router.post("/regras/{id_regra}/pausa")
 async def pause(id_regra: UUID, wanted: Pausing, request: Request) -> Done:
     with team_refusals():
         await rules.pause(database_of(request), identity_of(request), id_regra, wanted.revisao, wanted.pausada)
     return Done()
 
 
-@router.post("/{id_regra}/arquivamento")
+@router.post("/regras/{id_regra}/arquivamento")
 async def archive(id_regra: UUID, wanted: SeenRule, request: Request) -> Done:
     with team_refusals():
         await rules.archive(database_of(request), identity_of(request), id_regra, wanted.revisao)
+    return Done()
+
+
+class ModeView(BaseModel):
+    modo: Mode
+    desde: datetime | None
+    avisos_liberados: bool = Field(description="false: este servidor não avisa ninguém, qualquer que seja o modo.")
+
+
+class NewMode(BaseModel):
+    modo: Mode
+
+
+@router.get("/modo")
+async def read_current_mode(request: Request) -> ModeView:
+    with team_refusals():
+        found = await read_mode(database_of(request), identity_of(request))
+    return ModeView(modo=found.mode, desde=found.since, avisos_liberados=request.app.state.pos.offers)
+
+
+@router.post("/modo")
+async def change_mode(wanted: NewMode, request: Request) -> Done:
+    with team_refusals():
+        allowed = request.app.state.pos.offers
+        await set_mode(database_of(request), identity_of(request), wanted.modo, live_allowed=allowed)
     return Done()
 
 
@@ -282,7 +308,7 @@ def _verdict(verdict: Verdict, drafts: set[UUID]) -> VerdictView:
     )
 
 
-@router.post("/simulacao")
+@router.post("/regras/simulacao")
 async def simulate(wanted: Scenario, request: Request) -> SimulationView:
     """O que aconteceria com esta venda. Um rascunho entra no lugar da versão publicada da mesma regra."""
     database, who = database_of(request), identity_of(request)

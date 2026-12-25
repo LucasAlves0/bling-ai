@@ -56,6 +56,7 @@ export const ACTIONS = {
   "offer_rule.paused": "Regra de sugestão pausada",
   "offer_rule.resumed": "Regra de sugestão retomada",
   "offer_rule.archived": "Regra de sugestão arquivada",
+  "offer_settings.changed": "Avaliação das vendas ligada ou desligada",
   "person_link.confirmed": "Vendedor ou operador ligado a uma pessoa",
   "person_link.removed": "Vendedor ou operador desligado",
   "computer.authorized": "Computador autorizado",

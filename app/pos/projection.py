@@ -8,7 +8,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -218,8 +218,11 @@ def _content(sale: SaleSnapshot, stage: Stage, name: str | None, rules: RulesVer
 class Projection:
     """As vendas acompanhadas, no banco. Vários workers podem usá-la ao mesmo tempo."""
 
-    def __init__(self, database: Database, source: SaleSource) -> None:
-        self._database, self._source = database, source
+    def __init__(
+        self, database: Database, source: SaleSource, judge: Callable[[uuid.UUID], Awaitable[object]] | None = None
+    ) -> None:
+        # `judge` decide sobre uma sugestão depois de a venda estar guardada (app/offers/evaluation.py), e nunca falha.
+        self._database, self._source, self._judge = database, source, judge
 
     async def follow(self, event: uuid.UUID) -> None:
         """Responde a um aviso, com todos os que esperam pelo mesmo pedido."""
@@ -303,6 +306,8 @@ class Projection:
         )
         if stale:
             raise StaleDetail()
+        if claim.events and self._judge is not None:
+            await self._judge(claim.sale)
 
     async def _settle(self, claim: Claim, *, finish: bool, doubt: Doubt | None, content: str | None = None) -> str:
         async with self._database.transaction() as session:
