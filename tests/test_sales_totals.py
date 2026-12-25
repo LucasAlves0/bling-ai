@@ -265,10 +265,12 @@ class RelativePeriodTests(TotalTestCase):
 
 
 class ChatTotalTests(TotalTestCase):
-    async def ask_total(self, **arguments: object) -> dict:
+    async def ask_total(
+        self, message: str = "Quanto vendemos entre 1 e 7 de dezembro de 2026?", **arguments: object
+    ) -> dict:
         period = {"data_inicial": "2026-12-01", "data_final": "2026-12-07", **arguments}
         self.model.output = [function_call(period, chat_model.TOTAL_SALES)]
-        response = await self.ask("Quanto vendemos entre 1 e 7 de dezembro de 2026?")
+        response = await self.ask(message)
         self.assertEqual(response.status_code, 200, response.text)
         return response.json()
 
@@ -297,7 +299,9 @@ class ChatTotalTests(TotalTestCase):
 
     async def test_period_rules_also_apply_to_the_total(self):
         self.assertEqual((await self.ask_total(data_final=None))["tipo"], "periodo_necessario")
-        self.assertEqual((await self.ask_total(data_inicial="2026-12-08"))["tipo"], "parametros_invalidos")
+        self.assertEqual((await self.ask_total(data_inicial="2026-12-08"))["tipo"], "periodo_necessario")  # não dito
+        backwards = await self.ask_total("Quanto vendemos de 08/12/2026 a 07/12/2026?", data_inicial="2026-12-08")
+        self.assertEqual(backwards["tipo"], "parametros_invalidos")
         self.assertEqual((await self.ask_total(limite=5))["tipo"], "parametros_invalidos")
         self.assertEqual(self.fake.calls, [])
 
