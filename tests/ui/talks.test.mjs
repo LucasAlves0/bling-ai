@@ -1,0 +1,268 @@
+// As conversas: a transmissão cortada em qualquer ponto, parar, tentar de novo e trocar de conversa no meio.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { after, beforeEach, test } from "node:test";
+
+import { JSDOM } from "jsdom";
+
+import { RequestFailed, createStream } from "../../app/static/http.js";
+import { readEvents } from "../../app/static/stream.js";
+import { createTalks } from "../../app/static/talks.js";
+import { installTalksView } from "../../app/static/talks-view.js";
+
+const HOSTILE = "<img src=x onerror=alert(1)>";
+const dom = new JSDOM(await readFile(new URL("../../app/static/index.html", import.meta.url), "utf8"));
+Object.assign(globalThis, { window: dom.window, document: dom.window.document });
+document.getElementById("talks").hidden = false; // a área está aberta
+after(() => dom.window.close());
+const $ = (id) => document.getElementById(id);
+const settle = async (times = 12) => { for (let n = 0; n < times; n += 1) await new Promise((resolve) => setImmediate(resolve)); };
+
+const answer = (more = {}) => ({ id: "r1", tentativa: 1, estado: "concluida", tipo: "geral", texto: "Olá!", detalhes: null, retida: false, falha: null, avaliacao: null, terminou_em: null, ...more });
+const turn = (numero, resposta = answer()) => ({ id: `p${numero}`, numero, pergunta: `Pergunta ${numero}`, perguntada_em: "2026-12-24T12:00:00Z", resposta });
+const line = (id, more = {}) => ({ id, titulo: `Conversa ${id}`, ultima_em: "2026-12-24T12:00:00Z", fixada: false, arquivada: false, ...more });
+const end = (more = {}, mensagem = null) => ({ kind: "fim", data: { conversa: "c1", pergunta: "p1", resposta: "r1", situacao: answer(more), mensagem } });
+const START = { kind: "inicio", data: { conversa: "c1", pergunta: "p1", resposta: "r1", tentativa: 1 } };
+const text = (texto) => ({ kind: "texto", data: { texto } });
+
+let routes; let calls; let events; let talks; let view; let copied; let agreed; let waited;
+const pause = () => { let go; const gate = new Promise((resolve) => { go = resolve; }); return { gate, go }; };
+
+beforeEach(async () => {
+  [routes, calls, events, copied, agreed, waited] = [new Map(), [], [], [], true, 0];
+  routes.set("GET /conversas", { fixadas: [], recentes: [], proximo: null });
+  routes.set("POST /conversas", { id: "c1" });
+  const request = async (path, { method = "GET", body } = {}) => {
+    calls.push([method, path, body]);
+    const found = routes.get(`${method} ${path.split("?")[0]}`);
+    const value = typeof found === "function" ? await found(path) : found;
+    if (value instanceof Error) throw value;
+    if (value === undefined) throw new Error(`rota inesperada: ${method} ${path}`);
+    return value;
+  };
+  async function* stream(path, { body, signal }) {
+    calls.push(["STREAM", path, body]);
+    for (const event of events) {
+      const value = typeof event === "function" ? await event(signal) : event;
+      if (signal.aborted) throw new Error("abort");
+      if (value instanceof Error) throw value;
+      if (value) yield value;
+    }
+  }
+  let next = 0;
+  talks = createTalks({ request, stream, newId: () => `chave-${++next}`, wait: async () => { waited += 1; }, onChange: (state) => view.render(state) });
+  view = view ?? installTalksView({ get state() { return talks.state; }, ...Object.fromEntries(["search", "more", "start", "show", "earlier", "ask", "again", "stop", "rate", "change", "erase"].map((name) => [name, (...given) => talks[name](...given)])) },
+    { clipboard: { writeText: async (value) => { copied.push(value); } }, confirm: () => agreed });
+  view.forget();
+  talks.reset();
+});
+
+const type = (value) => { $("talk-question").value = value; $("talk-question").dispatchEvent(new window.Event("input")); };
+const submit = () => $("talk-form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+const shown = () => $("talk-turns").textContent;
+const click = (label, root = document) => [...root.querySelectorAll("button")].find((one) => one.textContent.includes(label)).click();
+
+test("os eventos chegam inteiros, cortados em qualquer lugar", async () => {
+  const bytes = new TextEncoder().encode('event: inicio\ndata: {"a":1}\n\n: espera\n\nevent: texto\ndata: {"texto":"São\\n\\nevent: fim"}\n\n');
+  for (const size of [1, 2, 7, 1000]) {
+    const chunks = [];
+    for (let at = 0; at < bytes.length; at += size) chunks.push(bytes.slice(at, at + size));
+    const found = [];
+    for await (const event of readEvents(new Blob(chunks).stream())) found.push(event);
+    assert.deepEqual(found, [{ kind: "inicio", data: { a: 1 } }, { kind: "texto", data: { texto: "São\n\nevent: fim" } }]);
+  }
+  await assert.rejects(async () => { for await (const _ of readEvents(new Blob(["texto solto\n\n"]).stream())); });
+});
+
+test("uma recusa antes da transmissão é a mesma de um pedido comum", async () => {
+  const told = [];
+  const open = (reply) => createStream({ fetch: async () => reply(), onSession: (failure) => told.push(failure.status) })("/x", { body: { a: 1 } });
+  const refused = (status, body) => () => new Response(JSON.stringify(body), { status });
+  await assert.rejects(open(refused(401, { detail: "Entre de novo.", motivo: "sessao_encerrada" })).next(), { status: 401, message: "Entre de novo." });
+  await assert.rejects(open(refused(409, { detail: "Espere." })).next(), { status: 409, message: "Espere." });
+  await assert.rejects(open(() => { throw new TypeError("rede"); }).next(), { status: 0 });
+  assert.deepEqual(told, [401]);
+  const { value } = await open(() => new Response('event: texto\ndata: {"texto":"Oi"}\n\n')).next();
+  assert.deepEqual(value, { kind: "texto", data: { texto: "Oi" } });
+});
+
+test("a primeira pergunta cria a conversa e mostra a resposta enquanto ela chega", async () => {
+  const { gate, go } = pause();
+  events = [START, text("Ol"), async () => { await gate; }, text("á!"), end()];
+  type("Oi");
+  submit();
+  await settle();
+  assert.equal($("talk-text").textContent, "Ol");
+  assert.equal($("talk-stop").hidden, false);
+  assert.equal($("talk-question").value, "");
+  go();
+  await settle();
+  assert.match(shown(), /Oi.*Olá!.*Resposta geral do assistente/);
+  assert.deepEqual([$("talk-writing").hidden, $("talk-stop").hidden, $("talk-done").textContent], [true, true, "Resposta: Olá!"]);
+  assert.deepEqual(calls.filter(([method]) => method !== "GET").map(([, path]) => path), ["/conversas", "/conversas/c1/perguntas"]);
+});
+
+test("o texto do modelo e o da pessoa nunca viram HTML", async () => {
+  events = [START, { kind: "dados", data: { titulo: HOSTILE, colunas: [HOSTILE], linhas: [[HOSTILE], [null]], nota: HOSTILE } }, end({ texto: HOSTILE, tipo: "consulta", detalhes: { fonte: HOSTILE, em: null, criterios: [["Período", HOSTILE]], avisos: [HOSTILE] } })];
+  type(HOSTILE);
+  submit();
+  await settle();
+  assert.equal(document.querySelectorAll("#talk img").length, 0);
+  assert.match(shown(), /Não informado/);
+  assert.equal($("talk-turns").querySelector("th").scope, "col");
+  assert.equal($("talk-turns").querySelector(".scroll").tabIndex, 0);
+});
+
+test("uma queda no meio mostra o que o servidor guardou, sem perguntar de novo", async () => {
+  events = [START, text("Come"), new TypeError("rede")];
+  let reads = 0;
+  routes.set("GET /conversas/c1", () => ({ ...line("c1"), anteriores: null, perguntas: [turn(1, answer(++reads < 3 ? { estado: "escrevendo", texto: null, tipo: null } : { estado: "interrompida", texto: null, tipo: null }))] }));
+  type("Oi");
+  submit();
+  await settle(30);
+  assert.deepEqual([reads, waited], [3, 2]);
+  assert.match(shown(), /interrompida antes de terminar.*Tentar de novo/);
+  assert.match($("talk-note").textContent, /caiu antes do fim/);
+  assert.equal(calls.filter(([method]) => method === "STREAM").length, 1);
+});
+
+test("uma pergunta recusada volta para a caixa", async () => {
+  events = [new RequestFailed(503, "O assistente não está ativado.")];
+  type("Minha pergunta");
+  submit();
+  await settle();
+  assert.equal($("talk-question").value, "Minha pergunta");
+  assert.match($("talk-error").textContent, /não está ativado/);
+  events = [START, end()];
+  submit();
+  await settle();
+  assert.equal(calls.filter(([method, path]) => method === "POST" && path === "/conversas").length, 1); // a mesma conversa
+});
+
+test("parar pede ao servidor, e vale o que ele disser", async () => {
+  const { gate, go } = pause();
+  events = [START, text("Come"), async () => { await gate; }, end({ estado: "parada", texto: null, tipo: null }, "Você parou esta resposta.")];
+  routes.set("POST /conversas/respostas/r1/parada", () => { go(); return { resultado: "feito" }; });
+  type("Oi");
+  submit();
+  await settle();
+  $("talk-stop").click();
+  $("talk-stop").click();
+  await settle();
+  assert.equal(calls.filter(([, path]) => path.endsWith("/parada")).length, 1);
+  assert.match(shown(), /Você parou esta resposta/);
+  assert.doesNotMatch(shown(), /Come/);
+  events = [{ kind: "inicio", data: { ...START.data, resposta: "r2", tentativa: 2 } }, end({ id: "r2", tentativa: 2 })];
+  click("Tentar de novo", $("talk-turns"));
+  await settle();
+  assert.deepEqual(calls.at(-1).slice(0, 2), ["STREAM", "/conversas/c1/perguntas/p1/tentativa"]);
+  assert.deepEqual([$("talk-turns").children.length, /Olá!/.test(shown())], [1, true]);
+});
+
+test("trocar de conversa no meio não mistura as respostas", async () => {
+  const { gate, go } = pause();
+  let aborted = false;
+  events = [START, async (signal) => { signal.addEventListener("abort", () => { aborted = true; }); await gate; }, text("Tarde"), end({ texto: "Tarde" })];
+  routes.set("GET /conversas/c2", { ...line("c2"), anteriores: 5, perguntas: [turn(5), turn(6)] });
+  routes.set("GET /conversas/c1", { ...line("c1"), anteriores: null, perguntas: [] });
+  type("Oi");
+  submit();
+  await settle();
+  await talks.show("c2");
+  go();
+  await settle();
+  assert.equal(aborted, true);
+  assert.doesNotMatch($("talk").textContent, /Tarde/);
+  assert.match(shown(), /Pergunta 5.*Pergunta 6/);
+  routes.set("GET /conversas/c2", (path) => { assert.match(path, /antes=5/); return { ...line("c2"), anteriores: null, perguntas: [turn(4)] }; });
+  $("talk-earlier").click();
+  await settle();
+  assert.match(shown(), /Pergunta 4.*Pergunta 5.*Pergunta 6/);
+  assert.equal($("talk-earlier").hidden, true);
+});
+
+test("uma resposta que a pessoa já não pode ver não é mostrada nem copiada", async () => {
+  routes.set("GET /conversas/c1", { ...line("c1"), anteriores: null, perguntas: [turn(1, answer({ texto: null, retida: true })), turn(2)] });
+  await talks.show("c1");
+  assert.match(shown(), /não tem mais acesso/);
+  assert.equal(document.querySelectorAll("#talk-turns .answer-actions").length, 1);
+  click("Copiar", $("talk-turns"));
+  await settle();
+  assert.deepEqual(copied, ["Olá!"]);
+  routes.set("POST /conversas/respostas/r1/avaliacao", { resultado: "feito" });
+  click("Não ajudou", $("talk-turns"));
+  await settle();
+  assert.deepEqual(calls.at(-1)[2], { valor: -1 });
+  assert.equal(document.querySelector('[data-rating="p2 -1"]').getAttribute("aria-pressed"), "true");
+});
+
+test("a lista procura, separa as fixadas e pagina", async () => {
+  routes.set("GET /conversas", (path) => (path.includes("cursor=") ? { fixadas: [], recentes: [line("c3")], proximo: null } : { fixadas: [line("c1", { fixada: true })], recentes: [line("c2", { titulo: HOSTILE })], proximo: "mais" }));
+  await talks.open();
+  $("talks-more").click();
+  await settle();
+  assert.deepEqual([$("talks-pinned").children.length, $("talks-recent").children.length, $("talks-more").hidden], [1, 2, true]);
+  assert.equal(document.querySelectorAll("#talks img").length, 0);
+  const form = $("talks-search");
+  form.elements.busca.value = " máquina ";
+  form.elements.arquivadas.checked = true;
+  routes.set("GET /conversas", { fixadas: [], recentes: [], proximo: null });
+  form.dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle();
+  assert.equal(calls.at(-1)[1], "/conversas?busca=m%C3%A1quina&arquivadas=true");
+  assert.match($("talks-note").textContent, /Nenhuma conversa com esse texto/);
+});
+
+test("renomear, fixar, arquivar e apagar, com confirmação", async () => {
+  routes.set("GET /conversas/c1", { ...line("c1"), anteriores: null, perguntas: [turn(1)] });
+  routes.set("POST /conversas/c1", () => ({ ...line("c1"), ...{ titulo: "Nova", fixada: true } }));
+  routes.set("POST /conversas/c1/exclusao", { resultado: "feito" });
+  await talks.show("c1");
+  $("talk-name").click();
+  $("talk-rename").elements.titulo.value = "Nova";
+  $("talk-rename").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle();
+  assert.deepEqual([$("talk-title").textContent, $("talk-rename").hidden, $("talk-pin").textContent], ["Nova", true, "Soltar do topo"]);
+  for (const [id, body] of [["talk-pin", { fixada: false }], ["talk-archive", { arquivada: true }]]) {
+    $(id).click();
+    assert.deepEqual(calls.at(-1)[2], body);
+    await settle();
+  }
+  agreed = false;
+  $("talk-erase").click();
+  await settle();
+  assert.equal(calls.some(([, path]) => path.endsWith("/exclusao")), false);
+  agreed = true;
+  $("talk-erase").click();
+  await settle();
+  assert.deepEqual([talks.state.talk, $("talk").dataset.empty], [null, "true"]);
+});
+
+test("o teclado envia, quebra a linha e para", async () => {
+  const key = (options) => $("talk-question").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options }));
+  const { gate, go } = pause();
+  events = [START, async () => { await gate; }, end()];
+  type("Oi");
+  key({ shiftKey: true });
+  key({ isComposing: true });
+  assert.equal(calls.some(([method]) => method === "STREAM"), false);
+  key({});
+  await settle();
+  assert.equal(calls.filter(([method]) => method === "STREAM").length, 1);
+  routes.set("POST /conversas/respostas/r1/parada", () => { go(); return {}; });
+  $("talk-question").focus();
+  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+  await settle();
+  assert.equal(calls.some(([, path]) => path.endsWith("/parada")), true);
+});
+
+test("sair apaga tudo da tela, e o que chega depois não volta", async () => {
+  const { gate, go } = pause();
+  routes.set("GET /conversas/c1", async () => { await gate; return { ...line("c1"), anteriores: null, perguntas: [turn(1)] }; });
+  const opening = talks.show("c1");
+  talks.reset();
+  view.forget();
+  go();
+  await opening;
+  assert.deepEqual([talks.state.talk, shown(), $("talks-recent").children.length], [null, "", 0]);
+});

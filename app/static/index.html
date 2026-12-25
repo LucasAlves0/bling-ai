@@ -23,6 +23,7 @@
     </div>
     <button id="new-question" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>Nova pergunta</button>
     <nav id="areas" aria-label="Áreas">
+      <button id="area-talks" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Conversas</button>
       <button id="area-chat" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Chat</button>
       <button id="area-sales" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Vendas</button>
       <button id="area-operations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#pulse"></use></svg>Operações</button>
@@ -192,6 +193,59 @@
       <h2 id="blocked-title" tabindex="-1">Os pedidos ainda não estão liberados para você</h2>
       <p id="blocked-text"></p>
       <p id="blocked-units"></p>
+    </section>
+
+    <section id="talks" class="talks" aria-labelledby="talk-title" hidden>
+      <details id="talks-side" class="talks-side" open>
+        <summary>Suas conversas</summary>
+        <div class="stack">
+          <button id="talk-new" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>Nova conversa</button>
+          <form id="talks-search" method="post" role="search" aria-label="Procurar conversas">
+            <label>Procurar <input name="busca" type="search" maxlength="100" autocomplete="off" placeholder="Título ou pergunta"></label>
+            <label class="check"><input name="arquivadas" type="checkbox"> Ver as arquivadas</label>
+          </form>
+          <p id="talks-note" class="hint" role="status"></p>
+          <h3 id="talks-pinned-title" hidden>Fixadas</h3>
+          <ul id="talks-pinned" class="talk-lines" aria-labelledby="talks-pinned-title" hidden></ul>
+          <ul id="talks-recent" class="talk-lines" aria-label="Conversas recentes"></ul>
+          <button id="talks-more" type="button" class="secondary" hidden>Ver mais</button>
+        </div>
+      </details>
+      <div id="talk" class="talk chat" data-empty="true">
+        <div class="heading">
+          <h2 id="talk-title" tabindex="-1">Como posso ajudar com sua loja hoje?</h2>
+          <details id="talk-menu" class="menu-holder" hidden>
+            <summary aria-label="Opções da conversa"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#more"></use></svg></summary>
+            <div class="menu">
+              <button id="talk-name" type="button">Renomear</button>
+              <button id="talk-pin" type="button">Fixar no topo</button>
+              <button id="talk-archive" type="button">Arquivar</button>
+              <button id="talk-erase" type="button">Apagar</button>
+            </div>
+          </details>
+        </div>
+        <form id="talk-rename" class="filters narrow" method="post" hidden>
+          <label>Título <input name="titulo" type="text" maxlength="80" autocomplete="off" required></label>
+          <button type="submit" class="secondary" data-label="Salvar">Salvar</button>
+        </form>
+        <div class="exchange">
+          <button id="talk-earlier" type="button" class="secondary" hidden>Ver perguntas anteriores</button>
+          <ol id="talk-turns" class="turns"></ol>
+          <div id="talk-writing" class="turns" hidden></div>
+          <p id="talk-done" class="visually-hidden" role="status"></p>
+          <p id="talk-note" class="message" role="status"></p>
+        </div>
+        <form id="talk-form" class="composer" method="post" aria-label="Perguntar">
+          <p id="talk-error" class="message warning" role="alert"></p>
+          <label for="talk-question" class="visually-hidden">Mensagem para o Teseu</label>
+          <div class="composer-box">
+            <textarea id="talk-question" rows="1" maxlength="1000" autocomplete="off" placeholder="Mensagem para o Teseu" aria-describedby="talk-help"></textarea>
+            <button id="talk-send" type="submit" class="round" aria-label="Enviar a pergunta" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#send"></use></svg></button>
+            <button id="talk-stop" type="button" class="round" aria-label="Parar a resposta" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"></use></svg></button>
+          </div>
+          <p id="talk-help" class="help">Só você vê suas conversas. Evite escrever dados de clientes.</p>
+        </form>
+      </div>
     </section>
 
     <section id="chat" class="chat" data-empty="true" aria-labelledby="chat-title" hidden>

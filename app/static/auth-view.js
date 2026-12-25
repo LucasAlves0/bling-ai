@@ -17,12 +17,13 @@ const LINK_OPEN = "Você abriu o link recebido. Falta só confirmar que este end
 
 const PANELS = [
   "checking", "unavailable", "sign-in", "email-proof", "second-factor", "enrollment", "recovery-codes", "company",
-  "use-email", "leaving", "blocked", "chat", "sales", "operations", "products", "offers", "team",
+  "use-email", "leaving", "blocked", "talks", "chat", "sales", "operations", "products", "offers", "team",
 ];
 // As áreas da lateral e o que o servidor precisa permitir para cada uma: uma das citadas basta. Uma área nova entra aqui e no HTML.
-const AREAS = { chat: "pedidos", sales: "pedidos", operations: "operacoes", products: "estoque", offers: "sugestoes curadoria auditoria", team: "pessoas" };
+// O chat de uma pergunta por vez fica para a instalação em que o assistente com conversas não está ativado.
+const AREAS = { talks: "conversas", chat: "pedidos", sales: "pedidos", operations: "operacoes", products: "estoque", offers: "sugestoes curadoria auditoria", team: "pessoas" };
 // O título da aba, sem dizer quem está dentro.
-const NAMES = { chat: "Chat", sales: "Vendas", operations: "Operações", products: "Produtos", offers: "Sugestões", team: "Administração" };
+const NAMES = { talks: "Conversas", chat: "Chat", sales: "Vendas", operations: "Operações", products: "Produtos", offers: "Sugestões", team: "Administração" };
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);
 
 function places(units) {
@@ -30,7 +31,7 @@ function places(units) {
   return `${units.length === 1 ? "Sua unidade" : "Suas unidades"}: ${units.join(", ")}`;
 }
 
-const opens = (name, can) => AREAS[name].split(" ").some((one) => can.includes(one));
+const opens = (name, can) => !(name === "chat" && can.includes(AREAS.talks)) && AREAS[name].split(" ").some((one) => can.includes(one));
 
 // Quem não consulta pedidos aqui, mas administra, começa pela equipe.
 export function areaOf({ can, area }) {
@@ -88,7 +89,7 @@ export function installAuthView(auth) {
     $("where").hidden = !inside;
     // Os códigos de emergência aparecem uma vez só: nada convida a sair dali antes de guardá-los.
     $("areas").hidden = Boolean(codes) || !Object.keys(AREAS).some((name) => opens(name, can));
-    $("new-question").hidden = Boolean(codes) || !can.includes(AREAS.chat);
+    $("new-question").hidden = Boolean(codes) || !["talks", "chat"].some((name) => opens(name, can));
     for (const area of Object.keys(AREAS)) {
       $(`area-${area}`).hidden = !opens(area, can);
       if (area === panel) $(`area-${area}`).setAttribute("aria-current", "page");

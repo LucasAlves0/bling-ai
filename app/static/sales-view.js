@@ -373,7 +373,7 @@ function installPeriod(sales) {
   });
 }
 
-export function installSalesView(sales, { openChat, enterSends }) {
+export function installSalesView(sales, { openChat, enterSends, talksOpen = () => false }) {
   $("connect").addEventListener("click", () =>
     sales.state.connection.status === "offline" ? sales.start() : sales.connect());
   $("cancel-connection").addEventListener("click", () => void sales.cancelConnection());
@@ -381,6 +381,7 @@ export function installSalesView(sales, { openChat, enterSends }) {
   installQuestion(sales, enterSends);
   installPeriod(sales);
   $("new-question").addEventListener("click", () => {
+    if (talksOpen()) return; // quem atende o botão é a área de conversas
     openChat();
     sales.clearChat();
     $("question").focus();

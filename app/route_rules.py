@@ -188,6 +188,12 @@ RULES: Mapping[str, Rule] = {
     "GET /conversas/{id_conversa}": _company(Permission.USE_CHAT, "Abre uma conversa da própria pessoa"),
     "POST /conversas/{id_conversa}": _company(Permission.USE_CHAT, "Muda o título, fixa ou arquiva a própria conversa"),
     "POST /conversas/{id_conversa}/exclusao": _company(Permission.USE_CHAT, "Apaga a própria conversa"),
+    "POST /conversas/{id_conversa}/perguntas": _company(Permission.USE_CHAT, "Pergunta na própria conversa"),
+    "POST /conversas/{id_conversa}/perguntas/{id_pergunta}/tentativa": _company(
+        Permission.USE_CHAT, "Tenta de novo a última pergunta da própria conversa"
+    ),
+    "POST /conversas/respostas/{id_resposta}/parada": _company(Permission.USE_CHAT, "Para a própria resposta"),
+    "POST /conversas/respostas/{id_resposta}/avaliacao": _company(Permission.USE_CHAT, "Avalia a própria resposta"),
     "GET /produtos": _company(Permission.VIEW_STOCK, "Procura produtos e o estoque ao alcance da pessoa"),
     "GET /produtos/situacao": _company(Permission.VIEW_STOCK, "Diz se produtos e estoque podem ser consultados"),
     "GET /sugestoes/regras": _company(Permission.CURATE, "As regras de sugestão de venda da empresa"),

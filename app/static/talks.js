@@ -1,0 +1,280 @@
+// As conversas da pessoa e a resposta que está sendo escrita. Sem acesso à página: o talks-view.js desenha `state`.
+
+import { unreachable } from "./http.js";
+
+const LIST = { pinned: [], recent: [], next: null, loading: false, error: null, search: "", archived: false };
+const CUT = "A transmissão caiu antes do fim. Veja abaixo o que ficou guardado.";
+const RELOAD = "Não foi possível conferir o que ficou guardado. Atualize a conversa.";
+const WAIT_MS = 1500;
+const WAITS = 45;
+
+export function createTalks({
+  request,
+  stream,
+  newId = () => globalThis.crypto.randomUUID(),
+  wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  onChange = () => {},
+}) {
+  const state = {
+    open: false,
+    list: LIST,
+    talk: null, // { id, title, pinned, archived, turns, before }: a conversa na tela; null é uma nova
+    opening: false,
+    writing: null, // { turn, text, tables, stopping }: a resposta a caminho
+    draftError: null, // a pergunta não foi aceita: o texto volta para a caixa
+    note: null,
+  };
+  // Cada limpeza ou troca de conversa muda os números: o que foi pedido antes não chega à tela de depois.
+  let visit = 0;
+  let current = 0;
+  let listing = 0;
+  let controller = null;
+
+  function update(changes) {
+    Object.assign(state, changes);
+    onChange(state);
+  }
+  const updateList = (changes) => update({ list: { ...state.list, ...changes } });
+
+  async function loadList(more = false) {
+    const mine = visit;
+    const asked = ++listing;
+    const { search, archived, next } = state.list;
+    updateList({ loading: true, error: null });
+    const query = new URLSearchParams({ busca: search, arquivadas: archived, ...(more && next ? { cursor: next } : {}) });
+    try {
+      const found = await request(`/conversas?${query}`);
+      if (mine !== visit || asked !== listing) return;
+      const recent = more ? [...state.list.recent, ...found.recentes] : found.recentes;
+      updateList({ loading: false, recent, pinned: more ? state.list.pinned : found.fixadas, next: found.proximo });
+    } catch (error) {
+      if (mine === visit && asked === listing) updateList({ loading: false, error: error.message });
+    }
+  }
+
+  const known = (view) => ({ id: view.id, title: view.titulo, pinned: view.fixada, archived: view.arquivada });
+
+  // Sair de uma conversa no meio de uma resposta para a resposta: ninguém a leria.
+  function leave() {
+    current += 1;
+    controller?.abort();
+    controller = null;
+  }
+
+  function start() {
+    leave();
+    update({ talk: null, opening: false, writing: null, draftError: null, note: null });
+  }
+
+  async function show(id) {
+    leave();
+    const mine = current;
+    update({ talk: null, opening: true, writing: null, draftError: null, note: null });
+    try {
+      const view = await request(`/conversas/${id}`);
+      if (mine !== current) return;
+      update({ opening: false, talk: { ...known(view), turns: view.perguntas, before: view.anteriores } });
+      if (view.perguntas.at(-1)?.resposta?.estado === "escrevendo") await reconcile(mine);
+    } catch (error) {
+      if (mine === current) update({ opening: false, note: error.message });
+    }
+  }
+
+  async function earlier() {
+    const mine = current;
+    const { talk } = state;
+    if (!talk?.before) return;
+    try {
+      const view = await request(`/conversas/${talk.id}?antes=${talk.before}`);
+      if (mine !== current || state.talk?.id !== talk.id) return;
+      update({ talk: { ...state.talk, turns: [...view.perguntas, ...state.talk.turns], before: view.anteriores } });
+    } catch (error) {
+      if (mine === current) update({ note: error.message });
+    }
+  }
+
+  // O servidor diz como a conversa ficou. Nada é perguntado de novo aqui.
+  async function reconcile(mine, note = null) {
+    const { id } = state.talk;
+    for (let turn = 0; turn < WAITS; turn += 1) {
+      try {
+        const view = await request(`/conversas/${id}`);
+        if (mine !== current) return;
+        const waiting = view.perguntas.at(-1)?.resposta?.estado === "escrevendo";
+        const old = state.talk.turns.filter((one) => one.numero < (view.perguntas[0]?.numero ?? Infinity));
+        const talk = { ...known(view), turns: [...old, ...view.perguntas], before: old.length ? state.talk.before : view.anteriores };
+        update({ talk, writing: null, note });
+        if (!waiting) return;
+      } catch {
+        if (mine === current) update({ writing: null, note: RELOAD });
+        return;
+      }
+      await wait(WAIT_MS);
+      if (mine !== current) return;
+    }
+  }
+
+  const replaceLast = (turn) => {
+    const { talk } = state;
+    return { ...talk, turns: [...talk.turns.filter((one) => one.id !== turn.id), turn] };
+  };
+
+  // Lê uma resposta até o fim. Só o evento `fim` diz como ela terminou.
+  async function follow(mine, path, body, asked) {
+    controller = new AbortController();
+    const { signal } = controller;
+    let ended = false;
+    let began = false;
+    update({ writing: { turn: asked, text: "", tables: [], stopping: false, answer: null }, draftError: null, note: null });
+    try {
+      for await (const { kind, data } of stream(path, { body, signal })) {
+        if (mine !== current) return false;
+        const { writing } = state;
+        if (kind === "inicio") {
+          began = true;
+          const turn = { ...asked, id: data.pergunta };
+          update({ writing: { ...writing, turn, answer: data.resposta } });
+        } else if (kind === "texto") {
+          update({ writing: { ...writing, text: writing.text + data.texto } });
+        } else if (kind === "dados") {
+          update({ writing: { ...writing, tables: [...writing.tables, data] } });
+        } else if (kind === "fim") {
+          ended = true;
+          began = true;
+          if (data.situacao.estado === "escrevendo") {
+            await reconcile(mine);
+            return true;
+          }
+          // As tabelas ficam só nesta tela. Ao reabrir, a conversa mostra o que foi consultado, sem os registros.
+          const answer = { ...data.situacao, tabelas: data.situacao.estado === "concluida" ? writing.tables : [], mensagem: data.mensagem };
+          update({ talk: replaceLast({ ...writing.turn, id: data.pergunta, resposta: answer }), writing: null });
+        }
+      }
+    } catch (error) {
+      if (mine !== current) return false;
+      if (!began && error.status) {
+        // Recusada antes de guardar a pergunta.
+        update({ writing: null, draftError: error.message });
+        return false;
+      }
+    }
+    if (mine !== current) return false;
+    if (!ended) await reconcile(mine, began ? CUT : unreachable());
+    return true;
+  }
+
+  // Devolve se a pergunta foi aceita: só então a caixa de texto pode ser limpa.
+  async function ask(text) {
+    const message = text.trim();
+    if (!message || state.writing || state.opening) return false;
+    const mine = current;
+    let { talk } = state;
+    if (!talk) {
+      update({ writing: { turn: { id: null, pergunta: message }, text: "", tables: [], stopping: false, answer: null }, draftError: null });
+      try {
+        const { id } = await request("/conversas", { method: "POST", body: { chave: newId() } });
+        if (mine !== current) return false;
+        talk = { id, title: null, pinned: false, archived: false, turns: [], before: null };
+        state.talk = talk;
+      } catch (error) {
+        if (mine === current) update({ writing: null, draftError: error.message });
+        return false;
+      }
+    }
+    const turn = { id: null, numero: (talk.turns.at(-1)?.numero ?? 0) + 1, pergunta: message, resposta: null };
+    const accepted = await follow(mine, `/conversas/${talk.id}/perguntas`, { chave: newId(), mensagem: message }, turn);
+    if (accepted) void loadList();
+    return accepted;
+  }
+
+  async function again() {
+    const last = state.talk?.turns.at(-1);
+    if (!last?.resposta || state.writing) return;
+    const path = `/conversas/${state.talk.id}/perguntas/${last.id}/tentativa`;
+    await follow(current, path, { tentativa: last.resposta.tentativa }, { ...last, resposta: null });
+  }
+
+  // O servidor encerra a transmissão com o que valeu: se a resposta terminou antes, é ela que fica.
+  async function stop() {
+    const { writing } = state;
+    if (!writing?.answer || writing.stopping) return;
+    update({ writing: { ...writing, stopping: true } });
+    try {
+      await request(`/conversas/respostas/${writing.answer}/parada`, { method: "POST" });
+    } catch (error) {
+      if (state.writing) update({ writing: { ...state.writing, stopping: false }, note: error.message });
+    }
+  }
+
+  async function rate(turn, value) {
+    const { talk } = state;
+    const answer = turn.resposta;
+    const next = answer.avaliacao === value ? null : value;
+    const mine = current;
+    try {
+      await request(`/conversas/respostas/${answer.id}/avaliacao`, { method: "POST", body: { valor: next } });
+      if (mine !== current) return;
+      const turns = state.talk.turns.map((one) => (one.id === turn.id ? { ...one, resposta: { ...one.resposta, avaliacao: next } } : one));
+      update({ talk: { ...state.talk, turns } });
+    } catch (error) {
+      if (mine === current && talk) update({ note: error.message });
+    }
+  }
+
+  async function change(changes) {
+    const { talk } = state;
+    const mine = current;
+    if (!talk) return false;
+    try {
+      const view = await request(`/conversas/${talk.id}`, { method: "POST", body: changes });
+      if (mine === current) update({ talk: { ...state.talk, ...known(view) }, note: null });
+      void loadList();
+      return true;
+    } catch (error) {
+      if (mine === current) update({ note: error.message });
+      return false;
+    }
+  }
+
+  async function erase() {
+    const { talk } = state;
+    const mine = current;
+    if (!talk) return;
+    try {
+      await request(`/conversas/${talk.id}/exclusao`, { method: "POST" });
+      if (mine === current) start();
+      void loadList();
+    } catch (error) {
+      if (mine === current) update({ note: error.message });
+    }
+  }
+
+  return {
+    state,
+    reset() {
+      visit += 1;
+      state.open = false;
+      state.list = LIST;
+      start();
+    },
+    async open() {
+      if (state.open) return;
+      state.open = true;
+      await loadList();
+    },
+    search({ search = state.list.search, archived = state.list.archived }) {
+      state.list = { ...LIST, search, archived };
+      return loadList();
+    },
+    more: () => (state.list.loading ? undefined : loadList(true)),
+    start,
+    show,
+    earlier,
+    ask,
+    again,
+    stop,
+    rate,
+    change,
+    erase,
+  };
+}

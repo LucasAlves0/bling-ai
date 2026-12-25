@@ -1,0 +1,274 @@
+// Desenha as conversas. O texto do modelo e o das perguntas entram sempre como texto, nunca como HTML.
+
+import { $, busy, el, icon, moment, release } from "./ui.js";
+
+const KINDS = {
+  geral: "Resposta geral do assistente, sem consultar os dados da loja. Confira medidas e compatibilidade antes de vender.",
+  esclarecimento: null,
+  consulta: null,
+  recusa: null,
+};
+const STATES = {
+  escrevendo: "A resposta ainda está sendo escrita.",
+  parada: "Você parou esta resposta.",
+  interrompida: "A resposta foi interrompida antes de terminar.",
+  falhou: "A resposta não pôde ser concluída.",
+};
+const WITHHELD = "Você não tem mais acesso aos dados desta resposta.";
+
+export function table({ titulo, colunas, linhas, nota }) {
+  const head = el("tr", {}, ...colunas.map((name) => el("th", { scope: "col", textContent: name })));
+  const rows = linhas.map((cells) => el("tr", {}, ...cells.map((cell) => el("td", { textContent: cell ?? "Não informado" }))));
+  const caption = el("caption", { textContent: titulo });
+  // Rola sozinha em telas estreitas, inclusive pelo teclado.
+  const box = el("div", { className: "scroll", tabIndex: 0 }, el("table", {}, caption, el("thead", {}, head), el("tbody", {}, ...rows)));
+  box.setAttribute("role", "region");
+  box.setAttribute("aria-label", titulo);
+  return nota ? el("div", { className: "stack" }, box, el("p", { className: "hint", textContent: nota })) : box;
+}
+
+export function sources(details) {
+  if (!details) return null;
+  const { fonte, em, criterios = [], avisos = [], simulada } = details;
+  const lines = [["Fonte", simulada ? `${fonte} (dados simulados)` : fonte], ["Consultado em", em ? moment(em) : null], ...criterios];
+  const list = el("dl", {}, ...lines.filter(([, value]) => value).flatMap(([name, value]) => [el("dt", { textContent: name }), el("dd", { textContent: value })]));
+  const notes = avisos.map((text) => el("p", { className: "message warning", textContent: text }));
+  return el("details", { className: "sources" }, el("summary", { textContent: "De onde veio" }), list, ...notes);
+}
+
+export function installTalksView(talks, { enterSends = () => true, clipboard = globalThis.navigator?.clipboard, confirm = (text) => window.confirm(text) } = {}) {
+  const form = $("talk-form");
+  const box = $("talk-question");
+  let drawn = { turns: null, writing: null, list: null, talk: undefined };
+
+  function button(label, name, action, props = {}) {
+    const made = el("button", { type: "button", className: "secondary", ...props }, icon(name), label);
+    made.addEventListener("click", action);
+    return made;
+  }
+
+  function actions(turn, last) {
+    const answer = turn.resposta;
+    const row = el("div", { className: "actions answer-actions" });
+    if (answer.estado === "concluida" && !answer.retida) {
+      if (clipboard) {
+        const copy = button("Copiar", "file", async () => {
+          const said = await clipboard.writeText(answer.texto).then(() => "Copiada", () => "Não foi possível copiar");
+          copy.lastChild.textContent = said;
+        });
+        row.append(copy);
+      }
+      for (const [value, label] of [[1, "Ajudou"], [-1, "Não ajudou"]]) {
+        const chosen = answer.avaliacao === value;
+        const rate = el("button", { type: "button", className: "secondary", textContent: label });
+        rate.setAttribute("aria-pressed", String(chosen));
+        rate.dataset.rating = `${turn.id} ${value}`;
+        rate.addEventListener("click", () => void talks.rate(turn, value));
+        row.append(rate);
+      }
+    }
+    if (last && ["parada", "interrompida", "falhou"].includes(answer.estado)) {
+      row.append(button("Tentar de novo", "send", () => void talks.again()));
+    }
+    return row.childElementCount ? row : null;
+  }
+
+  function reply(...content) {
+    const mark = icon("fio-chat");
+    mark.setAttribute("class", "fio fio-chat");
+    return el("div", { className: "reply" }, mark, el("div", { className: "reply-body" }, ...content));
+  }
+
+  function answered(turn, last) {
+    const answer = turn.resposta;
+    if (!answer) return reply(el("p", { className: "message", textContent: STATES.interrompida }));
+    if (answer.estado !== "concluida") {
+      return reply(el("p", { className: "message warning", textContent: answer.mensagem ?? STATES[answer.estado] }), actions(turn, last));
+    }
+    if (answer.retida) return reply(el("p", { className: "message warning", textContent: WITHHELD }));
+    const note = KINDS[answer.tipo];
+    return reply(
+      el("p", { className: "message answer", textContent: answer.texto }),
+      ...(answer.tabelas ?? []).map(table),
+      note ? el("p", { className: "hint", textContent: note }) : null,
+      sources(answer.detalhes),
+      actions(turn, last),
+    );
+  }
+
+  const asked = (text) => el("p", { className: "asked", textContent: text });
+
+  function renderTurns({ talk, writing }) {
+    const turns = talk?.turns ?? [];
+    if (drawn.turns !== turns) {
+      const focused = document.activeElement?.dataset?.rating;
+      $("talk-turns").replaceChildren(
+        ...turns.map((turn, index) => {
+          const last = index === turns.length - 1 && !writing;
+          return el("li", {}, asked(turn.pergunta), answered(turn, last));
+        }),
+      );
+      drawn.turns = turns;
+      if (focused) document.querySelector(`[data-rating="${focused}"]`)?.focus();
+    }
+    // Uma nova tentativa toma o lugar da resposta que falhou.
+    const replaced = writing?.turn.id && turns.some((turn) => turn.id === writing.turn.id);
+    $("talk-turns").lastElementChild?.classList.toggle("retrying", Boolean(replaced));
+    const live = $("talk-writing");
+    live.hidden = !writing;
+    if (!writing) {
+      live.replaceChildren();
+      drawn.writing = null;
+      return;
+    }
+    if (drawn.writing !== writing.turn.pergunta) {
+      const text = el("p", { id: "talk-text", className: "message answer" });
+      const loading = el("p", { id: "talk-progress", className: "message loading" });
+      live.replaceChildren(asked(writing.turn.pergunta), reply(loading, text, el("div", { id: "talk-tables", className: "stack" })));
+      drawn.writing = writing.turn.pergunta;
+    }
+    $("talk-progress").hidden = Boolean(writing.text);
+    $("talk-progress").textContent = writing.stopping ? "Parando…" : "Pensando na resposta…";
+    if ($("talk-text").textContent !== writing.text) $("talk-text").textContent = writing.text;
+    if ($("talk-tables").childElementCount !== writing.tables.length) $("talk-tables").replaceChildren(...writing.tables.map(table));
+  }
+
+  function line(one, open) {
+    const name = one.titulo ?? "Sem título";
+    const made = el("button", { type: "button", className: "talk-line" }, el("span", { textContent: name }), el("small", { textContent: moment(one.ultima_em) }));
+    if (one.id === open) made.setAttribute("aria-current", "true");
+    made.dataset.talk = one.id;
+    made.addEventListener("click", () => {
+      $("talks-side").open = window.matchMedia?.("(min-width: 1000px)").matches ?? true;
+      void talks.show(one.id);
+      $("talk-title").focus();
+    });
+    return el("li", {}, made);
+  }
+
+  function renderList({ list, talk }) {
+    const key = [list, talk?.id];
+    if (drawn.list?.[0] === key[0] && drawn.list[1] === key[1]) return;
+    drawn.list = key;
+    const focused = document.activeElement?.dataset?.talk;
+    $("talks-pinned").replaceChildren(...list.pinned.map((one) => line(one, talk?.id)));
+    $("talks-pinned-title").hidden = $("talks-pinned").hidden = !list.pinned.length;
+    $("talks-recent").replaceChildren(...list.recent.map((one) => line(one, talk?.id)));
+    if (focused) document.querySelector(`[data-talk="${focused}"]`)?.focus();
+    const empty = !list.loading && !list.error && !list.pinned.length && !list.recent.length;
+    const nothing = list.search ? "Nenhuma conversa com esse texto." : list.archived ? "Nenhuma conversa arquivada." : "Suas conversas aparecem aqui.";
+    $("talks-note").textContent = list.error ?? (list.loading ? "Procurando…" : empty ? nothing : "");
+    $("talks-more").hidden = !list.next;
+    $("talks-more").disabled = list.loading;
+  }
+
+  function render(state) {
+    const { talk, writing, opening, draftError, note } = state;
+    const empty = !talk?.turns.length && !writing && !opening && !note;
+    $("talk").dataset.empty = String(empty);
+    $("talk-title").textContent = talk?.title ?? (empty ? "Como posso ajudar com sua loja hoje?" : "Nova conversa");
+    $("talk-menu").hidden = !talk?.turns.length;
+    if (talk) {
+      $("talk-pin").textContent = talk.pinned ? "Soltar do topo" : "Fixar no topo";
+      $("talk-archive").textContent = talk.archived ? "Tirar do arquivo" : "Arquivar";
+    }
+    if (drawn.talk !== talk?.id) {
+      drawn.talk = talk?.id;
+      $("talk-menu").open = false;
+      $("talk-rename").hidden = true;
+    }
+    $("talk-earlier").hidden = !talk?.before;
+    renderTurns(state);
+    $("talk-note").textContent = opening ? "Abrindo a conversa…" : (note ?? "");
+    $("talk-error").textContent = draftError ?? "";
+    $("talk-send").hidden = Boolean(writing);
+    $("talk-stop").hidden = !writing;
+    $("talk-stop").disabled = !writing?.answer || writing.stopping;
+    $("talk-send").disabled = opening || !box.value.trim();
+    form.setAttribute("aria-busy", String(Boolean(writing)));
+    renderList(state);
+  }
+
+  // Anunciada inteira, no fim: letra por letra, um leitor de tela não a acompanharia.
+  function announce() {
+    const last = talks.state.talk?.turns.at(-1)?.resposta;
+    if (last) $("talk-done").textContent = last.estado === "concluida" ? `Resposta: ${last.texto ?? WITHHELD}` : (last.mensagem ?? STATES[last.estado]);
+  }
+
+  async function send() {
+    const text = box.value;
+    if (!text.trim() || talks.state.writing) return;
+    $("talk-done").textContent = "";
+    box.value = "";
+    const accepted = await talks.ask(text);
+    if (!accepted && !box.value && talks.state.draftError) box.value = text; // não foi guardada: não se perde
+    if (accepted) announce();
+    render(talks.state);
+    if (document.activeElement === document.body) box.focus(); // o botão de parar sumiu com o foco
+  }
+
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    void send();
+  });
+  box.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.isComposing || event.altKey || event.metaKey) return;
+    const wants = enterSends() ? !event.shiftKey : event.ctrlKey;
+    if (!wants) return;
+    event.preventDefault();
+    void send();
+  });
+  box.addEventListener("input", () => render(talks.state));
+  $("talk-stop").addEventListener("click", () => void talks.stop());
+  $("talk-new").addEventListener("click", () => {
+    talks.start();
+    box.focus();
+  });
+  $("talk-earlier").addEventListener("click", () => void talks.earlier());
+  $("talks-more").addEventListener("click", () => void talks.more());
+  const search = $("talks-search");
+  const look = () => void talks.search({ search: search.elements.busca.value.trim(), archived: search.elements.arquivadas.checked });
+  search.addEventListener("submit", (event) => {
+    event.preventDefault();
+    look();
+  });
+  search.elements.arquivadas.addEventListener("change", look);
+  $("talk-pin").addEventListener("click", () => void talks.change({ fixada: !talks.state.talk.pinned }));
+  $("talk-archive").addEventListener("click", () => void talks.change({ arquivada: !talks.state.talk.archived }));
+  const rename = $("talk-rename");
+  $("talk-name").addEventListener("click", () => {
+    rename.hidden = false;
+    rename.elements.titulo.value = talks.state.talk.title ?? "";
+    rename.elements.titulo.focus();
+  });
+  rename.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const save = rename.querySelector("button");
+    busy(save, "Salvando…");
+    const saved = await talks.change({ titulo: rename.elements.titulo.value });
+    release(save);
+    if (saved) {
+      rename.hidden = true;
+      $("talk-title").focus();
+    }
+  });
+  $("talk-erase").addEventListener("click", async () => {
+    if (!confirm("Apagar esta conversa? As perguntas e as respostas somem, e não há como desfazer.")) return;
+    await talks.erase();
+    $("talk-title").focus();
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && talks.state.writing && $("talk").contains(document.activeElement)) void talks.stop();
+  });
+
+  return {
+    render,
+    forget() {
+      drawn = { turns: null, writing: null, list: null, talk: undefined };
+      box.value = "";
+      $("talk-done").textContent = "";
+      rename.elements.titulo.value = "";
+      search.reset();
+    },
+  };
+}

@@ -1,5 +1,7 @@
 // Pedidos à própria API. Toda falha vira uma RequestFailed, com o motivo que o servidor informou.
 
+import { readEvents } from "./stream.js";
+
 export const OFFLINE = "Não foi possível falar com a aplicação. Confira a conexão e tente de novo.";
 const NO_NETWORK = "Sem internet. Confira a conexão deste aparelho e tente de novo.";
 const NO_ANSWER = "A aplicação demorou demais para responder. Tente de novo.";
@@ -21,6 +23,35 @@ export class RequestFailed extends Error {
   }
 }
 
+function failureOf({ status }, data) {
+  return new RequestFailed(
+    status,
+    typeof data?.detail === "string" ? data.detail : `A aplicação respondeu com um erro (HTTP ${status}).`,
+    data?.motivo ?? null,
+    Math.min(Math.max(Number(data?.espera) || 0, 0), 3600),
+  );
+}
+
+const aboutSession = ({ status, reason }) => status === 401 || (status === 403 && reason);
+
+// Uma resposta que chega aos poucos. Uma recusa antes do começo é a mesma de um pedido comum.
+export function createStream({ fetch, onSession = () => {} }) {
+  return async function* stream(path, { body, signal }) {
+    let response;
+    try {
+      response = await fetch(path, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal });
+    } catch {
+      throw new RequestFailed(0, unreachable());
+    }
+    if (!response.ok) {
+      const failure = failureOf(response, await response.json().catch(() => null));
+      if (aboutSession(failure)) onSession(failure);
+      throw failure;
+    }
+    yield* readEvents(response.body);
+  };
+}
+
 // `onSession` recebe as recusas que falam da sessão, venham de onde vierem.
 export function createRequest({ fetch, onSession = () => {} }) {
   return async function request(path, { body, seconds, ...options } = {}) {
@@ -39,17 +70,10 @@ export function createRequest({ fetch, onSession = () => {} }) {
       throw new RequestFailed(0, error?.name === "TimeoutError" ? NO_ANSWER : unreachable());
     }
     if (response.ok && data !== null) return data;
-    const { status } = response;
     // Um sucesso cortado no meio não diz nada: vale o mesmo que uma queda.
     if (response.ok) throw new RequestFailed(0, OFFLINE);
-    const detail = typeof data?.detail === "string" ? data.detail : null;
-    const failure = new RequestFailed(
-      status,
-      detail ?? `A aplicação respondeu com um erro (HTTP ${status}).`,
-      data?.motivo ?? null,
-      Math.min(Math.max(Number(data?.espera) || 0, 0), 3600),
-    );
-    if (status === 401 || (status === 403 && failure.reason)) onSession(failure);
+    const failure = failureOf(response, data);
+    if (aboutSession(failure)) onSession(failure);
     throw failure;
   };
 }

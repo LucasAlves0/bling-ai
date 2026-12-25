@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 97
+PRIVATE_ROUTES = 101
 SOMEONE = str(uuid.uuid4())
 
 

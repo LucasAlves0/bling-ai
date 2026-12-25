@@ -134,6 +134,38 @@ body:has(#sign-in:not([hidden])) .fio-login { display: block; width: 6.5rem; hei
 /* Com o teclado do celular aberto sobra pouca altura: o campo volta a acompanhar o texto. */
 @media (max-height: 26rem) { .composer { position: static; } }
 
+/* --- conversas --- */
+
+.talks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.talks > .talks-side { grid-row: 1; }
+.talks-side > summary { min-height: var(--touch); padding: .5rem 0; cursor: pointer; font-weight: 700; }
+.talks-side .check { display: flex; align-items: center; gap: .5rem; min-height: var(--touch); font-weight: 400; }
+.talks-side h3 { font-size: var(--small); }
+.talk-lines { display: grid; gap: .125rem; margin: 0; padding: 0; list-style: none; }
+.talk-line { display: grid; justify-content: stretch; gap: 0; width: 100%; min-height: var(--touch); padding: .5rem .75rem; border: 0; border-radius: var(--radius-field); background: none; color: var(--text); font-weight: 400; text-align: left; }
+.talk-line span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-line small { color: var(--muted); font-size: var(--tiny); }
+.talk-line:hover:not(:disabled) { background: var(--hover); text-decoration: none; }
+.talk-line[aria-current="true"] { background: var(--indicate); color: var(--accent-text); font-weight: 700; }
+.turns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; margin: 0; padding: 0; list-style: none; }
+.turns > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+.turns > .retrying { display: none; }
+.answer { color: var(--ink); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.answer-actions button { min-height: 2.4375rem; font-size: var(--small); }
+.answer-actions [aria-pressed="true"] { border-color: var(--accent-text); background: var(--indicate); color: var(--accent-text); }
+.sources > summary { cursor: pointer; padding-block: .375rem; font-size: var(--small); }
+.scroll { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); overflow-x: auto; }
+.scroll caption { padding: .75rem 1rem 0; color: var(--muted); font-size: var(--small); text-align: left; }
+.talk .heading { display: flex; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+.talk .heading h2 { position: static; width: auto; height: auto; overflow: visible; clip-path: none; font-size: 1.25rem; overflow-wrap: anywhere; }
+.talk[data-empty="true"] .heading { justify-content: center; text-align: center; }
+.talk[data-empty="true"] .heading h2 { font-size: clamp(1.5rem, 1.2rem + 1.2vw, 2rem); }
+.composer .round { flex: none; width: 2.75rem; min-height: 2.75rem; padding: 0; border-radius: 50%; }
+@media (min-width: 1000px) {
+  .talks { grid-template-columns: 15rem minmax(0, 1fr); gap: 2rem; }
+  .talks > .talks-side { align-self: start; position: sticky; top: 1rem; max-height: calc(100dvh - 2rem); overflow-y: auto; }
+}
+
 /* --- pedidos --- */
 
 #comparison > summary { cursor: pointer; padding-block: .5rem; }
