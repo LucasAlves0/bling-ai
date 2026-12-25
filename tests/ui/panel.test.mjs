@@ -95,6 +95,70 @@ test("mudar quando avisar relê a tela, e uma recusa aparece", async () => {
   assert.equal($("panel-report").querySelector('[name="avisar_em"]').value, "80");
 });
 
+const alert = (id, more = {}) => ({ id, tipo: "nova_venda", titulo: "Venda nova", alta: false, venda: "v1", numero: "501", total: "150.50", unidade: "Norte", aconteceu_em: "2026-12-25T12:00:00Z", criado_em: "2026-12-25T12:00:01Z", outros: 0, visto: false, ...more });
+const version = (more = {}) => ({ id: "n1", numero: 1, tipo: "nova_venda", titulo: "Venda nova", unidade: null, unidade_nome: null, valor_minimo: null, minutos: null, para: ["proprietario"], prioridade: "normal", intervalo_minutos: 15, termina_em: null, simulada: false, em_vigor_desde: null, ...more });
+const press = async (label) => {
+  [...$("panel-report").querySelectorAll("button")].find((button) => button.textContent === label && !button.hidden).click();
+  await settle();
+};
+
+test("quem só vê alertas não pede as regras, e o nome hostil é texto", async () => {
+  answer = () => ({ ligados: true, retidos: 3, alertas: [alert("a1", { titulo: HOSTILE, alta: true, outros: 2 }), alert("a2", { visto: true, total: null, numero: null, unidade: null })] });
+  view.allow(["resultados"]);
+  await panel.start("alertas");
+  assert.deepEqual(asked, ["/painel/alertas"]);
+  assert.match(report(), /Outros 3 passaram do limite/);
+  assert.match(report(), /Prioridade altaNovo.*Pedido 501.*R\$\s150,50.*Norte.*E mais 2/);
+  assert.match(report(), /Pedido sem número · Sem unidade ligada/);
+  assert.equal($("panel-report").querySelectorAll("img, form").length, 0);
+  await press("Marcar como vistos");
+  assert.deepEqual(asked, ["/painel/alertas", "/painel/alertas/vistos", "/painel/alertas"]);
+});
+
+test("a atualização sozinha só pede os alertas, e não apaga um formulário recusado", async () => {
+  const rules = { ligados: false, regras: [{ regra: "r1", atual: version(), em_vigor: null }], bloqueados: { Meta: "Sem política." } };
+  answer = (path) => path === "/equipe/unidades" ? [{ id: "u1", nome: "Norte", ativa: true }, { id: "u2", nome: "Fechada", ativa: false }] : path.endsWith("/regras") ? rules : { ligados: false, retidos: 0, alertas: [] };
+  view.allow(["resultados", "regras"]);
+  await panel.start("alertas");
+  assert.match(report(), /desligados.*Nenhuma regra cria nada.*Meta.*Sem política/);
+  asked.length = 0;
+  answer = () => ({ ligados: false, retidos: 0, alertas: [alert("a1")] });
+  await panel.follow();
+  assert.deepEqual(asked, ["/painel/alertas"]);
+  assert.match(report(), /Pedido 501.*Regra nova/);
+  await press("Regra nova");
+  const form = $("panel-report").querySelector("form");
+  assert.deepEqual([...form.elements.unidade.options].map((option) => option.textContent), ["Todas", "Norte"]);
+  form.elements.titulo.value = "Minha regra";
+  form.elements.tipo.value = "valor_alto";
+  form.elements.tipo.dispatchEvent(new window.Event("change"));
+  const submit = async () => { form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true })); await settle(); };
+  await submit();
+  assert.equal(form.querySelector('[role="alert"]').textContent, "Diga o valor mínimo.");
+  form.elements.valor_minimo.value = "500";
+  answer = () => { throw new Error("Já há 20 regras."); };
+  await submit();
+  assert.equal(asked.at(-1), "/painel/alertas/regras");
+  assert.ok($("panel-report").contains(form));
+  assert.equal(form.elements.titulo.value, "Minha regra");
+  assert.equal(form.querySelector('[role="alert"]').textContent, "Já há 20 regras.");
+});
+
+test("uma regra só pode ser ativada depois de simulada", async () => {
+  const rules = { ligados: true, regras: [{ regra: "r1", atual: version({ id: "n2", numero: 2 }), em_vigor: version({ em_vigor_desde: "2026-12-25T12:00:00Z", simulada: true }) }], bloqueados: {} };
+  answer = (path) => path === "/equipe/unidades" ? [] : path.endsWith("/regras") ? rules : path.endsWith("simulacao") ? { dias: 7, encontradas: 4, no_dia_mais_cheio: 3, sem_confirmacao: 1, exemplos: ["501"], natureza: "estimativa" } : { ligados: true, retidos: 0, alertas: [] };
+  view.allow(["resultados", "regras"]);
+  await panel.start("alertas");
+  const activate = [...$("panel-report").querySelectorAll("button")].find((button) => button.textContent === "Ativar");
+  assert.equal(activate.hidden, true);
+  assert.match(report(), /A versão 1 está em vigor\. A 2, acima, espera/);
+  await press("Simular");
+  assert.match(report(), /Estimativa: 4 vendas dos últimos 7 dias.*até 3 em um dia.*1 sem confirmação/);
+  assert.equal(activate.hidden, false);
+  await press("Ativar");
+  assert.ok(asked.includes("/painel/alertas/regras/ativacao"));
+});
+
 test("as naturezas são as do servidor", async () => {
   const source = await readFile(new URL("../../app/insights/overview.py", import.meta.url), "utf8");
   const [, names] = /class Nature\(StrEnum\):([\s\S]*?)\n\n\n/.exec(source);

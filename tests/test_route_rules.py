@@ -103,6 +103,15 @@ COMPANY = {
     "GET /painel/saude": Permission.VIEW_AUDIT,
     "GET /painel/uso": Permission.MANAGE_ASSISTANT,
     "POST /painel/uso/aviso": Permission.MANAGE_ASSISTANT,
+    "GET /painel/alertas": Permission.VIEW_OFFER_RESULTS,
+    "POST /painel/alertas/vistos": Permission.VIEW_OFFER_RESULTS,
+    "GET /painel/alertas/regras": Permission.MANAGE_RULES,
+    "POST /painel/alertas/regras": Permission.MANAGE_RULES,
+    "POST /painel/alertas/regras/simulacao": Permission.MANAGE_RULES,
+    "POST /painel/alertas/regras/ativacao": Permission.MANAGE_RULES,
+    "POST /painel/alertas/regras/{id_regra}/pausa": Permission.MANAGE_RULES,
+    "POST /painel/alertas/regras/{id_regra}/arquivamento": Permission.MANAGE_RULES,
+    "POST /painel/alertas/ligacao": Permission.MANAGE_RULES,
     "POST /chat": Permission.USE_CHAT,
     "POST /equipe/pessoas/consulta": Permission.MANAGE_PEOPLE,
     "GET /equipe/pessoas/{id_pessoa}": Permission.MANAGE_PEOPLE,
@@ -217,9 +226,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (144, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (153, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 144 + 4)
+        self.assertEqual(len(check_routes(app)), 153 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         address = "https://loja.example"
@@ -272,6 +281,7 @@ class TableTests(unittest.TestCase):
                 "GET /auth/bling/status",
                 "GET /integracoes",
                 "GET /pedidos/vendas/situacoes",
+                "GET /painel/alertas",
                 "GET /operacoes/atualizacoes",
                 "GET /pedidos/vendas/periodos",
                 "GET /assistente/modelos",

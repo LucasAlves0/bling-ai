@@ -1,6 +1,7 @@
 // Desenha o painel. Nenhum número aparece sem dizer o que é: fato, incompleto ou inconclusivo.
 
-import { $, el, moment } from "./ui.js";
+import { alerts, keepFresh } from "./alerts-view.js";
+import { $, el, missing, moment } from "./ui.js";
 
 export const NATURES = { fato: "Fato", estimativa: "Estimativa", incompleto: "Incompleto", inconclusivo: "Inconclusivo" };
 const TONES = { fato: "on", estimativa: "wait", incompleto: "wait", inconclusivo: "wait" };
@@ -46,9 +47,6 @@ function fill(select, all, options, chosen) {
   select.append(el("option", { value: chosen, textContent: "Sem vendas neste período" }));
   select.value = chosen;
 }
-
-const missing = (reasons) => el("details", {}, el("summary", { textContent: "O que esta tela não mostra" }),
-  el("dl", {}, ...Object.entries(reasons).flatMap(([name, why]) => [el("dt", { textContent: name }), el("dd", { textContent: why })])));
 
 function overview(found, filters, panel) {
   fill($("panel-unit"), "Todas", found.filtro_unidades, filters.unidade);
@@ -140,6 +138,7 @@ const PARTS = {
   visao: { needs: "resultados", draw: overview, about: "As vendas do caixa que o Teseu acompanha. Não é o total de vendas da empresa." },
   saude: { needs: "auditoria", draw: health, about: "O que trabalha sozinho no Teseu, nas últimas 24 horas. Abrir esta tela não consulta o Bling." },
   uso: { needs: "assistente", draw: usage, about: "Quanto o assistente usou em 30 dias. Nenhuma pergunta nem resposta aparece aqui." },
+  alertas: { needs: "resultados", draw: alerts, about: "O que aconteceu nas vendas acompanhadas e pede atenção. Aparece só aqui: nada é enviado para fora." },
 };
 
 export function installPanelView(panel) {
@@ -147,15 +146,19 @@ export function installPanelView(panel) {
   $("panel-form").addEventListener("change", ({ target }) => void panel.filter({ [target.name]: target.value }));
   $("panel-form").addEventListener("submit", (event) => event.preventDefault());
   let allowed = [];
+  let drawn = null; // redesenhar sem nada novo apagaria um formulário pela metade
+  keepFresh(panel);
   for (const part of Object.keys(PARTS)) $(`panel-show-${part}`).addEventListener("click", () => void panel.start(part));
 
   return {
     allow(can) {
+      panel.allow(can);
       allowed = Object.keys(PARTS).filter((part) => can.includes(PARTS[part].needs));
       for (const part of Object.keys(PARTS)) $(`panel-show-${part}`).hidden = !allowed.includes(part);
     },
     start: () => panel.start(allowed.includes(panel.state.part) ? panel.state.part : allowed[0]),
     forget() {
+      drawn = null;
       $("panel-form").reset();
       for (const name of ["panel-unit", "panel-seller"]) $(name).replaceChildren();
       $("panel-report").replaceChildren();
@@ -170,8 +173,13 @@ export function installPanelView(panel) {
         else $(`panel-show-${part}`).removeAttribute("aria-current");
       }
       // Um erro ao atualizar não pode deixar na tela números de outro filtro.
-      if (state.error || !state.data) return $("panel-report").replaceChildren();
-      if (!state.loading) $("panel-report").replaceChildren(...PARTS[state.part].draw(state.data, state.filters, panel).filter(Boolean));
+      if (state.error || !state.data) {
+        drawn = null;
+        return $("panel-report").replaceChildren();
+      }
+      if (state.loading || state.data === drawn) return;
+      drawn = state.data;
+      $("panel-report").replaceChildren(...PARTS[state.part].draw(state.data, state.filters, panel).filter(Boolean));
     },
   };
 }

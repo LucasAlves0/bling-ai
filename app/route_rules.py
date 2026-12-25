@@ -236,6 +236,17 @@ RULES: Mapping[str, Rule] = {
     "GET /painel/saude": _company(Permission.VIEW_AUDIT, "A saúde de cada parte, em contagens e tempos"),
     "GET /painel/uso": _company(Permission.MANAGE_ASSISTANT, "O uso de IA da empresa, sem nenhum texto"),
     "POST /painel/uso/aviso": _company(Permission.MANAGE_ASSISTANT, "A partir de quanto do limite a tela avisa"),
+    "GET /painel/alertas": _company(
+        Permission.VIEW_OFFER_RESULTS, "Os alertas que valem agora para a pessoa", activity=False
+    ),
+    "POST /painel/alertas/vistos": _company(Permission.VIEW_OFFER_RESULTS, "A própria pessoa viu os alertas"),
+    "GET /painel/alertas/regras": _company(Permission.MANAGE_RULES, "As regras que criam alertas"),
+    "POST /painel/alertas/regras": _company(Permission.MANAGE_RULES, "Grava uma versão, ainda parada"),
+    "POST /painel/alertas/regras/simulacao": _company(Permission.MANAGE_RULES, "Conta as vendas que se encaixariam"),
+    "POST /painel/alertas/regras/ativacao": _company(Permission.MANAGE_RULES, "Põe uma versão em vigor"),
+    "POST /painel/alertas/regras/{id_regra}/pausa": _company(Permission.MANAGE_RULES, "Para uma regra na hora"),
+    "POST /painel/alertas/regras/{id_regra}/arquivamento": _company(Permission.MANAGE_RULES, "Tira uma regra da lista"),
+    "POST /painel/alertas/ligacao": _company(Permission.MANAGE_RULES, "Liga ou desliga os alertas da empresa"),
     "POST /sugestoes/pausa": _company(Permission.RECEIVE_RECOMMENDATIONS, "A própria pessoa para de receber"),
     "POST /sugestoes/navegador": _company(Permission.RECEIVE_RECOMMENDATIONS, "Liga os avisos deste navegador"),
     "POST /sugestoes/navegador/desligamento": _company(
