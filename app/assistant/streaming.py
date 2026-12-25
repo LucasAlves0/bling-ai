@@ -45,6 +45,7 @@ class Failure(StrEnum):
     OFF = "desligado"  # o proprietário não ligou, ou desligou no meio
     NO_MODEL = "sem_modelo"
     BUDGET = "orcamento"  # a frase diz qual limite
+    SOURCE = "arquivo"  # apagado enquanto a resposta era escrita
     INTERNAL = "interna"
 
 
@@ -59,6 +60,7 @@ SHOWN = {
     Failure.OFF: "O assistente está desligado nesta empresa. Quem o liga é o proprietário.",
     Failure.NO_MODEL: "Nenhum modelo aprovado está disponível agora. Avise o proprietário.",
     Failure.BUDGET: "Um limite de uso da empresa foi atingido. Avise o proprietário.",
+    Failure.SOURCE: "Um arquivo desta pergunta foi apagado antes de a resposta terminar.",
     Failure.INTERNAL: "A resposta não pôde ser concluída. Tente de novo.",
 }
 _ENDED = {
@@ -116,7 +118,10 @@ class Kept:
         return await conversations.still_running(self.database, self.who, self.begun.answer.id)
 
     async def finish(self, whole: Whole) -> Answer | None:
-        return await conversations.finish(self.database, self.who, self.begun.answer.id, whole)
+        try:
+            return await conversations.finish(self.database, self.who, self.begun.answer.id, whole)
+        except conversations.SourceGone:
+            raise AnswerFailed(Failure.SOURCE) from None
 
     async def close(self, state: State, failure: str | None = None) -> bool:
         return await conversations.close(self.database, self.who, self.begun.answer.id, state, failure)

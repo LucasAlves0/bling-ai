@@ -75,6 +75,7 @@ class Asked:
     products: ProductSource | None
     now: datetime
     before: Before = Before()
+    codes: tuple[str, ...] = ()  # conferidos pela pessoa em um arquivo: valem como se ela os tivesse escrito
     reused: list[str] = field(default_factory=list)  # o que veio da pergunta anterior, para dizer na resposta
 
     def earlier(self, found: "_Continues") -> Lookup | None:
@@ -399,7 +400,8 @@ async def _which_product(asked: Asked, found: _Product) -> tuple[SearchBy, str] 
     if (found.codigo is None) == (found.descricao is None):
         return clarify(_ASK["produto"])
     if found.codigo:
-        return (SearchBy.CODE, found.codigo) if _named_in(found.codigo, asked.message) else clarify(_ASK["produto"])
+        said = found.codigo in asked.codes or _named_in(found.codigo, asked.message)
+        return (SearchBy.CODE, found.codigo) if said else clarify(_ASK["produto"])
     if len(found.descricao) < 3:
         return clarify(_ASK["produto"])
     return SearchBy.DESCRIPTION, found.descricao

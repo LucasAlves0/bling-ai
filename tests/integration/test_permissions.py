@@ -49,6 +49,7 @@ GRANTED = {
         "public.ai_usage": {"SELECT"},
         "public.attachments": {"SELECT", "DELETE"},
         "public.attachment_contents": {"SELECT"},
+        "public.attachment_fields": {"SELECT"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -90,6 +91,7 @@ COLUMNS = {
     ("bling_ai_api", "public.chat_temporary_runs", "UPDATE"): {"stopped"},
     # A pergunta e de quem ela é não mudam. Um gatilho recusa mudar uma resposta que já terminou.
     ("bling_ai_api", "public.attachments", "UPDATE"): {"question_id"},
+    ("bling_ai_api", "public.attachment_fields", "UPDATE"): {"confirmed", "confirmed_at"},
     ("bling_ai_api", "public.chat_answers", "UPDATE"): {
         "state",
         "kind",
@@ -163,7 +165,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 56)
+        self.assertEqual(len(tables), 57)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -336,6 +338,7 @@ class PermissionTests(DatabaseTestCase):
                 ("receive_offer_push", True, safe_path, api),
                 ("recent_offers", True, safe_path, api),
                 ("record_account_event", False, safe_path, []),
+                ("record_attachment_fields", True, safe_path, worker),
                 ("record_delivery", True, safe_path, worker),
                 ("record_event", False, safe_path, []),
                 ("record_withdrawn", False, safe_path, []),

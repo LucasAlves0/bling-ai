@@ -38,6 +38,7 @@ from ops.server import OpsError
 JOBS_SEQUENCE = "fila.procrastinate_jobs_id_seq"
 TEMPORARY = (
     "attachment_contents",
+    "attachment_fields",
     "attachments",
     "bling_attempts",
     "bling_credentials",

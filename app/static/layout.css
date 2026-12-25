@@ -137,6 +137,15 @@ body:has(#sign-in:not([hidden])) .fio-login { display: block; width: 6.5rem; hei
 .attachment small { color: var(--muted); }
 .attachment small.warning { color: var(--alert); }
 .attachment img { width: 3rem; height: 3rem; border-radius: var(--radius-small); object-fit: cover; }
+.attachment.wide { flex-wrap: wrap; width: 100%; max-width: 100%; }
+.attachment.wide > div { flex: 1; }
+.attachment.wide > details { flex-basis: 100%; overflow-wrap: anywhere; }
+.attachment small.used { white-space: normal; }
+.file-review { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(13rem, 100%), 1fr)); gap: .75rem; margin-top: .75rem; }
+.file-review > p { grid-column: 1 / -1; margin: 0; }
+.file-review .field { display: grid; gap: .25rem; align-content: start; min-width: 0; }
+.file-review button { justify-self: start; align-self: end; }
+.attachment small.doubt { color: var(--ink); font-weight: 700; }
 .talk.dropping .composer-box { border-color: var(--accent-text); outline: 2px dashed var(--accent-text); outline-offset: 2px; }
 .composer[aria-busy="true"] textarea { color: var(--muted); }
 .composer #ask { flex: none; width: 2.4375rem; min-height: 2.4375rem; padding: 0; border-radius: 50%; }

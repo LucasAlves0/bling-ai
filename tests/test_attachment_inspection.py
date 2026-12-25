@@ -90,7 +90,7 @@ class ContentTests(unittest.TestCase):
     def test_a_document_keeps_only_its_pages(self):
         self.assertIn(b"/Annots", HARMLESS)
         found, clean = inspect_file.inspect("pdf", HARMLESS)
-        self.assertEqual(found, {"pages": 2})
+        self.assertEqual(found, {"pages": 2, "texts": ["", ""]})
         self.assertEqual(kind_of(clean), "pdf")
         for gone in (b"/Annots", b"/Metadata", b"/OpenAction", SECRET.encode()):
             self.assertNotIn(gone, clean)

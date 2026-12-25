@@ -118,6 +118,11 @@ class Whole:
     detail: dict[str, Any] | None = None
     needs: Permission | None = None
     units: frozenset[uuid.UUID] | None = None
+    uses: frozenset[uuid.UUID] = frozenset()  # os arquivos que entraram na resposta
+
+
+class SourceGone(Exception):
+    """Um arquivo usado na resposta foi apagado enquanto ela era escrita."""
 
 
 def title_of(question: str) -> str:
@@ -335,6 +340,7 @@ class Begun:
     mine: bool  # False: outra requisição já a gerou ou está gerando
     deadline: datetime
     choice: str | None = None  # o modelo que a pessoa escolheu; None é o modo automático
+    attachments: tuple[uuid.UUID, ...] = ()
     before: tuple[Turn, ...] | None = None  # uma conversa temporária traz as próprias trocas: não há onde lê-las
 
     @property
@@ -400,7 +406,16 @@ async def _start(
         .where(Conversation.id == found.id)
         .values(last_at=now, archived_at=None, title=func.coalesce(Conversation.title, title_of(question.body)))
     )
-    return Begun(found.id, question.id, question.body, _answer(row, access, now), True, row.deadline_at)
+    attached = await session.scalars(select(Attachment.id).where(Attachment.question_id == question.id))
+    return Begun(
+        found.id,
+        question.id,
+        question.body,
+        _answer(row, access, now),
+        True,
+        row.deadline_at,
+        attachments=tuple(attached),
+    )
 
 
 async def _known(session: AsyncSession, question: ChatQuestion, access: Access) -> Begun | None:
@@ -519,6 +534,13 @@ async def finish(database: Database, who: Identity, answer: uuid.UUID, whole: Wh
     async with company_transaction(database, who) as operation:
         if not still_sees(operation.access, whole.needs, units):
             return None
+        if whole.uses:
+            # Travados até gravar: ou a exclusão chega antes, e não há resposta, ou depois, e ela só aponta para o nada.
+            kept = await operation.session.scalars(
+                select(Attachment.id).where(Attachment.id.in_(whole.uses)).with_for_update(read=True, key_share=True)
+            )
+            if len(kept.all()) != len(whole.uses):
+                raise SourceGone
         row = await operation.session.scalar(
             update(ChatAnswer)
             .where(

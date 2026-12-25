@@ -95,6 +95,7 @@ npm audit
 | `test_route_rules.py` | Toda rota classificada, cada forma de criar uma rota e a recusa ao iniciar |
 | `test_guard.py` | Cada etapa da sessão contra cada classe de rota, cookie e origem; e todas as rotas reais, sem sessão, por perfil e sem o banco |
 | `test_attachment_files.py`, `test_attachment_inspection.py` | O que é aceito receber, o que o processo isolado recusa, limpa e não pode fazer |
+| `test_attachment_labels.py` | O que se lê de uma etiqueta: zeros, conflitos, dúvidas, frases comuns e textos hostis |
 | `test_access.py` | A matriz de perfis e permissões e o catálogo da trilha, sem banco |
 | `integration/test_connection.py` | Transações, limite de conexões, quedas e encerramento |
 | `integration/test_organization.py` | Regras de integridade e dados fictícios |

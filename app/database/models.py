@@ -1526,6 +1526,37 @@ class AttachmentContent(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary)
 
 
+class AttachmentField(Base):
+    """Um dado lido em um arquivo, com o lugar de onde saiu, e o que a pessoa confirmou no lugar dele."""
+
+    __tablename__ = "attachment_fields"
+    __table_args__ = (
+        _owned("attachment_fields", "attachments", "attachment_id"),
+        CheckConstraint("field::text IN ('marca', 'codigo', 'modelo', 'revisao', 'tensao')", name="field_known"),
+        CheckConstraint("certainty::text IN ('lido', 'incerto', 'conflito', 'ausente')", name="certainty_known"),
+        CheckConstraint("method::text IN ('texto', 'imagem', 'simulado', 'nenhum')", name="method_known"),
+        CheckConstraint("(value IS NOT NULL) = (certainty::text IN ('lido', 'incerto'))", name="value_when_one"),
+        CheckConstraint(
+            "(cardinality(candidates) BETWEEN 2 AND 5) = (certainty = 'conflito')", name="candidates_in_conflict"
+        ),
+        CheckConstraint("btrim(confirmed) <> ''", name="confirmed_filled"),
+        CheckConstraint("confirmed IS NULL OR confirmed_at IS NOT NULL", name="confirmed_when"),
+    )
+
+    attachment_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    field: Mapped[str] = mapped_column(String(20), primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    certainty: Mapped[str] = mapped_column(String(20))
+    value: Mapped[str | None] = mapped_column(String(60))
+    snippet: Mapped[str | None] = mapped_column(String(160))
+    page: Mapped[int | None] = mapped_column(SmallInteger)
+    method: Mapped[str] = mapped_column(String(20))
+    candidates: Mapped[list[str]] = mapped_column(ARRAY(String(60)), server_default="{}")
+    confirmed: Mapped[str | None] = mapped_column(String(60))
+    confirmed_at: Mapped[datetime | None]
+
+
 class ChatAnswer(Base):
     """Uma tentativa de responder. Só a que terminou inteira guarda o texto, e depois disso ela não muda."""
 

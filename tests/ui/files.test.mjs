@@ -6,7 +6,7 @@ import { after, beforeEach, test } from "node:test";
 import { JSDOM } from "jsdom";
 
 import { createFiles, createUpload } from "../../app/static/files.js";
-import { attached, installFilesView } from "../../app/static/files-view.js";
+import { attached, confirmed, installFilesView } from "../../app/static/files-view.js";
 
 const HOSTILE = "<img src=x onerror=alert(1)>.png";
 const dom = new JSDOM(await readFile(new URL("../../app/static/index.html", import.meta.url), "utf8"));
@@ -19,15 +19,23 @@ const gate = () => { let go; const wait = new Promise((resolve) => { go = resolv
 const file = (name = "foto.png", type = "image/png", size = 2048) => ({ name, type, size });
 const kept = (id, more = {}) => ({ id, nome: `${id}.png`, tipo: "png", tamanho: 2048, estado: "pronto", motivo: null, paginas: null, pergunta: null, enviado_em: "2026-12-25T12:00:00Z", ...more });
 
-let files; let view; let talks; let server; let calls; let sent; let hold; let agreed; let ticks;
+let files; let view; let talks; let server; let calls; let sent; let hold; let agreed; let ticks; let refuse; let given;
 
 beforeEach(() => {
-  [server, calls, sent, hold, agreed, ticks] = [[], [], [], null, true, []];
+  [server, calls, sent, hold, agreed, ticks, refuse, given] = [[], [], [], null, true, [], false, null];
   talks = { state: { models: { anexos: true }, talk: null, writing: null }, ensure: async () => { talks.state.talk ??= { id: "c1" }; return talks.state.talk.id; } };
   let next = 0;
   files = createFiles({
-    request: async (path, { method = "GET" } = {}) => {
+    request: async (path, { method = "GET", body } = {}) => {
       calls.push(`${method} ${path}`);
+      if (path.endsWith("/dados")) {
+        if (refuse) throw new Error("Os dados deste arquivo não podem mais ser mudados.");
+        const one = server.find((other) => path.includes(other.id));
+        const now = { ...one, dados: one.dados.map((item) => ({ ...item, confirmado: body[item.campo], conferido: true })) };
+        server = server.map((other) => (other === one ? now : other));
+        given = body;
+        return now;
+      }
       if (method === "POST") server = server.filter((one) => !path.includes(one.id));
       return { anexos: server };
     },
@@ -115,6 +123,75 @@ test("um arquivo recusado diz o motivo e segura a pergunta até ser tirado", asy
   assert.equal(files.blocked(), true);
   await files.remove("a9");
   assert.equal(files.blocked(), false);
+});
+
+const seen = (campo, certeza, lido, more = {}) => ({ campo, certeza, lido, opcoes: [], trecho: lido && `${campo}: ${lido}`, pagina: lido && 2, metodo: "texto", confirmado: null, conferido: false, ...more });
+const READ = [
+  seen("marca", "ausente", null),
+  seen("codigo", "conflito", null, { opcoes: ["000123", "00123"], trecho: "Código: 000123", pagina: 1 }),
+  seen("modelo", "lido", "LX-1"),
+  seen("revisao", "incerto", "02"),
+  seen("tensao", "ausente", null),
+];
+const submit = async () => {
+  $("talk-drafts").querySelector("form").dispatchEvent(new window.Event("submit", { cancelable: true }));
+  await settle();
+};
+const field = (name, id = "a1") => $(`file-${id}-${name}`);
+
+test("os dados lidos mostram a origem e a dúvida, e só valem depois de conferidos", async () => {
+  server = [kept("a1", { dados: READ })];
+  await files.follow("c1");
+  const form = $("talk-drafts").querySelector("details");
+  assert.equal(form.open, true);
+  assert.deepEqual([field("codigo").value, field("modelo").value, field("revisao").value], ["", "LX-1", "02"]);
+  const said = (name) => $(field(name).getAttribute("aria-describedby"));
+  assert.match(said("codigo").textContent, /mais de um: 000123, 00123/);
+  assert.match(said("modelo").textContent, /Lido em “modelo: LX-1”, página 2/);
+  assert.match(said("revisao").textContent, /incerta/);
+  assert.deepEqual(["codigo", "modelo", "revisao"].map((name) => said(name).className), ["doubt", "", "doubt"]);
+  assert.deepEqual([...$(field("codigo").getAttribute("list")).children].map((one) => one.value), ["000123", "00123"]);
+  assert.equal(form.querySelectorAll("label").length, 5);
+  field("codigo").value = " 000123 ";
+  await submit();
+  assert.deepEqual(given, { marca: null, codigo: "000123", modelo: "LX-1", revisao: "02", tensao: null });
+  const now = $("talk-drafts").querySelector("details");
+  assert.deepEqual([now.open, now.querySelector("summary").textContent], [false, "Conferido: Código 000123 · Modelo LX-1 · Revisão 02"]);
+});
+
+test("a tela que se redesenha não apaga o que está sendo digitado", async () => {
+  server = [kept("z1", { dados: READ })];
+  await files.follow("c1");
+  const typing = field("codigo", "z1");
+  typing.value = "0001";
+  typing.focus();
+  await pick(file()); // o envio redesenha a lista a cada passo
+  assert.equal(field("codigo", "z1"), typing);
+  assert.equal(typing.value, "0001");
+});
+
+test("uma confirmação recusada mantém o formulário e diz o motivo", async () => {
+  server = [kept("a1", { dados: READ })];
+  await files.follow("c1");
+  refuse = true;
+  field("codigo").value = "9";
+  await submit();
+  assert.match($("talk-files-error").textContent, /não podem mais ser mudados/);
+  assert.equal(field("codigo").value, "9");
+  assert.equal($("talk-drafts").querySelector("form button[type=submit]").disabled, false);
+});
+
+test("um arquivo sem leitura é preenchido à mão, e um trecho hostil é só texto", async () => {
+  const nothing = READ.map((item) => seen(item.campo, "ausente", null, { metodo: "nenhum" }));
+  server = [kept("a1", { dados: nothing }), kept("a2", { dados: [...READ.slice(0, 3), seen("revisao", "incerto", "02", { trecho: HOSTILE, metodo: "simulado" }), READ[4]] })];
+  await files.follow("c1");
+  const [first, second] = $("talk-drafts").querySelectorAll("details");
+  assert.deepEqual([first.open, second.open], [false, true]);
+  assert.match(first.textContent, /Nada foi lido/);
+  assert.match(second.textContent, /Leitura simulada/);
+  assert.ok(second.textContent.includes(HOSTILE));
+  assert.equal($("talk-drafts").querySelectorAll("img").length, 0);
+  assert.equal(confirmed({}), "");
 });
 
 test("trocar de conversa no meio não mistura os arquivos", async () => {

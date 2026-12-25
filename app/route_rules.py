@@ -197,6 +197,7 @@ RULES: Mapping[str, Rule] = {
     ),
     "POST /conversas/{id_conversa}/anexos": _company(Permission.USE_CHAT, "Envia um arquivo à própria conversa"),
     "GET /anexos/{id_anexo}/conteudo": _company(Permission.USE_CHAT, "Abre um arquivo próprio já analisado"),
+    "POST /anexos/{id_anexo}/dados": _company(Permission.USE_CHAT, "Confere os dados lidos em um arquivo próprio"),
     "POST /anexos/{id_anexo}/exclusao": _company(Permission.USE_CHAT, "Apaga um arquivo próprio"),
     "POST /conversas/respostas/{id_resposta}/parada": _company(Permission.USE_CHAT, "Para a própria resposta"),
     "POST /conversas/respostas/{id_resposta}/avaliacao": _company(Permission.USE_CHAT, "Avalia a própria resposta"),

@@ -24,7 +24,7 @@ from app.attachments.files import MAX_BYTES, FileKind
 
 SECONDS = 20
 MEMORY = 768 * 1024 * 1024
-_HEADER = 1024
+_HEADER = 1024 * 1024  # cabe o texto das páginas, que vem junto da resposta
 _PROGRAM = Path(__file__).with_name("inspect_file.py")
 REASONS = frozenset({"protegido", "conteudo_ativo", "paginas", "dimensoes", "animada", "invalido"})
 
@@ -42,6 +42,7 @@ class Inspected:
     pages: int | None = None
     width: int | None = None
     height: int | None = None
+    texts: tuple[str, ...] = ()  # o que está escrito em cada página de um PDF
 
 
 def _libraries() -> str:
@@ -120,13 +121,16 @@ def _read(answer: bytes) -> Inspected:
         if found["ok"] is not True:
             return Inspected(reason=found["reason"] if found["reason"] in REASONS else "invalido")
         sizes = {name: found.get(name) for name in ("pages", "width", "height")}
+        texts = tuple(found.get("texts", ()))
     except (ValueError, KeyError, TypeError):
         raise Broken from None
     if not 0 < len(content) <= MAX_BYTES or any(
         value is not None and (type(value) is not int or not 0 < value < 100_000) for value in sizes.values()
     ):
         raise Broken
-    return Inspected(content=content, **sizes)
+    if len(texts) > (sizes["pages"] or 0) or not all(isinstance(text, str) for text in texts):
+        raise Broken
+    return Inspected(content=content, texts=texts, **sizes)
 
 
 async def inspect(kind: FileKind, content: bytes, seconds: float = SECONDS, memory: int = MEMORY) -> Inspected:

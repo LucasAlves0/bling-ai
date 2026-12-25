@@ -71,7 +71,34 @@ A cópia do PDF é lida de novo antes de ser aprovada. A busca pelo que age perc
 | Resposta falsa do processo | Só códigos conhecidos e números dentro do esperado são aceitos |
 | Trocar o arquivo depois de aprovado | A API não grava o conteúdo. Aprovar troca o conteúdo na mesma gravação |
 | Nome que vira caminho | O nome não chega ao processo, e nenhum arquivo é criado |
-| Texto que dá ordens à IA | O arquivo não vai para o modelo |
+| Texto que dá ordens à IA | O arquivo e o texto dele não vão para o modelo. Só vão os cinco dados que a pessoa conferiu, e o modelo continua sem escolher acesso, período ou loja |
+
+## O que é lido do arquivo
+
+Cinco dados: marca, código, modelo, revisão e tensão. As regras estão em `app/attachments/labels.py`, são iguais para todos os arquivos e não usam IA.
+
+| Certeza | Quando | O que a pessoa vê |
+| --- | --- | --- |
+| Lido | Estava escrito em um PDF, com o nome do campo | O valor, a linha e a página |
+| Incerto | Veio de uma imagem, sem o nome do campo ou com mais texto logo depois | O mesmo, com o pedido de conferir |
+| Conflito | O arquivo traz valores diferentes, como `000123` e `00123` | Os valores, e o campo vazio |
+| Ausente | Nada foi encontrado | O campo vazio |
+
+- **Nada é corrigido.** Zeros, hifens, pontos e letras parecidas ficam como estavam: `0O1` e `001` são peças diferentes.
+- O texto inteiro não é guardado. Ficam o valor, uma linha de até 160 caracteres e a página.
+- **A leitura de imagens ainda não existe.** Há só a interface `Reader`. O leitor da demonstração entende apenas as etiquetas que ela mesma gera, e a tela diz "leitura simulada". Com uma foto de verdade, a pessoa escreve os dados. Escolher um leitor real é uma decisão pendente (DT-53).
+
+### O que a resposta usa
+
+1. A pessoa confere os cinco dados e toca em **Usar estes dados**. Um campo vazio diz que o dado não consta.
+2. Só o que foi conferido entra na pergunta, como dado, sem o nome do arquivo e sem o trecho.
+3. Um código conferido vale como um código escrito: pode ser procurado no catálogo. Um código que ninguém conferiu, mesmo que o modelo o adivinhe, é recusado.
+4. A resposta mostra o arquivo, a versão e os dados considerados. Sem nada conferido, ela diz isso.
+5. Depois da pergunta, os dados daquele arquivo não mudam mais. Para corrigir, envie o arquivo de novo.
+
+A resposta guarda só o identificador do arquivo. Se ele for apagado, os dados somem junto, e a conversa passa a dizer "um arquivo que foi apagado". Apagado durante a resposta, ela termina com falha em vez de citar algo que não existe mais. O texto de uma resposta já dada continua na conversa, e pode trazer o código que a pessoa conferiu.
+
+**Um dado lido não prova que uma peça serve.** Compatibilidade continua dependendo de uma pessoa.
 
 ### Bibliotecas
 
@@ -84,7 +111,7 @@ As duas só são carregadas no processo isolado. O `pip-audit` do CI procura vul
 
 ## Onde fica guardado
 
-No PostgreSQL, em duas tabelas: `attachments`, com nome, tamanho, SHA-256 e situação, e `attachment_contents`, com os bytes. Não há pasta de arquivos, endereço público nem link que funcione sem login.
+No PostgreSQL, em três tabelas: `attachments`, com nome, tamanho, SHA-256 e situação; `attachment_contents`, com os bytes; e `attachment_fields`, com o que foi lido e o que a pessoa conferiu. Não há pasta de arquivos, endereço público nem link que funcione sem login.
 
 Foi escolhido o banco porque a autorização, a exclusão e a transação já estão nele: apagar a conversa apaga os arquivos no mesmo instante, sem sobra em outro lugar. O custo é o tamanho do banco, contido pelo limite de 1 GB por empresa. Um armazenamento de objetos só se justifica com um volume maior, e entraria atrás de `app/attachments/store.py`.
 

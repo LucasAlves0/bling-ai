@@ -4,17 +4,19 @@ import asyncio
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from urllib.parse import quote, unquote
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field
 from starlette.requests import ClientDisconnect
 
 from app.access.permissions import Permission
 from app.attachments import files, store
 from app.attachments.files import MEDIA, FileKind, TooLarge, TooSlow, kind_of, safe_name
+from app.attachments.labels import MAX_VALUE, Certainty
+from app.attachments.labels import Field as LabelField
 from app.attachments.store import REFUSALS, Attachment, NotFound, Refused, State
 from app.routers.guard import AccessRefused, Reason, company_use, database_of
 from app.routers.team import Done, identity_of
@@ -48,6 +50,18 @@ _CONTENT_HEADERS = {
 }
 
 
+class FieldView(BaseModel):
+    campo: LabelField
+    certeza: Certainty
+    lido: str | None
+    opcoes: list[str] = Field(description="Quando o arquivo traz valores diferentes.")
+    trecho: str | None = Field(description="A linha de onde o dado saiu.")
+    pagina: int | None
+    metodo: Literal["texto", "imagem", "simulado", "nenhum"]
+    confirmado: str | None
+    conferido: bool = Field(description="A pessoa já conferiu, mesmo que para dizer que não consta.")
+
+
 class AttachmentView(BaseModel):
     id: UUID
     nome: str
@@ -58,10 +72,33 @@ class AttachmentView(BaseModel):
     paginas: int | None
     pergunta: UUID | None = Field(description="A pergunta com que foi enviado; null se ainda não foi.")
     enviado_em: datetime
+    versao: str = Field(description="O começo do SHA-256 do arquivo enviado.")
+    dados: list[FieldView] = Field(description="Vazia até a análise terminar.")
 
 
 class Attachments(BaseModel):
     anexos: list[AttachmentView]
+
+
+def _one_line(value: str | None) -> str | None:
+    if value is None or not value.strip():
+        return None
+    if not value.isprintable():
+        raise ValueError("Use só letras, números e sinais comuns.")
+    return " ".join(value.split())
+
+
+Seen = Annotated[str | None, Field(max_length=MAX_VALUE), AfterValidator(_one_line)]
+
+
+class Confirmation(BaseModel):
+    """Os cinco dados, como a pessoa os vê no arquivo. Vazio diz que o dado não consta."""
+
+    marca: Seen
+    codigo: Seen
+    modelo: Seen
+    revisao: Seen
+    tensao: Seen
 
 
 @contextmanager
@@ -89,6 +126,21 @@ def attachment_view(found: Attachment) -> AttachmentView:
         paginas=found.pages,
         pergunta=found.question,
         enviado_em=found.created_at,
+        versao=found.version,
+        dados=[
+            FieldView(
+                campo=one.field,
+                certeza=one.certainty,
+                lido=one.value,
+                opcoes=list(one.candidates),
+                trecho=one.snippet,
+                pagina=one.page,
+                metodo=one.method,
+                confirmado=one.confirmed,
+                conferido=one.answered,
+            )
+            for one in found.fields
+        ],
     )
 
 
@@ -157,6 +209,15 @@ async def open_attachment(id_anexo: UUID, request: Request) -> Response:
     disposition = f"{place}; filename*=UTF-8''{quote(found.name, safe='')}"
     headers: dict[str, Any] = {**_CONTENT_HEADERS, "Content-Disposition": disposition}
     return Response(content, media_type=MEDIA[found.kind], headers=headers)
+
+
+@router.post("/anexos/{id_anexo}/dados")
+async def confirm_fields(id_anexo: UUID, confirmed: Confirmation, request: Request) -> AttachmentView:
+    """Guarda o que a pessoa conferiu. Só isto é usado na resposta: o que foi lido e não foi conferido, não."""
+    values = {LabelField(name): value for name, value in confirmed.model_dump().items()}
+    with attachment_refusals():
+        found = await store.confirm(database_of(request), identity_of(request), id_anexo, values)
+    return attachment_view(found)
 
 
 @router.post("/anexos/{id_anexo}/exclusao")

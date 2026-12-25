@@ -5,16 +5,17 @@ primeiro, atrasada, é recusada pelo banco: o código dela não vale mais. Nenhu
 """
 
 import asyncio
+import json
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from enum import Enum, auto
 from typing import Protocol
 
 from sqlalchemy import text
 
-from app.attachments import sandbox
+from app.attachments import labels, sandbox
 from app.attachments.files import FileKind
 from app.attachments.sandbox import Broken, Inspected
 from app.database.engine import Database
@@ -24,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 LEASE = 120  # mais que a varredura e a abertura juntas
 SCAN_SECONDS = 30
+READ_SECONDS = 30
 WAIT_AGAIN = 60
 PER_TURN = 10
 
@@ -45,6 +47,14 @@ class Scanner(Protocol):
     async def scan(self, content: bytes) -> Verdict: ...
 
 
+class Reader(Protocol):
+    """Quem lê o que está escrito em uma imagem. Sem um, a pessoa escreve o que está na etiqueta."""
+
+    method: str  # "imagem" ou "simulado": aparece na tela
+
+    async def read(self, content: bytes) -> str: ...
+
+
 @dataclass(frozen=True)
 class Claimed:
     id: uuid.UUID
@@ -54,8 +64,14 @@ class Claimed:
 
 
 class Processing:
-    def __init__(self, database: Database, scanner: Scanner, inspect: Inspect = sandbox.inspect) -> None:
-        self._database, self._scanner, self._inspect = database, scanner, inspect
+    def __init__(
+        self,
+        database: Database,
+        scanner: Scanner,
+        inspect: Inspect = sandbox.inspect,
+        reader: Reader | None = None,
+    ) -> None:
+        self._database, self._scanner, self._inspect, self._reader = database, scanner, inspect, reader
 
     async def turn(self) -> int:
         """Quantos arquivos foram analisados. Um por vez: a máquina também roda o banco e a API."""
@@ -90,12 +106,28 @@ class Processing:
             # O prazo continua correndo: outra tentativa vem depois dele, e a terceira falha recusa o arquivo.
             logger.warning("Um arquivo não pôde ser aberto pelo processo isolado.")
             return
-        await self._finish(claimed, found)
+        await self._finish(claimed, found, None if found.reason else await self._fields(claimed.kind, found))
 
-    async def _finish(self, claimed: Claimed, found: Inspected) -> None:
+    async def _fields(self, kind: FileKind, found: Inspected) -> str:
+        """O que a etiqueta ou o manual diz. Falhar em ler não impede de usar o arquivo: os dados ficam ausentes."""
+        method, pages = "nenhum", found.texts
+        if kind is FileKind.PDF:
+            method = "texto"
+        elif self._reader is not None:
+            try:
+                async with asyncio.timeout(READ_SECONDS):
+                    pages, method = (await self._reader.read(found.content),), self._reader.method
+            except Exception as exc:  # noqa: BLE001 (o leitor é externo: só o tipo do erro vai para o log)
+                logger.warning("Uma imagem não pôde ser lida (%s).", type(exc).__name__)
+        # À parte: um texto longo não pode parar as outras tarefas do worker.
+        read = await asyncio.to_thread(labels.read, pages, from_image=kind is not FileKind.PDF)
+        return json.dumps([asdict(one) | {"method": method} for one in read])
+
+    async def _finish(self, claimed: Claimed, found: Inspected, fields: str | None = None) -> None:
         kept = await self._call(
             "finish_attachment(:id, :lease, :reason, :content, :pages, :width, :height)",
             claimed,
+            fields,
             reason=found.reason,
             content=found.content or None,
             pages=found.pages,
@@ -105,16 +137,21 @@ class Processing:
         if not kept:
             logger.info("Um arquivo foi apagado, ou pego por outro worker, durante a análise.")
 
-    async def _call(self, function: str, claimed: Claimed, **values) -> bool:
+    async def _call(self, function: str, claimed: Claimed, fields: str | None = None, **values) -> bool:
         async with self._database.transaction() as session:
+            if fields is not None:  # na mesma transação: ou o arquivo fica pronto com os dados, ou nada muda
+                await session.execute(
+                    text("SELECT record_attachment_fields(:id, :lease, CAST(:fields AS jsonb))"),
+                    {"id": claimed.id, "lease": claimed.lease, "fields": fields},
+                )
             return await session.scalar(
                 text(f"SELECT {function}"),  # noqa: S608 (só as duas chamadas acima)
                 {"id": claimed.id, "lease": claimed.lease, **values},
             )
 
 
-def attachment_chore(scanner: Scanner, inspect: Inspect = sandbox.inspect) -> Chore:
+def attachment_chore(scanner: Scanner, reader: Reader | None = None) -> Chore:
     async def do(database: Database) -> None:
-        await Processing(database, scanner, inspect).turn()
+        await Processing(database, scanner, reader=reader).turn()
 
     return Chore("arquivos da conversa", 2, do)
