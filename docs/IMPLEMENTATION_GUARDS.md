@@ -83,6 +83,7 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **Uma resposta que chega aos poucos confere o acesso a cada segundo**, e de novo antes de mostrar dados e de guardar. Não junte essa conferência à transação que guarda, nem espere o modelo com uma transação aberta.
 - **O modelo não recebe dados do Bling.** O resultado de uma consulta vai de `app/assistant/tools.py` para a página. No histórico, uma consulta vira um aviso de que ela aconteceu.
 - **`REGISTRY` é a lista do que o modelo pode propor, e só tem leitura.** Uma ferramenta nova leva a permissão, os campos fechados e um teste de quem não pode. Um código de produto só vale se a pessoa o escreveu.
+- **Continuar uma consulta aproveita só critérios**, de `app/assistant/context.py`, e nunca um resultado nem uma autorização. O que foi aproveitado é dito na resposta. Um campo novo em `Lookup` precisa ser lido com tolerância ao que já está guardado.
 
 ### Como o chat funciona
 

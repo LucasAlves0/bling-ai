@@ -75,6 +75,20 @@ O modelo escreve texto ou **propõe uma consulta**. A aplicação decide se ela 
 
 O assistente é ligado na criação da aplicação, em `create_app`. Hoje só existe o simulado, que a produção recusa.
 
+## O que uma pergunta aproveita da anterior
+
+"E os cancelados?", "e na outra unidade?", "e esse código?". O modelo só diz que a pergunta **continua** a anterior. Quem completa o que falta é a aplicação, com os critérios guardados na conversa.
+
+- **São critérios, e não dados:** período, situações, unidade, código ou descrição, versão da regra e conta do Bling usada.
+- **O que a pessoa disse agora vence.** O que foi aproveitado aparece em "De onde veio".
+- Sem uma consulta anterior clara, a aplicação pergunta. Um ano só é aproveitado se for o mesmo.
+- **O acesso é conferido de novo, sempre.** Se a pessoa perdeu os dados da consulta anterior, o Teseu diz isso e pede a pergunta inteira.
+- O nome da unidade precisa estar na mensagem. "Outra" só vale quando há exatamente uma outra. Uma unidade que a pessoa não alcança é tratada como inexistente.
+- Se a regra da empresa mudou, a resposta avisa. Se a conta do Bling mudou, o código é pedido de novo.
+- Tudo fica no banco, com a conversa: sobrevive a um reinício e some quando ela é apagada. Outra conversa começa do zero.
+
+**Isto não é memória.** Nada passa de uma conversa para outra.
+
 ## Limites
 
 | O quê | Limite |

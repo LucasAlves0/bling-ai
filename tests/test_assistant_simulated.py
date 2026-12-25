@@ -32,6 +32,29 @@ class ProposalTests(unittest.TestCase):
         self.assertEqual(propose("Bom dia", list(REGISTRY)), HELLO)
         self.assertEqual(propose("A máquina não centrifuga", list(REGISTRY)), GENERAL)
 
+    def test_a_phrase_continues_the_lookup_before(self):
+        orders, total, product, _ = REGISTRY
+        made = [
+            Message(Speaker.PERSON, "x"),
+            Message(Speaker.ASSISTANT, f"[A aplicação respondeu com a consulta {orders}, de"),
+        ]
+        found = propose("E os cancelados?", list(REGISTRY), made)
+        self.assertEqual(
+            (found.name, found.arguments["continua"], found.arguments["grupo"]), (orders, True, "canceladas")
+        )
+        self.assertIsNone(found.arguments["data_inicial"])
+        self.assertEqual(propose("E o total?", list(REGISTRY), made).name, total)
+        self.assertEqual(propose("E na outra?", list(REGISTRY), made).arguments["unidade"], "outra")
+        self.assertFalse(propose("Pedidos cancelados", list(REGISTRY), made).arguments["continua"])
+        asked = [
+            Message(Speaker.PERSON, "Pedidos cancelados"),
+            Message(Speaker.ASSISTANT, "Qual período devo consultar?"),
+        ]
+        found = propose("Entre 1 e 7 de dezembro de 2026", list(REGISTRY), asked)
+        self.assertEqual((found.arguments["grupo"], found.arguments["data_final"]), ("canceladas", "2026-12-07"))
+        stock = propose("Tem retentor em estoque na Norte?", [product]).arguments
+        self.assertEqual((stock["descricao"], stock["unidade"]), ("retentor", "Norte"))
+
     def test_what_was_not_offered_is_never_proposed(self):
         for text in ("Quanto vendemos em 2026-12-01?", "Pedidos de 2026-12-01", "Código 0012", "Ver o estoque"):
             self.assertIsInstance(propose(text, []), str)

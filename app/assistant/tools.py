@@ -6,22 +6,24 @@ escreve a resposta é a aplicação, e nenhum registro do Bling volta para o mod
 
 import re
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from functools import partial
 from typing import Annotated, Any, Literal, Protocol
-from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from app.access.capabilities import refusal
+from app.access.capabilities import UNIT_NOT_SEPARATED, refusal
 from app.access.context import Identity
 from app.access.links import deposit_scope
 from app.access.permissions import Access, Permission, Reach
+from app.assistant.context import Before, Lookup, Place, pick, places
 from app.assistant.contracts import ToolSpec
 from app.assistant.conversations import Kind, Whole
 from app.assistant.phrases import brl, describe_page, describe_total, period, year_was_informed
+from app.bling_mcp import BlingReading
 from app.business_rules.policy import Relative
+from app.business_rules.versions import RulesVersion
 from app.database.engine import Database
 from app.products.service import NO_SOURCE, ProductsResponse, StockState, find_products
 from app.products.source import ProductSource, SearchBy
@@ -54,30 +56,7 @@ class Use(Company, Protocol):
 
     async def access(self) -> Access: ...
 
-
-@dataclass(frozen=True)
-class Lookup:
-    """Uma consulta que esta conversa já fez, como foi conferida e feita. Só critérios, sem nenhum resultado."""
-
-    tool: str
-    start: date | None = None
-    end: date | None = None
-    group: StatusGroup | None = None
-    by: SearchBy | None = None
-    text: str | None = None
-    unit: UUID | None = None
-
-    def stored(self) -> dict[str, Any]:
-        found = {
-            "ferramenta": self.tool,
-            "data_inicial": self.start and self.start.isoformat(),
-            "data_final": self.end and self.end.isoformat(),
-            "grupo": self.group,
-            "por": self.by,
-            "texto": self.text,
-            "unidade": self.unit and str(self.unit),
-        }
-        return {key: value for key, value in found.items() if value is not None}
+    async def rules(self) -> RulesVersion: ...
 
 
 @dataclass(frozen=True)
@@ -95,6 +74,12 @@ class Asked:
     message: str
     products: ProductSource | None
     now: datetime
+    before: Before = Before()
+    reused: list[str] = field(default_factory=list)  # o que veio da pergunta anterior, para dizer na resposta
+
+    def earlier(self, found: "_Continues") -> Lookup | None:
+        """A consulta que esta continua, se o modelo entendeu que continua uma."""
+        return self.before.lookup if found.continua else None
 
 
 # --- respostas prontas -----------------------------------------------------------------------
@@ -108,8 +93,12 @@ _ASK = {
 }
 
 
-def clarify(text: str) -> Outcome:
-    return Outcome(Whole(Kind.CLARIFY, text))
+LOST = "Você não tem mais acesso aos dados da consulta anterior. Faça a pergunta inteira de novo."
+
+
+def clarify(text: str, waiting: Lookup | None = None) -> Outcome:
+    """`waiting` é o que já se sabe da consulta: a próxima mensagem pode trazer só o que faltou."""
+    return Outcome(Whole(Kind.CLARIFY, text, {"consulta": waiting.stored()} if waiting else None))
 
 
 def refuse(text: str) -> Outcome:
@@ -123,14 +112,19 @@ class _Arguments(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
-class _Period(_Arguments):
+class _Continues(_Arguments):
+    continua: bool
+    unidade: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] | None
+
+
+class _Period(_Continues):
     data_inicial: IsoDate | None
     data_final: IsoDate | None
     periodo: Annotated[Relative | None, Field(strict=False)]
 
 
 class _Orders(_Period):
-    grupo: Annotated[StatusGroup | None, Field(strict=False)]
+    grupo: Annotated[StatusGroup, Field(strict=False)] | Literal["todas"] | None
     pagina: Annotated[int, Field(ge=1, le=10_000)] | None
     limite: Annotated[int, Field(ge=1, le=MAX_LIMIT)] | None
 
@@ -139,7 +133,7 @@ class _Total(_Period):
     pass
 
 
-class _Product(_Arguments):
+class _Product(_Continues):
     codigo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None
     descricao: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] | None
 
@@ -165,7 +159,16 @@ def _choice(values: list[str], description: str) -> dict[str, Any]:
     return {"type": ["string", "null"], "enum": [*values, None], "description": description}
 
 
+_CONTINUES = {
+    "continua": {
+        "type": "boolean",
+        "description": "true só se a mensagem continua a consulta anterior, como em “e os cancelados?” ou “e na outra "
+        "unidade?”. Deixe null o que ela não mudou: a aplicação completa.",
+    },
+    "unidade": _text("O nome da unidade como a pessoa escreveu, “outra” se ela disse a outra, ou null."),
+}
 _DATES = {
+    **_CONTINUES,
     "data_inicial": _text("Primeiro dia, em YYYY-MM-DD. null se a mensagem não informar dia, mês e ano."),
     "data_final": _text("Último dia, incluído, em YYYY-MM-DD. null se a mensagem não informar dia, mês e ano."),
     "periodo": _choice(
@@ -187,8 +190,29 @@ class Tool:
 # --- vendas --------------------------------------------------------------------------------
 
 
+async def _place(asked: Asked, found: _Continues, permission: Permission, waiting: Lookup) -> Place | Outcome | None:
+    """A unidade pedida, entre as que a pessoa alcança agora. A da consulta anterior é conferida de novo."""
+    earlier = asked.earlier(found)
+    previous = earlier.unit if earlier else None
+    if found.unidade is None and previous is None:
+        return None
+    known = await places(asked.use.database, asked.who, permission)
+    if found.unidade is None:
+        if same := next((one for one in known if one.id == previous), None):
+            asked.reused.append("unidade")
+            return same
+        return clarify("A unidade da pergunta anterior não está mais entre as suas. Diga qual unidade.", waiting)
+    chosen = pick(known, found.unidade, asked.message, previous)
+    return clarify(chosen, waiting) if isinstance(chosen, str) else chosen
+
+
 async def _dates(asked: Asked, found: _Period) -> tuple[date, date] | Outcome:
-    """As datas que a pessoa disse, ou as que a empresa definiu para um nome. Nenhuma suposta."""
+    """As datas que a pessoa disse, as da consulta que ela continua ou as que a empresa definiu para um nome.
+
+    Nenhuma suposta: um ano que a mensagem não traz só vale se for o da consulta anterior.
+    """
+    earlier = asked.earlier(found)
+    known = (earlier.start, earlier.end) if earlier and earlier.start and earlier.end else None
     if found.periodo is not None:
         if found.data_inicial or found.data_final:
             return clarify(_ASK["periodo"])
@@ -197,10 +221,16 @@ async def _dates(asked: Asked, found: _Period) -> tuple[date, date] | Outcome:
             if one.nome is found.periodo:
                 return one.data_inicial, one.data_final
         return clarify("A empresa ainda não definiu o que são hoje, esta semana e este mês. " + _ASK["periodo"])
+    if found.data_inicial is None and found.data_final is None and known:
+        asked.reused.append("período")
+        return known
     if found.data_inicial is None or found.data_final is None:
         return clarify(_ASK["periodo"])
-    if not all(year_was_informed(day, asked.message) for day in (found.data_inicial, found.data_final)):
-        return clarify(_ASK["periodo"])
+    missing = {day.year for day in (found.data_inicial, found.data_final) if not year_was_informed(day, asked.message)}
+    if missing:
+        if not known or not missing <= {day.year for day in known}:
+            return clarify(_ASK["periodo"])
+        asked.reused.append("ano")
     if found.data_inicial > found.data_final:
         return clarify(
             f"A data inicial ({found.data_inicial:%d/%m/%Y}) é posterior à final ({found.data_final:%d/%m/%Y}). "
@@ -216,7 +246,18 @@ _GROUPS = {
 }
 
 
-def _detail(source: str, at: datetime, criteria: list[tuple[str, str]], lookup: Lookup, **more: Any) -> dict[str, Any]:
+def _changed_rule(asked: Asked, found: _Continues, rules: int) -> list[str]:
+    earlier = asked.earlier(found)
+    if earlier is None or earlier.rules is None or earlier.rules == rules:
+        return []
+    return ["A regra da empresa mudou desde a pergunta anterior. Esta resposta usa a regra atual."]
+
+
+def _detail(
+    asked: Asked, source: str, at: datetime, criteria: list[tuple[str, str]], lookup: Lookup, **more: Any
+) -> dict[str, Any]:
+    if asked.reused:
+        criteria = [*criteria, ("Aproveitado da pergunta anterior", ", ".join(asked.reused))]
     return {
         "fonte": source,
         "em": at.isoformat(),
@@ -244,26 +285,51 @@ def _orders_table(page: SalesOrdersResponse) -> dict[str, Any] | None:
     }
 
 
+def _waiting(outcome: Outcome, waiting: Lookup) -> Outcome:
+    """Uma pergunta feita no meio de uma consulta guarda o que já se sabe dela."""
+    return Outcome(replace(outcome.whole, detail={"consulta": waiting.stored()}))
+
+
 async def _orders(asked: Asked, found: _Orders) -> Outcome:
+    earlier = asked.earlier(found)
+    group = found.grupo if isinstance(found.grupo, StatusGroup) else None
+    if found.grupo is None and earlier and earlier.group:
+        group = earlier.group
+        asked.reused.append("situações")
+    waiting = Lookup(ORDERS, earlier and earlier.start, earlier and earlier.end, group)
+    place = await _place(asked, found, Permission.VIEW_ORDERS, waiting)
+    if isinstance(place, Outcome):
+        return place
+    if place:
+        return refuse(UNIT_NOT_SEPARATED)
     dates = await _dates(asked, found)
     if isinstance(dates, Outcome):
-        return dates
-    page = await orders_of(asked.use, *dates, found.pagina or 1, found.limite or SHOWN_ORDERS, grupo=found.grupo)
+        return _waiting(dates, Lookup(ORDERS, group=group))
+    rules: RulesVersion | None = await asked.use.rules() if group else None
+    page = await orders_of(asked.use, *dates, found.pagina or 1, found.limite or SHOWN_ORDERS, grupo=group)
     criteria = [("Período", period(*dates)), ("Data", "Data do pedido"), ("Lojas", "Todas as lojas somadas")]
-    if found.grupo:
-        criteria.append(("Situações", _GROUPS[found.grupo]))
-    lookup = Lookup(ORDERS, *dates, group=found.grupo)
-    detail = _detail("Bling", asked.now, criteria, lookup, avisos=[page.aviso] if page.aviso else [])
+    if group:
+        criteria.append(("Situações", _GROUPS[group]))
+    lookup = Lookup(ORDERS, *dates, group=group, rules=rules.number if rules else None)
+    warnings = [*([page.aviso] if page.aviso else []), *(_changed_rule(asked, found, rules.number) if rules else [])]
+    detail = _detail(asked, "Bling", asked.now, criteria, lookup, avisos=warnings)
     text = describe_page(page)
-    if found.grupo:
-        text = f"{_GROUPS[found.grupo]}: {text[0].lower()}{text[1:]}"
+    if group:
+        text = f"{_GROUPS[group]}: {text[0].lower()}{text[1:]}"
     return Outcome(Whole(Kind.LOOKUP, text, detail, Permission.VIEW_ORDERS), _orders_table(page))
 
 
 async def _total(asked: Asked, found: _Total) -> Outcome:
+    earlier = asked.earlier(found)
+    waiting = Lookup(TOTAL, earlier and earlier.start, earlier and earlier.end)
+    place = await _place(asked, found, Permission.VIEW_REVENUE, waiting)
+    if isinstance(place, Outcome):
+        return place
+    if place:
+        return refuse(UNIT_NOT_SEPARATED)
     dates = await _dates(asked, found)
     if isinstance(dates, Outcome):
-        return dates
+        return _waiting(dates, Lookup(TOTAL))
     total: SalesTotalResponse = await total_of(asked.use, *dates)
     criteria = [
         ("Período", period(*dates)),
@@ -281,7 +347,9 @@ async def _total(asked: Asked, found: _Total) -> Outcome:
         warnings.append(
             f"{total.situacoes_desconhecidas} pedidos têm uma situação que a conta não lista e ficaram fora."
         )
-    detail = _detail("Bling", total.calculado_em, criteria, Lookup(TOTAL, *dates), avisos=warnings)
+    warnings += _changed_rule(asked, found, total.regra.versao)
+    lookup = Lookup(TOTAL, *dates, rules=total.regra.versao)
+    detail = _detail(asked, "Bling", total.calculado_em, criteria, lookup, avisos=warnings)
     return Outcome(Whole(Kind.LOOKUP, describe_total(total), detail, Permission.VIEW_REVENUE))
 
 
@@ -318,30 +386,54 @@ def _named_in(value: str, message: str) -> bool:
     return re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", message, re.IGNORECASE) is not None
 
 
+async def _which_product(asked: Asked, found: _Product) -> tuple[SearchBy, str] | Outcome:
+    """O código ou a descrição que a pessoa escreveu, agora ou na consulta que ela continua."""
+    earlier = asked.earlier(found)
+    if found.codigo is None and found.descricao is None and earlier and earlier.by and earlier.text:
+        if earlier.generation is not None:
+            now = await deposit_scope(asked.use.database, asked.who, Permission.VIEW_STOCK)
+            if now.generation != earlier.generation:  # em outra conta, o mesmo código pode ser outra peça
+                return clarify("A conta do Bling mudou desde a pergunta anterior. " + _ASK["produto"])
+        asked.reused.append("produto")
+        return earlier.by, earlier.text
+    if (found.codigo is None) == (found.descricao is None):
+        return clarify(_ASK["produto"])
+    if found.codigo:
+        return (SearchBy.CODE, found.codigo) if _named_in(found.codigo, asked.message) else clarify(_ASK["produto"])
+    if len(found.descricao) < 3:
+        return clarify(_ASK["produto"])
+    return SearchBy.DESCRIPTION, found.descricao
+
+
 async def _product(asked: Asked, found: _Product) -> Outcome:
     if asked.products is None:
         return refuse(NO_SOURCE)
-    if (found.codigo is None) == (found.descricao is None):
-        return clarify(_ASK["produto"])
-    by, text = (SearchBy.CODE, found.codigo) if found.codigo else (SearchBy.DESCRIPTION, found.descricao)
-    if by is SearchBy.CODE and not _named_in(text, asked.message):
-        return clarify(_ASK["produto"])
-    if by is SearchBy.DESCRIPTION and len(text) < 3:
-        return clarify(_ASK["produto"])
-    source = asked.products
-    scope = partial(deposit_scope, asked.use.database, asked.who, Permission.VIEW_STOCK)
-    result: ProductsResponse = await asked.use.run(
-        Permission.VIEW_STOCK, lambda bling: find_products(bling, source, scope, by, text, 1, SHOWN_PRODUCTS)
-    )
+    chosen = await _which_product(asked, found)
+    if isinstance(chosen, Outcome):
+        return chosen
+    by, text = chosen
+    place = await _place(asked, found, Permission.VIEW_STOCK, Lookup(PRODUCT, by=by, text=text))
+    if isinstance(place, Outcome):
+        return place
+    source, unit = asked.products, place.id if place else None
+    scope = partial(deposit_scope, asked.use.database, asked.who, Permission.VIEW_STOCK, unit=unit)
+
+    async def search(bling: BlingReading) -> tuple[ProductsResponse, int]:
+        return await find_products(bling, source, scope, by, text, 1, SHOWN_PRODUCTS, unit), bling.generation
+
+    result, generation = await asked.use.run(Permission.VIEW_STOCK, search)
     access = await asked.use.access()
     units = None if access.reach(Permission.VIEW_STOCK) is Reach.COMPANY else access.units
+    if units is not None and unit:
+        units = frozenset({unit})
     criteria = [("Código" if by is SearchBy.CODE else "Descrição", text), ("Depósitos", result.escopo)]
     warnings = [*result.avisos, *(["Os saldos têm mais de 15 minutos."] if result.defasado else [])]
     detail = _detail(
+        asked,
         result.fonte,
         result.estoque_em or asked.now,
         criteria,
-        Lookup(PRODUCT, by=by, text=text),
+        Lookup(PRODUCT, by=by, text=text, unit=unit, generation=generation),
         avisos=warnings,
         simulada=result.simulada,
     )
@@ -366,12 +458,13 @@ REGISTRY: Mapping[str, Tool] = {
             ToolSpec(
                 ORDERS,
                 "Lista os pedidos de venda da empresa toda em um período. Só consulta: não cria nem altera nada, não "
-                "calcula totais e não filtra por cliente, vendedor ou loja. " + _NO_GUESS,
+                "calcula totais e não filtra por cliente nem vendedor. " + _NO_GUESS,
                 _schema(
                     **_DATES,
                     grupo=_choice(
-                        [one.value for one in StatusGroup],
-                        "incluidas: contam como venda. abertas: ainda em aberto. canceladas: desfeitas. null: todas.",
+                        [*(one.value for one in StatusGroup), "todas"],
+                        "incluidas: contam como venda. abertas: ainda em aberto. canceladas: desfeitas. todas: sem "
+                        "separar. null: a pessoa não falou de situação.",
                     ),
                     pagina={"type": ["integer", "null"], "description": "Página pedida, a partir de 1, ou null."},
                     limite={
@@ -388,8 +481,7 @@ REGISTRY: Mapping[str, Tool] = {
             ToolSpec(
                 TOTAL,
                 "Calcula a quantidade e o valor das vendas da empresa toda em um período, pela regra da empresa. Não "
-                "use para uma situação, uma loja, um cliente ou um produto, nem para valor faturado ou recebido. "
-                + _NO_GUESS,
+                "use para uma situação, um cliente ou um produto, nem para valor faturado ou recebido. " + _NO_GUESS,
                 _schema(**_DATES),
             ),
             _Total,
@@ -402,6 +494,7 @@ REGISTRY: Mapping[str, Tool] = {
                 "Procura um produto da loja pelo código exato ou por parte da descrição e informa o estoque que a "
                 "pessoa pode ver. Não diz em qual aparelho a peça serve.",
                 _schema(
+                    **_CONTINUES,
                     codigo=_text("O código como a pessoa escreveu, com zeros e hifens, ou null."),
                     descricao=_text("Parte da descrição, se não houver código, ou null."),
                 ),
@@ -441,12 +534,16 @@ async def run(name: str, arguments: dict[str, Any], asked: Asked) -> Outcome:
     try:
         found = tool.arguments.model_validate(arguments)
     except ValidationError as exc:
+        if "unidade" in {error["loc"][0] for error in exc.errors() if error["loc"]}:
+            return clarify(_ASK["unidade"])
         fields = {error["loc"][0] for error in exc.errors() if error["loc"]}
         if fields & {"data_inicial", "data_final", "periodo"}:
             return clarify("Não entendi o período. " + _ASK["periodo"])
         if fields & {"pagina", "limite"}:
             return clarify(f"Posso trazer de 1 a {MAX_LIMIT} pedidos por página, a partir da página 1.")
         return clarify("Não entendi o que consultar. Reescreva a pergunta com o período, o produto ou a situação.")
+    if isinstance(found, _Continues) and found.continua and asked.before.lost:
+        return clarify(LOST)
     try:
         return await tool.run(asked, found)
     except QueryFailed as exc:

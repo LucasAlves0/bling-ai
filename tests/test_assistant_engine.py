@@ -11,6 +11,7 @@ from product_support import SimulatedProducts
 from app.access.context import Identity
 from app.access.permissions import Access, Permission, Role
 from app.assistant import engine, tools
+from app.assistant.context import Lookup, Place, pick, read
 from app.assistant.contracts import (
     Ended,
     Fault,
@@ -24,6 +25,8 @@ from app.assistant.contracts import (
 from app.assistant.conversations import Answer, Begun, Kind, Opened, State, Summary, Turn, Whole
 from app.assistant.engine import ChatAssistant
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown
+from app.business_rules.versions import RulesVersion
+from app.products.source import SearchBy
 from app.sales_service import Failure as QueryKind
 from app.sales_service import QueryFailed, SalesOrdersResponse, StatusGroup
 
@@ -32,8 +35,9 @@ WHO = Identity(uuid.uuid4(), uuid.uuid4())
 PRIVATE = "Cliente Fictício da Silva"
 ORDERS = {
     "data_inicial": "2026-12-01", "data_final": "2026-12-07", "periodo": None, "grupo": None, "pagina": None,
-    "limite": None,
+    "limite": None, "continua": False, "unidade": None,
 }  # fmt: skip
+PLAIN = {"continua": False, "unidade": None}
 ASKED = "Pedidos de 01/12/2026 a 07/12/2026"
 
 
@@ -59,6 +63,10 @@ class FakeUse:
 
     def __init__(self, role: Role = Role.OWNER) -> None:
         self.role = role
+        self.rule = RulesVersion(None)
+
+    async def rules(self) -> RulesVersion:
+        return self.rule
 
     async def access(self) -> Access:
         return Access(WHO.user_id, WHO.company_id, self.role, frozenset(), frozenset())
@@ -97,7 +105,8 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
         return [part async for part in assistant.write(self.use, WHO, begun)]
 
     async def lookup(self, name: str = tools.ORDERS, text: str = ASKED, products=None, **arguments) -> list:
-        proposed = ToolProposed(name, {**ORDERS, **arguments} if name == tools.ORDERS else arguments)
+        common = {tools.ORDERS: ORDERS, tools.MISSING: {}}.get(name, PLAIN)
+        proposed = ToolProposed(name, {**common, **arguments})
         return await self.write(proposed, Ended(Finish.TOOL), text=text, products=products)
 
 
@@ -194,7 +203,8 @@ class LookupTests(EngineTestCase):
             (ASKED, {"periodo": "hoje"}),
             (ASKED, {"limite": 1000}),
             (ASKED, {"empresa": "outra"}),
-            (ASKED, {"grupo": "todas"}),
+            (ASKED, {"grupo": "todos"}),
+            (ASKED, {"unidade": ""}),
         ):
             with self.subTest(text=text, arguments=arguments):
                 (whole,) = await self.lookup(text=text, **arguments)
@@ -255,6 +265,143 @@ class LookupTests(EngineTestCase):
         (whole,) = [part async for part in assistant.write(use, WHO, begun)]
         self.assertEqual(whole.kind, Kind.REFUSED)
         self.orders.assert_not_awaited()
+
+
+def kept(number: int = 1, kind: Kind = Kind.LOOKUP, **criteria) -> Turn:
+    """Uma consulta anterior, com os critérios que ela guardou."""
+    lookup = Lookup(criteria.pop("tool", tools.ORDERS), **criteria)
+    return answered(number, "Antes", kind, "R$ 90,00", detail={"fonte": "Bling", "consulta": lookup.stored()})
+
+
+DECEMBER = {"start": date(2026, 12, 1), "end": date(2026, 12, 7)}
+NOTHING = {"data_inicial": None, "data_final": None, "continua": True}
+
+
+class ContinuingTests(EngineTestCase):
+    """A pergunta seguinte: o que ela aproveita, o que ela troca e quando a aplicação pergunta."""
+
+    def used(self) -> tuple:
+        arguments = self.orders.await_args
+        return *arguments.args[1:3], arguments.kwargs["grupo"]
+
+    async def test_only_what_changed_needs_to_be_said(self):
+        first, last = DECEMBER.values()
+        for text, arguments, used, reused in (
+            ("Agora os cancelados", {"grupo": "canceladas"}, (first, last, StatusGroup.CANCELLED), "período"),
+            ("E na página 2?", {"pagina": 2}, (first, last, StatusGroup.OPEN), "situações, período"),
+            ("E todas as situações?", {"grupo": "todas"}, (first, last, None), "período"),
+            (
+                "E de 3 a 5 de dezembro?",
+                {"data_inicial": "2026-12-03", "data_final": "2026-12-05"},
+                (date(2026, 12, 3), date(2026, 12, 5), StatusGroup.OPEN),
+                "situações, ano",
+            ),
+        ):
+            with self.subTest(text=text):
+                self.turns = [kept(**DECEMBER, group=StatusGroup.OPEN), answered(2, "Oi", Kind.GENERAL, "Olá")]
+                *_, whole = await self.lookup(text=text, **{**NOTHING, **arguments})
+                self.assertEqual(self.used(), used)
+                self.assertIn(["Aproveitado da pergunta anterior", reused], whole.detail["criterios"])
+
+    async def test_what_the_person_said_now_wins(self):
+        self.turns = [kept(start=date(2025, 1, 1), end=date(2025, 1, 2))]
+        *_, whole = await self.lookup(continua=True)
+        self.assertEqual(self.used(), (*DECEMBER.values(), None))
+        self.assertNotIn("Aproveitado", str(whole.detail))
+
+    async def test_another_year_is_never_supposed(self):
+        self.turns = [kept(**DECEMBER)]
+        for days in (("2025-12-03", "2025-12-05"), ("2026-12-30", "2027-01-02")):
+            text, dates = "E de 3 a 5?", dict(zip(("data_inicial", "data_final"), days, strict=True))
+            (whole,) = await self.lookup(text=text, continua=True, **dates)
+            self.assertEqual(whole.kind, Kind.CLARIFY)
+
+    async def test_without_a_clear_earlier_question_it_asks(self):
+        failed = Turn(uuid.uuid4(), 1, "Caiu", NOW, Answer(uuid.uuid4(), 1, State.FAILED))
+        odd = answered(1, "?", Kind.LOOKUP, "x", detail={"consulta": {"ferramenta": 1, "data_inicial": "ontem"}})
+        for turns in ([], [failed], [odd], [kept(tool=tools.PRODUCT, by=SearchBy.CODE, text="0012")]):
+            self.turns = turns
+            (whole,) = await self.lookup(text="E os cancelados?", **{**NOTHING, "grupo": "canceladas"})
+            self.assertEqual((whole.kind, whole.detail["consulta"]["grupo"]), (Kind.CLARIFY, "canceladas"))
+        self.turns = [kept(**DECEMBER)]
+        (whole,) = await self.lookup(text="Pedidos cancelados", **{**NOTHING, "continua": False})
+        self.assertEqual(whole.kind, Kind.CLARIFY)  # o modelo não disse que continua: nada é aproveitado
+        self.orders.assert_not_awaited()
+
+    async def test_the_answer_to_a_question_finishes_the_lookup(self):
+        (asking,) = await self.lookup(
+            text="Pedidos cancelados", **{**NOTHING, "continua": False, "grupo": "canceladas"}
+        )
+        self.turns = [answered(1, "Pedidos cancelados", Kind.CLARIFY, asking.body, detail=asking.detail)]
+        await self.lookup(continua=True)
+        self.assertEqual(self.used(), (*DECEMBER.values(), StatusGroup.CANCELLED))
+
+    async def test_a_lost_access_is_said_and_not_worked_around(self):
+        self.turns = [kept(**DECEMBER), answered(2, "E?", Kind.LOOKUP, None, withheld=True)]
+        (whole,) = await self.lookup(text="E os cancelados?", **NOTHING)
+        self.assertEqual((whole.kind, whole.body), (Kind.CLARIFY, tools.LOST))
+        self.orders.assert_not_awaited()
+
+    async def test_another_rule_is_said(self):
+        self.use.rule = RulesVersion(None, 3)
+        for version, warned in ((2, True), (3, False)):
+            self.turns = [kept(**DECEMBER, group=StatusGroup.OPEN, rules=version)]
+            *_, whole = await self.lookup(text="E a página 2?", **NOTHING)
+            self.assertEqual("regra da empresa mudou" in str(whole.detail.get("avisos")), warned)
+            self.assertEqual(whole.detail["consulta"]["regra"], 3)
+
+    async def test_a_unit_does_not_filter_orders(self):
+        north = Place(uuid.uuid4(), "Norte")
+        self.replace(tools, "places", AsyncMock(return_value=(north,)))
+        self.turns = [kept(**DECEMBER)]
+        (whole,) = await self.lookup(text="E na Norte?", **{**NOTHING, "unidade": "Norte"})
+        self.assertEqual((whole.kind, whole.body), (Kind.REFUSED, tools.UNIT_NOT_SEPARATED))
+        (whole,) = await self.lookup(text="E na Sul?", **{**NOTHING, "unidade": "Sul"})
+        self.assertEqual(whole.kind, Kind.CLARIFY)
+        self.orders.assert_not_awaited()
+
+    async def test_the_model_knows_only_the_criteria(self):
+        self.turns = [kept(**DECEMBER, group=StatusGroup.OPEN, unit=uuid.uuid4(), rules=2)]
+        await self.lookup()
+        sent = self.provider.prompts[0].messages[1].text
+        self.assertIn("de 2026-12-01 a 2026-12-07, grupo abertas, em uma unidade.", sent)
+        self.assertNotIn("90,00", sent)
+
+
+class CriteriaTests(unittest.TestCase):
+    def test_what_is_kept_comes_back_the_same(self):
+        whole = Lookup(tools.PRODUCT, *DECEMBER.values(), StatusGroup.OPEN, SearchBy.CODE, "0012", uuid.uuid4(), 3, 7)
+        self.assertEqual(read(whole.stored()), whole)
+        for broken in (
+            None,
+            [],
+            {},
+            {"ferramenta": "x", "grupo": "outro"},
+            {"ferramenta": "x", "data_final": "2026-01-01"},
+        ):
+            self.assertIsNone(read(broken))
+
+    def test_a_unit_is_named_by_the_person(self):
+        north, south, both = (Place(uuid.uuid4(), name) for name in ("Loja Norte", "Loja Sul", "São João Norte"))
+        for found, said, message, previous, expected in (
+            ((north, south), "norte", "E na norte?", None, north),
+            ((north, both), "são joao norte", "E na SAO JOÃO NORTE?", None, both),
+            ((north, both), "Norte", "E na Norte?", None, "De qual unidade? Loja Norte, São João Norte."),
+            ((north, south), "outra", "E na outra?", north.id, south),
+            ((north, south), "a outra", "E a outra?", None, "De qual unidade?"),
+            ((north, south, both), "outra", "E na outra?", north.id, "De qual unidade?"),
+            ((north,), "outra", "E na outra?", north.id, "Não encontrei outra unidade"),
+            ((north,), "outra", "E na outra?", south.id, "De qual unidade?"),
+            ((north, south), "Sul", "E na outra?", north.id, "De qual unidade?"),  # o modelo escolheu sozinho
+            ((north, south), "Matriz", "E na Matriz?", None, "Não encontrei essa unidade"),
+            ((), "Norte", "E na Norte?", None, "Nenhuma unidade"),
+        ):
+            with self.subTest(message=message, said=said):
+                chosen = pick(found, said, message, previous)
+                if isinstance(expected, Place):
+                    self.assertEqual(chosen, expected)
+                else:
+                    self.assertIn(expected, chosen)
 
 
 class MoneyTests(unittest.TestCase):

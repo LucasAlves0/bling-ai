@@ -125,5 +125,71 @@ class StoreAnswerTests(AnswerTestCase):
         self.assertEqual((answer["tipo"], shown, len(self.fake.log)), ("geral", [], calls))
 
 
+class ContinuingTests(AnswerTestCase):
+    """Uma pergunta que depende da anterior. O que ela aproveita está no banco, e o acesso é conferido de novo."""
+
+    async def ask(self, tab, conversation: str, question: str) -> tuple[dict, list[list]]:
+        path = f"/conversas/{conversation}/perguntas"
+        events = await Reading(tab.code, path, {"chave": str(uuid.uuid4()), "mensagem": question}).rest()
+        rows = [row for kind, data in events if kind == "dados" for row in data["linhas"]]
+        return events[-1][1]["situacao"], rows
+
+    async def begin(self, person, company=A) -> tuple:
+        tab = await self.page(person, company)
+        return tab, (await tab.post("/conversas", chave=str(uuid.uuid4()))).json()["id"]
+
+    async def test_the_other_unit_is_one_the_person_reaches(self):
+        self.query("UPDATE units SET name = 'Norte' WHERE id = %s", NORTE)
+        self.query("UPDATE units SET name = 'Praia' WHERE id = %s", DEPOSITO)
+        self.query("DELETE FROM unit_memberships WHERE user_id = %s", FABIO)
+        for unit in (NORTE, DEPOSITO):
+            self.query(
+                "INSERT INTO unit_memberships (company_id, user_id, unit_id) VALUES (%s, %s, %s)", A, FABIO, unit
+            )
+        tab, talk = await self.begin(FABIO)
+        _, rows = await self.ask(tab, talk, "Tem estoque do código 0012-A na Norte?")
+        self.assertEqual(rows[0][2], "6")
+        # O assistente é outro objeto: o que a conversa sabe está no banco, e não na memória do processo.
+        app.state.assistant = ChatAssistant(SimulatedProvider(), "simulado", self.products)
+        answer, rows = await self.ask(tab, talk, "E na outra unidade?")
+        self.assertEqual((rows[0][0], rows[0][2]), ("0012-A", "4"))
+        self.assertIn(["Aproveitado da pergunta anterior", "produto"], answer["detalhes"]["criterios"])
+        self.assertNotIn("consulta", answer["detalhes"])  # os critérios guardados não vão para a página
+        self.assertEqual(
+            self.value("SELECT units FROM chat_answers WHERE id = %s", uuid.UUID(answer["id"])), [DEPOSITO]
+        )
+        # Ele perde a unidade da última pergunta. A resposta some, e a conversa não a contorna.
+        self.query("UPDATE unit_memberships SET deactivated_at = now() WHERE unit_id = %s", DEPOSITO)
+        answer, rows = await self.ask(tab, talk, "E agora na Norte?")
+        self.assertEqual((answer["tipo"], rows), ("esclarecimento", []))
+        self.assertIn("não tem mais acesso", answer["texto"])
+        answer, _ = await self.ask(tab, talk, "Tem estoque do código 0012-A na Praia?")
+        self.assertIn("Não encontrei essa unidade entre as suas", answer["texto"])
+        self.assertNotIn("Praia", answer["texto"])
+
+    async def test_another_account_does_not_inherit_the_code(self):
+        tab, talk = await self.begin(ANA)
+        await self.ask(tab, talk, STOCK)
+        self.accounts[A] = 8
+        await self.connect(A)
+        answer, rows = await self.ask(tab, talk, "E agora?")
+        self.assertEqual((answer["tipo"], rows), ("esclarecimento", []))
+        self.assertIn("conta do Bling mudou", answer["texto"])
+
+    async def test_a_question_of_the_application_waits_for_the_rest(self):
+        tab, talk = await self.begin(ANA)
+        answer, _ = await self.ask(tab, talk, "Qual o total de vendas?")
+        self.assertEqual((answer["tipo"], answer["detalhes"]), ("esclarecimento", None))
+        answer, _ = await self.ask(tab, talk, "Entre 1 e 7 de dezembro de 2026")
+        self.assertIn("somando", answer["texto"])
+        answer, rows = await self.ask(tab, talk, "E os pedidos?")
+        self.assertEqual([row[0] for row in rows], ["7"])
+        self.assertIn(["Aproveitado da pergunta anterior", "período"], answer["detalhes"]["criterios"])
+        # Outra conversa começa do zero, inclusive para a mesma pessoa.
+        other = (await tab.post("/conversas", chave=str(uuid.uuid4()))).json()["id"]
+        answer, _ = await self.ask(tab, other, "E o total?")
+        self.assertEqual(answer["tipo"], "esclarecimento")
+
+
 if __name__ == "__main__":
     unittest.main()

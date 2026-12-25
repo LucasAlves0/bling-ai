@@ -6,7 +6,6 @@ pronto. Não serve para julgar a qualidade de nenhum modelo.
 
 import asyncio
 import re
-import unicodedata
 from collections.abc import AsyncIterator, Sequence
 from datetime import date
 from typing import Any
@@ -22,6 +21,7 @@ from app.assistant.contracts import (
     ToolProposed,
     Usage,
 )
+from app.assistant.phrases import fold
 
 _MONTHS = [
     *("janeiro", "fevereiro", "marco", "abril", "maio", "junho"),
@@ -38,6 +38,8 @@ _ABOUT = re.compile(
     r"([a-zà-ú][\wà-ú ]{2,40}?)(?: em estoque)?(?=[^\wà-ú ]|$)",
     re.IGNORECASE,
 )
+_MADE = re.compile(r"\[A aplicação respondeu com a consulta (\w+)")
+_WHERE = re.compile(r"\s*\b(?:na|da|no|em)\s+(?:(outra)(?: unidade| loja)?|(?:unidade\s+|loja\s+)?([A-ZÀ-Ú][\wà-ú]+))")
 
 GENERAL = (
     "Em geral, comece pelo mais simples: confira a tomada, as mangueiras e se há algo preso. Depois, veja o código "
@@ -46,15 +48,10 @@ GENERAL = (
 HELLO = "Olá! Posso consultar pedidos e totais de um período, procurar produtos e responder dúvidas gerais sobre peças."
 
 
-def plain(text: str) -> str:
-    decomposed = unicodedata.normalize("NFKD", text.lower())
-    return "".join(char for char in decomposed if not unicodedata.combining(char))
-
-
 def _dates(message: str) -> tuple[str | None, str | None]:
     found = [f"{y}-{m}-{d}" for y, m, d in _ISO.findall(message)]
     found += [f"{y if len(y) == 4 else '20' + y}-{int(m):02d}-{int(d):02d}" for d, m, y in _BR.findall(message)]
-    if match := _WRITTEN.search(plain(message)):
+    if match := _WRITTEN.search(fold(message)):
         first, month, last, end_month, year = match.groups()
         found = [
             f"{year}-{_MONTHS.index(month or end_month) + 1:02d}-{int(first):02d}",
@@ -71,13 +68,25 @@ def _dates(message: str) -> tuple[str | None, str | None]:
 
 def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) -> ToolProposed | str:
     """A consulta que a frase pede, entre as oferecidas, ou um texto."""
-    said = plain(message)
+    said = fold(message)
     start, end = _dates(message)
+    asked_back = before[-1].text if before else ""
+    if start and re.match(r"(entre|de|em|\d)", said) and "período" in asked_back:  # só o que tinha faltado
+        waiting = propose(before[-2].text, names, before[:-2])
+        if isinstance(waiting, ToolProposed) and "data_inicial" in waiting.arguments:
+            dates = {"data_inicial": start, "data_final": end, "periodo": None}
+            return ToolProposed(waiting.name, waiting.arguments | dates | {"continua": True})
+    last = next((found[1] for one in reversed(before) if (found := _MADE.match(one.text))), None)
+    follows = last in names and re.match(r"(e|agora|so|somente)\b", said) is not None
+    where = _WHERE.search(message)
+    place = (where[1] or where[2]).strip() if where else None
+    message = _WHERE.sub("", message)
     named = next(
         (name for word, name in (("hoje", "hoje"), ("esta semana", "semana"), ("este mes", "mes")) if word in said),
         None,
     )
-    when: dict[str, Any] = {"data_inicial": start, "data_final": end, "periodo": None if start else named}
+    common: dict[str, Any] = {"continua": follows, "unidade": place}
+    when = common | {"data_inicial": start, "data_final": end, "periodo": None if start else named}
 
     def tool(name: str, **arguments: Any) -> ToolProposed | None:
         return ToolProposed(name, arguments) if name in names else None
@@ -85,13 +94,18 @@ def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) 
     group = next((name for word, name in (("cancelad", "canceladas"), ("em aberto", "abertas")) if word in said), None)
     found = None
     if code := _CODE.search(message):
-        found = tool("procurar_produto", codigo=code[1], descricao=None)
+        found = tool("procurar_produto", **common, codigo=code[1], descricao=None)
     elif re.search(r"\b(total|quanto vend|vendemos|faturamento)", said) and not group:
         found = tool("calcular_total_de_vendas", **when)
     elif re.search(r"\bpedidos?\b|\bvendas?\b", said) or group:
         found = tool("consultar_pedidos_de_venda", **when, grupo=group, pagina=None, limite=None)
     elif about := _ABOUT.search(message):
-        found = tool("procurar_produto", codigo=None, descricao=about[1].strip())
+        found = tool("procurar_produto", **common, codigo=None, descricao=about[1].strip())
+    elif follows and last == "procurar_produto":
+        found = tool(last, **common, codigo=None, descricao=None)
+    elif follows:
+        paging = {"grupo": None, "pagina": None, "limite": None} if last == "consultar_pedidos_de_venda" else {}
+        found = tool(last, **when, **paging)
     elif re.search(r"\bestoque\b", said):
         found = tool("pedir_informacao", falta="produto")
     if found:

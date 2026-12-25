@@ -1,10 +1,17 @@
 """As frases com que a aplicação descreve o que consultou. Usadas pela conversa e pelo `POST /chat`."""
 
 import re
+import unicodedata
 from datetime import date
 from decimal import Decimal
 
 from app.sales_service import SalesOrdersResponse, SalesTotalResponse
+
+
+def fold(text: str) -> str:
+    """Sem acentos e em minúsculas, para comparar o que a pessoa escreveu."""
+    decomposed = unicodedata.normalize("NFKD", text.lower())
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
 
 
 def year_was_informed(day: date, message: str) -> bool:
