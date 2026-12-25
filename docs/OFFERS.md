@@ -56,7 +56,7 @@ Só o proprietário muda o modo, na área Sugestões.
 
 **Uma venda recebe no máximo uma sugestão, para sempre**, mesmo com avisos repetidos, vários workers ou itens novos. O banco garante.
 
-**Quando não sai nada, o motivo fica guardado**, sem código de produto, valor ou nome: `venda_nao_aberta`, `nenhuma_regra` (com a contagem de cada motivo), `unknown_store`, `no_computer`, `venda_mudou`, `regra_mudou` e outros. Um aviso com mais de 5 minutos é `atrasada`. Uma falha do Bling é tentada até 3 vezes.
+**Quando não sai nada, o motivo fica guardado**, sem código de produto, valor ou nome: `venda_nao_aberta`, `nenhuma_regra` (com a contagem de cada motivo), `unknown_store`, `no_computer`, `venda_mudou`, `regra_mudou`, `modo_mudou`, `regras_mudaram`, `estoque_mudou` e outros. Um aviso com mais de 5 minutos é `atrasada`. Uma falha do Bling é tentada até 3 vezes.
 
 Na área **Sugestões**, quem administra vê os números da avaliação: como as decisões terminaram, por que as regras não serviram, os tempos e as consultas ao Bling. Só contagens: nenhum pedido, produto ou nome.
 
@@ -66,7 +66,11 @@ Na área **Sugestões**, quem administra vê os números da avaliação: como as
 
 A sugestão aparece na área **Sugestões** de quem está na venda, só no computador autorizado em que essa pessoa entrou. Em qualquer outra área, um aviso no topo diz qual venda tem uma sugestão. A página pergunta a cada 10 s, e só com a aba à vista.
 
-**Cada leitura confere tudo de novo no banco:** a venda, a regra, a conexão, o vínculo, a unidade, a sessão, o computador, a pausa e o modo. O que deixou de valer some. Se o motivo for da venda ou da regra, a sugestão é retirada de vez e não volta, mesmo que a venda volte ao que era. Ela vale por 10 minutos.
+**Cada leitura confere tudo de novo no banco:** a venda, a regra, a conexão, o vínculo, a unidade, os depósitos dela, a sessão, o computador, a pausa e o modo. O que deixou de valer some. Se o motivo for da venda, da regra ou do estoque, a sugestão é retirada de vez e não volta, mesmo que tudo volte ao que era.
+
+- **Um aviso novo esconde a sugestão assim que é aceito**, antes de alguém o ler. Se a leitura mostrar que nada mudou, ela volta.
+- **Mudar e voltar atrás não revive nada.** Pausar e retomar a regra, desligar e ligar o modo ou publicar outra versão das regras da empresa encerra o que foi avaliado antes, mesmo que ninguém tenha olhado no meio. O que foi avaliado em silêncio nunca vira aviso.
+- **Ela dura até 5 minutos depois da consulta de estoque**, que é o tempo em que o Teseu aceita aquele saldo. Se os depósitos da unidade mudarem, acaba na hora. O saldo não é consultado de novo a cada leitura da página.
 
 **Pausar** é da própria pessoa e vale em qualquer computador. Vendas durante a pausa ficam com o motivo `pessoa_pausou` e não viram sugestão depois.
 

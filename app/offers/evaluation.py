@@ -199,7 +199,7 @@ class OfferEvaluator:
             if reason := Verdict(rule, about_stock(rule, available)).refused:
                 refusals[reason] += 1
                 continue
-            return await self._emit(decision, rule, destination, available, refusals, stock)
+            return await self._emit(decision, rule, destination, available, refusals, stock, deposits)
         return await self._finish(decision, Outcome.NO_RULE, refusals, stock)
 
     @staticmethod
@@ -270,10 +270,11 @@ class OfferEvaluator:
         available: Decimal,
         refusals: Counter[str],
         stock: StockAnswer,
+        deposits: Sequence[str],
     ) -> None:
         call = text(
             "SELECT emit_offer(:id, :attempt, :revision, :version, :user, :unit, :computer, :available, "
-            "CAST(:refusals AS jsonb), 1, :stock_at, :live, :lasts, :idle, :seller_idle)"
+            "CAST(:refusals AS jsonb), 1, :stock_at, :deposits, :stock_lasts, :live, :lasts, :idle, :seller_idle)"
         )
         values = {
             "id": decision.id,
@@ -286,6 +287,8 @@ class OfferEvaluator:
             "available": available,
             "refusals": json.dumps(refusals),
             "stock_at": stock.read_at,
+            "deposits": list(deposits),
+            "stock_lasts": int(STOCK_LASTS.total_seconds()),
             "live": self._live,
             "lasts": LASTS_SECONDS,
         }
