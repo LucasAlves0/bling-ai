@@ -101,6 +101,8 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
         self.replace(engine.settings, "read", AsyncMock(side_effect=lambda *_: self.policy))
         self.spent: list[Spending] = []
         self.replace(engine.ledger, "spending", self.spending)
+        # Aqui a aprovação nunca muda; quem a muda no meio é test_off_means_off.py, com o banco.
+        self.replace(engine.Fence, "__call__", AsyncMock())
 
     @asynccontextmanager
     async def spending(self, _database, _who, _feature, _origin, model, _amount, _seconds, _still, _attempt):
