@@ -7,4 +7,4 @@ Formato sugerido: identificador permanente, título, data, estado (proposto/acei
 | Decisão | Estado |
 | --- | --- |
 | [0001 · MCP para consultas, REST só para o que ele não faz](0001-conectores-do-bling.md) | Proposta, aguarda o aceite do proprietário |
-| [0002](0002-provedores-de-modelo.md) | Dois provedores de modelo, atrás de um contrato só | Proposto |
+| [0002 · Dois provedores de modelo, atrás de um contrato só](0002-provedores-de-modelo.md) | Proposta, aguarda o aceite do proprietário |
