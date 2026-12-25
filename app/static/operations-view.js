@@ -117,7 +117,9 @@ export function installOperationsView(operations) {
     if (!view) return;
     const now = operations.now();
     const { counts, shown } = select(view, chosen, now);
-    const next = JSON.stringify([view, asked, chosen, Math.floor(now / 60000)]);
+    const { agora, cursor, fonte, ...rest } = view;
+    const { ultimo_aviso_em, ultima_consulta_em, ...feed } = fonte;
+    const next = JSON.stringify([rest, feed, asked, chosen, Math.floor(now / 60000)]); // perguntar de novo não redesenha
     if (next === drawn) return;
     drawn = next;
     listChoices(view);
@@ -164,12 +166,15 @@ export function installOperationsView(operations) {
       listed = drawn = "";
       settled = null;
       for (const id of ["operations-counts", "operations-source", "operations-list", "operations-unit", "operations-seller"]) $(id).replaceChildren();
-      for (const id of ["operations-saved", "operations-when"]) $(id).textContent = "";
+      for (const id of ["operations-saved", "operations-when", "operations-lost"]) $(id).textContent = "";
     },
-    render({ view, loading, error }) {
+    render({ view, loading, error, lost }) {
       $("operations-loading").textContent = loading && !view ? "Carregando…" : "";
       $("operations-error").textContent = error ?? "";
       $("operations-refresh").disabled = loading;
+      $("operations-lost").textContent = lost && view
+        ? `O Teseu não responde desde ${formatInstant(lost)}. Esta é a última lista confirmada; a página continua tentando.`
+        : "";
       form.hidden = limit.hidden = !view;
       if (!view) return;
       limit.hidden = !view.pode_configurar;
@@ -178,7 +183,7 @@ export function installOperationsView(operations) {
         limit.elements.minutos.value = settled;
       }
       const { ultimo_aviso_em: warned, ultima_consulta_em: read } = view.fonte;
-      $("operations-when").textContent = `Lista de ${formatInstant(view.agora)}. Último aviso do Bling: ${warned ? formatInstant(warned) : "nenhum"}. Última leitura no Bling: ${read ? formatInstant(read) : "nenhuma"}.`;
+      $("operations-when").textContent = `Lista confirmada em ${formatInstant(view.agora)}. Último aviso do Bling: ${warned ? formatInstant(warned) : "nenhum"}. Última leitura no Bling: ${read ? formatInstant(read) : "nenhuma"}.`;
       draw();
     },
   };

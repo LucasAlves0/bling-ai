@@ -24,6 +24,7 @@ let owner = null;
 let manager = null;
 let shopper = null;
 let watcher = null;
+let watching = false;
 let seated = null;
 let bling = null;
 let renderAuth = () => {};
@@ -64,6 +65,7 @@ const products = createProducts({
 
 const operations = createOperations({
   request: createRequest({ fetch, onSession: () => void auth.check() }),
+  timers: { set: (work, delay) => window.setTimeout(work, delay), clear: (timer) => window.clearTimeout(timer) },
   onChange: (state) => operationsView.render(state),
 });
 
@@ -131,7 +133,10 @@ function followOperations(state) {
     operations.reset();
     operationsView.forget();
   }
-  if (next && areaOf(state) === "operations") void operations.start();
+  const here = next !== null && areaOf(state) === "operations";
+  if (here) void operations.start();
+  watching = here;
+  operations.watch(here && document.visibilityState === "visible");
 }
 
 // A lista de pessoas segue a mesma regra das vendas. Ela só é pedida quando a área é aberta.
@@ -146,6 +151,8 @@ function followTeam(state) {
   }
   return next && !team.state.open && areaOf(state) === "team";
 }
+
+document.addEventListener("visibilitychange", () => operations.watch(watching && document.visibilityState === "visible"));
 
 installThemeControl();
 installMenus();

@@ -7,7 +7,10 @@ const EMPTY = {
   loading: false,
   error: null,
   asked: {}, // o que foi respondido a cada pedido de nova consulta, pela venda
+  lost: null, // desde quando o Teseu não responde às atualizações, no relógio deste computador
 };
+const EVERY = 5000;
+const LONGEST = 60000;
 
 export const STOPPED = "parada";
 export const NO_SELLER = "sem"; // o filtro de vendas sem uma pessoa identificada
@@ -42,10 +45,31 @@ export function select(view, { unidade = "", vendedor = "", etapa = "", texto = 
   return { counts, shown };
 }
 
-export function createOperations({ request, clock = () => Date.now(), onChange = () => {} }) {
+// A resposta traz só o que mudou. `null`: falta uma venda que esta tela não conhece, e só a lista inteira a traz.
+export function merge(view, answer) {
+  if (answer.completa || !view) return answer.completa ? answer : null;
+  const known = new Map(view.vendas.map((sale) => [sale.id, sale]));
+  for (const sale of answer.vendas) known.set(sale.id, sale);
+  if (answer.visiveis?.some((id) => !known.has(id))) return null;
+  const kept = answer.visiveis ? answer.visiveis.map((id) => known.get(id)) : [...known.values()];
+  const vendas = kept.sort((one, other) => Date.parse(other.movimento_em) - Date.parse(one.movimento_em) || (one.id < other.id ? 1 : -1));
+  return { ...answer, vendas };
+}
+
+export function createOperations({
+  request,
+  clock = () => Date.now(),
+  timers = { set: (work, delay) => setTimeout(work, delay), clear: (timer) => clearTimeout(timer) },
+  chance = Math.random,
+  onChange = () => {},
+}) {
   const state = { ...EMPTY };
   // Cada limpeza muda o número: uma resposta de antes dela não chega à tela de outra pessoa.
   let visit = 0;
+  let watching = false; // a área está aberta e a aba, à vista
+  let timer = null;
+  let failures = 0;
+  let asking = null; // a visita que espera uma resposta: sair e voltar à aba não faz duas perguntas
 
   function update(changes) {
     Object.assign(state, changes);
@@ -67,9 +91,47 @@ export function createOperations({ request, clock = () => Date.now(), onChange =
     }
   }
 
+  const received = (view) => ({ view, shift: Date.parse(view.agora) - clock(), lost: null });
+
   async function read() {
     const view = await request("/operacoes");
-    return { view, shift: Date.parse(view.agora) - clock() };
+    failures = 0;
+    return received(view);
+  }
+
+  // Uma por vez, e cada aba com a sua. A espera cresce enquanto o Teseu não responde, e varia para as abas não voltarem juntas.
+  function plan() {
+    timers.clear(timer);
+    timer = null;
+    if (!watching) return;
+    const wait = Math.min(EVERY * 2 ** failures, LONGEST);
+    timer = timers.set(ask, wait * (1 + chance() / 5));
+  }
+
+  async function ask() {
+    if (!watching || asking === visit) return;
+    const mine = visit;
+    const before = state.view;
+    asking = mine;
+    try {
+      let answer = await request(`/operacoes/atualizacoes${before ? `?${new URLSearchParams({ desde: before.cursor })}` : ""}`);
+      let view = merge(before, answer);
+      if (!view) {
+        answer = await request("/operacoes/atualizacoes");
+        view = answer;
+      }
+      if (mine !== visit) return;
+      failures = 0;
+      // Uma lista pedida por outro caminho chegou antes: ela é mais nova que esta resposta.
+      update(state.view === before ? { ...received(view), error: null } : { lost: null });
+    } catch {
+      if (mine !== visit) return;
+      failures += 1;
+      update({ lost: state.lost ?? clock() });
+    } finally {
+      if (asking === mine) asking = null;
+    }
+    plan();
   }
 
   return {
@@ -77,14 +139,26 @@ export function createOperations({ request, clock = () => Date.now(), onChange =
     now: () => clock() + state.shift,
     reset() {
       visit += 1;
+      failures = 0;
+      timers.clear(timer);
       update({ ...EMPTY, asked: {} });
     },
     async start() {
       if (state.open) return;
       state.open = true;
       await run(read);
+      plan();
     },
-    refresh: () => run(read),
+    // Fora da vista, nada é perguntado. Ao voltar, a primeira pergunta é na hora.
+    watch(visible) {
+      if (visible === watching) return;
+      watching = visible;
+      if (visible && state.open && !state.loading) void ask();
+      else plan();
+    },
+    async refresh() {
+      if (await run(read)) plan();
+    },
     changeLimit: (minutos) =>
       run(async () => {
         await request("/operacoes/inatividade", { method: "POST", body: { minutos } });
