@@ -5,6 +5,7 @@ import { after, beforeEach, test } from "node:test";
 
 import { JSDOM } from "jsdom";
 
+import { SWITCHES } from "../../app/static/controls-view.js";
 import { createPanel } from "../../app/static/panel.js";
 import { installPanelView, NATURES, STATES } from "../../app/static/panel-view.js";
 
@@ -24,10 +25,10 @@ const overview = (more = {}) => ({
   filtro_unidades: [{ id: "u1", nome: "Norte" }], filtro_vendedores: [], sem_dados: { Metas: "Nenhuma política." }, ...more,
 });
 
-let panel; let view; let asked; let answer;
+let panel; let view; let asked; let answer; let proofs;
 beforeEach(() => {
-  [asked, answer] = [[], () => overview()];
-  const wanted = { request: async (path) => { asked.push(path); return answer(path); }, onChange: (state) => view.render(state) };
+  [asked, answer, proofs] = [[], () => overview(), []];
+  const wanted = { request: async (path) => { asked.push(path); return answer(path); }, askProof: ({ reason }, again) => reason === "confirmar_senha" && Boolean(proofs.push(again)), onChange: (state) => view.render(state) };
   const made = createPanel(wanted);
   panel = made;
   view ??= installPanelView(new Proxy({}, { get: (_, name) => panel[name] }));
@@ -157,6 +158,39 @@ test("uma regra só pode ser ativada depois de simulada", async () => {
   assert.equal(activate.hidden, false);
   await press("Ativar");
   assert.ok(asked.includes("/painel/alertas/regras/ativacao"));
+});
+
+test("desligar explica o que para, espera a confirmação e repete depois da senha", async () => {
+  const shown = (more = {}) => ({
+    dias: 7, controles: [{ id: "bling", ligado: true, pode_desligar: true, ...more }, { id: "alertas", ligado: false, pode_desligar: true }, { id: "assistente", ligado: true, pode_desligar: false }],
+    trilha: [{ acao: "unit.created", feitas: 2, recusadas: 1, falhas: 0, ultima_em: "2026-12-25T12:00:00Z" }], sessoes: { abertas: 3, pessoas: 2, encerradas: { idle: 1 } }, sem_dados: { Conversas: "São de cada pessoa." },
+  });
+  answer = () => shown();
+  view.allow(["auditoria"]);
+  await panel.start("controles");
+  assert.match(report(), /3 abertas, de 2 pessoas.*1 porque ficou parada/);
+  assert.match(report(), /Conversas.*São de cada pessoa/);
+  assert.equal([...$("panel-report").querySelectorAll("button")].length, 1); // só o que está ligado e a pessoa pode
+  await press("Desligar");
+  assert.match(report(), /Desligar agora\? Ninguém consulta pedidos/);
+  await press("Cancelar");
+  assert.deepEqual(asked, ["/painel/controles"]);
+  assert.doesNotMatch(report(), /Desligar agora/);
+  await press("Desligar");
+  answer = (path) => { if (path.endsWith("disconnect")) throw Object.assign(new Error("Confirme a senha."), { reason: "confirmar_senha" }); return shown(); };
+  await press("Sim, desligar");
+  assert.equal(proofs.length, 1);
+  assert.equal($("panel-error").textContent, "");
+  answer = () => shown({ ligado: false });
+  await proofs[0]();
+  assert.deepEqual(asked.slice(-2), ["/auth/bling/disconnect", "/painel/controles"]);
+  assert.match(report(), /Conexão com o BlingDesligado.*conectando de novo/);
+});
+
+test("cada controle da página existe no servidor", async () => {
+  const code = await readFile(new URL("../../app/insights/controls.py", import.meta.url), "utf8");
+  const known = [...code.slice(code.indexOf("class Switch"), code.indexOf("WHO =")).matchAll(/ = "(\w+)"/g)].map(([, value]) => value);
+  assert.deepEqual(Object.keys(SWITCHES), known);
 });
 
 test("as naturezas são as do servidor", async () => {

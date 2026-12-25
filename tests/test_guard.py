@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 132
+PRIVATE_ROUTES = 134
 SOMEONE = str(uuid.uuid4())
 
 
@@ -330,12 +330,13 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(curating), 6)
         # Qualquer um sabe se a avaliação está ligada. Ligar é só do proprietário, e os números, de quem administra.
         settings = {"/operacoes/inatividade", "/sugestoes/modo", "/assistente/desligamento"}
+        settings |= {"/painel/controles/avisos/desligamento"}
         assistant = {"/assistente/configuracao", "/assistente/consumo", "/painel/uso", "/painel/uso/aviso"}
         # As regras de alerta e a ligação deles também são só do proprietário.
         alert_rules = ("/regras", "/regras/simulacao", "/regras/ativacao", "/ligacao")
         alert_rules += (f"/regras/{SOMEONE}/pausa", f"/regras/{SOMEONE}/arquivamento")
         assistant |= {f"/painel/alertas{path}" for path in alert_rules}
-        numbers = {"/sugestoes/avaliacao", "/painel/saude"}
+        numbers = {"/sugestoes/avaliacao", "/painel/saude", "/painel/controles"}
         # A caixa é da própria pessoa: o perfil não muda o que ela alcança, e a sessão diz qual é o computador.
         inbox = {f"/sugestoes{path}" for path in ("", "/vistas", "/pausa", "/navegador", "/navegador/desligamento")}
         inbox |= {f"/sugestoes/navegador/{SOMEONE}/recebimento", f"/sugestoes/{SOMEONE}/resposta"}

@@ -105,14 +105,17 @@ const remember = createRemember({
   onChange: (state) => rememberView.render(state),
 });
 
+// Os pedidos na tela eram da conexão que acabou.
+function forgetSales() {
+  sales.reset();
+  void sales.start();
+}
+
 const team = createTeam({
   request: createRequest({ fetch, onSession: () => void auth.check() }),
   askProof: auth.askProof,
   onChange: (state) => teamView.render(state),
-  onDisconnect() {
-    sales.reset();
-    void sales.start();
-  },
+  onDisconnect: forgetSales,
 });
 
 const products = createProducts({
@@ -143,6 +146,8 @@ const offerResults = createOfferResults({
 
 const panel = createPanel({
   request: createRequest({ fetch, onSession: () => void auth.check() }),
+  askProof: auth.askProof,
+  onDisconnect: forgetSales,
   onChange: (state) => panelView.render(state),
 });
 

@@ -153,7 +153,7 @@ class StoreTestCase(SessionRouteTestCase):
         """Conecta, ou conecta de novo, e cadastra o endereço dos avisos para a conexão nova."""
         self.fake.next_account = self.accounts[company]
         tab = await self.page(OWNERS[company], company)
-        if self.query("SELECT 1 FROM bling_connections WHERE company_id = %s", company):
+        if self.query("SELECT 1 FROM bling_connections WHERE company_id = %s AND status::text = 'active'", company):
             # Sem desligar antes, o acesso que ainda vale seria usado, e a conta não mudaria.
             self.assertEqual((await tab.post("/auth/bling/disconnect")).status_code, 200)
         self.assertEqual((await tab.post("/auth/bling/connect")).status_code, 202)

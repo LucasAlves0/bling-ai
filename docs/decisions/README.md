@@ -8,3 +8,4 @@ Formato sugerido: identificador permanente, título, data, estado (proposto/acei
 | --- | --- |
 | [0001 · MCP para consultas, REST só para o que ele não faz](0001-conectores-do-bling.md) | Proposta, aguarda o aceite do proprietário |
 | [0002 · Dois provedores de modelo, atrás de um contrato só](0002-provedores-de-modelo.md) | Proposta, aguarda o aceite do proprietário |
+| [0003 · Leitura das conversas de alguém por quem administra](0003-leitura-de-conversas.md) | Proposta. Nada foi habilitado |

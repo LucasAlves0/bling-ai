@@ -2,7 +2,9 @@
 
 const EMPTY = { open: false, part: "visao", filters: { dias: "7", unidade: "", vendedor: "" }, data: null, loading: false, error: null, notice: null, can: [] };
 
-export function createPanel({ request, onChange = () => {} }) {
+const DISCONNECT = "/auth/bling/disconnect"; // o que as vendas mostram era desta conexão
+
+export function createPanel({ request, askProof = () => false, onChange = () => {}, onDisconnect = () => {} }) {
   const state = structuredClone(EMPTY);
   let turn = 0; // só a leitura mais nova chega à tela: a de um filtro ou de uma pessoa anterior se perde
 
@@ -71,9 +73,12 @@ export function createPanel({ request, onChange = () => {} }) {
       try {
         answer = await request(path, { method: "POST", body });
       } catch (error) {
+        // O servidor quer a senha de novo: depois dela, o mesmo pedido é repetido.
+        if (mine === turn && askProof(error, () => this.send(path, body, { again }))) return null;
         refused = error.message;
       }
       if (mine !== turn) return null;
+      if (answer && path === DISCONNECT) onDisconnect();
       if (again) await read();
       if (refused && !state.error) update({ notice: refused });
       return answer;

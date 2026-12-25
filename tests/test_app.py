@@ -109,6 +109,8 @@ PUBLIC_API = {
     ("POST", "/painel/alertas/regras/{id_regra}/pausa"),
     ("POST", "/painel/alertas/regras/{id_regra}/arquivamento"),
     ("POST", "/painel/alertas/ligacao"),
+    ("GET", "/painel/controles"),
+    ("POST", "/painel/controles/avisos/desligamento"),
     ("POST", "/chat"),
     ("POST", "/convites/consulta"),
     ("POST", "/convites/aceite"),
