@@ -331,7 +331,8 @@ class ProtectionTests(SessionRouteTestCase):
         period = {"data_inicial": "2026-12-01", "data_final": "2026-12-02"}
         lose = False
 
-        async def orders(*_args, **_options):
+        async def orders(reading, *_args, **_options):
+            reading._generation = 0  # a consulta de verdade anota a conexão que usou; esta empresa ainda não tem uma
             if lose:
                 self.query(role, "manager", ANA, A)
             return page
