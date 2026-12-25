@@ -164,7 +164,7 @@ class SandboxTests(unittest.TestCase):
             self.assertIsNotNone(found.reason)
 
     def test_the_deadline_is_kept(self):
-        """Um processo que nunca responderia. Com um arquivo de verdade, uma máquina rápida terminaria antes do prazo."""
+        """Um processo que nunca responderia: com um arquivo de verdade, uma máquina rápida terminaria antes."""
         with tempfile.TemporaryDirectory() as folder:
             stuck = Path(folder, "parado.py")
             stuck.write_text("import time\ntime.sleep(60)\n", "utf-8")
@@ -219,11 +219,14 @@ class SandboxTests(unittest.TestCase):
             sandbox._libraries()
 
     def test_nothing_is_left_on_disk(self):
-        with patch.object(sandbox.tempfile, "TemporaryDirectory", wraps=sandbox.tempfile.TemporaryDirectory) as made:
-            for content in (GOOD[FileKind.PNG], b"\x89PNG\r\n\x1a\nlixo"):
-                sandbox.run(FileKind.PNG, content)
-        self.assertEqual(made.call_count, 2)
-        self.assertEqual([*sandbox.Path(sandbox.tempfile.gettempdir()).glob("teseu-*")], [])
+        """Em uma pasta só deste teste: outra análise ao mesmo tempo neste computador não pode reprová-lo."""
+        with tempfile.TemporaryDirectory() as folder, patch.object(tempfile, "tempdir", folder):
+            wrapped = patch.object(sandbox.tempfile, "TemporaryDirectory", wraps=tempfile.TemporaryDirectory)
+            with wrapped as made:
+                for content in (GOOD[FileKind.PNG], b"\x89PNG\r\n\x1a\nlixo"):
+                    sandbox.run(FileKind.PNG, content)
+            self.assertEqual(made.call_count, 2)
+            self.assertEqual([*Path(folder).iterdir()], [])
 
 
 class SampleTests(unittest.TestCase):
