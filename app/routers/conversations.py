@@ -15,6 +15,7 @@ from app.access.permissions import AccessDenied, Permission
 from app.assistant import conversations as store
 from app.assistant.conversations import Answer, BadCursor, Begun, Conflict, Kind, NotFound, State, Summary
 from app.assistant.streaming import AnswerFailed, EventStream, Failure, Kept, Place, Written, answer_events
+from app.attachments.files import MAX_PER_QUESTION
 from app.routers.guard import AccessRefused, CompanyUse, Reason, company_use, database_of
 from app.routers.team import Done, identity_of
 
@@ -229,6 +230,9 @@ class NewQuestion(BaseModel):
     chave: UUID = Field(description="Escolhida pela página. O mesmo pedido nunca vira duas perguntas.")
     mensagem: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
     modelo: ModelChoice = None
+    anexos: Annotated[list[UUID], Field(max_length=MAX_PER_QUESTION)] = Field(
+        [], description="Arquivos desta conversa, já analisados. Cada um vai com uma só pergunta."
+    )
 
 
 class NewAttempt(BaseModel):
@@ -304,7 +308,14 @@ async def ask(id_conversa: UUID, asked: NewQuestion, request: Request) -> EventS
     """
     assistant = await ready(request, asked.modelo)
     with conversation_refusals():
-        begun = await store.ask(database_of(request), identity_of(request), id_conversa, asked.chave, asked.mensagem)
+        begun = await store.ask(
+            database_of(request),
+            identity_of(request),
+            id_conversa,
+            asked.chave,
+            asked.mensagem,
+            attachments=asked.anexos,
+        )
     return answer_stream(request, assistant, replace(begun, choice=asked.modelo))
 
 

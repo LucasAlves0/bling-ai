@@ -1456,6 +1456,60 @@ class ChatQuestion(Base):
     asked_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
 
+class Attachment(Base):
+    """Uma foto ou um documento de uma conversa. Os bytes ficam em outra tabela, para nenhuma lista os ler."""
+
+    __tablename__ = "attachments"
+    __table_args__ = (
+        _owned("attachments", "conversations", "conversation_id"),
+        _owned("attachments", "chat_questions", "question_id"),
+        CheckConstraint("btrim(name) <> ''", name="name_filled"),
+        CheckConstraint("kind::text IN ('jpeg', 'png', 'pdf')", name="kind_known"),
+        CheckConstraint("state::text IN ('quarantine', 'processing', 'ready', 'rejected')", name="state_known"),
+        CheckConstraint("(state = 'rejected') = (reason IS NOT NULL)", name="reason_said"),
+        CheckConstraint("(ended_at IS NOT NULL) = (state::text IN ('ready', 'rejected'))", name="ended_when_over"),
+        CheckConstraint("question_id IS NULL OR state = 'ready'", name="only_ready_is_asked"),
+        CheckConstraint("size BETWEEN 1 AND 10485760", name="size_bounded"),
+        CheckConstraint("width > 0 AND height > 0", name="dimensions_positive"),
+        CheckConstraint("pages > 0", name="pages_positive"),
+        UniqueConstraint("company_id", "user_id", "id", name="uq_attachments_owner"),
+        UniqueConstraint("company_id", "user_id", "request_key", name="uq_attachments_request"),
+        Index("ix_attachments_conversation", "conversation_id"),
+        Index("ix_attachments_question", "question_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    conversation_id: Mapped[uuid.UUID]
+    question_id: Mapped[uuid.UUID | None]
+    request_key: Mapped[uuid.UUID]
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(10))
+    size: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str | None] = mapped_column(String(40))
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    pages: Mapped[int | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    ended_at: Mapped[datetime | None]
+
+
+class AttachmentContent(Base):
+    """Os bytes. A API só os lê com `approved`: quem garante é a política do banco."""
+
+    __tablename__ = "attachment_contents"
+    __table_args__ = (_owned("attachment_contents", "attachments", "attachment_id"),)
+
+    attachment_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    approved: Mapped[bool] = mapped_column(server_default=text("false"))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
 class ChatAnswer(Base):
     """Uma tentativa de responder. Só a que terminou inteira guarda o texto, e depois disso ela não muda."""
 

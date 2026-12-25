@@ -3,6 +3,7 @@
 Outro site aberto no mesmo navegador não pode ler dados da API nem disparar ações nela.
 """
 
+import re
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -23,6 +24,8 @@ COMPUTER_COOKIE = "__Host-computador"
 _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 # A maior mensagem aceita, a do chat, tem 1000 caracteres: em JSON, no máximo 12 KB.
 MAX_BODY_BYTES = 16 * 1024
+# A única exceção: quem lê este corpo é a rota, aos poucos e até o limite dela, depois de conferir a sessão.
+UPLOAD_PATH = re.compile(r"/conversas/[0-9a-fA-F-]{36}/anexos")
 
 
 class SameOriginMiddleware:
@@ -105,7 +108,8 @@ class BodyLimitMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] in _SAFE_METHODS:
+        upload = scope["type"] == "http" and scope["method"] == "POST" and UPLOAD_PATH.fullmatch(scope["path"])
+        if scope["type"] != "http" or scope["method"] in _SAFE_METHODS or upload:
             await self.app(scope, receive, send)
             return
         body, more = bytearray(), True

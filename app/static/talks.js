@@ -200,27 +200,36 @@ export function createTalks({
     return true;
   }
 
+  // Uma conversa guardada para receber a pergunta ou um arquivo. Vazia, ela não aparece na lista.
+  async function ensure() {
+    const mine = current;
+    if (state.talk) return state.talk.id;
+    try {
+      const { id } = await request("/conversas", { method: "POST", body: { chave: newId() } });
+      if (mine !== current) return null;
+      // Dois arquivos soltos juntos podem chegar aqui ao mesmo tempo: fica a primeira.
+      if (!state.talk) update({ talk: { id, title: null, pinned: false, archived: false, turns: [], before: null } });
+      return state.talk.id;
+    } catch (error) {
+      if (mine === current) update({ writing: null, draftError: error.message });
+      return null;
+    }
+  }
+
   // Devolve se a pergunta foi aceita: só então a caixa de texto pode ser limpa.
-  async function ask(text) {
+  async function ask(text, attachments = []) {
     const message = text.trim();
     if (!message || state.writing || state.opening) return false;
     const mine = current;
     let { talk } = state;
     if (!talk) {
       update({ writing: { turn: { id: null, pergunta: message }, text: "", tables: [], stopping: false, answer: null }, draftError: null });
-      try {
-        const { id } = await request("/conversas", { method: "POST", body: { chave: newId() } });
-        if (mine !== current) return false;
-        talk = { id, title: null, pinned: false, archived: false, turns: [], before: null };
-        state.talk = talk;
-      } catch (error) {
-        if (mine === current) update({ writing: null, draftError: error.message });
-        return false;
-      }
+      if (!(await ensure()) || mine !== current) return false;
+      ({ talk } = state);
     }
     const turn = { id: null, numero: (talk.turns.at(-1)?.numero ?? 0) + 1, pergunta: message, resposta: null };
     if (talk.temporary) return follow(mine, "/conversa-temporaria", { mensagem: message, anteriores: past(talk.turns), ...choice() }, turn);
-    const accepted = await follow(mine, `/conversas/${talk.id}/perguntas`, { chave: newId(), mensagem: message, ...choice() }, turn);
+    const accepted = await follow(mine, `/conversas/${talk.id}/perguntas`, { chave: newId(), mensagem: message, ...choice(), ...(attachments.length ? { anexos: attachments } : {}) }, turn);
     if (accepted) {
       await loadList();
       // O título vem da primeira pergunta, e quem o escreve é o servidor.
@@ -321,6 +330,7 @@ export function createTalks({
     start,
     show,
     earlier,
+    ensure,
     ask,
     again,
     stop,

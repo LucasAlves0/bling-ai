@@ -391,6 +391,7 @@ Cada regra está em um lugar só:
 | Ligar vendedores e autorizar computadores | `MANAGE_PEOPLE` | O mesmo, e só para quem o perfil pode administrar |
 | Perguntar no chat | `USE_CHAT` | Qualquer perfil, em qualquer empresa. Não dá acesso a nenhum dado |
 | [Conversas](ASSISTANT.md): criar, ler, procurar e apagar | `USE_CHAT` | Só as da própria pessoa. Nenhum perfil lê as de outra |
+| [Fotos e documentos](ATTACHMENTS.md) da conversa: enviar, abrir e apagar | `USE_CHAT` | Só os da própria pessoa, e só depois da análise |
 | Tarefas em segundo plano | Levam a empresa e quem pediu; o perfil será lido de novo na execução | Com a primeira tarefa real |
 
 ### Três conferências em uma consulta

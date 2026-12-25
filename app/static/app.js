@@ -17,6 +17,8 @@ import { installOffersView } from "./offers-view.js";
 import { createOfferRules } from "./offer-rules.js";
 import { installOperationsView } from "./operations-view.js";
 import { createOperations } from "./operations.js";
+import { createFiles, createUpload } from "./files.js";
+import { installFilesView } from "./files-view.js";
 import { installProductsView } from "./products-view.js";
 import { createProducts } from "./products.js";
 import { installSalesView } from "./sales-view.js";
@@ -51,6 +53,7 @@ let renderAuth = () => {};
 let renderSales = () => {};
 let rememberView = { render() {}, forget() {} };
 let talksView = { render() {}, forget() {} };
+let filesView = { render() {} };
 let productsView = { render() {}, forget() {} };
 let operationsView = { render() {}, forget() {} };
 let offerRulesView = { render() {}, forget() {} };
@@ -77,7 +80,20 @@ const sales = createSales({
 const talks = createTalks({
   request: createRequest({ fetch, onSession: () => void auth.check() }),
   stream: createStream({ fetch, onSession: () => void auth.check() }),
-  onChange: (state) => talksView.render(state),
+  onChange(state) {
+    void files.follow(state.talk?.temporary ? null : (state.talk?.id ?? null));
+    talksView.render(state);
+    filesView.render(files.state);
+  },
+});
+
+const files = createFiles({
+  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  upload: createUpload({ onSession: () => void auth.check() }),
+  onChange(state) {
+    talksView.render(talks.state);
+    filesView.render(state);
+  },
 });
 
 const remember = createRemember({
@@ -307,8 +323,10 @@ $("new-question").addEventListener("click", () => {
   $("talk-question").focus();
 });
 renderAuth = installAuthView(auth);
+filesView = installFilesView(files, talks);
 talksView = installTalksView(talks, {
   enterSends,
+  files,
   remember(conversation) {
     remembering = conversation;
     auth.factor.secure("memory");

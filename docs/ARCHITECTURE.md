@@ -31,7 +31,7 @@ flowchart LR
 | `app/application.py` | Monta a API: proteções, routers e a conferência da tabela de rotas. Separado para os testes não lerem o `.env` |
 | `app/config.py` | Configurações lidas do `.env` |
 | `app/route_rules.py` | Quem pode usar cada rota. A API não inicia se uma delas não estiver classificada. [Detalhes](SESSIONS.md#classificação-das-rotas) |
-| `app/http_security.py` | Recusa Host externo, ações vindas de outra origem e corpos acima de 16 KB; leva `127.0.0.1` ao endereço da página; impede cópias no navegador; tira das respostas 422 o valor recusado |
+| `app/http_security.py` | Recusa Host externo, ações vindas de outra origem e corpos acima de 16 KB, com uma única exceção, o [envio de arquivos](ATTACHMENTS.md); leva `127.0.0.1` ao endereço da página; impede cópias no navegador; tira das respostas 422 o valor recusado |
 | `app/log_safety.py` | Logs das bibliotecas sem mensagens brutas; log de acesso sem query string |
 | `app/bling_mcp.py` | As conexões MCP, uma por empresa, e a lista de ferramentas permitidas. [Detalhes](BLING.md) |
 | `app/mcp_auth.py` | Uma tentativa de autorização: o endereço, o `state` e a volta |
@@ -52,6 +52,7 @@ flowchart LR
 | `app/database/errors.py` | Erros do banco sem os valores que os causaram |
 | `app/database/models.py` | Empresas, unidades, pessoas, senhas, vínculos, convites, sessões, trilhas e resultados de tarefas |
 | `app/database/migrations/` | Mudanças de estrutura, aplicadas à parte da API |
+| `app/attachments/` | [Fotos e documentos](ATTACHMENTS.md) da conversa: o que é aceito e onde fica |
 | `app/database/seed.py` | Dados fictícios de demonstração |
 | `app/jobs/` | Fila, worker e linha de comando |
 | `ops/server.py` | Prova de que o servidor é o deste projeto, exigida antes de qualquer operação administrativa |

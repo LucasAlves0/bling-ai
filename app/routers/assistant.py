@@ -30,6 +30,7 @@ class ModelView(BaseModel):
 
 class Choices(BaseModel):
     ligado: bool
+    anexos: bool = Field(description="Se esta instalação recebe e analisa arquivos.")
     modelos: list[ModelView] = Field(description="Os aprovados e disponíveis agora, na ordem do modo automático.")
 
 
@@ -132,7 +133,9 @@ def _view(model: Model) -> dict:
 async def list_models(request: Request) -> Choices:
     policy = await settings.read(database_of(request), identity_of(request))
     found = available(CATALOG, _providers(request), policy) if policy.enabled else ()
-    return Choices(ligado=policy.enabled, modelos=[ModelView(**_view(one)) for one in found])
+    return Choices(
+        ligado=policy.enabled, anexos=request.app.state.attachments, modelos=[ModelView(**_view(one)) for one in found]
+    )
 
 
 @router.get("/configuracao")
