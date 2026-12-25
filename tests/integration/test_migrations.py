@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0024"
+HEAD = "0025"
 # Uma sessão como a API abriria na versão atual.
 OPENED = (
     "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), NULL, false, "
@@ -403,7 +403,7 @@ class MigrationTests(DatabaseTestCase):
         """Quem parou em qualquer versão da entrega 4 chega à atual e, se nada novo foi gravado, volta igual."""
         command.upgrade(self.config, "0012")
         self.query(FORMER_RECORDS)
-        for revision in ("0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023"):
+        for revision in ("0014", "0015", "0016", "0017", "0018", "0019", "0020", "0021", "0022", "0023", "0024"):
             with self.subTest(revision=revision):
                 command.upgrade(self.config, revision)
                 before = self.snapshot()

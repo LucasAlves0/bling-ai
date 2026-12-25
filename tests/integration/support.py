@@ -154,8 +154,12 @@ class DatabaseTestCase(unittest.IsolatedAsyncioTestCase):
         return self.query(statement, *parameters)[0][0]
 
 
-async def eventually(condition: Callable[[], object], seconds: float = 20) -> None:
-    """Espera uma condição, em vez de dormir um tempo fixo que falharia em uma máquina lenta."""
+async def eventually(condition: Callable[[], object], seconds: float = 60) -> None:
+    """Espera uma condição, em vez de dormir um tempo fixo que falharia em uma máquina lenta.
+
+    O limite só existe para um teste quebrado não travar: não mede desempenho. Com oito processos de teste ao mesmo
+    tempo, 5 segundos de trabalho já levaram 21.
+    """
     limit = time.monotonic() + seconds
     while not condition():
         if time.monotonic() > limit:

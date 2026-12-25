@@ -4,9 +4,9 @@ Pessoas, lojas e códigos fictícios. A mesma loja "101" existe nas duas empresa
 """
 
 import asyncio
+import contextlib
 import unittest
 import uuid
-from contextlib import suppress
 from unittest.mock import patch
 
 from access_support import AURORA, BRUNO, CARLA, DAVI, ELISA, HUGO, REPARO, identity, unit
@@ -120,6 +120,34 @@ class LinkingTests(LinkTestCase):
         await self.refused(links.unlink_store(self.database, identity(ANA), other))
         self.assertEqual(len((await self.read(DAVI, B)).stores), 1)
 
+    async def test_two_confirmations_at_once_speak_of_the_same_link(self):
+        """D6-04: as duas procuram antes de qualquer uma gravar, e a trilha não pode citar um vínculo que não existe."""
+        looking, both = 0, asyncio.Event()
+        real = links.administering
+
+        @contextlib.asynccontextmanager
+        async def together(*arguments, **options):
+            nonlocal looking
+            looking += 1
+            if looking == 2:
+                both.set()
+            await both.wait()
+            async with real(*arguments, **options) as operation:
+                yield operation
+
+        for confirm, table, action in (
+            (self.store, "bling_store_links", "store_link.confirmed"),
+            (self.person, "bling_person_links", "person_link.confirmed"),
+        ):
+            looking = 0
+            both.clear()
+            with self.subTest(table=table), patch.object(links, "administering", together):
+                found = await asyncio.gather(confirm(), confirm())
+                kept = self.query(f"SELECT id FROM {table}")  # noqa: S608 (lista fixa)
+                self.assertEqual([(one,) for one in found], kept * 2)
+                trail = "SELECT resource_id FROM audit_events WHERE action = %s AND outcome = 'succeeded'"
+                self.assertEqual(self.query(trail, action), kept * 2)
+
     async def test_one_code_never_has_two_owners(self):
         await self.store()
         await self.refused(self.store(place=NORTE), TeamRefused)
@@ -172,7 +200,7 @@ class LinkingTests(LinkTestCase):
             [("access_ended",)] * 2,
         )
         moment = self.value("SELECT updated_at FROM units WHERE id = %s", NORTE)
-        with suppress(TeamRefused):
+        with contextlib.suppress(TeamRefused):
             await units.deactivate_unit(self.database, identity(ANA), NORTE, moment)
         self.query("UPDATE units SET deactivated_at = now() WHERE id = %s", NORTE)
         self.assertEqual((await self.read()).stores, [])
@@ -199,7 +227,7 @@ class LinkingTests(LinkTestCase):
             "DELETE FROM bling_person_links",
             "INSERT INTO computers DEFAULT VALUES",
             "SELECT token_hash FROM computers",
-            "SELECT * FROM resolve_bling_destination(NULL, NULL, NULL, NULL, NULL, 1, 1)",
+            "SELECT * FROM resolve_bling_destination(NULL, NULL, NULL, NULL, NULL, NULL, 1, 1)",
         ):
             with self.subTest(statement=statement), self.assertRaises(DatabaseFailure):
                 async with self.raw(ANA, A) as session:
@@ -268,10 +296,44 @@ class ComputerTests(LinkTestCase):
 
 
 class DestinationTests(LinkTestCase):
-    async def where(self, store="101", seller: str | None = "7", operator: str | None = None, company=A):
+    async def where(self, store="101", seller="7", operator: str | None = None, company=A, generation=1):
         return await resolve_destination(
-            self.worker, SETTINGS, company, Connector.BLING_MCP, store=store, seller=seller, operator=operator
+            self.worker,
+            SETTINGS,
+            company,
+            Connector.BLING_MCP,
+            generation,
+            store=store,
+            seller=seller,
+            operator=operator,
         )
+
+    async def test_an_old_event_is_never_read_with_the_new_connection(self):
+        """D6-03: os mesmos códigos, confirmados de novo para outra pessoa em outra unidade."""
+        await self.store()
+        await self.person()
+        await self.computer()
+        before = await self.where()
+        self.assertEqual((before.user_id, before.unit_id), (FABIO, DEPOSITO))
+        self.reconnect()
+        for link in ("bling_store_links", "bling_person_links"):
+            self.query(f"UPDATE {link} SET ended_at = now(), end_reason = 'removed'")  # noqa: S608 (lista fixa)
+        await self.store(place=NORTE, generation=2)
+        await self.person(BRUNO, generation=2)
+        _, _, computer = await self.computer(BRUNO, NORTE)
+        self.assertIs(await self.where(generation=1), Refusal.OLD_CONNECTION)
+        self.assertEqual(await self.where(generation=2), Destination(BRUNO, NORTE, computer))
+        self.assertIs(await self.where(generation=3), Refusal.OLD_CONNECTION)
+
+    async def test_the_same_proven_account_is_still_another_generation(self):
+        """A conta provada mantém os vínculos, mas o evento de antes foi aceito por uma autorização que acabou."""
+        self.query("UPDATE bling_connections SET account_id = 'conta-1'")
+        await self.store()
+        await self.person()
+        _, _, computer = await self.computer()
+        self.reconnect("conta-1")
+        self.assertIs(await self.where(generation=1), Refusal.OLD_CONNECTION)
+        self.assertEqual((await self.where(generation=2)).computer_id, computer)
 
     async def test_one_person_one_unit_one_computer(self):
         self.assertIs(await self.where(), Refusal.UNKNOWN_STORE)
@@ -312,13 +374,13 @@ class DestinationTests(LinkTestCase):
         await self.present(again, token)
         self.assertEqual((await self.where()).computer_id, computer)
         self.reconnect()
-        self.assertIs(await self.where(), Refusal.CONFIRM_AGAIN)
+        self.assertIs(await self.where(generation=2), Refusal.CONFIRM_AGAIN)
         await self.store(generation=2)
-        self.assertIs(await self.where(), Refusal.CONFIRM_AGAIN)
+        self.assertIs(await self.where(generation=2), Refusal.CONFIRM_AGAIN)
         await self.person(generation=2)
-        self.assertEqual((await self.where()).computer_id, computer)
+        self.assertEqual((await self.where(generation=2)).computer_id, computer)
         self.query("UPDATE computers SET expires_at = now()")
-        self.assertIs(await self.where(), Refusal.NO_COMPUTER)
+        self.assertIs(await self.where(generation=2), Refusal.NO_COMPUTER)
         self.query("UPDATE bling_connections SET status = 'reconnect', ended_at = now()")
         self.assertIs(await self.where(), Refusal.NO_CONNECTION)
 

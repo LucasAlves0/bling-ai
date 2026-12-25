@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from app.access.permissions import Permission
 from app.bling_failures import recall_failure
-from app.bling_mcp import BlingConnection, ConnectionView
+from app.bling_mcp import BlingConnection, BlingReading, ConnectionView
 from app.integrations.catalog import CAPABILITIES
 from app.integrations.codes import Connector
 from app.integrations.contracts import AccessState, ConnectionState, RemoteRevocation
@@ -97,7 +97,12 @@ async def list_integrations(request: Request, response: Response) -> Integration
 @router.post("/integracoes/bling/verificacao")
 async def verify_bling(request: Request, response: Response) -> Integrations:
     """Fala com o Bling agora e confere os contratos, sem consultar nenhum pedido."""
-    connection = await company_use(request).connection(Permission.MANAGE_BLING)
-    with bling_errors("Verificação da integração"):
-        await connection.reading().verify()
-    return await _answer(connection, response)
+    use = company_use(request)
+
+    async def verify(reading: BlingReading) -> None:
+        with bling_errors("Verificação da integração"):
+            await reading.verify()
+
+    await use.run(Permission.MANAGE_BLING, verify)
+    # Só depois de `run` conferir de novo: quem saiu durante a verificação não recebe a situação da empresa.
+    return await _answer(await use.connection(Permission.MANAGE_BLING), response)

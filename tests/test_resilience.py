@@ -175,9 +175,12 @@ class RetryTests(ResilienceTestCase):
     async def test_the_renewal_is_never_repeated(self):
         self.fake.accepted_token = "outro"
         refusing = patch.object(self.fake, "token", side_effect=lambda _: httpx2.Response(503))
-        with refusing as token, self.assertLogs("uvicorn.error", "ERROR"):
-            self.assertEqual((await self.query()).status_code, 502)
+        with refusing as token:
+            answers = [await self.query() for _ in range(2)]
+        self.assertEqual([answer.status_code for answer in answers], [409, 409])
+        self.assertIn("conectar de novo", answers[0].json()["detail"])
         self.assertEqual((token.call_count, self.waits), (1, []))
+        self.assertEqual(self.company.calls[-1].failure, FailureCode.RENEWAL_LOST)
 
 
 class ContractTests(ResilienceTestCase):
@@ -193,6 +196,35 @@ class ContractTests(ResilienceTestCase):
         self.assertEqual((await self.http.get(DETAIL_PATH)).status_code, 200)
         view = (await self.http.get("/integracoes")).json()["conectores"][0]
         self.assertEqual(view["contrato"]["paradas"], ["Lista de pedidos e total de vendas"])
+
+    async def test_the_arguments_really_sent_follow_the_contract(self):
+        """D6-08: o exemplo cabe no contrato novo, e a página 2 não."""
+        self.fake.tools[0]["inputSchema"]["properties"]["pagina"] = {"type": "integer", "maximum": 1}
+        self.assertEqual((await self.query()).status_code, 200)
+        self.fake.calls.clear()
+        with self.assertLogs("uvicorn.error", "ERROR"):
+            answer = await self.query(pagina=2)
+        self.assertEqual((answer.status_code, self.fake.calls), (502, []))
+        self.assertIn("mudou esta consulta", answer.json()["detail"])
+        self.assertEqual(self.company.calls[-1].failure, FailureCode.CONTRACT)
+        self.fake.result = text_result({"data": {"id": 1001}})
+        self.assertEqual((await self.http.get(DETAIL_PATH)).status_code, 200)  # as outras continuam
+
+    async def test_a_total_that_the_contract_interrupts_is_partial(self):
+        self.fake.tools[0]["inputSchema"]["properties"]["pagina"] = {"type": "integer", "maximum": 1}
+        self.fake.results = {
+            "listStatusModules": text_result({"data": [{"id": 1, "nome": "Vendas", "descricao": ""}]}),
+            "listStatusModuleTransitions": text_result(
+                {"data": [{"situacaoOrigem": {"id": 9, "nome": "Atendido"}, "situacaoDestino": None}]}
+            ),
+        }
+        self.fake.pages = [text_result({"data": [order(n)], "_meta": {"has_more": n == 1}}) for n in (1, 2)]
+        with self.assertLogs("uvicorn.error", "WARNING"):
+            body = (await self.http.get("/pedidos/vendas/total", params=PERIOD)).json()
+        self.assertEqual((body["completo"], body["quantidade"]), (False, 1))
+        self.assertIn("página 2", body["motivo_incompleto"])
+        listed = [call for call in self.fake.calls if call["name"] == "listSalesOrders"]
+        self.assertEqual(len(listed), 1)
 
     async def test_an_answer_outside_the_published_contract_is_refused(self):
         self.fake.tools[0]["outputSchema"] = {"type": "object", "required": ["data"], "properties": {"data": {}}}

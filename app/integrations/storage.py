@@ -36,11 +36,13 @@ from app.integrations.contracts import (
     AttemptView,
     Authorization,
     Call,
+    Discard,
     Health,
     Link,
     RemoteRevocation,
     Renewal,
     RenewalUnresolved,
+    RenewalUnsent,
     Signal,
     StarterLost,
     Superseded,
@@ -48,13 +50,14 @@ from app.integrations.contracts import (
 )
 from app.integrations.resilience import PATIENCE_SECONDS, Lane, Turn, interval
 from app.integrations.secrets import ConnectionKeys, Kind, Owner
-from app.mcp_auth import AuthorizationDenied, AuthorizationRequired
+from app.mcp_auth import AuthorizationDenied, RenewalLost
 
 logger = logging.getLogger("uvicorn.error")
 
 # Toda a tentativa, da descoberta à última leitura. A pessoa tem menos do que isso para autorizar.
 ATTEMPT_SECONDS = 420
-# Mais do que uma renovação pode levar (RENEWAL_TIMEOUT_SECONDS): só um processo parado perde a vez.
+# Mais do que uma renovação pode levar (RENEWAL_TIMEOUT_SECONDS). Quem passa disso parou no meio, e o código dele não
+# é usado de novo.
 RENEWAL_LEASE_SECONDS = 60
 _WAIT_SECONDS = 0.2
 _SAVE_TRIES = 5
@@ -164,7 +167,9 @@ class DatabaseConnections:
         link, sealed = found
         return self._open(self._owner(who, link.account_id), link, sealed)
 
-    async def renew(self, who: Identity, used: Authorization, renewal: Renewal) -> Authorization:
+    async def renew(
+        self, who: Identity, used: Authorization, renewal: Renewal, discard: Discard | None = None
+    ) -> Authorization:
         limit = time.monotonic() + RENEWAL_LEASE_SECONDS
         while True:
             lease = uuid.uuid4()
@@ -181,7 +186,7 @@ class DatabaseConnections:
             ).turn
             if turn == "granted":
                 # Em uma tarefa própria: quem desiste da consulta não interrompe a troca pela metade.
-                task = asyncio.create_task(self._renew(who, used, renewal, lease))
+                task = asyncio.create_task(self._renew(who, used, renewal, discard, lease))
                 self._renewing.add(task)
                 task.add_done_callback(self._renewing.discard)
                 return await asyncio.shield(task)
@@ -190,18 +195,25 @@ class DatabaseConnections:
                 if current is None or current.generation != used.generation:
                     raise Superseded()
                 return current
+            if turn == "lost":
+                raise RenewalLost()
             if turn != "busy":
                 raise Superseded()
             if time.monotonic() > limit:
                 raise RenewalUnresolved()
             await asyncio.sleep(_WAIT_SECONDS)
 
-    async def _renew(self, who: Identity, used: Authorization, renewal: Renewal, lease: uuid.UUID) -> Authorization:
+    async def _renew(
+        self, who: Identity, used: Authorization, renewal: Renewal, discard: Discard | None, lease: uuid.UUID
+    ) -> Authorization:
+        sent = False
         try:
             self._keys.require()  # antes de gastar o código: sem chave, o novo não teria onde ficar
+            sent = True
             fresh = await renewal(used)
         except BaseException as exc:
-            refused = isinstance(exc, AuthorizationRequired)
+            # Recusado ou sem resposta, dá no mesmo: o código não é usado outra vez.
+            refused = sent and not isinstance(exc, RenewalUnsent)
             await self._tell("fail_bling_renewal(:lease, :refused)", lease=lease, refused=refused)
             raise
         values = self._seal(self._owner(who, used.account_id), fresh)
@@ -214,7 +226,9 @@ class DatabaseConnections:
                 **values,
             )
         )
-        if version.version is None:  # desconectada, trocada, ou a vez passou para outro processo
+        if version.version is None:  # desconectada, trocada, ou esta renovação foi dada como perdida
+            if discard is not None and await discard(fresh):
+                await self._tell("settle_bling_renewal(:lease)", lease=lease)
             raise Superseded()
         return replace(fresh, account_id=used.account_id, generation=used.generation, version=version.version)
 
@@ -254,14 +268,15 @@ class DatabaseConnections:
         if found.access is not None and before is not None:
             with suppress(SecretsUnavailable):  # desligada do mesmo jeito; no Bling, só pela mão de alguém
                 authorization = self._open(self._owner(who, before.account_id), before, found)
-        return Withdrawn(found.connection, found.generation, authorization)
+        return Withdrawn(found.connection, found.generation, authorization, found.renewing)
 
-    async def settle(self, withdrawn: Withdrawn) -> None:
-        await self._tell(
-            "settle_bling_revocation(:connection, :generation)",
+    async def settle(self, withdrawn: Withdrawn) -> bool:
+        found = await self._tell(
+            "settle_bling_revocation(:connection, :generation) AS settled",
             connection=withdrawn.connection_id,
             generation=withdrawn.generation,
         )
+        return found.settled
 
     # --- a comunicação ------------------------------------------------------------
 
@@ -277,8 +292,17 @@ class DatabaseConnections:
         )
         return Turn(found.granted, found.seconds)
 
-    async def hold(self, who: Identity, seconds: float) -> None:
-        await self._ask(who, "hold_bling(:connector, :seconds)", connector=self._connector.value, seconds=seconds)
+    async def pause(self, who: Identity) -> float:
+        return (await self._ask(who, "bling_pause(:connector) AS seconds", connector=self._connector.value)).seconds
+
+    async def hold(self, who: Identity, generation: int, seconds: float) -> None:
+        await self._ask(
+            who,
+            "hold_bling(:connector, :generation, :seconds)",
+            connector=self._connector.value,
+            generation=generation,
+            seconds=seconds,
+        )
 
     async def note(self, who: Identity, call: Call) -> None:
         catalog = call.catalog

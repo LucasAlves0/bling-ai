@@ -16,7 +16,7 @@ SEPARATES_UNITS: frozenset[Connector] = frozenset()
 
 
 class FailureCode(StrEnum):
-    """O que fica no banco sobre uma conexão ou consulta que falhou. A lista é a mesma das migrações 0022 e 0024."""
+    """O que fica no banco sobre uma conexão ou consulta que falhou. A lista é a mesma do banco (migração 0025)."""
 
     DENIED = "denied"
     EXPIRED = "expired"
@@ -46,6 +46,7 @@ class FailureCode(StrEnum):
     FORBIDDEN = "forbidden"
     CONTRACT = "contract"
     TOOL = "tool"  # o Bling respondeu, e disse que não conseguiu
+    RENEWAL_LOST = "renewal_lost"  # não se sabe se o código foi gasto, e ele não é usado de novo
 
 
 class SecretsUnavailable(Exception):

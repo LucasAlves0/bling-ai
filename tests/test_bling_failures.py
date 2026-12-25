@@ -24,6 +24,7 @@ from mcp.client.auth import OAuthFlowError
 
 from app import mcp_auth
 from app.bling_failures import RenewalFailed, describe_failure
+from app.mcp_auth import RenewalLost
 
 
 class BlingHttpFailureTests(SalesOrdersTestCase):
@@ -175,7 +176,8 @@ class AuthorizationEdgeTests(unittest.TestCase):
             mcp_auth.OtherAccount(): ("authorization", "mesma conta"),
             mcp_auth.ScopeNotAccepted(): ("scope", "leitura"),
             mcp_auth.AuthorizationDenied("invalid_scope"): ("scope", "invalid_scope"),
-            RenewalFailed(503): ("renewal", "HTTP 503"),
+            RenewalFailed(): ("renewal", "não chegou ao Bling"),
+            RenewalLost(): ("authorization", "Não foi possível confirmar"),
             OAuthFlowError("Authorization response missing iss"): ("issuer", "iss"),
             OAuthFlowError("Protected resource x"): ("discovery", "descoberta"),
         }

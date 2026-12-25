@@ -28,15 +28,17 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **Toda autorização tem uma geração.** Um resultado que começou em uma e terminou em outra é descartado, inclusive um total parcial.
 - **O acesso fica cifrado no banco** (6.2), com `BLING_TOKEN_KEYS`, que nunca é a chave do segundo fator nem vai para o banco, os logs ou o Git. Todo segredo passa por `ConnectionKeys`, com o dono e o tipo. Sem a chave, recuse; nunca guarde legível.
 - **A API só grava nas tabelas `bling_*` pelas funções da migração.** Não conceda `INSERT` ou `UPDATE` para simplificar: elas conferem perfil, sessão, tentativa e geração com as linhas travadas, nesta ordem.
-- **Uma renovação é um arrendamento com prazo.** Nunca repita a troca do código nem a renovação, e nunca segure uma transação enquanto o Bling responde.
-- **Desconectar vale aqui na hora.** A revogação no Bling é outra informação: sem confirmação, é `pending`, e nunca um sucesso.
+- **Uma renovação é um arrendamento com prazo, e ninguém herda um que ficou no meio.** Só `RenewalUnsent`, quando a conexão nem abriu, devolve a vez. Qualquer outra dúvida termina o acesso: o código pode ter sido gasto. Nunca segure uma transação enquanto o Bling responde.
+- **Desconectar vale aqui na hora.** A revogação no Bling é outra informação: sem confirmação, é `pending`. Durante uma renovação, só o código novo confirma, nunca o antigo.
+- **Depois de esperar, confira de novo.** Pausa, permissão da sessão e geração são perguntadas outra vez antes de a requisição sair (`BlingReading._perform`). Uma rota que fala com o Bling usa `CompanyUse.run`, que confere também antes de responder.
+- **Um evento guarda a geração em que foi aceito** e a leva até `resolve_destination`. Nunca leia a geração atual para um evento antigo.
 - Uma falha nova entra em `FailureCode`, em `_FAILURES` de uma migração e na mensagem de `bling_failures.py`, juntas.
 - Uma tabela com acesso ao Bling entra em `TRANSIENT`, e a quarentena fecha as conexões restauradas.
 - **A conta do Bling é "não provada"** até o próprio conector informá-la. Não a deduza de nome, e-mail, loja ou pedidos.
 - **Vínculos são confirmados por uma pessoa** (6.3), nunca deduzidos de nome ou e-mail, e valem só na geração em que foram confirmados. Na dúvida, `resolve_destination` recusa. Regras em [LINKS.md](LINKS.md).
 - **Só leituras se repetem** (6.4), dentro do prazo da consulta e com `Patience`. Nunca crie um laço de tentativas próprio. Regras em [INTEGRATIONS.md](INTEGRATIONS.md).
 - **Toda conversa com uma ferramenta passa por `BlingReading._perform`:** é ele que espera a vez, confere o contrato antes de executar e anota o resultado.
-- Uma ferramenta nova, ou um parâmetro novo, entra também em `USES` e `CAPABILITIES`. Um contrato em dúvida para a consulta; não afrouxe a conferência.
+- Uma ferramenta nova, ou um parâmetro novo, entra também em `USES` e `CAPABILITIES`. Os valores enviados também são conferidos, e não só o exemplo. Um contrato em dúvida para a consulta; não afrouxe a conferência.
 - **A última resposta não é a última tentativa.** Uma falha nunca atualiza `answered_at`.
 - `GET /integracoes` não fala com o Bling. Só um clique em **Verificar agora** fala.
 - **Não simule um filtro por unidade.** `SEPARATES_UNITS` só recebe um conector com filtro de loja provado. Buscar tudo e esconder uma parte revela o resto.

@@ -16,7 +16,7 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.actions import Action
-from app.access.audit import audited, record
+from app.access.audit import Subject, audited, record
 from app.access.context import Identity, Operation, company_transaction, load_access
 from app.access.invitations import NEEDS_UNIT
 from app.access.permissions import OPTIONAL, Access, AccessDenied, Permission, Role
@@ -223,7 +223,7 @@ async def administering(
     database: Database,
     identity: Identity,
     action: Action,
-    resource: uuid.UUID | None,
+    resource: uuid.UUID | Subject | None,
     permission: Permission,
     *,
     person: uuid.UUID | None = None,

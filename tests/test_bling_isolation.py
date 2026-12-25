@@ -325,14 +325,17 @@ class RenewalTests(SalesOrdersTestCase):
         self.assertEqual([form["grant_type"] for form in self.fake.token_requests].count("refresh_token"), 1)
         self.assertEqual((await self.connection.usable()).version, 1)
 
-    async def test_refused_renewal_asks_to_reconnect_and_a_failure_does_not(self):
-        await self.connect()
+    async def test_only_what_never_left_keeps_the_access(self):
         for response, expected, remains in (
-            (httpx2.Response(503, text=PROVIDER_TEXT), 502, True),
-            (httpx2.Response(200, text=PROVIDER_TEXT), 502, True),
-            (httpx2.ConnectError(PROVIDER_TEXT), 502, True),
+            (httpx2.ConnectError(PROVIDER_TEXT), 502, True),  # não saiu daqui: o código continua valendo
+            (httpx2.ConnectTimeout(PROVIDER_TEXT), 502, True),
+            (httpx2.ReadTimeout(PROVIDER_TEXT), 409, False),  # daqui em diante, pode ter sido gasto
+            (httpx2.Response(503, text=PROVIDER_TEXT), 409, False),
+            (httpx2.Response(200, text=PROVIDER_TEXT), 409, False),
             (httpx2.Response(400, json={"error": "invalid_grant"}), 409, False),
         ):
+            if await self.store.load(OWNER) is None:  # com um acesso que ainda vale, conectar não pede outro login
+                await self.connect()
             await self.expired()
             with self.subTest(response=repr(response)), patch.object(self.fake, "token", side_effect=[response]):
                 answer = await self.query()

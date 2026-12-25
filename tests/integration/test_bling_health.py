@@ -120,12 +120,12 @@ class TurnTests(StorageTestCase):
         await self.connect()
         with patch("app.integrations.storage.interval", lambda lane: interval(lane, 1)):
             await self.take(self.store)  # a via urgente ainda não foi usada, e também precisa parar
-            await self.store.hold(identity(ANA), 5)
+            await self.store.hold(identity(ANA), 1, 5)
             for lane in Lane:
                 (turn,) = await self.take(self.other, lane=lane)
                 self.assertTrue(turn.granted and 3 < turn.seconds <= 5, turn)
-            await self.store.hold(identity(ANA), 99999)
-            self.assertLessEqual(max(self.queued().values()), 60)
+            await self.store.hold(identity(ANA), 1, 999_999)
+            self.assertAlmostEqual(max(self.queued().values()), 86_400, delta=5)  # um dia é o máximo
 
     async def test_pauses_and_turns_at_the_same_time_do_not_block_each_other(self):
         """Com a conta provada em um conector e não no outro, cada operação trava duas filas."""
@@ -134,7 +134,7 @@ class TurnTests(StorageTestCase):
         with patch("app.integrations.storage.interval", lambda lane: interval(lane, 1)):
             stores = (self.store, self.other) * 6
             await asyncio.gather(
-                *(store.hold(identity(ANA), 1) for store in stores),
+                *(store.hold(identity(ANA), 1, 1) for store in stores),
                 *(store.turn(identity(ANA), lane) for store in stores for lane in Lane),
             )
         self.assertEqual(set(self.queued()), {f"{queue} {lane}" for queue in ("account", "company") for lane in Lane})

@@ -57,6 +57,8 @@ O SDK já lê a lista de ferramentas em toda consulta. Antes de executar, a apli
 
 O banco guarda os nomes, a data e um resumo SHA-256, nunca os textos. O que é usado de cada ferramenta está em `USES`, em `app/integrations/catalog.py`; um teste o compara com as consultas de verdade.
 
+A conferência usa duas coisas: o exemplo em `USES`, que mostra na tela o que parou, e **os valores que vão ser enviados de verdade**. Um contrato que só recusa a página 2 para um total na página 2, e o total aparece como parcial.
+
 **Para voltar:** ajuste `USES` e a consulta em `app/sales_orders.py`, com um teste do contrato novo. A próxima consulta confere de novo sozinha.
 
 ## O ritmo
@@ -67,12 +69,14 @@ O limite do Bling é da conta inteira, não de cada processo. Antes de cada tent
 - **A fila é da conta**, quando o Bling prova qual é, em qualquer empresa ou conector.
 - **Sem prova, a fila é da empresa**, e tudo o que ela consulta conta junto, porque MCP e REST podem ser a mesma conta. É a situação de hoje.
 - **A espera tem fim.** Se a vez demorar mais de 10 s, a pessoa é avisada na hora, e nada é reservado.
-- **Uma pausa vale para todos** os processos da mesma fila, por no máximo 60 s.
+- **Uma pausa vale para todos** os processos da mesma fila, pelo tempo que o Bling pediu. O teto é de 24 h, só para um valor absurdo não parar a empresa para sempre.
+- **Vale também para quem já tinha a vez.** Depois de esperar, a consulta pergunta se surgiu uma pausa e, se sim, pega outra vez. Pergunta também se a pessoa ainda pode consultar e se a conexão é a mesma.
+- **Uma pausa pedida a uma conexão que já acabou é ignorada.** A nova ouvirá do Bling, se for o caso.
 - **Há uma via para os avisos do caixa**, desligada (`RESERVED_FOR_URGENT = 0`). A entrega 8 decide quanto reservar, com medições. Cada via tem o próprio ritmo, e a soma nunca passa do limite: nenhuma fica parada por causa da outra.
 
 ## No banco
 
-A migração `0024` cria duas tabelas. As duas mudam só por funções, e o worker não alcança nenhuma.
+A migração `0024` cria duas tabelas, e a `0025` corrige as funções. As duas mudam só por funções, e o worker não alcança nenhuma.
 
 | Tabela | Guarda | Quem lê |
 | --- | --- | --- |

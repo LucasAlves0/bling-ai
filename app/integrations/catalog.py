@@ -7,7 +7,7 @@ só a ferramenta que mudou para, e as outras continuam.
 import hashlib
 import json
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -52,6 +52,12 @@ class Catalog:
     tools: tuple[str, ...]
     broken: frozenset[str]
     fingerprint: bytes
+    # Só na memória e só durante a consulta: os contratos de onde o resto saiu.
+    _used: dict[str, Tool] = field(default_factory=dict, repr=False, compare=False)
+
+    def accepts(self, name: str, arguments: dict[str, Any]) -> bool:
+        """Se o contrato desta sessão aceita exatamente o que será enviado, e não só o exemplo de `USES`."""
+        return name not in self.broken and name in self._used and _accepts(self._used[name], arguments)
 
 
 def read_catalog(tools: Iterable[Tool]) -> Catalog:
@@ -62,6 +68,7 @@ def read_catalog(tools: Iterable[Tool]) -> Catalog:
         tuple(sorted(found)),
         frozenset(name for name, sample in USES.items() if name not in found or not _accepts(found[name], sample)),
         hashlib.sha256(text.encode()).digest(),
+        {name: found[name] for name in used},
     )
 
 

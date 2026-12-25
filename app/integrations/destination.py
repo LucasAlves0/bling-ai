@@ -18,6 +18,7 @@ from app.integrations.codes import Connector
 
 class Refusal(StrEnum):
     NO_CONNECTION = "no_connection"
+    OLD_CONNECTION = "old_connection"  # o aviso é de outra geração: os códigos dele podem ser de outra conta
     UNKNOWN_STORE = "unknown_store"
     UNKNOWN_PERSON = "unknown_person"
     CONFIRM_AGAIN = "confirm_again"  # a empresa conectou de novo, e o vínculo não foi confirmado depois
@@ -39,18 +40,24 @@ async def resolve_destination(
     settings: AccessSettings,
     company_id: uuid.UUID,
     connector: Connector,
+    generation: int,
     *,
     store: str,
     seller: str | None = None,
     operator: str | None = None,
 ) -> Destination | Refusal:
-    """Os códigos vêm do Bling, e a empresa, da conexão que recebeu o aviso. Nunca de um valor do próprio aviso."""
+    """Os códigos vêm do Bling. A empresa e a geração, da conexão que recebeu o aviso, e nunca de um valor dele.
+
+    A geração é a guardada ao receber. Ler a atual aqui daria a um aviso antigo o destino de hoje.
+    """
     call = text(
-        "SELECT * FROM resolve_bling_destination(:company, :connector, :store, :seller, :operator, :idle, :seller_idle)"
+        "SELECT * FROM resolve_bling_destination(:company, :connector, :generation, :store, :seller, :operator, :idle, "
+        ":seller_idle)"
     )
     values = {
         "company": company_id,
         "connector": connector.value,
+        "generation": generation,
         "store": store,
         "seller": seller,
         "operator": operator,

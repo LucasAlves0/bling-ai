@@ -6,7 +6,6 @@ o MCP não oferece essa consulta. Um vínculo vale para a conexão em que foi co
 
 import re
 import uuid
-from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -14,6 +13,7 @@ from enum import StrEnum
 from sqlalchemy import Row, func, select, text
 
 from app.access.actions import Action
+from app.access.audit import Subject
 from app.access.context import Identity, Operation, company_transaction
 from app.access.permissions import AccessDenied, Permission, Role
 from app.access.team import TeamChanged, TeamRefused, UnitRef, administering
@@ -196,25 +196,14 @@ def _check(external: str) -> str:
     return external
 
 
-def _settle(outcome: str) -> None:
+async def _confirm(operation: Operation, link: Subject, call: str, **values: object) -> uuid.UUID:
+    """O banco decide se cria ou confirma de novo, e diz qual registro ficou. A trilha e a resposta falam dele."""
+    outcome, link.id = (await operation.session.execute(text(f"SELECT * FROM {call}"), values)).one()  # noqa: S608
     if outcome == "changed":
         raise TeamChanged("A conexão com o Bling mudou depois que a página a carregou. Atualize e confira a conta.")
     if outcome != "confirmed":
         raise TeamRefused(_REFUSALS[outcome])
-
-
-async def _known(database: Database, identity: Identity, table, connector: Connector, external: str, *more: Iterable):
-    """O vínculo que já existe com este código, para a trilha falar dele. Quem decide é a função do banco."""
-    async with company_transaction(database, identity) as operation:
-        return await operation.session.scalar(
-            select(table.id).where(
-                table.company_id == identity.company_id,
-                table.connector == connector.value,
-                table.external_id == external,
-                table.ended_at.is_(None),
-                *more,
-            )
-        )
+    return link.id
 
 
 async def link_store(
@@ -227,14 +216,19 @@ async def link_store(
 ) -> uuid.UUID:
     """Liga, ou confirma de novo o que já estava ligado. Uma loja pertence a uma unidade só."""
     external = _check(external)
-    link = await _known(database, identity, BlingStoreLink, connector, external) or uuid.uuid4()
+    link = Subject()
     async with administering(
         database, identity, Action.STORE_LINK_CONFIRMED, link, Permission.MANAGE_UNITS
     ) as operation:
-        call = text("SELECT link_bling_store(:connector, :generation, :external, :unit, :new)")
-        values = {"connector": connector.value, "generation": generation, "external": external}
-        _settle(await operation.session.scalar(call, values | {"unit": unit, "new": link}))
-    return link
+        return await _confirm(
+            operation,
+            link,
+            "link_bling_store(:connector, :generation, :external, :unit)",
+            connector=connector.value,
+            generation=generation,
+            external=external,
+            unit=unit,
+        )
 
 
 async def link_person(
@@ -247,19 +241,22 @@ async def link_person(
     connector: Connector = Connector.BLING_MCP,
 ) -> uuid.UUID:
     external = _check(external)
-    link = (
-        await _known(database, identity, BlingPersonLink, connector, external, BlingPersonLink.kind == kind.value)
-        or uuid.uuid4()
-    )
+    link = Subject()
     async with administering(
         database, identity, Action.PERSON_LINK_CONFIRMED, link, Permission.MANAGE_PEOPLE, person=person
     ) as operation:
         if not await operation.session.scalar(select(func.actor_manages(person))):
             raise AccessDenied()  # não existe, saiu, é de outra empresa ou está acima: a mesma resposta
-        call = text("SELECT link_bling_person(:connector, :generation, :kind, :external, :person, :new)")
-        values = {"connector": connector.value, "generation": generation, "kind": kind.value, "external": external}
-        _settle(await operation.session.scalar(call, values | {"person": person, "new": link}))
-    return link
+        return await _confirm(
+            operation,
+            link,
+            "link_bling_person(:connector, :generation, :kind, :external, :person)",
+            connector=connector.value,
+            generation=generation,
+            kind=kind.value,
+            external=external,
+            person=person,
+        )
 
 
 async def unlink_store(database: Database, identity: Identity, link: uuid.UUID) -> None:

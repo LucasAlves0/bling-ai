@@ -89,7 +89,8 @@ A migração `0023` cria `bling_store_links`, `bling_person_links` e `computers`
 
 - **A API lê e não grava.** As mudanças passam por funções que conferem o perfil e a geração com as linhas travadas. Um índice único impede dois donos para o mesmo código, mesmo com dois pedidos ao mesmo tempo.
 - **A unidade também é conferida pelo banco** (DT-32). Um gerente só lê o vínculo de loja das unidades dele, mesmo que o código esqueça o filtro.
-- **O worker não lê as tabelas.** Ele só chama `resolve_bling_destination`.
+- **O worker não lê as tabelas.** Ele só chama `resolve_bling_destination`, sempre com a **geração em que o aviso foi aceito**. Um aviso de uma conexão anterior é recusado (`old_connection`), mesmo que os mesmos códigos já tenham sido confirmados de novo: podem ser de outra conta.
+- **A trilha cita o vínculo que ficou gravado.** Duas confirmações ao mesmo tempo falam do mesmo registro.
 - **O fim de um acesso é um gatilho**, na mesma transação do desligamento.
 
 ## Limites
