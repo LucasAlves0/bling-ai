@@ -234,7 +234,7 @@ async def _explained(written: AsyncIterator[Written]) -> AsyncIterator[Written]:
             async for part in written:
                 yield part
         except AccessRefused as refused:
-            if refused.status == 401:
+            if refused.status_code == 401:
                 raise AccessDenied from None
             raise AnswerFailed(Failure.LOOKUP, refused.detail) from None
 
