@@ -50,6 +50,7 @@ PUBLIC_API = {
     ("GET", "/operacoes"),
     ("POST", "/operacoes/inatividade"),
     ("POST", "/operacoes/{id_venda}/conferencia"),
+    ("GET", "/operacoes/atualizacoes"),
     ("POST", "/chat"),
     ("POST", "/convites/consulta"),
     ("POST", "/convites/aceite"),

@@ -1,8 +1,9 @@
 """A Central de Operações. As vendas vêm do banco: nenhuma destas rotas consulta o Bling."""
 
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app.pos.operations import CheckAnswer, OperationsView, ask_check, read_operations, set_inactivity
@@ -25,6 +26,15 @@ async def operations(request: Request) -> OperationsView:
     """As vendas acompanhadas que a pessoa alcança, e se os avisos do Bling estão chegando."""
     with team_refusals():
         return await read_operations(database_of(request), identity_of(request), enabled=request.app.state.pos.events)
+
+
+@router.get("/atualizacoes")
+async def updates(request: Request, desde: Annotated[str | None, Query(max_length=120)] = None) -> OperationsView:
+    """O que mudou desde `desde`, ou a lista inteira quando ele não serve mais. A página pergunta sozinha."""
+    with team_refusals():
+        return await read_operations(
+            database_of(request), identity_of(request), enabled=request.app.state.pos.events, since=desde
+        )
 
 
 @router.post("/inatividade")

@@ -921,6 +921,12 @@ class BlingEvent(Base):
             "num_nonnulls(outcome, finished_at) = CASE state WHEN 'pending' THEN 0 ELSE 2 END", name="finished_whole"
         ),
         Index("ix_bling_events_received", "company_id", "received_at"),
+        Index(
+            "ix_bling_events_waiting",
+            "company_id",
+            "received_at",
+            postgresql_where=text("state::text = 'pending'"),
+        ),
         Index("ix_bling_events_order", "company_id", "connector", "order_ref", "occurred_at"),
         Index(
             "ix_bling_events_pending",
@@ -980,6 +986,8 @@ class PosOrder(Base):
         CheckConstraint("stage::text IN ('open', 'finished', 'cancelled', 'deleted', 'unknown')", name="stage_known"),
         CheckConstraint("(deleted_at IS NOT NULL) = (stage::text = 'deleted')", name="deleted_stays"),
         Index("ix_pos_orders_version", "company_id", "version"),
+        Index("ix_pos_orders_observed", "company_id", "observed_at", postgresql_where=text("observed_at IS NOT NULL")),
+        Index("ix_pos_orders_moved", "company_id", text("GREATEST(last_event_at, changed_at, created_at)")),
         Index("ix_pos_orders_due", "due_at", postgresql_where=text("due_at IS NOT NULL")),
     )
 

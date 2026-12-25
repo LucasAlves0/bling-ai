@@ -4,11 +4,16 @@ Só lê o que o worker já guardou: abrir ou atualizar a tela não consulta o Bl
 banco, na própria regra de leitura de `pos_orders`.
 """
 
+from __future__ import annotations
+
+import re
 import uuid
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from hashlib import sha256
 
 from pydantic import BaseModel, Field
 from sqlalchemy import ARRAY, Row, Uuid, and_, bindparam, func, or_, select, text
@@ -120,7 +125,12 @@ class OperationsView(BaseModel):
     inativa_apos_minutos: int
     pode_configurar: bool
     fonte: FeedView
+    completa: bool = Field(description="false: `vendas` traz só o que mudou desde o cursor enviado.")
     vendas: list[SaleView]
+    visiveis: list[uuid.UUID] | None = Field(
+        description="As vendas que devem ficar na tela, quando não são mais as mesmas. As outras saem dela."
+    )
+    cursor: str = Field(description="Para pedir só as próximas mudanças.")
     incompleta: bool = Field(description=f"Há mais de {LIMIT} vendas; só as mais recentes vieram.")
 
 
@@ -162,9 +172,10 @@ def view_of(order: PosOrder, place: Row) -> SaleView:
 
 
 _MOVED = func.greatest(PosOrder.last_event_at, PosOrder.changed_at, PosOrder.created_at)
-_STILL_SHOWN = or_(
-    func.now() - RECENT < _MOVED,
-    and_(PosOrder.stage.in_((Stage.OPEN, Stage.UNKNOWN)), func.now() - KEPT_OPEN < _MOVED),
+# O prazo maior vem antes e sozinho: é ele que deixa o índice pular as vendas antigas.
+_STILL_SHOWN = and_(
+    func.now() - KEPT_OPEN < _MOVED,
+    or_(func.now() - RECENT < _MOVED, PosOrder.stage.in_((Stage.OPEN, Stage.UNKNOWN))),
 )
 
 
@@ -188,27 +199,77 @@ async def read_feed(session: AsyncSession, identity: Identity, *, enabled: bool)
     )
 
 
-async def read_sales(session: AsyncSession) -> tuple[list[SaleView], bool]:
-    wanted = select(PosOrder).where(_STILL_SHOWN).order_by(_MOVED.desc(), PosOrder.id.desc()).limit(LIMIT + 1)
-    orders = (await session.scalars(wanted)).all()
-    shown = orders[:LIMIT]
-    places = await _places(session, shown)
+async def _read_sales(session: AsyncSession, wanted: Sequence[uuid.UUID]) -> list[SaleView]:
+    if not wanted:
+        return []
+    chosen = select(PosOrder).where(PosOrder.id.in_(wanted)).order_by(_MOVED.desc(), PosOrder.id.desc())
+    orders = (await session.scalars(chosen)).all()
+    places = await _places(session, orders)
     # Uma venda que saiu do alcance entre as duas leituras fica de fora.
-    return [view_of(order, places[order.id]) for order in shown if order.id in places], len(orders) > LIMIT
+    return [view_of(order, places[order.id]) for order in orders if order.id in places]
 
 
-async def read_operations(database: Database, identity: Identity, *, enabled: bool) -> OperationsView:
+@dataclass(frozen=True)
+class Cursor:
+    """Até onde uma tela já sabe. Não é uma permissão: o que ela pode ver é decidido de novo a cada pedido."""
+
+    scope: str  # quem pergunta, o que alcança e como as unidades e pessoas se chamam
+    version: int  # a maior versão que ela recebeu
+    shown: str  # um resumo de quais vendas estavam na tela
+
+    def __str__(self) -> str:
+        return f"{self.scope}.{self.version}.{self.shown}"
+
+    @classmethod
+    def read(cls, value: str | None) -> Cursor | None:
+        match = re.fullmatch(r"([0-9a-f]{64})\.([0-9]{1,18})\.([0-9a-f]{16})", value or "")
+        return match and cls(match[1], int(match[2]), match[3])
+
+
+def _digest(ids: Sequence[uuid.UUID]) -> str:
+    return sha256(b"".join(sorted(one.bytes for one in ids))).hexdigest()[:16]
+
+
+async def read_operations(
+    database: Database, identity: Identity, *, enabled: bool, since: str | None = None
+) -> OperationsView:
+    """Todas as vendas da tela ou, com um cursor que ainda serve, só as que mudaram depois dele.
+
+    A ordem das leituras importa: alcance, versões e, por último, o conteúdo. Uma mudança no meio vem repetida na
+    próxima vez, e nunca fica de fora: a versão de uma empresa cresce na ordem em que as mudanças são confirmadas.
+    """
     async with company_transaction(database, identity) as operation:
         operation.access.units_for(Permission.VIEW_OPERATIONS)
-        minutes = await operation.session.scalar(select(PosCompany.inactive_minutes))
-        sales, more = await read_sales(operation.session)
+        session = operation.session
+        scope = await session.scalar(select(func.pos_scope()))
+        settings = (await session.execute(select(PosCompany.inactive_minutes, PosCompany.version))).one_or_none()
+        newest = (
+            select(PosOrder.id, PosOrder.version)
+            .where(_STILL_SHOWN)
+            .order_by(_MOVED.desc(), PosOrder.id.desc())
+            .limit(LIMIT + 1)
+        )
+        found = (await session.execute(newest)).all()
+        visible = {one.id: one.version for one in found[:LIMIT]}
+        now = Cursor(scope, max(visible.values(), default=0), _digest(list(visible)))
+        known = Cursor.read(since)
+        # Um número acima do que a empresa já teve só acontece se o banco voltou de uma cópia.
+        if known and (known.scope != scope or known.version > (settings.version if settings else 0)):
+            known = None
+        wanted = [one for one, version in visible.items() if known is None or version > known.version]
+        sales = await _read_sales(session, wanted)
+        # A venda que saiu das escolhidas não pode fazer a tela esquecer até onde já tinha lido.
+        version = max(now.version, known.version if known else 0)
         return OperationsView(
-            agora=await operation.session.scalar(select(func.clock_timestamp())),
-            inativa_apos_minutos=minutes or DEFAULT_INACTIVE_MINUTES,
+            agora=await session.scalar(select(func.clock_timestamp())),
+            inativa_apos_minutos=settings.inactive_minutes if settings else DEFAULT_INACTIVE_MINUTES,
             pode_configurar=operation.access.allows(Permission.MANAGE_RULES),
-            fonte=await read_feed(operation.session, identity, enabled=enabled),
+            fonte=await read_feed(session, identity, enabled=enabled),
+            completa=known is None,
             vendas=sales,
-            incompleta=more,
+            visiveis=list(visible) if known and known.shown != now.shown else None,
+            incompleta=len(found) > LIMIT,
+            cursor=str(replace(now, version=version)),
         )
 
 

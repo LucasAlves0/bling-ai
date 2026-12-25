@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 73
+PRIVATE_ROUTES = 74
 SOMEONE = str(uuid.uuid4())
 
 
@@ -324,7 +324,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         products = {"/produtos", "/produtos/situacao"}
         self.assertEqual(len(rules), 6)
         # As vendas acompanhadas, também: a regra está na leitura da tabela. Todas dependem do banco.
-        sales = {"/operacoes", f"/operacoes/{SOMEONE}/conferencia"}
+        sales = {"/operacoes", "/operacoes/atualizacoes", f"/operacoes/{SOMEONE}/conferencia"}
         self.assertEqual(
             {path for _, path in business},
             bling | orders | team | rules | products | sales | {"/chat", "/operacoes/inatividade"},

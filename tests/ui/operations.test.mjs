@@ -12,6 +12,7 @@ const person = (more = {}) => ({
 });
 const NORTE = { id: "n", nome: "Norte" };
 const FABIO = { estado: "identificado", id: "f", nome: "Fábio", codigo: null };
+const { createOperations, merge } = await import("../../app/static/operations.js");
 // O servidor está uma hora à frente: a tela conta o tempo pelo relógio dele.
 const SERVER = () => Date.now() + 3_600_000;
 const ago = (minutes) => new Date(SERVER() - minutes * 60_000).toISOString();
@@ -21,7 +22,7 @@ const sale = (id, more = {}) => ({
   vista_em: ago(5), movimento_em: ago(5), movimento_por: "aviso", conferida_em: ago(5), esperando_desde: null, ...more,
 });
 const FEED = { conectada: true, avisos: "ligados", ultimo_aviso_em: ago(5), ultima_consulta_em: ago(4), esperando_desde: null, sem_regra_de_abertas: false };
-const board = (vendas, more = {}) => ({ agora: ago(0), inativa_apos_minutos: 20, pode_configurar: false, fonte: FEED, vendas, incompleta: false, ...more });
+const board = (vendas, more = {}) => ({ completa: true, visiveis: null, cursor: "c1", agora: ago(0), inativa_apos_minutos: 20, pode_configurar: false, fonte: FEED, vendas, incompleta: false, ...more });
 
 const html = await readFile(new URL("../../app/static/index.html", import.meta.url), "utf8");
 const dom = new JSDOM(html, { url: "http://bling-ai.localhost:8000/", pretendToBeVisual: true });
@@ -207,10 +208,115 @@ test("só o proprietário vê e muda o prazo", async () => {
   assert.equal(count("parada").textContent, "Paradas: 1");
 });
 
+// --- a atualização sozinha, com relógio e espera escolhidos pelo teste ---
+
+function machine(answers, chance = () => 0) {
+  const asked = [];
+  const waits = [];
+  let next = null;
+  const time = { now: Date.now() };
+  const operations = createOperations({
+    clock: () => time.now,
+    chance,
+    timers: { set: (work, delay) => { waits.push(delay); next = work; return work; }, clear: () => { next = null; } },
+    async request(path) {
+      asked.push(path);
+      const answer = await answers.shift();
+      if (answer instanceof Error || answer === undefined) throw answer ?? new Error("sem resposta");
+      return answer;
+    },
+  });
+  return { operations, asked, waits, time, pending: () => next !== null, async tick() { const work = next; next = null; await work(); } };
+}
+const change = (vendas, more = {}) => board(vendas, { completa: false, cursor: "c2", ...more });
+const ids = ({ state }) => state.view.vendas.map(({ id }) => id);
+
+test("as mudanças entram na lista: trocam, acrescentam, tiram e mantêm a ordem", () => {
+  const view = board([sale("1", { movimento_em: ago(1) }), sale("2", { movimento_em: ago(2) })]);
+  const names = (answer) => merge(view, answer).vendas.map(({ id, etapa }) => `${id} ${etapa}`);
+  assert.deepEqual(names(change([])), ["1 aberta", "2 aberta"]);
+  assert.deepEqual(names(change([sale("2", { etapa: "finalizada", movimento_em: ago(0) })])), ["2 finalizada", "1 aberta"]);
+  assert.deepEqual(names(change([sale("3", { movimento_em: ago(0) })], { visiveis: ["3", "1"] })), ["3 aberta", "1 aberta"]);
+  assert.equal(merge(view, change([], { visiveis: ["1", "9"] })), null); // a 9 é desconhecida: só a lista inteira a traz
+  assert.equal(merge(null, change([])), null);
+  assert.deepEqual(merge(view, board([])).vendas, []);
+});
+
+test("pergunta a cada 5 s só com a área à vista, com o cursor da última resposta", async () => {
+  const { operations, asked, waits, pending, tick } = machine([board([sale("1")]), change([sale("2")]), change([], { cursor: "c3" }), change([], { cursor: "c4" })]);
+  await operations.start();
+  assert.equal(pending(), false); // aberta, mas fora da vista
+  operations.watch(true);
+  await settle();
+  assert.deepEqual(asked, ["/operacoes", "/operacoes/atualizacoes?desde=c1"]);
+  assert.deepEqual(ids(operations).sort(), ["1", "2"]);
+  await tick();
+  assert.equal(asked.at(-1), "/operacoes/atualizacoes?desde=c2");
+  assert.deepEqual(waits, [5000, 5000]);
+  operations.watch(false);
+  assert.equal(pending(), false);
+  operations.watch(true);
+  operations.watch(false);
+  operations.watch(true); // sair e voltar depressa não faz duas perguntas
+  await settle();
+  assert.equal(asked.length, 4);
+});
+
+test("sem resposta, espera cada vez mais, diz desde quando e se recupera sem perder a lista", async () => {
+  const down = Array.from({ length: 6 }, () => new Error("caiu"));
+  const { operations, waits, time, tick } = machine([board([sale("1")]), ...down, change([sale("2")])], () => 1);
+  await operations.start();
+  operations.watch(true);
+  await settle();
+  const since = operations.state.lost;
+  for (let turn = 0; turn < 5; turn += 1) {
+    time.now += 60_000;
+    await tick();
+  }
+  assert.deepEqual(waits.map((wait) => wait / 1.2), [10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
+  assert.equal(operations.state.lost, since);
+  assert.deepEqual(ids(operations), ["1"]);
+  await tick();
+  assert.equal(operations.state.lost, null);
+  assert.deepEqual(ids(operations).sort(), ["1", "2"]);
+  assert.equal(waits.at(-1), 6000);
+});
+
+test("com uma venda que a tela não conhece, a lista inteira é pedida na hora", async () => {
+  const { operations, asked } = machine([board([sale("1")]), change([], { visiveis: ["1", "9"] }), board([sale("1"), sale("9")], { cursor: "c9" })]);
+  await operations.start();
+  operations.watch(true);
+  await settle();
+  assert.deepEqual(asked.slice(1), ["/operacoes/atualizacoes?desde=c1", "/operacoes/atualizacoes"]);
+  assert.deepEqual(ids(operations), ["1", "9"]);
+});
+
+test("uma resposta mais velha que a lista atual, ou de quem já saiu, é descartada", async () => {
+  let answer;
+  const late = () => new Promise((resolve) => { answer = resolve; });
+  const { operations, pending } = machine([board([sale("1")]), late(), board([sale("5")], { cursor: "c5" })]);
+  await operations.start();
+  operations.watch(true);
+  const first = answer;
+  await operations.refresh();
+  first(change([sale("2")]));
+  await settle();
+  assert.deepEqual(ids(operations), ["5"]);
+
+  const other = machine([board([sale("1")]), late()]);
+  await other.operations.start();
+  other.operations.watch(true);
+  other.operations.reset();
+  answer(change([sale("2")]));
+  await settle();
+  assert.equal(other.operations.state.view, null);
+  assert.equal(other.pending(), false);
+  assert.equal(pending(), true);
+});
+
 test("trocar de unidade, de empresa ou sair apaga as vendas, e uma resposta atrasada não volta", async () => {
   const B = { id: "b", nome: "Loja B", perfil: "manager" };
-  const GONE = { httpStatus: 401, detail: "Sua sessão terminou.", motivo: "sessao_encerrada" };
-  for (const next of [person({ unidades: ["Sul"] }), person({ empresa: B }), person({ pode: ["chat", "estoque"] }), GONE]) {
+  for (const next of [person({ unidades: ["Sul"] }), person({ empresa: B }), person({ pode: ["chat", "estoque"] })]) {
     await show(board([sale("1")]));
     await filter({ texto: "901" });
     let answer;
@@ -224,4 +330,29 @@ test("trocar de unidade, de empresa ou sair apaga as vendas, e uma resposta atra
     if (next.unidades?.[0] !== "Sul" && next.empresa !== B) assert.equal(listed().length, 0);
     assert.equal($("operations-when").textContent === "" || listed().length === 1, true);
   }
+});
+
+test("na página, a queda aparece por escrito, e uma sessão encerrada apaga tudo", async () => {
+  routes.set("GET /operacoes/atualizacoes", { httpStatus: 503, detail: "O banco não respondeu." });
+  await become(person());
+  await show(board([sale("1")]));
+  const visibility = (value) => {
+    Object.defineProperty(document, "visibilityState", { value, configurable: true });
+    document.dispatchEvent(new window.Event("visibilitychange"));
+  };
+  visibility("hidden");
+  visibility("visible");
+  await settle();
+  assert.match($("operations-lost").textContent, /não responde desde .* última lista confirmada/);
+  assert.equal(listed().length, 1);
+  const gone = { httpStatus: 401, detail: "Sua sessão terminou.", motivo: "sessao_encerrada" };
+  routes.set("GET /operacoes/atualizacoes", gone);
+  routes.set("GET /sessao", person());
+  visibility("hidden");
+  routes.set("GET /sessao", gone);
+  visibility("visible");
+  await settle();
+  assert.equal($("operations").hidden, true);
+  assert.equal(listed().length, 0);
+  assert.equal($("operations-lost").textContent, "");
 });
