@@ -36,7 +36,7 @@ from app.insights.alerts import alert_chore
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.mail import register_mail_tasks
 from app.jobs.queue import create_queue, enqueue
-from app.jobs.supervisor import GaveUp, supervise, worker_process
+from app.jobs.supervisor import MARGIN_SECONDS, GaveUp, supervise, when_released, worker_process
 from app.jobs.worker import Worker, WorkerOptions
 from app.log_safety import install_sdk_log_redaction
 from app.mail import SmtpMailer
@@ -75,7 +75,9 @@ def _queue(settings: DatabaseSettings, *registrars: Callable[[App], None], conne
     return create_queue(settings, *demo, *registrars, max_connections=connections)
 
 
-async def work(settings: DatabaseSettings, database: Database, options: WorkerOptions) -> None:
+async def work(
+    settings: DatabaseSettings, database: Database, options: WorkerOptions, supervised: bool = False
+) -> None:
     # Antes de pegar qualquer tarefa: sem um envio válido, o worker não inicia, em vez de perder convites.
     access, bling, pos = load_access_settings(), load_bling_settings(), load_pos_settings()
     bling.check(access)
@@ -111,6 +113,8 @@ async def work(settings: DatabaseSettings, database: Database, options: WorkerOp
 
     for number in _SIGNALS:
         signal.signal(number, stop)
+    if supervised:  # o supervisor também tem um prazo, um pouco menor: este só vale se ele não existir mais
+        when_released(stop, options.grace_seconds + 2 * MARGIN_SECONDS)
     watcher = asyncio.create_task(watch())
     try:
         await worker.run()
@@ -162,7 +166,7 @@ def keep_running(options: argparse.Namespace) -> None:
         signal.signal(number, stop)
     limits = [f"--concurrency={options.concurrency}", f"--grace={options.grace}", f"--stalled={options.stalled}"]
     try:
-        supervise(worker_process(limits), lambda: stopped)
+        supervise(worker_process(limits), lambda: stopped, options.grace + MARGIN_SECONDS)
     except GaveUp:
         raise SystemExit("O worker cai logo ao iniciar. O motivo está nas mensagens acima.") from None
 
@@ -208,6 +212,8 @@ def parse(arguments: list[str] | None) -> argparse.Namespace:
         worker.add_argument("--concurrency", type=int, default=WorkerOptions.concurrency, choices=range(1, 11))
         worker.add_argument("--grace", type=float, default=WorkerOptions.grace_seconds, metavar="SEGUNDOS")
         worker.add_argument("--stalled", type=float, default=WorkerOptions.stalled_seconds, metavar="SEGUNDOS")
+        if name == "worker":
+            worker.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)  # só o supervisor usa
     commands.add_parser("check", help="termina com erro se o worker parou, a fila atrasou ou algo falhou de vez")
     show = commands.add_parser("status", help="totais e últimas tarefas, sem os argumentos")
     show.add_argument("id", type=int, nargs="?")
@@ -228,7 +234,7 @@ async def execute(settings: DatabaseSettings, options: argparse.Namespace) -> No
     try:
         if options.command == "worker":
             limits = WorkerOptions(options.concurrency, options.grace, options.stalled)
-            await work(settings, database, limits)
+            await work(settings, database, limits, options.supervised)
         elif options.command == "check":
             await check(database)
         elif options.command == "status":

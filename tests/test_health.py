@@ -1,6 +1,9 @@
 """O que faz cada parte ser dada como parada, com problemas, sem movimento ou desligada. E o supervisor. Sem banco."""
 
 import itertools
+import subprocess
+import sys
+import time
 import unittest
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -15,7 +18,7 @@ from app.insights.health import (
     judge_worker,
 )
 from app.integrations.contracts import AccessState, Health
-from app.jobs.supervisor import MAX_QUICK_FALLS, GaveUp, supervise
+from app.jobs.supervisor import MAX_QUICK_FALLS, STUCK, GaveUp, Process, supervise
 from app.offers.metrics import Report, spread
 from app.offers.settings import Mode
 from app.pos.operations import FeedState
@@ -115,6 +118,7 @@ class JudgeTests(unittest.TestCase):
 class SupervisorTests(unittest.TestCase):
     def setUp(self) -> None:
         self.now, self.asked, self.waits = 0.0, False, []
+        self.finishing, self.killed = 5.0, 0  # quanto demora para terminar o que faz
 
     def child(self, lasts: float, code: int):
         ends = self.now + lasts
@@ -123,9 +127,12 @@ class SupervisorTests(unittest.TestCase):
             def poll(_self):
                 return code if self.now >= ends else None
 
-            def terminate(_self):
+            def ask(_self):
                 nonlocal ends, code
-                ends, code = self.now, 0
+                ends, code = min(ends, self.now + self.finishing), 0
+
+            def kill(_self):
+                self.killed += 1
 
         return Child()
 
@@ -135,7 +142,7 @@ class SupervisorTests(unittest.TestCase):
 
     def run_with(self, *lives) -> int:
         lives = iter(lives)
-        return supervise(lambda: self.child(*next(lives)), lambda: self.asked, lambda: self.now, self.sleep)
+        return supervise(lambda: self.child(*next(lives)), lambda: self.asked, 30, lambda: self.now, self.sleep)
 
     def test_a_fallen_worker_starts_again_until_someone_stops_it(self):
         self.assertEqual(self.run_with((100, 1), (100, -9), (100, 0)), 2)
@@ -148,7 +155,7 @@ class SupervisorTests(unittest.TestCase):
             return self.child(1, 1)
 
         with self.assertRaises(GaveUp):
-            supervise(start, lambda: False, lambda: self.now, self.sleep)
+            supervise(start, lambda: False, 30, lambda: self.now, self.sleep)
         self.assertEqual(next(born), MAX_QUICK_FALLS + 1)
         self.assertGreater(self.now, 1 + 2 + 4 + 8 + 16)  # e cada espera foi maior do que a anterior
 
@@ -161,11 +168,61 @@ class SupervisorTests(unittest.TestCase):
             self.sleep(seconds)
             self.asked = self.now > 1.2
 
-        self.assertEqual(supervise(lambda: self.child(1, 1), lambda: self.asked, lambda: self.now, sleep), 1)
+        self.assertEqual(supervise(lambda: self.child(1, 1), lambda: self.asked, 30, lambda: self.now, sleep), 1)
 
     def test_stopping_waits_for_the_worker_to_finish(self):
         self.asked = True
-        self.assertEqual(self.run_with((5, 0)), 0)
+        self.assertEqual((self.run_with((1000, 1)), self.killed), (0, 0))
+        self.assertGreaterEqual(self.now, self.finishing)
+
+    def test_one_that_does_not_finish_is_ended_and_not_replaced(self):
+        self.asked, self.finishing = True, 1000
+        self.assertEqual((self.run_with((1000, 1)), self.killed), (0, 1))
+        self.assertLess(self.now, 32)
+
+
+# Um worker preso: não ouve o pedido, a entrada fechada nem os sinais.
+DEAF = """
+import signal, sys, time
+for name in ("SIGINT", "SIGTERM", "SIGBREAK"):
+    hasattr(signal, name) and signal.signal(getattr(signal, name), signal.SIG_IGN)
+time.sleep(300)
+"""
+# Um worker cujo trabalho não para, mas que ainda percebe a falta do supervisor.
+BUSY = """
+import sys, time
+from app.jobs.supervisor import when_released
+when_released(lambda: print("avisado", flush=True), 0.5)
+print("pronto", flush=True)
+time.sleep(300)
+"""
+
+
+class RealProcessTests(unittest.TestCase):
+    """Processos de verdade, no sistema em que o teste roda."""
+
+    def test_a_deaf_worker_does_not_hold_the_supervisor_nor_stay_behind(self):
+        made = []
+
+        def start() -> Process:
+            made.append(Process([sys.executable, "-c", DEAF]))
+            return made[-1]
+
+        began = time.monotonic()
+        self.assertEqual(supervise(start, lambda: True, patience=1), 0)
+        self.assertLess(time.monotonic() - began, 30)
+        self.assertEqual(len(made), 1)
+        self.assertIsNotNone(made[0].poll())
+
+    def test_a_worker_left_alone_leaves_even_when_it_cannot_stop(self):
+        with subprocess.Popen(  # noqa: S603
+            [sys.executable, "-c", BUSY], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+        ) as worker:
+            self.assertEqual(worker.stdout.readline().strip(), b"pronto")
+            self.assertIsNone(worker.poll())
+            worker.stdin.close()  # o que o sistema faz quando o supervisor morre
+            self.assertEqual(worker.wait(30), STUCK)
+            self.assertEqual(worker.stdout.read().strip(), b"avisado")
 
 
 if __name__ == "__main__":

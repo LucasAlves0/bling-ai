@@ -32,7 +32,16 @@ Para ver a recuperação, inicie a tarefa de 20 s e **feche a janela** do worker
 .\.venv\Scripts\python.exe -m app.jobs supervise
 ```
 
-É o mesmo worker, com alguém que o recomeça se ele cair. A espera entre uma tentativa e outra cresce, e depois de cinco quedas logo ao iniciar ele desiste e mostra o motivo: repetir não corrige uma senha errada. `Ctrl+C` encerra os dois. Se o supervisor for morto à força, o worker continua sozinho; confira com `check` antes de abrir outro.
+É o mesmo worker, com alguém que o recomeça se ele cair. A espera entre uma tentativa e outra cresce, e depois de cinco quedas logo ao iniciar ele desiste e mostra o motivo: repetir não corrige uma senha errada. `Ctrl+C` encerra os dois.
+
+| Situação | O que acontece, no Windows e no Linux |
+| --- | --- |
+| O worker cai | Outro começa, e a tarefa interrompida volta à fila |
+| Pedem para parar | O worker termina o que faz, em até 20 s, e o supervisor sai depois dele |
+| O worker não termina | 35 s depois do pedido, ele é encerrado à força, e a tarefa volta à fila |
+| O supervisor é morto à força | O worker percebe, termina o que faz e sai. Não fica um worker sem dono |
+
+Um worker vivo, mas travado sem ninguém pedir para parar, não é recomeçado pelo supervisor: ele deixa de dar sinal, a fila devolve as tarefas dele e `check` acusa.
 
 `check` serve a um agendador, como o do Windows. Ele termina com erro se nenhum worker está em execução, se uma tarefa espera há mais de cinco minutos ou se alguma falhou de vez em 24 horas. Ele mostra só quantidades.
 

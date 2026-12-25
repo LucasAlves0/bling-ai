@@ -1,11 +1,16 @@
 """Mantém o worker de pé neste computador: se ele cair, outro começa. Na nuvem, quem faz isso é a hospedagem.
 
 O supervisor não toca na fila nem no banco. Uma tarefa interrompida volta sozinha, como em qualquer queda do worker.
+
+Os dois ficam ligados por um cano, a entrada do worker. Fechá-lo é o pedido de parada, igual no Windows e no Linux. Se
+o supervisor for morto à força, o sistema fecha o cano por ele, e o worker termina em vez de ficar sozinho.
 """
 
 import logging
+import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Sequence
 from typing import Protocol
@@ -16,6 +21,8 @@ STEADY_SECONDS = 60  # quem durou menos do que isto não chegou a trabalhar
 MAX_QUICK_FALLS = 5
 FIRST_DELAY, MAX_DELAY = 1.0, 60.0
 LOOK_SECONDS = 0.3
+MARGIN_SECONDS = 15  # além da espera pelas tarefas, para fechar as conexões
+STUCK = 70  # como termina um worker sozinho que não conseguiu parar
 
 
 class GaveUp(Exception):
@@ -25,28 +32,68 @@ class GaveUp(Exception):
 class Child(Protocol):
     def poll(self) -> int | None: ...
 
-    def terminate(self) -> None: ...
+    def ask(self) -> None:
+        """Pede para terminar o que está em andamento e sair."""
+
+    def kill(self) -> None: ...
+
+
+class Process:
+    def __init__(self, command: Sequence[str]) -> None:
+        self._process = subprocess.Popen(command, stdin=subprocess.PIPE)  # noqa: S603
+        self.pid = self._process.pid
+
+    def poll(self) -> int | None:
+        return self._process.poll()
+
+    def ask(self) -> None:
+        self._process.stdin.close()
+
+    def kill(self) -> None:
+        self._process.kill()
+        self._process.wait()
 
 
 def worker_process(arguments: Sequence[str]) -> Callable[[], Child]:
-    return lambda: subprocess.Popen([sys.executable, "-m", "app.jobs", "worker", *arguments])  # noqa: S603
+    return lambda: Process([sys.executable, "-m", "app.jobs", "worker", "--supervised", *arguments])
+
+
+def when_released(stop: Callable[[], None], patience: float, leave: Callable[[int], None] = os._exit) -> None:
+    """No worker: chama `stop` quando o supervisor pede ou desaparece, e sai à força se nem assim ele terminar."""
+
+    def wait() -> None:
+        while os.read(0, 1024):  # nada é enviado: só o fim importa
+            pass
+        stop()
+        time.sleep(patience)
+        logger.error("O worker não terminou a tempo e foi encerrado à força.")
+        leave(STUCK)
+
+    threading.Thread(target=wait, name="supervisor", daemon=True).start()
 
 
 def supervise(
     start: Callable[[], Child],
     stopping: Callable[[], bool],
+    patience: float,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """Quantas vezes o worker precisou recomeçar até alguém pedir para parar."""
+    """Quantas vezes o worker precisou recomeçar até alguém pedir para parar.
+
+    Quem não termina até `patience` segundos depois do pedido é encerrado à força: a tarefa dele volta à fila.
+    """
     falls = quick = 0
     while True:
-        child, began, asked = start(), clock(), False
+        child, began, asked = start(), clock(), None
         while (code := child.poll()) is None:
-            if stopping() and not asked:
-                asked = True
-                if sys.platform != "win32":  # no Windows, `terminate` mata, e o Ctrl+C já chegou aos dois
-                    child.terminate()
+            if asked is None and stopping():
+                asked = clock()
+                child.ask()
+            elif asked is not None and clock() - asked >= patience:
+                logger.error("O worker não terminou em %g s e foi encerrado à força. A tarefa volta à fila.", patience)
+                child.kill()
+                return falls
             sleep(LOOK_SECONDS)
         if stopping() or code == 0:  # zero: alguém parou o próprio worker
             return falls

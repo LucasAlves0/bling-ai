@@ -43,7 +43,7 @@ jobs:
       - name: PostgreSQL e simulador de e-mail
         run: docker compose --env-file tests/integration/banco.env -p bling-ai-test up -d --wait
       - name: Testes de integração
-        run: coverage run --append -m unittest discover -s tests/integration -v
+        run: python -m tests.parallel --jobs 4 --coverage  # todos, em quatro processos; docs/TESTING.md
       - name: Log dos contêineres
         if: failure()
         run: docker compose --env-file tests/integration/banco.env -p bling-ai-test logs --tail 100

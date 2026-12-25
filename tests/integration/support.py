@@ -117,7 +117,12 @@ def alembic_config(settings: MigrationDatabase, *extra_versions: Path) -> Config
 
 @cache
 def template() -> str:
-    """Um banco migrado por execução; os demais são cópias dele, o que leva milissegundos."""
+    """Um banco migrado por execução; os demais são cópias dele, o que leva milissegundos.
+
+    `tests/parallel.py` cria um só para todos os processos: aplicar as migrações leva mais que muitos testes.
+    """
+    if ready := os.environ.get("TEST_TEMPLATE"):
+        return ready
     name = f"{_PREFIX}modelo_{uuid.uuid4().hex[:8]}"
     provision_test_roles()
     create_database(name)
