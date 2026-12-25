@@ -37,12 +37,37 @@ Se mais de uma servir, vale a de menor prioridade. No empate, a da unidade vem a
 
 A simulação da tela usa a mesma função da avaliação real. Se fossem duas, ela não provaria nada.
 
+## Quando uma venda é avaliada
+
+Só quando um **aviso** do Bling termina de ser lido ([POS_EVENTS.md](POS_EVENTS.md)). Uma conferência periódica nunca cria uma sugestão, e nada de antes de ligar é avaliado.
+
+| Modo | O que faz |
+| --- | --- |
+| **Desligado** | O padrão. Nada é avaliado |
+| **Em silêncio** | Decide e registra o que sugeriria. Ninguém é avisado, e só quem administra a empresa vê |
+| **Avisando** | A pessoa recebe. Exige também `PDV_OFFERS=true` no servidor, que não inicia assim em produção |
+
+Só o proprietário muda o modo.
+
+1. A decisão nasce na mesma transação que guarda a venda. Se o worker cair, ela continua esperando.
+2. As regras são conferidas com o que já está no banco. Só se alguma servir o Teseu descobre a pessoa, a unidade e o computador, pelos [vínculos](LINKS.md).
+3. Só então o Bling é consultado: **uma** pergunta de estoque, com todas as candidatas e só os depósitos da unidade.
+4. Ao gravar, o banco confere **tudo de novo** com as linhas bloqueadas: venda, regra, conexão, pessoa, computador e modo. O que mudou durante a consulta vence.
+
+**Uma venda recebe no máximo uma sugestão, para sempre**, mesmo com avisos repetidos, vários workers ou itens novos. O banco garante.
+
+**Quando não sai nada, o motivo fica guardado**, sem código de produto, valor ou nome: `venda_nao_aberta`, `nenhuma_regra` (com a contagem de cada motivo), `unknown_store`, `no_computer`, `venda_mudou`, `regra_mudou` e outros. Um aviso com mais de 5 minutos é `atrasada`. Uma falha do Bling é tentada até 3 vezes.
+
+**A venda não espera por nada disto.** Ela já está guardada quando a avaliação começa, e uma falha daqui só vai para o log.
+
 ## Onde está
 
 | O quê | Onde |
 | --- | --- |
 | Tabelas, funções e travas | Migração `0032`: `offer_rules` e `offer_rule_versions` |
-| Decisão | `app/offers/engine.py` |
+| Decisões, sugestões e modo | Migração `0033`: `offer_decisions`, `offers` e `offer_settings` |
+| Condições e escolha | `app/offers/engine.py` |
+| Avaliação, no worker | `app/offers/evaluation.py` |
 | Rascunho, publicação e histórico | `app/offers/rules.py` |
 | Rotas | `app/routers/offer_rules.py`, em `/sugestoes/regras` |
 | Tela | `app/static/offer-rules.js` e `offer-rules-view.js` |

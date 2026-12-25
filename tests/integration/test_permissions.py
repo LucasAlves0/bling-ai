@@ -36,6 +36,9 @@ GRANTED = {
         "public.pos_companies": {"SELECT"},
         "public.offer_rules": {"SELECT"},
         "public.offer_rule_versions": {"SELECT"},
+        "public.offer_settings": {"SELECT"},
+        "public.offer_decisions": {"SELECT"},
+        "public.offers": {"SELECT"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -133,7 +136,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 39)
+        self.assertEqual(len(tables), 42)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -184,6 +187,7 @@ class PermissionTests(DatabaseTestCase):
                 ("already_participates", True, safe_path, api),
                 ("answer_bling_attempt", True, safe_path, api),
                 ("archive_offer_rule", True, safe_path, api),
+                ("ask_offer_decision", True, safe_path, []),
                 ("authorize_computer", True, safe_path, api),
                 ("begin_acceptance", True, safe_path, api),
                 ("begin_bling_renewal", True, safe_path, both),
@@ -203,6 +207,7 @@ class PermissionTests(DatabaseTestCase):
                 ("change_password", True, safe_path, api),
                 ("choose_company", True, safe_path, api),
                 ("claim_due_pos_order", True, safe_path, worker),
+                ("claim_offer_decision", True, safe_path, worker),
                 ("claim_pos_listing", True, safe_path, worker),
                 ("claim_pos_order", True, safe_path, worker),
                 ("clear_attempts", False, safe_path, []),
@@ -221,6 +226,7 @@ class PermissionTests(DatabaseTestCase):
                 ("discard_business_rules", True, safe_path, api),
                 ("disconnect_bling", True, safe_path, api),
                 ("email_of_code", False, safe_path, []),
+                ("emit_offer", True, safe_path, worker),
                 ("end_bling_attempt", True, safe_path, api),
                 ("end_sessions", False, safe_path, []),
                 ("factor_state", True, safe_path, api),
@@ -230,6 +236,7 @@ class PermissionTests(DatabaseTestCase):
                 ("finish_acceptance", True, safe_path, []),
                 ("finish_bling_renewal", True, safe_path, both),
                 ("finish_factor_check", True, safe_path, api),
+                ("finish_offer_decision", True, safe_path, worker),
                 ("finish_password_reset", True, safe_path, api),
                 ("follow_bling_attempt", True, safe_path, api),
                 ("forget_email_proof", False, safe_path, []),
@@ -313,6 +320,7 @@ class PermissionTests(DatabaseTestCase):
                 ("session_is_idle", False, safe_path, []),
                 ("session_step", False, safe_path, []),
                 ("session_to_leave", False, safe_path, []),
+                ("set_offer_mode", True, safe_path, api),
                 ("set_pos_inactivity", True, safe_path, api),
                 ("settle_bling_renewal", True, safe_path, both),
                 ("settle_bling_revocation", True, safe_path, api),
@@ -325,6 +333,7 @@ class PermissionTests(DatabaseTestCase):
                 ("suspend_password", False, safe_path, []),
                 ("take_bling_turn", True, safe_path, both),
                 ("take_offer_rule", True, safe_path, []),
+                ("unit_bling_deposits", True, safe_path, worker),
                 ("unlink_bling_deposit", True, safe_path, api),
                 ("unlink_bling_person", True, safe_path, api),
                 ("unlink_bling_store", True, safe_path, api),

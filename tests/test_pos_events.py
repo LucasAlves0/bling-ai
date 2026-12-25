@@ -120,6 +120,8 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
         bling = BlingSettings(_env_file=None, callback_url="https://loja.example/auth/bling/callback")
         with self.assertRaisesRegex(PosConfigurationError, "PDV_EVENTS"):
             create_app(settings, bling, pos=PosSettings(_env_file=None, events=True))
+        with self.assertRaisesRegex(PosConfigurationError, "PDV_OFFERS"):
+            create_app(settings, bling, pos=PosSettings(_env_file=None, offers=True))
         with patch.dict("os.environ", {"PDV_EVENTS": "talvez"}), self.assertRaisesRegex(PosConfigurationError, "PDV_"):
             load_pos_settings(None)
 

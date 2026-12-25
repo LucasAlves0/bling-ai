@@ -192,6 +192,8 @@ RULES: Mapping[str, Rule] = {
     "POST /sugestoes/regras/{id_regra}/publicacao": _company(Permission.CURATE, "Põe uma regra em vigor"),
     "POST /sugestoes/regras/{id_regra}/pausa": _company(Permission.CURATE, "Pausa ou retoma uma regra"),
     "POST /sugestoes/regras/{id_regra}/arquivamento": _company(Permission.CURATE, "Tira uma regra de vigor"),
+    "GET /sugestoes/modo": _company(Permission.CURATE, "Se as vendas são avaliadas"),
+    "POST /sugestoes/modo": _company(Permission.MANAGE_RULES, "Liga ou desliga a avaliação das vendas"),
     "GET /operacoes": _company(Permission.VIEW_OPERATIONS, "As vendas acompanhadas ao alcance da pessoa"),
     "GET /operacoes/atualizacoes": _company(
         Permission.VIEW_OPERATIONS, "As mudanças nas vendas acompanhadas", activity=False

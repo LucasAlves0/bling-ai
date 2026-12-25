@@ -162,6 +162,8 @@ class PosSettings(BaseSettings):
 
     # A entrada dos avisos de venda. Só com o Bling simulado, até a validação real (entrega 8.5).
     events: bool = False
+    # Avisar pessoas de verdade sobre uma sugestão. A empresa também precisa escolher. Só com dados fictícios.
+    offers: bool = False
 
     model_config = SettingsConfigDict(
         env_prefix="PDV_", env_file=".env", env_file_encoding="utf-8", extra="ignore", env_ignore_empty=True
@@ -170,6 +172,8 @@ class PosSettings(BaseSettings):
     def check(self, access: AccessSettings) -> None:
         if self.events and access.environment == "production":
             raise PosConfigurationError("PDV_EVENTS ainda não pode ser ligada em produção: falta a validação real.")
+        if self.offers and access.environment == "production":
+            raise PosConfigurationError("PDV_OFFERS ainda não pode ser ligada em produção: falta a validação real.")
 
 
 def load_pos_settings(env_file: str | Path | None = ".env") -> PosSettings:

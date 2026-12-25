@@ -54,6 +54,7 @@ O aviso só diz que algo mudou. Quem diz como a venda está é o Bling, lido dep
 | Rotina do worker | Intervalo | Limite |
 | --- | --- | --- |
 | Reler vendas abertas, desconhecidas ou com dúvida | A cada 15 s procura as que estão na hora. Cada uma, de 15 em 15 min, por 2 dias | 5 por vez |
+| Retomar avaliações de [sugestões](OFFERS.md) que ficaram pelo caminho | A cada 10 s | 20 por vez |
 | Procurar vendas que nenhum aviso contou | 10 min por empresa, ontem e hoje | 2 páginas de 100 |
 
 Se o Bling pedir uma pausa, a rodada para. A conferência nunca gera uma recomendação.

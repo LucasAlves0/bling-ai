@@ -1060,6 +1060,96 @@ class OfferRuleVersion(Base):
     ended_at: Mapped[datetime | None]
 
 
+class OfferSettings(Base):
+    """Se a empresa avalia as vendas. Sem uma linha, não."""
+
+    __tablename__ = "offer_settings"
+    __table_args__ = (CheckConstraint("mode::text IN ('off', 'shadow', 'live')", name="mode_known"),)
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(20), server_default=text("'off'"))
+    since: Mapped[datetime]  # nada de antes disto é avaliado
+
+
+def _of_sale(table: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["company_id", "sale_id"],
+        ["pos_orders.company_id", "pos_orders.id"],
+        name=f"fk_{table}_pos_orders",
+        ondelete="CASCADE",
+    )
+
+
+class OfferDecision(Base):
+    """O que foi decidido sobre uma leitura da venda, e por quê. Sem `outcome`, ainda espera."""
+
+    __tablename__ = "offer_decisions"
+    __table_args__ = (
+        _of_sale("offer_decisions"),
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "sale_id", "claim", name="uq_offer_decisions_claim"),
+        CheckConstraint("outcome::text ~ '^[a-z_]{3,40}$'", name="outcome_is_a_code"),
+        CheckConstraint("(outcome IS NULL) = (finished_at IS NULL)", name="finished_whole"),
+        Index("ix_offer_decisions_created", "company_id", "created_at"),
+        Index("ix_offer_decisions_waiting", "created_at", postgresql_where=text("outcome IS NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    sale_id: Mapped[uuid.UUID]
+    claim: Mapped[int]  # a leitura da venda que a causou
+    revision: Mapped[int]
+    event_at: Mapped[datetime]
+    created_at: Mapped[datetime]
+    claimed_at: Mapped[datetime | None]
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    finished_at: Mapped[datetime | None]
+    outcome: Mapped[str | None] = mapped_column(String(40))
+    refusals: Mapped[dict[str, Any] | None]  # quantas regras cada motivo recusou
+    stock_calls: Mapped[int] = mapped_column(server_default=text("0"))
+
+
+class Offer(Base):
+    """Uma sugestão. No máximo uma por venda, para sempre, inclusive as que ninguém recebeu."""
+
+    __tablename__ = "offers"
+    __table_args__ = (
+        _of_sale("offers"),
+        ForeignKeyConstraint(
+            ["company_id", "decision_id"],
+            ["offer_decisions.company_id", "offer_decisions.id"],
+            name="fk_offers_offer_decisions",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "version_id"],
+            ["offer_rule_versions.company_id", "offer_rule_versions.id"],
+            name="fk_offers_offer_rule_versions",
+            ondelete="RESTRICT",
+        ),
+        _member("user_id", "fk_offers_user_id"),
+        ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "sale_id", name="uq_offers_sale"),
+        CheckConstraint("mode::text IN ('shadow', 'live')", name="mode_known"),
+        Index("ix_offers_person", "company_id", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    sale_id: Mapped[uuid.UUID]
+    decision_id: Mapped[uuid.UUID]
+    version_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    unit_id: Mapped[uuid.UUID]
+    computer_id: Mapped[uuid.UUID]  # sem chave: os computadores não voltam de uma cópia de segurança
+    mode: Mapped[str] = mapped_column(String(20))
+    sale_revision: Mapped[int]
+    available: Mapped[Decimal] = mapped_column(Numeric(20, 4))
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+
+
 class PosCompany(Base):
     """O contador de mudanças das vendas de uma empresa: a página pede só o que mudou depois do número que ela tem."""
 
