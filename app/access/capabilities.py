@@ -23,6 +23,7 @@ _NAMES = {
     Permission.USE_CHAT: "chat",
     Permission.MANAGE_RULES: "regras",
     Permission.CURATE: "curadoria",
+    Permission.RECEIVE_RECOMMENDATIONS: "sugestoes",
     Permission.MANAGE_PEOPLE: "pessoas",
     Permission.MANAGE_UNITS: "unidades",
     Permission.VIEW_AUDIT: "auditoria",

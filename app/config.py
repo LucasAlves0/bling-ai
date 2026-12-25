@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 from typing import ClassVar, Literal, Self
 from urllib.parse import urlsplit
@@ -164,16 +165,37 @@ class PosSettings(BaseSettings):
     events: bool = False
     # Avisar pessoas de verdade sobre uma sugestão. A empresa também precisa escolher. Só com dados fictícios.
     offers: bool = False
+    # Avisar também pelo navegador (Web Push). Passa por um serviço externo: nunca com pessoas de verdade ainda.
+    push: bool = False
+    push_key: SecretStr = SecretStr("")  # python -m ops.push new-key
+    push_contact: str = Field("", pattern=r"^(|mailto:[^@\s]+@[^@\s]+|https://\S+)$")  # o serviço o exige
 
     model_config = SettingsConfigDict(
-        env_prefix="PDV_", env_file=".env", env_file_encoding="utf-8", extra="ignore", env_ignore_empty=True
+        env_prefix="PDV_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
     )
+
+    @field_validator("push_key")
+    @classmethod
+    def _readable_key(cls, value: SecretStr) -> SecretStr:
+        """32 bytes em base64url, sem o valor no erro."""
+        if (key := value.get_secret_value()) and not re.fullmatch(r"[A-Za-z0-9_-]{43}=?", key):
+            raise ValueError("use a chave gerada pelo comando new-key")
+        return value
 
     def check(self, access: AccessSettings) -> None:
         if self.events and access.environment == "production":
             raise PosConfigurationError("PDV_EVENTS ainda não pode ser ligada em produção: falta a validação real.")
         if self.offers and access.environment == "production":
             raise PosConfigurationError("PDV_OFFERS ainda não pode ser ligada em produção: falta a validação real.")
+        if self.push and not self.offers:
+            raise PosConfigurationError("PDV_PUSH só funciona com PDV_OFFERS, que é recusada em produção.")
+        if self.push and not (self.push_key.get_secret_value() and self.push_contact):
+            raise PosConfigurationError("PDV_PUSH precisa de PDV_PUSH_KEY e PDV_PUSH_CONTACT.")
 
 
 def load_pos_settings(env_file: str | Path | None = ".env") -> PosSettings:

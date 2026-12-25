@@ -27,7 +27,7 @@
       <button id="area-sales" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Vendas</button>
       <button id="area-operations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#pulse"></use></svg>Operações</button>
       <button id="area-products" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Produtos</button>
-      <button id="area-offers" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Sugestões</button>
+      <button id="area-offers" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Sugestões<span id="area-offers-count" class="count" aria-hidden="true" hidden></span></button>
       <button id="area-team" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Administração</button>
     </nav>
     <div id="sidebar-account"></div>
@@ -71,6 +71,7 @@
   <main id="content" tabindex="-1">
     <p id="notice" class="notice" role="status"></p>
     <p id="protection" class="notice"></p>
+    <div id="offers-alert" class="notice alert" hidden><span id="offers-alert-text" role="status"></span> <button id="offers-alert-open" type="button" class="secondary">Ver sugestão</button></div>
 
     <p id="connection-help" class="notice" hidden></p>
 
@@ -291,8 +292,21 @@
     <section id="offers" class="stack" aria-labelledby="offers-title" hidden>
       <div class="title">
         <h2 id="offers-title" tabindex="-1">Sugestões</h2>
-        <p class="hint">Peças que a equipe sabe que costumam faltar em uma venda. Quem escreve as regras é a equipe, e não a IA.</p>
+        <p class="hint">Peças que a equipe sabe que costumam faltar em uma venda. As regras são da equipe, e não da IA.</p>
       </div>
+      <section id="offers-inbox" class="stack" aria-labelledby="offers-inbox-title">
+        <div class="heading">
+          <h3 id="offers-inbox-title" tabindex="-1">Para você</h3>
+          <button id="offers-pause" type="button" class="secondary" hidden>Pausar sugestões</button>
+        </div>
+        <p id="offers-inbox-error" class="message warning" role="alert"></p>
+        <div id="offers-inbox-list"></div>
+        <div id="offers-notices" class="card" hidden>
+          <h4>Avisos do navegador</h4>
+          <p id="offers-notices-text"></p>
+          <div class="actions"><button id="offers-notices-change" type="button" class="secondary" hidden>Ligar avisos</button></div>
+        </div>
+      </section>
       <section id="offer-checks" class="stack" aria-labelledby="offer-checks-title">
         <h3 id="offer-checks-title" tabindex="-1">Avaliação das vendas</h3>
         <p id="offer-checks-loading" class="loading" role="status"></p>

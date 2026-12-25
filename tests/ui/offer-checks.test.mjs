@@ -135,7 +135,8 @@ test("quem só cuida das regras não pede os números, e quem sai não deixa nad
 test("cada fim que o servidor escreve tem uma frase", async () => {
   const read = (path) => readFile(new URL(`../../${path}`, import.meta.url), "utf8");
   const names = (text, from, to) => [...text.slice(text.indexOf(from), text.indexOf(to)).matchAll(/= "(\w+)"/g)].map(([, name]) => name);
-  const migration = await read("app/database/migrations/versions/0033_avaliacao_das_vendas.py");
+  const migrations = await Promise.all(["0033_avaliacao_das_vendas", "0035_caixa_de_sugestoes"].map((name) => read(`app/database/migrations/versions/${name}.py`)));
+  const migration = migrations.join("\n");
   const written = [...migration.matchAll(/(?:THEN|ELSE|outcome =|said :=)\s+'(\w+)'/g)].map(([, name]) => name);
   const known = [
     ...names(await read("app/offers/engine.py"), "class Reason", "class Rule"),

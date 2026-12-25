@@ -20,7 +20,7 @@ const PANELS = [
   "use-email", "leaving", "blocked", "chat", "sales", "operations", "products", "offers", "team",
 ];
 // As áreas da lateral e o que o servidor precisa permitir para cada uma: uma das citadas basta. Uma área nova entra aqui e no HTML.
-const AREAS = { chat: "pedidos", sales: "pedidos", operations: "operacoes", products: "estoque", offers: "curadoria auditoria", team: "pessoas" };
+const AREAS = { chat: "pedidos", sales: "pedidos", operations: "operacoes", products: "estoque", offers: "sugestoes curadoria auditoria", team: "pessoas" };
 // O título da aba, sem dizer quem está dentro.
 const NAMES = { chat: "Chat", sales: "Vendas", operations: "Operações", products: "Produtos", offers: "Sugestões", team: "Administração" };
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);

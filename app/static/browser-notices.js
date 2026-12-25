@@ -1,0 +1,46 @@
+// Os avisos do Chrome deste computador. Só liga com um pedido claro da pessoa, e diz por que não dá quando não dá.
+
+const WORKER = "/static/push-worker.js";
+
+export const BLOCKED = {
+  server: "Os avisos do navegador ainda não estão liberados neste servidor. As sugestões aparecem nesta página.",
+  insecure: "O navegador só permite avisos em um endereço seguro (HTTPS, ou o endereço local do Teseu).",
+  unsupported: "Este navegador não recebe avisos do Teseu. Use o Chrome.",
+  computer: "Peça primeiro a autorização deste computador, em Configurações.",
+  denied: "O Chrome está bloqueando os avisos do Teseu. Libere no ícone ao lado do endereço da página e recarregue.",
+};
+
+const decode = (text) => Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (one) => one.charCodeAt(0));
+const encode = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer))).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+
+export function createBrowserNotices(window) {
+  const { navigator } = window;
+  const registered = () => navigator.serviceWorker.getRegistration(WORKER);
+
+  return {
+    // Um dos motivos de BLOCKED, "on" ou "off".
+    async state({ navegador, computador_autorizado: authorized }) {
+      if (!navegador.liberados) return "server";
+      if (!window.isSecureContext) return "insecure";
+      if (!navigator.serviceWorker || !window.PushManager || !window.Notification) return "unsupported";
+      if (!authorized) return "computer";
+      if (window.Notification.permission === "denied") return "denied";
+      // O servidor lembra desta pessoa aqui, mas a inscrição pode ter sido apagada do navegador.
+      const local = navegador.ligados && window.Notification.permission === "granted" && (await (await registered())?.pushManager.getSubscription());
+      return local ? "on" : "off";
+    },
+    // Nulo se a pessoa não permitiu.
+    async subscribe(key) {
+      if ((await window.Notification.requestPermission()) !== "granted") return null;
+      await navigator.serviceWorker.register(WORKER);
+      const { pushManager } = await registered();
+      // Uma inscrição antiga pode ser de outra pessoa ou de outra chave: a nova tem outro endereço.
+      await (await pushManager.getSubscription())?.unsubscribe();
+      const made = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decode(key) });
+      return { endereco: made.endpoint, chave: encode(made.getKey("p256dh")), segredo: encode(made.getKey("auth")) };
+    },
+    async unsubscribe() {
+      await (await (await registered())?.pushManager.getSubscription())?.unsubscribe();
+    },
+  };
+}

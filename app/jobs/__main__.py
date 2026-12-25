@@ -34,6 +34,7 @@ from app.jobs.queue import create_queue, enqueue
 from app.jobs.worker import Worker, WorkerOptions
 from app.log_safety import install_sdk_log_redaction
 from app.mail import SmtpMailer
+from app.offers.push import OfferPusher, push_transport
 from app.pos.worker import offer_evaluator, pos_chores, pos_projection, register_pos_tasks, service_connections
 from app.runtime import run
 
@@ -63,10 +64,11 @@ async def work(settings: DatabaseSettings, database: Database, options: WorkerOp
     mail = register_mail_tasks(database, SmtpMailer(load_mail_settings()), access.public_url)
     connections = service_connections(database, access, bling)
     # Nenhuma fonte de produtos foi comprovada no Bling real: sem ela, a avaliação registra que não consultou.
-    offers = offer_evaluator(database, access, connections, live=pos.offers)
+    pusher = OfferPusher(database, access, bling.keys(), push_transport(pos), live=pos.offers)
+    offers = offer_evaluator(database, access, connections, live=pos.offers, pusher=pusher)
     projection = pos_projection(database, connections, offers)
     queue = _queue(settings, mail, register_pos_tasks(projection), connections=options.concurrency + 3)
-    worker = Worker(database, queue, options, pos_chores(projection, offers))
+    worker = Worker(database, queue, options, pos_chores(projection, offers, pusher))
     stopped = False
 
     def stop(*_: object) -> None:

@@ -17,6 +17,7 @@ export const OUTCOMES = {
   ...REASONS,
   sugerida: "sugerida",
   em_silencio: "sugeriria, mas estava em silêncio",
+  pessoa_pausou: "a pessoa pausou as sugestões",
   ja_sugerida: "a venda já tinha recebido uma sugestão",
   nenhuma_regra: "nenhuma regra servia",
   sem_consulta_de_estoque: "a consulta de estoque não está disponível",
