@@ -1663,6 +1663,7 @@ class AssistantSettings(Base):
             name="limits_in_order",
         ),
         CheckConstraint("NOT enabled OR company_month_limit IS NOT NULL", name="on_needs_limits"),
+        CheckConstraint("warn_percent BETWEEN 50 AND 95", name="warn_percent_known"),
     )
 
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
@@ -1677,6 +1678,7 @@ class AssistantSettings(Base):
     company_day_limit: Mapped[int | None] = mapped_column(BigInteger)
     company_month_limit: Mapped[int | None] = mapped_column(BigInteger)
     person_minute_calls: Mapped[int | None] = mapped_column(SmallInteger)
+    warn_percent: Mapped[int] = mapped_column(SmallInteger, server_default="80")  # quando o painel diz que está perto
 
 
 class AiUsage(Base):

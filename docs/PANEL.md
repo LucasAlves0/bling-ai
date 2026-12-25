@@ -57,6 +57,23 @@ A tela diz qual destes motivos vale: Bling desconectado, avisos desligados, per�
 
 Para manter o worker de pé e conferir a fila por um agendador, veja [WORKER.md](WORKER.md#manter-o-worker-de-pé).
 
+## Uso da IA
+
+`GET /painel/uso`, só para o proprietário, com o uso das últimas 24 horas, 7 ou 30 dias, por provedor, modelo, recurso e pessoa. Nenhuma pergunta nem resposta aparece. As regras de reserva e de limite estão em [ASSISTANT.md](ASSISTANT.md).
+
+| O que aparece | O que é |
+| --- | --- |
+| Custo estimado | Tokens informados pelo provedor vezes a tabela de preços do Teseu. **Não é a cobrança** |
+| Reservado | O máximo do que está em andamento ou terminou sem contagem |
+| Sem contagem | Chamadas de que ninguém sabe o uso. Valem a reserva, e nunca zero |
+| Recusadas | O provedor recusou antes de gerar. Não custam |
+| Restam | O limite menos o estimado e o reservado |
+
+- Cada estimativa diz a versão e a fonte da tabela. Uma chamada simulada usa preço inventado, e a tela avisa.
+- O proprietário escolhe a partir de quanto do limite a tela avisa, entre 50% e 95%; o começo é 80%. **O aviso não impede nada.** Quem impede é o limite, no banco, antes de cada chamada.
+- Os valores ficam em dólares: nenhuma regra de câmbio foi definida.
+- **Não há custo por mil sugestões.** Elas saem de regras fixas, sem IA.
+
 ## O que o painel não mostra
 
 | Pedido no roadmap | Por que ainda não |

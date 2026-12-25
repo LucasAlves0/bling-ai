@@ -1,6 +1,6 @@
 // Junta quem entrou (auth), as vendas (sales) e a equipe (team). Sem uma pessoa autorizada, não há dados na página.
 
-import { areaOf, installAuthView } from "./auth-view.js";
+import { areaOf, installAuthView, opens } from "./auth-view.js";
 import { createAuth } from "./auth.js";
 import { createRequest, createStream } from "./http.js";
 import { installMenus } from "./menu.js";
@@ -306,7 +306,7 @@ function followOffers(state) {
 // O painel soma o que a pessoa alcança: mudou o perfil, a empresa ou uma unidade, os números são outros.
 function followPanel(state) {
   const { step, person, company, can, units } = state;
-  const next = step === "ready" && (can.includes("resultados") || can.includes("auditoria")) ? [person.email, company.id, company.perfil, ...can, ...units].join(" ") : null;
+  const next = step === "ready" && opens("panel", can) ? [person.email, company.id, company.perfil, ...can, ...units].join(" ") : null;
   if (next !== overseer) {
     overseer = next;
     panel.reset();

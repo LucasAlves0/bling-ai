@@ -63,7 +63,7 @@ class Budget(BaseModel):
         return Limits(*(int(amount * _NANO) for amount in amounts), self.perguntas_por_minuto)
 
 
-def _dollars(nano: int) -> Decimal:
+def dollars(nano: int) -> Decimal:
     return Decimal(nano) / _NANO
 
 
@@ -71,10 +71,10 @@ def _budget(limits: Limits | None) -> Budget | None:
     if limits is None:
         return None
     return Budget(
-        por_pergunta=_dollars(limits.question),
-        pessoa_por_dia=_dollars(limits.person_day),
-        empresa_por_dia=_dollars(limits.company_day),
-        empresa_por_mes=_dollars(limits.company_month),
+        por_pergunta=dollars(limits.question),
+        pessoa_por_dia=dollars(limits.person_day),
+        empresa_por_dia=dollars(limits.company_day),
+        empresa_por_mes=dollars(limits.company_month),
         perguntas_por_minuto=limits.person_minute_calls,
     )
 
@@ -189,8 +189,8 @@ def _spent(total: Total, name: str | None = None) -> Spent:
         chamadas=total.calls,
         recusadas=total.refused,
         sem_contagem=total.unknown,
-        estimado=_dollars(total.estimated),
-        reservado=_dollars(total.held),
+        estimado=dollars(total.estimated),
+        reservado=dollars(total.held),
         tokens_entrada=total.input_tokens,
         tokens_saida=total.output_tokens,
     )
