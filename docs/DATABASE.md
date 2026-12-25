@@ -88,6 +88,7 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `bling_person_links` | ler; **grava só por funções** | — | ler | dona |
 | `bling_health` | ler, só quem administra a empresa; **grava só por funções** | — | ler | dona |
 | `business_rules` | ler as publicadas; o rascunho, só quem administra; **grava só por funções** | ler as publicadas da empresa em que entrou | ler | dona |
+| `pos_covered_spans` | **só por funções** | **só por funções** | ler | dona |
 | `pos_orders`, `pos_companies` | ler, só o que a pessoa alcança; **grava só por funções** | **só por funções** | ler | dona |
 | `offer_rules`, `offer_rule_versions` | ler, só com a curadoria; **grava só por funções** | ler | ler | dona |
 | `offer_settings`, `offer_decisions`, `offers` | ler, só o que a pessoa alcança; **o modo muda só por função** | **só por funções** | ler | dona |

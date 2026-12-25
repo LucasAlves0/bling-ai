@@ -25,6 +25,8 @@ LIMIT = 20_000
 SMALL = 20  # com menos casos, um a mais mudaria muito uma proporção
 COVERAGE_GAP = timedelta(hours=1)  # a procura pelas vendas do dia termina a cada poucos minutos quando tudo vai bem
 
+Span = tuple[datetime, datetime]
+
 
 class Nature(StrEnum):
     """O que um número é. Nenhum aparece sem isto."""
@@ -33,6 +35,14 @@ class Nature(StrEnum):
     ESTIMATE = "estimativa"
     PARTIAL = "incompleto"  # é o que se sabe, e falta alguma coisa
     UNCLEAR = "inconclusivo"  # poucos casos, ou nenhum: não dá para concluir
+
+
+class Coverage(StrEnum):
+    """Quanto do período o Teseu acompanhou. Zero vendas só quer dizer "nenhuma venda" quando é tudo."""
+
+    WHOLE = "completa"
+    PART = "parcial"
+    NONE = "nenhuma"
 
 
 @dataclass(frozen=True)
@@ -93,6 +103,8 @@ class Overview:
     until: datetime
     feed: FeedView
     gaps: tuple[str, ...]  # o que falta para as contas de venda estarem completas
+    holes: tuple[Span, ...]  # quando nenhuma procura completa cobriu o período
+    coverage: Coverage
     sales: Sales
     units: tuple[Group, ...]
     sellers: tuple[Group, ...]
@@ -127,7 +139,22 @@ def _seller(one: Sale) -> tuple[uuid.UUID | None, str]:
     return (one.seller.id, one.seller.nome) if known else (None, _UNLINKED[one.seller.estado])
 
 
-def _gaps(coverage, feed: FeedView, since: datetime, until: datetime, sales: Sequence[Sale], cut: bool) -> list[str]:
+def uncovered(spans: Sequence[Span], since: datetime, until: datetime) -> list[Span]:
+    """O que sobra do período sem nenhum dos intervalos, que vêm em ordem."""
+    holes, reached = [], since
+    for began, ended in spans:
+        if began > reached:
+            holes.append((reached, min(began, until)))
+        reached = max(reached, ended)
+        if reached >= until:
+            return holes
+    # A procura mais nova ainda não chegou ao último minuto, e isso é o normal.
+    return holes if spans and until - reached <= COVERAGE_GAP else [*holes, (reached, until)]
+
+
+def _gaps(
+    coverage, feed: FeedView, holes: Sequence[Span], since: datetime, until: datetime, sales: Sequence[Sale], cut: bool
+) -> list[str]:
     gaps = []
     if coverage is None or not feed.conectada:
         gaps.append("O Bling não está conectado. Vendas novas não estão chegando.")
@@ -140,6 +167,11 @@ def _gaps(coverage, feed: FeedView, since: datetime, until: datetime, sales: Seq
             gaps.append("A última procura por vendas sem aviso não terminou há pouco.")
         elif not coverage.covered_whole:
             gaps.append("Há mais vendas em um dia do que o Teseu consegue procurar.")
+    if holes:
+        gaps.append(
+            "O Teseu não acompanhou a loja o tempo todo. Uma venda feita nos intervalos abaixo pode não aparecer, e "
+            "uma encontrada depois conta na hora em que foi encontrada."
+        )
     if any(not one.settled for one in sales):
         gaps.append("Há vendas sem confirmação do Bling. Elas ficam fora das somas.")
     if len({one.rules for one in sales if one.rules is not None}) > 1:
@@ -174,7 +206,9 @@ async def read_overview(
         named = text("SELECT * FROM pos_sale_places(:sales)").bindparams(bindparam("sales", type_=ARRAY(Uuid)))
         places = {row.sale: row for row in await session.execute(named, {"sales": [one.id for one in orders]})}
         feed = await read_feed(session, identity, enabled=enabled)
-        coverage = (await session.execute(text("SELECT * FROM pos_coverage()"))).one_or_none()
+        asked_for = text("SELECT * FROM pos_coverage(:since)")
+        coverage = (await session.execute(asked_for, {"since": since})).one_or_none()
+    holes = uncovered(list(zip(coverage.began, coverage.ended, strict=True)) if coverage else [], since, until)
     whole = [
         Sale(
             Stage(one.stage),
@@ -197,7 +231,9 @@ async def read_overview(
         since=since,
         until=until,
         feed=feed,
-        gaps=tuple(_gaps(coverage, feed, since, until, chosen, len(orders) == LIMIT)),
+        gaps=tuple(_gaps(coverage, feed, holes, since, until, chosen, len(orders) == LIMIT)),
+        holes=tuple(holes),
+        coverage=Coverage.WHOLE if not holes else Coverage.NONE if holes == [(since, until)] else Coverage.PART,
         sales=Sales.of(chosen),
         units=_groups(chosen, _unit),
         sellers=_groups(chosen, _seller),

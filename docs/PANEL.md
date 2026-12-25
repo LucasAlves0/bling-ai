@@ -34,7 +34,21 @@ Sem nenhum caso, o valor é "Sem dados", e não zero.
 
 ### Quando a conta é incompleta
 
-A tela diz qual destes motivos vale: Bling desconectado, avisos desligados, período que começa antes da conexão atual, procura por vendas sem aviso atrasada ou cortada, vendas sem confirmação, regras de negócio que mudaram no meio ou mais de 20 mil vendas.
+A tela diz qual destes motivos vale: Bling desconectado, avisos desligados, período que começa antes da conexão atual, tempo em que o Teseu não acompanhou a loja, procura por vendas sem aviso atrasada ou cortada, vendas sem confirmação, regras de negócio que mudaram no meio ou mais de 20 mil vendas.
+
+### Quanto do período foi acompanhado
+
+Uma procura que terminou há um minuto não diz nada sobre os dias de antes: ela só volta até ontem. Por isso o Teseu guarda [os intervalos realmente cobertos](POS_EVENTS.md#até-onde-se-procurou), e compara cada período pedido com eles.
+
+| `cobertura` | Quer dizer | O que a tela mostra |
+| --- | --- | --- |
+| `completa` | Os intervalos cobrem o período inteiro, menos até 1 hora no fim | Zero é zero |
+| `parcial` | Há buracos | "Incompleto", e de quando a quando cada buraco foi (`lacunas`) |
+| `nenhuma` | Nada do período foi coberto | Sem vendas conhecidas, "Sem dados" no lugar de zero |
+
+- **Um buraco não some.** Se a loja ficou parada por mais tempo do que a procura alcança, as vendas daqueles dias não são buscadas depois, e o período continua incompleto enquanto as incluir.
+- O período usa a data em que o Teseu soube da venda. Uma venda feita durante uma queda e encontrada depois conta na hora em que foi encontrada. A tela diz isso quando há um buraco.
+- Sem intervalo guardado, o tempo aparece como não acompanhado. Vale para tudo o que é anterior à migração `0058`.
 
 ## Saúde
 

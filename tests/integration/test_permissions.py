@@ -167,7 +167,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 61)
+        self.assertEqual(len(tables), 62)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
