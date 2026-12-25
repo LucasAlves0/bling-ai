@@ -41,6 +41,8 @@ PUBLIC_API = {
     ("GET", "/pedidos/vendas/situacoes"),
     ("GET", "/pedidos/vendas/total"),
     ("GET", "/pedidos/vendas/{id_pedido}"),
+    ("GET", "/pedidos/vendas/comparacao"),
+    ("GET", "/pedidos/vendas/periodos"),
     ("POST", "/chat"),
     ("POST", "/convites/consulta"),
     ("POST", "/convites/aceite"),

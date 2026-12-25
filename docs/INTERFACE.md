@@ -33,7 +33,7 @@ A lateral só existe para quem terminou de entrar. Antes disso, o menu da conta 
 | Destino | Quem vê | O que faz |
 | --- | --- | --- |
 | Chat | Quem tem `pedidos` | Uma pergunta por vez, com a resposta e os dados |
-| Vendas | Quem tem `pedidos`; o total exige `faturamento` | Consulta direta por data e situação, sem passar pelo modelo |
+| Vendas | Quem tem `pedidos`; o total exige `faturamento` | [Consulta direta](SALES.md) por data e situação, total e comparação de períodos, sem passar pelo modelo |
 | Administração | Quem tem `pessoas` | [Pessoas, convites, unidades e registro](TEAM.md). [Integrações](INTEGRATIONS.md#a-tela), só com `bling`, e [Regras](RULES.md), só com `faturamento` |
 | Conectar ao Bling, abrir e cancelar | Quem tem `bling` | No topo de todas as áreas |
 

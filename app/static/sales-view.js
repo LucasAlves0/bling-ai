@@ -1,6 +1,6 @@
 // Desenha a conexão com o Bling, a pergunta, os pedidos e o total.
 
-import { formatDate, formatMoney, formatPeriod, statusLabel } from "./sales.js";
+import { formatDate, formatInstant, formatMoney, formatPeriod, statusLabel } from "./sales.js";
 import { $, el } from "./ui.js";
 
 // Cada lugar em que uma consulta aparece, e o começo dos `id` dele no HTML.
@@ -23,6 +23,7 @@ const LOADING = {
   question: "Interpretando a pergunta e consultando o Bling…",
   orders: "Consultando os pedidos no Bling…",
   page: "Buscando a página…",
+  comparison: "Somando os dois períodos. Pode levar alguns segundos…",
   total: "Percorrendo todas as páginas do período. Pode levar alguns segundos…",
 };
 
@@ -57,16 +58,46 @@ function renderTotal(sales, place, { canTotal }, total, busy) {
     total.completo ? null : el("p", { className: "warning", textContent: `Ainda não foi possível calcular o total do período. ${total.motivo_incompleto} Os números abaixo são parciais e não valem como total do período.` }),
     el("p", { className: "amount", textContent: formatMoney(total.valor) }),
     el("p", { textContent: `${total.quantidade} ${total.quantidade === 1 ? "pedido" : "pedidos"} de ${total.pedidos_consultados} consultados` }),
+    total.situacoes_desconhecidas ? el("p", { className: "warning", textContent: `${total.situacoes_desconhecidas === 1 ? "Um pedido ficou" : `${total.situacoes_desconhecidas} pedidos ficaram`} fora porque a situação não aparece na lista da conta.` }) : null,
     total.regra?.substituida ? el("p", { className: "warning", textContent: "Outra regra foi publicada durante o cálculo. Calcule de novo para usá-la." }) : null,
     facts([
       ["Período", formatPeriod(total)],
+      ["Valor médio por pedido", averageText(total)],
       ["Situações incluídas", criteria.situacoes.join(", ")],
       ["Data usada", criteria.data],
       ["Valor usado", criteria.valor],
       ["Lojas", criteria.lojas],
-      ...(total.regra ? [["Regra", total.regra.versao ? `Versão ${total.regra.versao}` : "Inicial do Teseu"]] : []),
+      ["Regra", ruleName(total)],
+      ["Consultado no Bling em", formatInstant(total.calculado_em)],
     ]),
     again);
+}
+
+const ruleName = ({ regra }) => (regra?.versao ? `Versão ${regra.versao}` : "Inicial do Teseu");
+const averageText = ({ completo, ticket_medio: average }) => (!completo ? "Só com o total completo" : average === null ? "Sem pedidos" : formatMoney(average));
+
+function renderComparison({ atual, base, ...result }) {
+  const side = (label, total) => [
+    { text: label }, { text: formatPeriod(total) }, { text: String(total.quantidade), numeric: true },
+    { text: formatMoney(total.valor), numeric: true }, { text: averageText(total), numeric: true },
+  ];
+  const signed = (text, value) => (Number(value) > 0 ? `+${text}` : text);
+  const partial = [atual, base].filter((total) => !total.completo);
+  const notes = [result.motivo, result.aviso, atual.regra?.substituida ? "Outra regra foi publicada durante o cálculo. Compare de novo para usá-la." : null];
+  return el("section", { className: partial.length ? "panel total incomplete" : "panel total" },
+    el("h3", { id: "listing-comparison-title", tabIndex: -1, textContent: partial.length ? "Comparação incompleta" : "Comparação de períodos" }),
+    ...partial.map((total) => el("p", { className: "warning", textContent: `${formatPeriod(total)}: ${total.motivo_incompleto} Os números deste período são parciais.` })),
+    result.diferenca_valor === null ? null : el("p", { className: "amount", textContent: signed(formatMoney(result.diferenca_valor), result.diferenca_valor) }),
+    result.variacao_percentual === null ? null : el("p", { textContent: `${signed(Number(result.variacao_percentual).toLocaleString("pt-BR"), result.variacao_percentual)}% sobre o período de comparação` }),
+    ...notes.filter(Boolean).map((textContent) => el("p", { textContent })),
+    table("Totais comparados", [{ text: "" }, { text: "Período" }, { text: "Pedidos", numeric: true }, { text: "Valor", numeric: true }, { text: "Médio", numeric: true }],
+      [side("Atual", atual), side("Comparação", base)]),
+    facts([
+      ["Situações incluídas", atual.criterios.situacoes.join(", ")],
+      ["Lojas", atual.criterios.lojas],
+      ["Regra", ruleName(atual)],
+      ["Consultado no Bling em", formatInstant(base.calculado_em)],
+    ]));
 }
 
 function facts(entries) {
@@ -131,23 +162,25 @@ function land(place, wanted = null) {
 }
 
 // Quem não vê a tela precisa saber que a consulta terminou, sem ouvir a tabela inteira.
-function summary({ loading, error, answer, page, total }) {
+function summary({ loading, error, answer, page, total, comparison }) {
   if (loading || error || answer) return ""; // cada um já é anunciado no próprio lugar
   const parts = [];
   if (page) parts.push(page.pedidos.length ? `Página ${page.pagina}, com ${page.quantidade} ${page.quantidade === 1 ? "pedido" : "pedidos"}.` : "Não encontrei pedidos.");
   if (total) parts.push(total.completo ? `Total do período: ${formatMoney(total.valor)}.` : "O total do período está incompleto.");
+  if (comparison) parts.push(comparison.diferenca_valor === null ? "A comparação está incompleta." : `Diferença entre os períodos: ${formatMoney(comparison.diferenca_valor)}.`);
   return parts.join(" ");
 }
 
 function renderPlace(sales, place, state) {
   const prefix = PREFIX[place];
-  const { loading, page, total, error, again } = state[place];
+  const { loading, page, total, comparison, error, again } = state[place];
   const busy = Boolean(state.results.loading || state.listing.loading);
   $(`${prefix}progress`).textContent = loading ? LOADING[loading] : "";
   $(`${prefix}error`).textContent = error ?? "";
   $(`${prefix}again`).hidden = !error || !again;
   $(`${prefix}done`).textContent = summary(state[place]);
   $(`${prefix}results`).replaceChildren(
+    ...(comparison ? [renderComparison(comparison)] : []),
     ...(total ? [renderTotal(sales, place, state, total, busy)] : []),
     ...(page ? [renderPage(sales, place, state, page, busy)] : []));
 }
@@ -177,14 +210,17 @@ function renderScope({ scope: { whole, units, unit } }) {
   select.value = unit ?? "";
 }
 
-function renderControls({ connection, results, listing, asked, canTotal }) {
+function renderControls({ connection, results, listing, asked, canTotal, named }) {
   const connected = connection.status === "connected";
   const blocked = Boolean(results.loading || listing.loading) || !connected;
   $("chat").dataset.empty = String(!asked && !results.error);
   $("asked").textContent = asked ?? "";
   $("answer").textContent = results.answer ?? "";
   $("question-form").setAttribute("aria-busy", String(results.loading === "question"));
-  for (const id of ["ask", "list-orders", "period-total"]) $(id).disabled = blocked;
+  for (const id of ["ask", "list-orders", "period-total", "compare"]) $(id).disabled = blocked;
+  for (const button of $("period-shortcuts").querySelectorAll("button")) button.disabled = blocked;
+  $("period-shortcuts").hidden = !named;
+  $("comparison").hidden = !canTotal;
   $("example-total").hidden = !canTotal;
   $("period-total").hidden = !canTotal;
   $("ask-hint").hidden = connected;
@@ -295,6 +331,19 @@ function installPeriod(sales) {
   [start.value, end.value] = lastDays(7).map(fieldDate);
   const check = () => end.setCustomValidity(start.value && end.value && start.value > end.value ? "A data final precisa ser igual ou posterior à inicial." : "");
   for (const field of [start, end]) field.addEventListener("input", check);
+  const [baseStart, baseEnd] = [$("base-start"), $("base-end")];
+  // Uma sugestão visível, e não a definição de "período equivalente": essa é de quem compara.
+  const suggestBase = () => {
+    const [from, to] = [start, end].map(({ value }) => new Date(`${value}T12:00`));
+    if (!(from <= to)) return;
+    const days = Math.round((to - from) / 86_400_000) + 1;
+    [baseStart.value, baseEnd.value] = [from, to].map((day) => {
+      day.setDate(day.getDate() - days);
+      return fieldDate(day);
+    });
+  };
+  suggestBase();
+  for (const field of [start, end]) field.addEventListener("change", suggestBase);
   // Um número é uma situação da conta; uma palavra, um grupo das regras da empresa.
   const status = () => {
     const { value } = $("period-status");
@@ -305,6 +354,19 @@ function installPeriod(sales) {
   $("period-form").addEventListener("submit", (event) => {
     event.preventDefault();
     if (!$("list-orders").disabled) void act("listing", () => sales.listOrders({ ...period(), ...status() }), "page");
+  });
+  $("comparison-form").addEventListener("submit", (event) => {
+    event.preventDefault();
+    const base = { data_inicial: baseStart.value, data_final: baseEnd.value };
+    if (!$("compare").disabled && $("period-form").reportValidity()) void act("listing", () => sales.comparePeriods(period(), base), "comparison");
+  });
+  $("period-shortcuts").addEventListener("click", async ({ target }) => {
+    const chosen = target.dataset.period && await sales.namedPeriod(target.dataset.period);
+    if (!chosen) return;
+    [start.value, end.value] = [chosen.data_inicial, chosen.data_final];
+    check();
+    suggestBase();
+    await act("listing", () => sales.listOrders({ ...period(), ...status() }), "page");
   });
   $("period-total").addEventListener("click", () => {
     if ($("period-form").reportValidity()) void act("listing", () => sales.calculateTotal("listing", period()), "total");

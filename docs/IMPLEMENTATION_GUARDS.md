@@ -58,6 +58,8 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **A consulta está em `app/sales_service.py`**, para as rotas, o chat e o que vier. Ela não conhece HTTP: uma falha é `QueryFailed`, traduzida em um lugar só, `app/routers/failures.py`.
 - **Um filtro nunca observado é conferido na resposta.** Se vier um pedido de outra situação, a consulta falha: esconder os a mais daria uma lista que parece certa.
 - **Página vazia com continuação não é o fim.** A lista avisa e o total fica incompleto.
+- **Um total parcial nunca vira número final:** sem valor médio, sem diferença e sem percentual. Funcionamento em [SALES.md](SALES.md).
+- **A sessão do MCP dura uma operação**, dentro de `CompanyUse.run`. Nunca a guarde entre perguntas ou empresas.
 - `0000-00-00` é uma data ausente (`null`), desde o leitor.
 
 ### Como o chat funciona

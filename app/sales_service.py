@@ -9,10 +9,10 @@ import math
 import re
 from collections.abc import Awaitable, Callable, Iterator, Sequence
 from contextlib import contextmanager
-from datetime import date, datetime
-from decimal import Decimal
+from datetime import UTC, date, datetime
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
-from typing import Annotated, Any, Protocol
+from typing import Annotated, Any, Literal, Protocol
 from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, Field
@@ -20,7 +20,7 @@ from pydantic import BaseModel, BeforeValidator, Field
 from app.access.permissions import AccessDenied, Permission
 from app.bling_failures import describe_failure
 from app.bling_mcp import BlingReader
-from app.business_rules.policy import Policy, Problem, StatusProblem, StatusRef, resolve
+from app.business_rules.policy import Policy, Problem, Relative, StatusProblem, StatusRef, relative_period, resolve
 from app.business_rules.versions import RulesVersion
 from app.database.errors import DatabaseError
 from app.mcp_auth import AuthorizationInProgress, AuthorizationRequired
@@ -31,7 +31,7 @@ from app.sales_orders import (
     list_sales_orders,
     list_sales_statuses,
 )
-from app.sales_totals import InvalidOrder, TotalAccumulator
+from app.sales_totals import InvalidOrder, OrderChanged, TotalAccumulator
 from app.tool_response import ResourceNotFound, ToolCallFailed, UnexpectedToolResponse
 
 logger = logging.getLogger("uvicorn.error")
@@ -232,9 +232,24 @@ class SalesTotalResponse(BaseModel):
     precisa_reconectar: bool = False
     quantidade: int = Field(description="Pedidos que atendem aos critérios.")
     valor: Decimal = Field(description="Soma em reais, enviada como texto para não perder precisão.")
+    ticket_medio: Decimal | None = Field(
+        description="Valor dividido pela quantidade. null sem pedidos ou com o cálculo incompleto."
+    )
+    moeda: Literal["BRL"] = "BRL"
     pedidos_consultados: int = Field(description="Pedidos lidos no período, em qualquer situação.")
+    paginas_consultadas: int = Field(description="Quantas páginas entraram na soma.")
+    situacoes_desconhecidas: int = Field(
+        description="Pedidos lidos em uma situação que a conta não lista. Ficam fora do total."
+    )
+    escopo: Literal["empresa"] = Field("empresa", description="O Bling não separa os pedidos por unidade.")
+    origem: Literal["bling"] = "bling"
+    calculado_em: datetime
     criterios: TotalCriteria
     regra: RuleRef | None = Field(description="null só na simulação de um rascunho.")
+
+
+def average(total: TotalAccumulator) -> Decimal | None:
+    return (total.amount / total.count).quantize(Decimal("0.01"), ROUND_HALF_UP) if total.count else None
 
 
 def criteria_of(policy: Policy) -> TotalCriteria:
@@ -249,12 +264,14 @@ async def compute_totals(
     Uma falha antes de somar a primeira página é um erro comum da consulta. Depois dela, o
     resultado parcial é devolvido com `completo` falso.
     """
+    known = frozenset(status["id"] for status in catalog.statuses)
     accumulators = []
     for version in rules:
         found = resolve(version.policy, catalog.statuses)
         for problem in found.blocking:
             raise _does_not_apply(problem, "o total depende dela")
-        accumulators.append(TotalAccumulator(data_inicial, data_final, found.included))
+        accumulators.append(TotalAccumulator(data_inicial, data_final, found.included, known))
+    pages = 0
 
     def result(reason: str | None = None, reconnect: bool = False) -> list[SalesTotalResponse]:
         if reason is not None:
@@ -268,7 +285,11 @@ async def compute_totals(
                 precisa_reconectar=reconnect,
                 quantidade=accumulator.count,
                 valor=accumulator.amount,
+                ticket_medio=average(accumulator) if reason is None else None,
                 pedidos_consultados=accumulator.orders_read,
+                paginas_consultadas=pages,
+                situacoes_desconhecidas=accumulator.unknown,
+                calculado_em=datetime.now(UTC),
                 criterios=criteria_of(version.policy),
                 regra=RuleRef(versao=version.number, publicada_em=version.published_at),
             )
@@ -285,7 +306,10 @@ async def compute_totals(
                 return result(f"A autorização do Bling foi perdida na página {number}.", reconnect=True)
             return result(f"A página {number} falhou. {exc.shown}")
         try:
-            new_orders = max(accumulator.add_page(page.pedidos) for accumulator in accumulators)
+            new_orders = max([accumulator.add_page(page.pedidos) for accumulator in accumulators])
+            pages = number
+        except OrderChanged:
+            return result("Um pedido mudou no Bling enquanto a soma era feita.")
         except InvalidOrder:
             return result(f"A página {number} tem um pedido sem os dados necessários para o cálculo.")
         if page.proxima_pagina is None and page.aviso is None:
@@ -343,3 +367,87 @@ async def total_of(use: Company, data_inicial: date, data_final: date, unit: UUI
     total = await use.run(Permission.VIEW_REVENUE, compute, unit=unit)
     total.regra.substituida = (await use.rules()).id != rules.id
     return total
+
+
+class ComparisonResponse(BaseModel):
+    atual: SalesTotalResponse
+    base: SalesTotalResponse = Field(description="O período com que se compara, escolhido por quem perguntou.")
+    diferenca_valor: Decimal | None = Field(description="Atual menos base, em reais; null se um deles está incompleto.")
+    diferenca_quantidade: int | None
+    variacao_percentual: Decimal | None = Field(description="Sobre o valor da base; null se ela não permitir a conta.")
+    motivo: str | None = Field(description="Por que falta a diferença ou o percentual.")
+    aviso: str | None = Field(description="Se os períodos não têm a mesma duração ou têm dias em comum.")
+
+
+def compare(current: SalesTotalResponse, base: SalesTotalResponse) -> ComparisonResponse:
+    complete = current.completo and base.completo
+    difference = current.valor - base.valor
+    percent = reason = None
+    if not complete:
+        reason = "Um dos períodos não foi somado por inteiro. Sem os dois, a diferença seria um palpite."
+    elif base.valor == 0:
+        reason = "O período de comparação somou zero: não existe percentual sobre zero."
+    elif base.valor < 0:
+        reason = "O período de comparação somou um valor negativo, e o percentual não faria sentido."
+    else:
+        percent = (difference / base.valor * 100).quantize(Decimal("0.1"), ROUND_HALF_UP)
+
+    def days(total: SalesTotalResponse) -> int:
+        return (total.data_final - total.data_inicial).days + 1
+
+    notes = []
+    if days(current) != days(base):
+        notes.append(f"Os períodos têm durações diferentes: {days(current)} e {days(base)} dias.")
+    if current.data_inicial <= base.data_final and base.data_inicial <= current.data_final:
+        notes.append("Os períodos têm dias em comum, contados nos dois.")
+    return ComparisonResponse(
+        atual=current,
+        base=base,
+        diferenca_valor=difference if complete else None,
+        diferenca_quantidade=current.quantidade - base.quantidade if complete else None,
+        variacao_percentual=percent,
+        motivo=reason,
+        aviso=" ".join(notes) or None,
+    )
+
+
+async def comparison_of(use: Company, current: tuple[date, date], base: tuple[date, date]) -> ComparisonResponse:
+    """Dois períodos na mesma autorização e pela mesma regra: de outro modo, a diferença poderia ser da regra."""
+    for period in (current, base):
+        only_valid_period(*period)
+    await use.require(Permission.VIEW_REVENUE)
+    rules = await use.rules()
+
+    async def compute(bling: BlingReader) -> ComparisonResponse:
+        catalog = await fetch_statuses(bling)
+        return compare(*[(await compute_totals(bling, *period, [rules], catalog))[0] for period in (current, base)])
+
+    found = await use.run(Permission.VIEW_REVENUE, compute)
+    replaced = (await use.rules()).id != rules.id
+    found.atual.regra.substituida = found.base.regra.substituida = replaced
+    return found
+
+
+class NamedPeriod(BaseModel):
+    nome: Relative
+    data_inicial: date
+    data_final: date
+
+
+class RelativePeriodsResponse(BaseModel):
+    """“Hoje”, “esta semana” e “este mês” em datas. Vazio até a empresa dizer o que eles são."""
+
+    fuso: str | None
+    periodos: list[NamedPeriod]
+
+
+async def periods_of(use: Company, now: datetime) -> RelativePeriodsResponse:
+    await use.require(Permission.VIEW_ORDERS)
+    defined = (await use.rules()).policy.periodos
+    if defined is None:
+        return RelativePeriodsResponse(fuso=None, periodos=[])
+    found = {name: relative_period(defined, name, now) for name in Relative}
+    return RelativePeriodsResponse(
+        fuso=defined.fuso,
+        periodos=[NamedPeriod(nome=name, data_inicial=start, data_final=end) for name, (start, end) in found.items()],
+    )

@@ -210,6 +210,10 @@ RULES: Mapping[str, Rule] = {
     "GET /pedidos/vendas": _company(Permission.VIEW_ORDERS, "Pedidos"),
     "GET /pedidos/vendas/situacoes": _company(Permission.VIEW_ORDERS, "Nomes das situações", activity=False),
     "GET /pedidos/vendas/total": _company(Permission.VIEW_REVENUE, "Totais"),
+    "GET /pedidos/vendas/comparacao": _company(Permission.VIEW_REVENUE, "Dois períodos, pela mesma regra"),
+    "GET /pedidos/vendas/periodos": _company(
+        Permission.VIEW_ORDERS, "As datas de hoje, da semana e do mês, sem falar com o Bling", activity=False
+    ),
     "GET /pedidos/vendas/{id_pedido}": _company(Permission.VIEW_ORDERS, "Detalhe de um pedido"),
     "POST /chat": _company(
         Permission.USE_CHAT, "Perguntar não dá acesso a dados: cada consulta proposta é conferida de novo"

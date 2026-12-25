@@ -237,6 +237,20 @@
         <button id="list-orders" type="submit" disabled>Ver pedidos</button>
         <button id="period-total" type="button" class="secondary" disabled>Calcular total</button>
       </form>
+      <div id="period-shortcuts" class="actions" role="group" aria-label="Períodos definidos pela empresa" hidden>
+        <button type="button" class="secondary" data-period="hoje">Hoje</button>
+        <button type="button" class="secondary" data-period="semana">Esta semana</button>
+        <button type="button" class="secondary" data-period="mes">Este mês</button>
+      </div>
+      <details id="comparison" class="card">
+        <summary>Comparar com outro período</summary>
+        <form id="comparison-form" class="filters period" method="post" aria-label="Período de comparação">
+          <label>De <input id="base-start" name="de" type="date" min="2000-01-01" max="2099-12-31" required></label>
+          <label>Até <input id="base-end" name="ate" type="date" min="2000-01-01" max="2099-12-31" required></label>
+          <button id="compare" type="submit" class="secondary" disabled>Comparar totais</button>
+        </form>
+        <p class="hint">Sugerimos os dias logo antes, na mesma quantidade. Mude se a sua comparação for outra.</p>
+      </details>
       <p id="listing-progress" class="message loading" role="status"></p>
       <p id="listing-error" class="message warning" role="alert"></p>
       <button id="listing-again" type="button" class="secondary" hidden>Tentar de novo</button>

@@ -145,7 +145,8 @@ class CompanyUse:
         allowed = partial(still_allowed, self.database, self.settings, self.current, permission)
         reading = self._connection_of(access).reading(allowed)
         try:
-            result = await call(reading)
+            async with reading.kept_open():
+                result = await call(reading)
         except AccessDenied:  # o acesso acabou durante a espera, ou o vínculo, antes da leitura da conexão
             await self.require(permission)  # diz o motivo, se ele ainda puder ser lido
             raise refuse_step(Step.ENDED) from None
