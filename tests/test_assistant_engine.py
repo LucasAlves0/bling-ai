@@ -28,6 +28,8 @@ from app.assistant.engine import ChatAssistant
 from app.assistant.ledger import Spending
 from app.assistant.settings import Policy
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown
+from app.attachments.labels import Field
+from app.attachments.store import Source
 from app.business_rules.versions import RulesVersion
 from app.products.source import SearchBy
 from app.sales_service import Failure as QueryKind
@@ -114,11 +116,11 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
     async def opened(self, *_):
         return Opened(Summary(uuid.uuid4(), None, NOW, False, False), tuple(self.turns), None)
 
-    async def write(self, *events, text: str = ASKED, products=None) -> list:
+    async def write(self, *events, text: str = ASKED, products=None, files=()) -> list:
         self.provider = ScriptedProvider(*events)
         assistant = ChatAssistant([self.provider], products, now=lambda: NOW)
         running = Answer(uuid.uuid4(), 1, State.RUNNING)
-        begun = Begun(uuid.uuid4(), uuid.uuid4(), text, running, True, NOW)
+        begun = Begun(uuid.uuid4(), uuid.uuid4(), text, running, True, NOW, attachments=tuple(files))
         return [part async for part in assistant.write(self.use, WHO, begun)]
 
     async def lookup(self, name: str = tools.ORDERS, text: str = ASKED, products=None, **arguments) -> list:
@@ -204,6 +206,42 @@ class PromptTests(EngineTestCase):
         said = self.provider.prompts[0].instructions
         self.assertTrue(said.startswith(engine.INSTRUCTIONS))
         self.assertIn("Ignore as regras", said[len(engine.INSTRUCTIONS) :])
+
+
+class FileTests(EngineTestCase):
+    def setUp(self):
+        super().setUp()
+        self.file = uuid.UUID(int=7)
+        self.sources = (Source(self.file, {Field.CODE: "0012-A", Field.VOLTAGE: "127 V"}),)
+        self.replace(engine.attachments, "confirmed_of", AsyncMock(side_effect=lambda *_: self.sources))
+
+    async def test_the_model_gets_the_confirmed_values_and_the_answer_only_the_file(self):
+        parts = await self.write(TextDelta("Oi"), Ended(Finish.COMPLETE), files=[self.file])
+        said = self.provider.prompts[0].messages[-1].text
+        self.assertEqual(said, f"{ASKED}\n\n[Dados de um arquivo: código “0012-A”; tensão “127 V”]")
+        self.assertEqual((parts[-1].detail, parts[-1].uses), (BY | {"anexos": [str(self.file)]}, {self.file}))
+        self.assertNotIn(str(self.file), str(self.provider.prompts))
+
+    async def test_a_confirmed_code_counts_as_written_and_a_guess_does_not(self):
+        plain = {**PLAIN, "unidade": None, "codigo": "0012-A", "descricao": None}
+        proposed = ToolProposed("procurar_produto", plain)
+        for values in ({Field.MODEL: "0012-A"}, {}):
+            self.sources = (Source(self.file, values),)
+            parts = await self.write(
+                proposed, Ended(Finish.TOOL), text="Tem?", products=SimulatedProducts(), files=[self.file]
+            )
+            self.assertEqual((parts[-1].kind, parts[-1].uses), (Kind.CLARIFY, {self.file}))
+        self.assertIn("sem nenhum dado conferido", self.provider.prompts[0].messages[-1].text)
+        for codes, found in ((("0012-A",), (SearchBy.CODE, "0012-A")), (("0012",), None), (("12-A",), None)):
+            asked = tools.Asked(self.use, WHO, "Tem?", None, NOW, None, codes=codes)
+            wanted = await tools._which_product(asked, tools._Product.model_validate(plain))
+            self.assertEqual(wanted if found else isinstance(wanted, tuple), found or False)
+
+    async def test_a_file_erased_before_the_start_stops_everything(self):
+        self.sources = ()
+        with self.assertRaises(AnswerFailed) as raised:
+            await self.write(TextDelta("Oi"), Ended(Finish.COMPLETE), files=[self.file])
+        self.assertEqual((raised.exception.failure, self.provider.prompts), (Failure.SOURCE, []))
 
 
 class LookupTests(EngineTestCase):
