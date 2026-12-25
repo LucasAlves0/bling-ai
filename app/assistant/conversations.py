@@ -186,11 +186,22 @@ def _summary(row: Any) -> Summary:
     return Summary(row.id, row.title, row.last_at, row.pinned_at is not None, row.archived_at is not None)
 
 
+async def _hold_the_list(session: AsyncSession, who: Identity) -> None:
+    """A lista de uma pessoa em uma empresa, uma mudança por vez, até o fim desta transação.
+
+    Contar e depois gravar não basta: duas abas contariam o mesmo número e passariam juntas do limite. Vem sempre antes
+    de travar uma conversa. Perguntar trava a conversa e nunca pede esta, então ninguém espera em círculo.
+    """
+    key = f"conversations:{who.company_id}:{who.user_id}"
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+
+
 async def create(database: Database, who: Identity, key: uuid.UUID) -> uuid.UUID:
     """`key` vem da página: repetir o pedido devolve a mesma conversa."""
     async with company_transaction(database, who) as operation:
         session = operation.session
         known = select(Conversation.id).where(Conversation.request_key == key)
+        await _hold_the_list(session, who)  # antes de procurar: o mesmo pedido pode estar sendo gravado em outra aba
         if (found := await session.scalar(known)) is not None:
             return found
         if await session.scalar(select(func.count()).select_from(Conversation)) >= MAX_CONVERSATIONS:
@@ -312,6 +323,8 @@ async def change(
     """Fixar tira do arquivo, e arquivar desafixa: uma conversa não fica nos dois lugares."""
     async with company_transaction(database, who) as operation:
         session = operation.session
+        if pinned:
+            await _hold_the_list(session, who)
         found = await _found(session, conversation, lock=True)
         now = datetime.now(UTC)
         values: dict[str, Any] = {}
