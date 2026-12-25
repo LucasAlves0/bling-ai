@@ -34,7 +34,7 @@ class Unfinished(SimulatedProvider):
         self.go = asyncio.Event()
 
     async def stream(self, model, prompt, *, seconds):
-        yield TextDelta("Olá")
+        yield TextDelta("Olá. Vou")  # só uma frase inteira aparece
         await self.go.wait()
         yield Ended(Finish.COMPLETE, KNOWN)
 
