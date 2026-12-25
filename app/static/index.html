@@ -25,6 +25,7 @@
     <nav id="areas" aria-label="Áreas">
       <button id="area-chat" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Chat</button>
       <button id="area-sales" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Vendas</button>
+      <button id="area-operations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#pulse"></use></svg>Operações</button>
       <button id="area-products" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Produtos</button>
       <button id="area-team" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Administração</button>
     </nav>
@@ -257,6 +258,32 @@
       <button id="listing-again" type="button" class="secondary" hidden>Tentar de novo</button>
       <p id="listing-done" class="visually-hidden" role="status"></p>
       <div id="listing-results" class="results"></div>
+    </section>
+
+    <section id="operations" class="stack" aria-labelledby="operations-title" hidden>
+      <div class="title">
+        <h2 id="operations-title" tabindex="-1">Operações</h2>
+        <p class="hint">Vendas que o Bling registrou no caixa. Não é o total de vendas da empresa.</p>
+      </div>
+      <div class="heading">
+        <p id="operations-when"></p>
+        <button id="operations-refresh" type="button" class="secondary">Atualizar</button>
+      </div>
+      <p id="operations-loading" class="loading" role="status"></p>
+      <p id="operations-error" class="message warning" role="alert"></p>
+      <div id="operations-source" class="stack"></div>
+      <form id="operations-form" class="filters" method="post" role="search" aria-label="Filtrar as vendas" hidden>
+        <label>Unidade <select id="operations-unit" name="unidade"></select></label>
+        <label>Vendedor <select id="operations-seller" name="vendedor"></select></label>
+        <label>Procurar <input name="texto" type="search" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Número, peça ou pessoa"></label>
+      </form>
+      <div id="operations-counts" class="actions counts" role="group" aria-label="Mostrar só uma etapa"></div>
+      <div id="operations-list" class="stack"></div>
+      <form id="operations-limit" class="filters narrow" method="post" hidden>
+        <label>Mostrar como parada depois de quantos minutos sem mudança <input name="minutos" type="number" min="5" max="480" step="1" inputmode="numeric" required></label>
+        <button type="submit" class="secondary">Salvar prazo</button>
+        <p id="operations-saved" class="hint" role="status"></p>
+      </form>
     </section>
 
     <section id="products" class="stack" aria-labelledby="products-title" hidden>

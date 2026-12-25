@@ -155,6 +155,16 @@ body:has(#sign-in:not([hidden])) .fio-login { display: block; width: 6.5rem; hei
 #detail-body { display: grid; gap: 1.25rem; }
 #detail :is(.table) { border-radius: var(--radius-field); }
 
+/* --- operações --- */
+
+.sale-title { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .625rem; }
+.sale-title strong { font-size: 1rem; }
+.sale-amount { text-align: right; font-variant-numeric: tabular-nums; }
+#operations-list summary { cursor: pointer; padding-block: .375rem; font-size: var(--small); }
+#operations-list details > :is(ul, p) { margin-bottom: .5rem; }
+.counts [aria-pressed="true"] { border-color: var(--accent-text); background: var(--indicate); color: var(--accent-text); }
+.filters.narrow { grid-template-columns: minmax(0, 24rem) max-content; }
+
 /* --- equipe --- */
 
 #team { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
