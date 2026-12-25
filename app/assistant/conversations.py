@@ -21,7 +21,7 @@ from app.access.capabilities import refusal
 from app.access.context import Identity, company_transaction
 from app.access.permissions import Access, Permission, Reach
 from app.database.engine import Database
-from app.database.models import ChatAnswer, ChatQuestion, Conversation
+from app.database.models import ChatAnswer, ChatQuestion, ChatTemporaryRun, Conversation
 
 PAGE = 30
 MESSAGES = 30
@@ -334,6 +334,11 @@ class Begun:
     answer: Answer
     mine: bool  # False: outra requisição já a gerou ou está gerando
     deadline: datetime
+    before: tuple[Turn, ...] | None = None  # uma conversa temporária traz as próprias trocas: não há onde lê-las
+
+    @property
+    def temporary(self) -> bool:
+        return self.before is not None
 
 
 async def _settle_lost(session: AsyncSession, conversation: uuid.UUID, now: datetime) -> None:
@@ -348,14 +353,26 @@ async def _settle_lost(session: AsyncSession, conversation: uuid.UUID, now: date
     )
 
 
+async def wait_for_a_place(session: AsyncSession, who: Identity) -> datetime:
+    """Uma pessoa por vez, só nesta transação: sem isso, várias abas passariam do limite juntas.
+
+    As temporárias contam junto. As que uma queda deixou para trás são apagadas aqui.
+    """
+    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"chat:{who.user_id}", 0))))
+    now = await session.scalar(select(func.clock_timestamp()))
+    await session.execute(delete(ChatTemporaryRun).where(ChatTemporaryRun.deadline_at <= now))
+    kept = select(func.count()).where(ChatAnswer.state == State.RUNNING, ChatAnswer.deadline_at > now)
+    passing = select(func.count()).select_from(ChatTemporaryRun)
+    if await session.scalar(kept) + await session.scalar(passing) >= MAX_RUNNING:
+        raise Conflict("Você já tem outras respostas sendo escritas. Espere ou pare uma delas.")
+    return now
+
+
 async def _start(
     session: AsyncSession, who: Identity, found: Conversation, question: ChatQuestion, access: Access, seconds: float
 ) -> Begun:
     """A próxima tentativa desta pergunta. A conversa já está travada."""
-    # Uma pessoa por vez, só nesta transação: sem isso, várias abas passariam do limite juntas.
-    await session.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(f"chat:{who.user_id}", 0))))
-    now = await session.scalar(select(func.clock_timestamp()))
-    await _settle_lost(session, found.id, now)
+    await _settle_lost(session, found.id, await session.scalar(select(func.clock_timestamp())))
     running = await session.scalar(
         select(ChatAnswer.id).where(ChatAnswer.conversation_id == found.id, ChatAnswer.state == State.RUNNING)
     )
@@ -363,13 +380,7 @@ async def _start(
         raise Conflict(
             "Outra resposta desta conversa ainda está sendo escrita. Espere ou pare a que está em andamento."
         )
-    busy = await session.scalar(
-        select(func.count())
-        .select_from(ChatAnswer)
-        .where(ChatAnswer.state == State.RUNNING, ChatAnswer.deadline_at > now)
-    )
-    if busy >= MAX_RUNNING:
-        raise Conflict("Você já tem outras respostas sendo escritas. Espere ou pare uma delas.")
+    now = await wait_for_a_place(session, who)
     last = await session.scalar(select(func.max(ChatAnswer.attempt)).where(ChatAnswer.question_id == question.id))
     row = ChatAnswer(
         company_id=who.company_id,

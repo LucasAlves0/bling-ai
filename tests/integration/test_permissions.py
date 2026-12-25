@@ -42,6 +42,9 @@ GRANTED = {
         "public.conversations": {"SELECT", "INSERT", "DELETE"},
         "public.chat_questions": {"SELECT", "INSERT"},
         "public.chat_answers": {"SELECT", "INSERT"},
+        "public.chat_memory": {"SELECT", "INSERT", "DELETE"},
+        "public.chat_memories": {"SELECT", "INSERT", "DELETE"},
+        "public.chat_temporary_runs": {"SELECT", "INSERT", "DELETE"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -78,6 +81,9 @@ COLUMNS = {
         "correlation_id",
     },
     ("bling_ai_api", "public.conversations", "UPDATE"): {"title", "last_at", "pinned_at", "archived_at"},
+    ("bling_ai_api", "public.chat_memory", "UPDATE"): {"enabled", "changed_at"},
+    ("bling_ai_api", "public.chat_memories", "UPDATE"): {"body", "changed_at"},
+    ("bling_ai_api", "public.chat_temporary_runs", "UPDATE"): {"stopped"},
     # A pergunta e de quem ela é não mudam. Um gatilho recusa mudar uma resposta que já terminou.
     ("bling_ai_api", "public.chat_answers", "UPDATE"): {
         "state",
@@ -152,7 +158,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 49)
+        self.assertEqual(len(tables), 52)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -253,6 +259,7 @@ class PermissionTests(DatabaseTestCase):
                 ("end_bling_attempt", True, safe_path, api),
                 ("end_push_subscriptions", True, safe_path, []),
                 ("end_sessions", False, safe_path, []),
+                ("expire_conversations", True, safe_path, worker),
                 ("factor_state", True, safe_path, api),
                 ("fail_bling_renewal", True, safe_path, both),
                 ("find_bling_attempt", True, safe_path, api),

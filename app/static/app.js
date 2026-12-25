@@ -4,6 +4,8 @@ import { areaOf, installAuthView } from "./auth-view.js";
 import { createAuth } from "./auth.js";
 import { createRequest, createStream } from "./http.js";
 import { installMenus } from "./menu.js";
+import { installRememberView } from "./remember-view.js";
+import { createRemember } from "./remember.js";
 import { installOfferRulesView } from "./offer-rules-view.js";
 import { createOfferResults } from "./offer-results.js";
 import { installOfferResultsView } from "./offer-results-view.js";
@@ -32,6 +34,7 @@ const EMAIL_LINKS = { "/confirmar-email": "verify", "/novo-email": "change" };
 const fetch = window.fetch.bind(window);
 
 let talker = null;
+let remembering = null; // a conversa que estava aberta quando a pessoa foi guardar algo
 let owner = null;
 let manager = null;
 let shopper = null;
@@ -46,6 +49,7 @@ let seated = null;
 let bling = null;
 let renderAuth = () => {};
 let renderSales = () => {};
+let rememberView = { render() {}, forget() {} };
 let talksView = { render() {}, forget() {} };
 let productsView = { render() {}, forget() {} };
 let operationsView = { render() {}, forget() {} };
@@ -74,6 +78,11 @@ const talks = createTalks({
   request: createRequest({ fetch, onSession: () => void auth.check() }),
   stream: createStream({ fetch, onSession: () => void auth.check() }),
   onChange: (state) => talksView.render(state),
+});
+
+const remember = createRemember({
+  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  onChange: (state) => rememberView.render(state),
 });
 
 const team = createTeam({
@@ -169,7 +178,16 @@ function followTalks(state) {
     talker = next;
     talks.reset();
     talksView.forget();
+    remember.reset();
+    rememberView.forget();
+    $("settings-memory").hidden = !next;
+    $("settings-memory-option").hidden = $("settings-memory-option").disabled = !next;
   }
+  // A memória só é lida quando a pessoa a abre, em Configurações.
+  if (next && state.securing === "memory") {
+    if (!remember.state.open) void remember.open(remembering);
+    remembering = null;
+  } else remember.close();
   if (next && areaOf(state) === "talks") void talks.open();
 }
 
@@ -289,7 +307,14 @@ $("new-question").addEventListener("click", () => {
   $("talk-question").focus();
 });
 renderAuth = installAuthView(auth);
-talksView = installTalksView(talks, { enterSends });
+talksView = installTalksView(talks, {
+  enterSends,
+  remember(conversation) {
+    remembering = conversation;
+    auth.factor.secure("memory");
+  },
+});
+rememberView = installRememberView(remember);
 productsView = installProductsView(products);
 operationsView = installOperationsView(operations);
 offersView = installOffersView(offers, { open: () => auth.openArea("offers") });

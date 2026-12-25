@@ -266,3 +266,57 @@ test("sair apaga tudo da tela, e o que chega depois não volta", async () => {
   await opening;
   assert.deepEqual([talks.state.talk, shown(), $("talks-recent").children.length], [null, "", 0]);
 });
+
+test("uma conversa temporária não pede nem guarda nada além da resposta", async () => {
+  $("talk-temporary").click();
+  assert.deepEqual([$("talk-passing").hidden, $("talk-title").textContent, $("talk-temporary").getAttribute("aria-pressed")], [false, "Conversa temporária", "true"]);
+  const criteria = { ferramenta: "x", data_inicial: "2026-12-01" };
+  events = [START, end({ tipo: "consulta", texto: "Foram 3 pedidos.", consulta: criteria })];
+  type("Pedidos?");
+  submit();
+  await settle();
+  const later = (event) => ({ ...event, data: { ...event.data, pergunta: "p2" } });
+  events = [later(START), text("Pela me"), later(end({ estado: "falhou", texto: null }, "Tente de novo."))];
+  type("E agora?");
+  submit();
+  await settle();
+  const sent = calls.filter(([method]) => method !== "GET");
+  assert.deepEqual(sent, [
+    ["STREAM", "/conversa-temporaria", { mensagem: "Pedidos?", anteriores: [] }],
+    // O resultado da consulta não volta: só o que foi perguntado e com quais critérios.
+    ["STREAM", "/conversa-temporaria", { mensagem: "E agora?", anteriores: [{ pergunta: "Pedidos?", tipo: "consulta", resposta: "", consulta: criteria }] }],
+  ]);
+  assert.deepEqual([$("talk-menu").hidden, shown().includes("Ajudou")], [true, false]);
+  events = [later(START), later(end())];
+  click("Tentar de novo");
+  await settle();
+  assert.equal(talks.state.talk.turns.length, 2);
+  assert.equal(calls.some(([, path]) => path.startsWith("/conversas/")), false);
+  $("talk-new").click();
+  assert.deepEqual([$("talk-passing").hidden, shown()], [true, ""]);
+});
+
+test("uma conversa temporária que cai devolve a pergunta para a caixa", async () => {
+  talks.start({ temporary: true });
+  const { gate, go } = pause();
+  events = [START, async () => { await gate; }, new Error("rede")];
+  type("Pergunta longa");
+  submit();
+  await settle();
+  routes.set("POST /conversa-temporaria/r1/parada", {});
+  await talks.stop();
+  go();
+  await settle();
+  assert.match($("talk-error").textContent, /não é guardada: pergunte de novo/);
+  assert.equal($("talk-question").value, "Pergunta longa");
+  assert.equal(calls.at(-1)[1], "/conversa-temporaria/r1/parada");
+});
+
+test("a memória usada é dita na resposta", async () => {
+  events = [START, end({ detalhes: { memoria: 2 } })];
+  type("Oi");
+  submit();
+  await settle();
+  assert.match(shown(), /Usou o que está na sua memória/);
+  assert.doesNotMatch(shown(), /De onde veio/);
+});

@@ -333,11 +333,19 @@ test.describe("navegação", () => {
     assert.deepEqual([$("talks").hidden, $("chat").hidden, document.activeElement.id], [false, true, "talk-question"]);
     assert.equal(asked("GET /conversas").length, 1);
     $("talk-question").value = "rascunho";
+    // A memória só aparece junto com as conversas, e só é lida quando a pessoa a abre.
+    routes.set("GET /memoria", { ativa: true, itens: [], maximo: 30 });
+    assert.deepEqual([$("settings-memory").hidden, asked("GET /memoria").length], [false, 0]);
+    await click("open-settings");
+    await click("settings-memory");
+    assert.deepEqual([$("memory").hidden, $("memory-on").checked, asked("GET /memoria").length], [false, true, 1]);
+    await click("settings-close");
     // Quem só tem o chat, como um vendedor, também conversa. Em outra empresa, a tela começa vazia.
     await see({ ...ANA, empresa: { ...B, perfil: "seller" }, pode: ["chat", "conversas"] });
     assert.deepEqual([$("talks").hidden, $("talk-question").value], [false, ""]);
     await see(ANA);
     assert.deepEqual([$("area-talks").hidden, $("area-chat").hidden, $("talks").hidden], [true, false, true]);
+    assert.equal($("settings-memory").hidden, true);
   });
 
   // Por último: daqui em diante não há mais ninguém dentro.

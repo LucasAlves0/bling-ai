@@ -1,6 +1,6 @@
 """As conversas da própria pessoa. Nenhuma rota daqui recebe de quem elas são: isso vem da sessão."""
 
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import aclosing, contextmanager
 from datetime import datetime
 from typing import Annotated, Any, Literal, Protocol
@@ -13,7 +13,7 @@ from app.access.context import Identity
 from app.access.permissions import AccessDenied, Permission
 from app.assistant import conversations as store
 from app.assistant.conversations import Answer, BadCursor, Begun, Conflict, Kind, NotFound, State, Summary
-from app.assistant.streaming import AnswerFailed, EventStream, Failure, Written, answer_events
+from app.assistant.streaming import AnswerFailed, EventStream, Failure, Kept, Place, Written, answer_events
 from app.routers.guard import AccessRefused, CompanyUse, Reason, company_use, database_of
 from app.routers.team import Done, identity_of
 
@@ -226,7 +226,7 @@ class Rating(BaseModel):
     valor: Literal[-1, 1] | None
 
 
-def _assistant_of(request: Request) -> Assistant:
+def assistant_of(request: Request) -> Assistant:
     assistant: Assistant | None = request.app.state.assistant
     if assistant is None:
         raise AccessRefused(503, Reason.UNAVAILABLE, "O assistente com conversas ainda não está ativado.")
@@ -245,20 +245,29 @@ async def _explained(written: AsyncIterator[Written]) -> AsyncIterator[Written]:
             raise AnswerFailed(Failure.LOOKUP, refused.detail) from None
 
 
-def _stream(request: Request, assistant: Assistant, begun: Begun) -> EventStream:
-    use = company_use(request)
+def _view(answer: Answer) -> dict[str, Any]:
+    return answer_view(answer).model_dump(mode="json")
+
+
+def answer_stream(
+    request: Request,
+    assistant: Assistant,
+    begun: Begun,
+    place: Place | None = None,
+    view: Callable[[Answer], dict[str, Any]] = _view,
+) -> EventStream:
+    use, who = company_use(request), identity_of(request)
 
     async def allowed() -> None:
         await use.require(Permission.USE_CHAT)
 
     return EventStream(
         answer_events(
-            use.database,
-            identity_of(request),
+            place or Kept(use.database, who, begun),
             begun,
-            lambda: _explained(assistant.write(use, identity_of(request), begun)),
+            lambda: _explained(assistant.write(use, who, begun)),
             allowed,
-            lambda answer: answer_view(answer).model_dump(mode="json"),
+            view,
         )
     )
 
@@ -269,21 +278,21 @@ async def ask(id_conversa: UUID, asked: NewQuestion, request: Request) -> EventS
 
     Se a transmissão cair antes do `fim`, releia a conversa: ela diz o que ficou guardado. Nada é gerado de novo.
     """
-    assistant = _assistant_of(request)
+    assistant = assistant_of(request)
     with conversation_refusals():
         begun = await store.ask(database_of(request), identity_of(request), id_conversa, asked.chave, asked.mensagem)
-    return _stream(request, assistant, begun)
+    return answer_stream(request, assistant, begun)
 
 
 @router.post("/{id_conversa}/perguntas/{id_pergunta}/tentativa", response_class=EventStream)
 async def try_again(id_conversa: UUID, id_pergunta: UUID, wanted: NewAttempt, request: Request) -> EventStream:
     """Outra tentativa da última pergunta, só depois de ela falhar, ser parada ou interrompida."""
-    assistant = _assistant_of(request)
+    assistant = assistant_of(request)
     with conversation_refusals():
         begun = await store.retry(
             database_of(request), identity_of(request), id_conversa, id_pergunta, wanted.tentativa
         )
-    return _stream(request, assistant, begun)
+    return answer_stream(request, assistant, begun)
 
 
 @router.post("/respostas/{id_resposta}/parada")

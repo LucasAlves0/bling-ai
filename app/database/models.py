@@ -1399,22 +1399,28 @@ def _owned(table: str, parent: str, column: str) -> ForeignKeyConstraint:
     )
 
 
+def _member(table: str) -> ForeignKeyConstraint:
+    """De quem é a linha: some com o vínculo da pessoa com a empresa."""
+    return ForeignKeyConstraint(
+        ["company_id", "user_id"],
+        ["company_memberships.company_id", "company_memberships.user_id"],
+        name=f"fk_{table}_user_id",
+        ondelete="CASCADE",
+    )
+
+
 class Conversation(Base):
     """Uma conversa de uma pessoa, em uma empresa. O banco não a mostra a mais ninguém, em nenhum perfil."""
 
     __tablename__ = "conversations"
     __table_args__ = (
-        ForeignKeyConstraint(
-            ["company_id", "user_id"],
-            ["company_memberships.company_id", "company_memberships.user_id"],
-            name="fk_conversations_user_id",
-            ondelete="CASCADE",
-        ),
+        _member("conversations"),
         CheckConstraint("btrim(title) <> ''", name="title_filled"),
         CheckConstraint("pinned_at IS NULL OR archived_at IS NULL", name="pinned_or_archived"),
         UniqueConstraint("company_id", "user_id", "id", name="uq_conversations_owner"),
         UniqueConstraint("company_id", "user_id", "request_key", name="uq_conversations_request"),
         Index("ix_conversations_recent", "company_id", "user_id", "last_at", "id"),
+        Index("ix_conversations_last_at", "last_at"),  # para o prazo de guarda
     )
 
     id: Mapped[uuid.UUID] = _new_id()
@@ -1490,3 +1496,60 @@ class ChatAnswer(Base):
     started_at: Mapped[datetime]
     deadline_at: Mapped[datetime]  # depois disto ninguém mais a está gerando, mesmo que o processo tenha caído
     ended_at: Mapped[datetime | None]
+
+
+class ChatMemory(Base):
+    """Se a pessoa ligou a memória, nesta empresa. Sem linha, desligada."""
+
+    __tablename__ = "chat_memory"
+    __table_args__ = (_member("chat_memory"),)
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    enabled: Mapped[bool]
+    changed_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ChatMemoryItem(Base):
+    """Algo que a pessoa mandou lembrar. Só ela o lê, e nada entra aqui sem um gesto dela."""
+
+    __tablename__ = "chat_memories"
+    __table_args__ = (
+        _member("chat_memories"),
+        ForeignKeyConstraint(
+            ["company_id", "user_id", "conversation_id"],
+            ["conversations.company_id", "conversations.user_id", "conversations.id"],
+            name="fk_chat_memories_conversations",
+            ondelete="SET NULL (conversation_id)",
+        ),
+        CheckConstraint("length(body) BETWEEN 3 AND 200", name="body_bounded"),
+        CheckConstraint("origin::text IN ('settings', 'conversation')", name="origin_known"),
+        CheckConstraint("conversation_id IS NULL OR origin = 'conversation'", name="origin_matches"),
+        UniqueConstraint("company_id", "user_id", "body", name="uq_chat_memories_body"),
+        Index("ix_chat_memories_conversation_id", "conversation_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    body: Mapped[str] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(20))
+    conversation_id: Mapped[uuid.UUID | None]  # nulo depois que a conversa é apagada
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    changed_at: Mapped[datetime | None]
+
+
+class ChatTemporaryRun(Base):
+    """Uma resposta de conversa temporária, só enquanto é escrita. Nenhum texto, e a linha some no fim."""
+
+    __tablename__ = "chat_temporary_runs"
+    __table_args__ = (
+        _member("chat_temporary_runs"),
+        Index("ix_chat_temporary_runs_owner", "company_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    stopped: Mapped[bool] = mapped_column(server_default=text("false"))
+    deadline_at: Mapped[datetime]

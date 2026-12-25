@@ -9,7 +9,7 @@ Sem um provedor de modelo aprovado pelo proprietário, o assistente com conversa
 De uma pessoa, em uma empresa. **Ninguém mais a lê:** nem o proprietário, nem o administrador, nem a mesma pessoa em outra empresa.
 
 - Quem garante é o banco. `conversations`, `chat_questions` e `chat_answers` só mostram à API as linhas da pessoa da sessão, e toda chave leva a pessoa e a empresa.
-- O worker não lê conversas. O backup, sim: ele copia o banco inteiro.
+- O worker não lê conversas nem memórias. O backup, sim: ele copia o banco inteiro.
 - Uma conversa de outra pessoa e uma que não existe recebem a mesma resposta.
 - Quem perde o acesso à empresa deixa de ler as conversas dela na mesma hora.
 
@@ -89,6 +89,37 @@ O assistente é ligado na criação da aplicação, em `create_app`. Hoje só ex
 
 **Isto não é memória.** Nada passa de uma conversa para outra.
 
+## Memória
+
+Três coisas diferentes, que nunca se misturam:
+
+| O quê | De onde vem | Quem lê |
+| --- | --- | --- |
+| Histórico | As próprias conversas | Só a pessoa |
+| **Memória** | Só o que a pessoa escreveu e mandou guardar | Só a pessoa, naquela empresa |
+| Conhecimento da loja | Entrega 13, com aprovação | Ainda não existe |
+
+- **Começa desligada**, em Configurações → Memória. O Teseu não deduz nem guarda nada sozinho, e uma conversa nunca vira memória.
+- Até 30 itens, de 200 caracteres. Cada um diz de onde veio, e pode ser corrigido ou apagado.
+- Senhas, chaves, documentos, contatos e números longos são recusados, sem repetir o que foi escrito. O filtro ajuda, mas não reconhece tudo: um nome de cliente passa.
+- O modelo a recebe como preferência, depois das regras. Ela não dá acesso a nada: toda consulta passa pelas mesmas permissões.
+- **Desligar, corrigir ou apagar interrompe as respostas que estavam sendo escritas.** Desligar não apaga.
+- A resposta avisa quando a memória foi enviada ao modelo.
+
+## Conversa temporária
+
+- **O texto não é guardado:** nem a pergunta, nem a resposta, nem no log. Um teste procura em todas as tabelas. Ela existe só na página, e some ao sair, atualizar ou abrir outra.
+- Não usa a memória e não aparece no histórico.
+- O banco guarda só um número de controle enquanto a resposta é escrita, para parar, conferir o acesso e contar no limite de respostas ao mesmo tempo. Ele some no fim.
+- **O provedor do modelo recebe o texto**, como em qualquer conversa. O que ele guarda depende do contrato com ele.
+- A página devolve as trocas anteriores a cada pergunta, até seis. Por isso elas são tratadas como texto da pessoa: servem de contexto e não provam nada.
+
+## Por quanto tempo
+
+Uma conversa fica até a pessoa apagar. Com `CHAT_RETENTION_DAYS` (30 a 3650), o worker apaga uma vez por dia as que estão sem perguntas novas há mais tempo que isso, inclusive fixadas e arquivadas. **O padrão é não apagar, porque o prazo é uma decisão do proprietário, ainda não tomada.**
+
+O worker faz isso por uma função que só apaga: ele continua sem ler conversas. A memória não tem prazo.
+
 ## Limites
 
 | O quê | Limite |
@@ -100,5 +131,5 @@ O assistente é ligado na criação da aplicação, em `create_app`. Hoje só ex
 
 ## Pendente
 
-- **Por quanto tempo guardar.** Hoje uma conversa fica até a pessoa apagar. O prazo é uma decisão do proprietário.
-- Uma conversa apagada continua nos backups feitos antes, até eles vencerem.
+- **O prazo de guarda**, que é uma decisão do proprietário. Quando houver um, a tela precisa informá-lo antes de ele valer.
+- O que foi apagado continua nos backups feitos antes, até eles vencerem. Restaurar um deles traz de volta o que a pessoa apagou.

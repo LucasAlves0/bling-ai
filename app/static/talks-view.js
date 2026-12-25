@@ -28,7 +28,7 @@ export function table({ titulo, colunas, linhas, nota }) {
 }
 
 export function sources(details) {
-  if (!details) return null;
+  if (!details?.fonte) return null;
   const { fonte, em, criterios = [], avisos = [], simulada } = details;
   const lines = [["Fonte", simulada ? `${fonte} (dados simulados)` : fonte], ["Consultado em", em ? moment(em) : null], ...criterios];
   const list = el("dl", {}, ...lines.filter(([, value]) => value).flatMap(([name, value]) => [el("dt", { textContent: name }), el("dd", { textContent: value })]));
@@ -36,7 +36,7 @@ export function sources(details) {
   return el("details", { className: "sources" }, el("summary", { textContent: "De onde veio" }), list, ...notes);
 }
 
-export function installTalksView(talks, { enterSends = () => true, clipboard = globalThis.navigator?.clipboard, confirm = (text) => window.confirm(text) } = {}) {
+export function installTalksView(talks, { enterSends = () => true, clipboard = globalThis.navigator?.clipboard, confirm = (text) => window.confirm(text), remember = () => {} } = {}) {
   const form = $("talk-form");
   const box = $("talk-question");
   let drawn = { turns: null, writing: null, list: null, talk: undefined };
@@ -58,7 +58,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
         });
         row.append(copy);
       }
-      for (const [value, label] of [[1, "Ajudou"], [-1, "Não ajudou"]]) {
+      for (const [value, label] of talks.state.talk?.temporary ? [] : [[1, "Ajudou"], [-1, "Não ajudou"]]) {
         const chosen = answer.avaliacao === value;
         const rate = el("button", { type: "button", className: "secondary", textContent: label });
         rate.setAttribute("aria-pressed", String(chosen));
@@ -91,6 +91,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
       el("p", { className: "message answer", textContent: answer.texto }),
       ...(answer.tabelas ?? []).map(table),
       note ? el("p", { className: "hint", textContent: note }) : null,
+      answer.detalhes?.memoria ? el("p", { className: "hint", textContent: "Usou o que está na sua memória." }) : null,
       sources(answer.detalhes),
       actions(turn, last),
     );
@@ -117,6 +118,8 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     const live = $("talk-writing");
     live.hidden = !writing;
     if (!writing) {
+      // A resposta trocou de lugar: ela continua à vista, acima do campo.
+      if (drawn.writing) $("talk-turns").lastElementChild?.scrollIntoView?.({ block: "nearest" });
       live.replaceChildren();
       drawn.writing = null;
       return;
@@ -126,11 +129,17 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
       const loading = el("p", { id: "talk-progress", className: "message loading" });
       live.replaceChildren(asked(writing.turn.pergunta), reply(loading, text, el("div", { id: "talk-tables", className: "stack" })));
       drawn.writing = writing.turn.pergunta;
+      live.scrollIntoView?.({ block: "nearest" }); // a pergunta que acabou de ser feita, em uma conversa longa
     }
     $("talk-progress").hidden = Boolean(writing.text);
     $("talk-progress").textContent = writing.stopping ? "Parando…" : "Pensando na resposta…";
     if ($("talk-text").textContent !== writing.text) $("talk-text").textContent = writing.text;
     if ($("talk-tables").childElementCount !== writing.tables.length) $("talk-tables").replaceChildren(...writing.tables.map(table));
+  }
+
+  // Em uma tela estreita, a lista fica recolhida: a conversa vem primeiro.
+  function settle() {
+    $("talks-side").open = window.matchMedia?.("(min-width: 1000px)").matches ?? true;
   }
 
   function line(one, open) {
@@ -139,7 +148,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     if (one.id === open) made.setAttribute("aria-current", "true");
     made.dataset.talk = one.id;
     made.addEventListener("click", () => {
-      $("talks-side").open = window.matchMedia?.("(min-width: 1000px)").matches ?? true;
+      settle();
       void talks.show(one.id);
       $("talk-title").focus();
     });
@@ -167,11 +176,13 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     const empty = !talk?.turns.length && !writing && !opening && !note;
     $("talk").dataset.empty = String(empty);
     $("talk-title").textContent = talk?.title ?? (empty ? "Como posso ajudar com sua loja hoje?" : "Nova conversa");
-    $("talk-menu").hidden = !talk?.turns.length;
+    $("talk-menu").hidden = !talk?.turns.length || Boolean(talk.temporary);
+    $("talk-passing").hidden = !talk?.temporary;
     if (talk) {
       $("talk-pin").textContent = talk.pinned ? "Soltar do topo" : "Fixar no topo";
       $("talk-archive").textContent = talk.archived ? "Tirar do arquivo" : "Arquivar";
     }
+    $("talk-temporary").setAttribute("aria-pressed", String(Boolean(talk?.temporary)));
     if (drawn.talk !== talk?.id) {
       drawn.talk = talk?.id;
       $("talk-menu").open = false;
@@ -224,6 +235,12 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     talks.start();
     box.focus();
   });
+  $("talk-temporary").addEventListener("click", () => {
+    settle();
+    talks.start({ temporary: true });
+    box.focus();
+  });
+  $("talk-remember").addEventListener("click", () => remember(talks.state.talk.id));
   $("talk-earlier").addEventListener("click", () => void talks.earlier());
   $("talks-more").addEventListener("click", () => void talks.more());
   const search = $("talks-search");

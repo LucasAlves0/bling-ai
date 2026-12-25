@@ -200,6 +200,7 @@
         <summary>Suas conversas</summary>
         <div class="stack">
           <button id="talk-new" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>Nova conversa</button>
+          <button id="talk-temporary" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#clock"></use></svg>Conversa temporária</button>
           <form id="talks-search" method="post" role="search" aria-label="Procurar conversas">
             <label>Procurar <input name="busca" type="search" maxlength="100" autocomplete="off" placeholder="Título ou pergunta"></label>
             <label class="check"><input name="arquivadas" type="checkbox"> Ver as arquivadas</label>
@@ -220,6 +221,7 @@
               <button id="talk-name" type="button">Renomear</button>
               <button id="talk-pin" type="button">Fixar no topo</button>
               <button id="talk-archive" type="button">Arquivar</button>
+              <button id="talk-remember" type="button">Guardar algo na memória</button>
               <button id="talk-erase" type="button">Apagar</button>
             </div>
           </details>
@@ -228,6 +230,7 @@
           <label>Título <input name="titulo" type="text" maxlength="80" autocomplete="off" required></label>
           <button type="submit" class="secondary" data-label="Salvar">Salvar</button>
         </form>
+        <p id="talk-passing" class="notice" hidden>Esta conversa não é guardada. Ela some ao sair, atualizar a página ou abrir outra. Seu uso continua contando nos limites.</p>
         <div class="exchange">
           <button id="talk-earlier" type="button" class="secondary" hidden>Ver perguntas anteriores</button>
           <ol id="talk-turns" class="turns"></ol>
@@ -647,10 +650,11 @@
       <button id="settings-general" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sliders"></use></svg>Geral</button>
       <button id="settings-profile" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>Perfil</button>
       <button id="settings-security" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#shield"></use></svg>Segurança</button>
+      <button id="settings-memory" type="button" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Memória</button>
     </nav>
     <div class="settings-choose field">
       <label for="settings-area">Categoria</label>
-      <select id="settings-area"><option value="general">Geral</option><option value="profile">Perfil</option><option value="security">Segurança</option></select>
+      <select id="settings-area"><option value="general">Geral</option><option value="profile">Perfil</option><option value="security">Segurança</option><option id="settings-memory-option" value="memory" hidden disabled>Memória</option></select>
     </div>
     <div class="settings-body">
     <p id="settings-notice" class="notice" role="status"></p>
@@ -675,6 +679,32 @@
       </div>
       <p id="general-status" class="saved" role="status"></p>
       <p id="general-error" class="warning" role="alert"></p>
+    </section>
+
+    <section id="memory" class="card" aria-labelledby="memory-title" hidden>
+      <h3 id="memory-title" tabindex="-1">Memória</h3>
+      <div class="setting">
+        <div>
+          <label for="memory-on">Usar a memória nas conversas</label>
+          <p id="memory-help" class="help">Só entra o que você escrever aqui. Vale para você, nesta empresa, e só você lê. As conversas temporárias não a usam.</p>
+        </div>
+        <input id="memory-on" type="checkbox" role="switch" class="switch" aria-describedby="memory-help">
+      </div>
+      <form id="memory-form" class="stack" method="post" hidden>
+        <label for="memory-text">O que lembrar</label>
+        <textarea id="memory-text" name="texto" rows="2" minlength="3" maxlength="200" required aria-describedby="memory-limits memory-error" placeholder="Prefiro respostas curtas"></textarea>
+        <p id="memory-limits" class="help">Até 200 caracteres. Não escreva senhas, documentos, contatos nem dados de clientes.</p>
+        <p id="memory-source" class="help" hidden>Vai ficar marcado como guardado na conversa que estava aberta.</p>
+        <div class="actions">
+          <button id="memory-save" type="submit" data-label="Guardar">Guardar</button>
+          <button id="memory-cancel" type="button" class="secondary" hidden>Desistir</button>
+        </div>
+      </form>
+      <p id="memory-error" class="warning" role="alert"></p>
+      <p id="memory-status" class="saved" role="status"></p>
+      <p id="memory-count" class="hint"></p>
+      <ul id="memory-items" class="memory-items" aria-label="O que está na memória"></ul>
+      <button id="memory-erase" type="button" class="secondary" hidden>Apagar tudo</button>
     </section>
 
     <form id="profile" class="card" method="post" aria-labelledby="profile-title" hidden>

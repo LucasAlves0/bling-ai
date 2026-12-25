@@ -194,6 +194,16 @@ RULES: Mapping[str, Rule] = {
     ),
     "POST /conversas/respostas/{id_resposta}/parada": _company(Permission.USE_CHAT, "Para a própria resposta"),
     "POST /conversas/respostas/{id_resposta}/avaliacao": _company(Permission.USE_CHAT, "Avalia a própria resposta"),
+    "GET /memoria": _company(Permission.USE_CHAT, "O que a própria pessoa mandou lembrar, e de mais ninguém"),
+    "POST /memoria/situacao": _company(Permission.USE_CHAT, "Liga ou desliga a própria memória"),
+    "POST /memoria/itens": _company(Permission.USE_CHAT, "Guarda algo na própria memória"),
+    "POST /memoria/itens/{id_item}": _company(Permission.USE_CHAT, "Corrige um item da própria memória"),
+    "POST /memoria/itens/{id_item}/exclusao": _company(Permission.USE_CHAT, "Apaga um item da própria memória"),
+    "POST /memoria/exclusao": _company(Permission.USE_CHAT, "Apaga a própria memória"),
+    "POST /conversa-temporaria": _company(Permission.USE_CHAT, "Pergunta sem guardar a conversa"),
+    "POST /conversa-temporaria/{id_resposta}/parada": _company(
+        Permission.USE_CHAT, "Para a própria resposta temporária"
+    ),
     "GET /produtos": _company(Permission.VIEW_STOCK, "Procura produtos e o estoque ao alcance da pessoa"),
     "GET /produtos/situacao": _company(Permission.VIEW_STOCK, "Diz se produtos e estoque podem ser consultados"),
     "GET /sugestoes/regras": _company(Permission.CURATE, "As regras de sugestão de venda da empresa"),
