@@ -3,7 +3,8 @@
     .\\.venv\\Scripts\\python.exe tests\\integration\\demo.py
 
 Tudo o que os testes usam, só que esperando por você: um banco próprio, apagado no fim, e o Bling simulado no
-transporte HTTP. Não lê o .env, não sai deste computador e não chama IA. Os avisos do navegador ficam desligados.
+transporte HTTP. Não lê o .env, não sai deste computador e não chama IA: o assistente segue um roteiro. Os avisos do
+navegador ficam desligados.
 """
 
 import asyncio
@@ -36,6 +37,8 @@ from store_support import CANCELLED, DONE, OPEN, OTHER, Seller, StoreTestCase, X
 from test_links import DEPOSITO, NORTE, SUL  # noqa: E402
 
 from app.access.links import PlaceKind  # noqa: E402
+from app.assistant.engine import ChatAssistant  # noqa: E402
+from app.assistant.simulated import SimulatedProvider  # noqa: E402
 from app.http_security import COMPUTER_COOKIE, SESSION_COOKIE  # noqa: E402
 from app.offers.settings import Mode  # noqa: E402
 
@@ -75,6 +78,7 @@ class Demo(StoreTestCase):
         return session, code, found
 
     async def prepare(self) -> None:
+        app.state.assistant = ChatAssistant(SimulatedProvider(), "simulado", self.products)
         self.products.products += PRODUCTS
         self.products.listed = [
             replace(one, name=name) for one, name in zip(self.products.listed, ("Depósito", "Norte"), strict=True)

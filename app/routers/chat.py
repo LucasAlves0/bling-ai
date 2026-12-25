@@ -1,6 +1,4 @@
 import logging
-import re
-from datetime import date
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -9,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from app.access.capabilities import refusal
 from app.access.permissions import Permission
+from app.assistant.phrases import br, describe_page, describe_total, year_was_informed
 from app.chat_model import LIST_ORDERS, TOTAL_SALES, ModelFailure, propose_query
 from app.routers.guard import company_use, only_whole_company
 from app.sales_service import (
@@ -66,59 +65,6 @@ class _ProposedQuery(_ProposedPeriod):
     limite: Annotated[int, Field(ge=1, le=MAX_LIMIT, strict=True)] = DEFAULT_LIMIT
 
 
-def _year_was_informed(day: date, message: str) -> bool:
-    """O modelo não sabe a data atual; um ano ausente da mensagem foi suposto por ele."""
-    short_date = rf"\d[/.-]\d{{1,2}}[/.-]{day.year % 100:02d}(?!\d)"
-    return re.search(rf"(?<!\d){day.year}(?!\d)", message) is not None or re.search(short_date, message) is not None
-
-
-def _br(day: date) -> str:
-    return day.strftime("%d/%m/%Y")
-
-
-def _period(start: date, end: date) -> str:
-    return f"em {_br(start)}" if start == end else f"entre {_br(start)} e {_br(end)}"
-
-
-def _describe_page(page: SalesOrdersResponse) -> str:
-    period = _period(page.data_inicial, page.data_final)
-    if page.quantidade:
-        noun = "pedido registrado" if page.quantidade == 1 else "pedidos registrados"
-        text = f"A página {page.pagina} traz {page.quantidade} {noun} {period}."
-    elif page.pagina == 1:
-        text = f"Não encontrei pedidos registrados {period}."
-    else:
-        text = f"A página {page.pagina} não tem pedidos registrados {period}."
-    if page.aviso:
-        return f"{text} {page.aviso}"
-    if page.proxima_pagina is None:
-        return text
-    if page.tem_mais:
-        return f"{text} Há mais pedidos na página {page.proxima_pagina}."
-    return f"{text} O Bling não informou se há mais pedidos; confira a página {page.proxima_pagina}."
-
-
-def _counted(total: SalesTotalResponse) -> str:
-    """Quais pedidos a regra somou, no singular ou no plural."""
-    names, one = total.criterios.situacoes, total.quantidade == 1
-    if names == ["Atendido"]:
-        return "pedido atendido" if one else "pedidos atendidos"
-    listed = " ou ".join(f"“{name}”" for name in names)
-    return f"{'pedido' if one else 'pedidos'} em {listed}"
-
-
-def _describe_total(total: SalesTotalResponse) -> str:
-    amount = f"{total.valor:,.2f}".translate(str.maketrans(",.", ".,"))
-    numbers = (
-        f"{total.quantidade} {_counted(total)} {_period(total.data_inicial, total.data_final)}, somando R$ {amount}"
-    )
-    if total.completo:
-        return f"Foram {numbers}."
-    return (
-        f"Cálculo incompleto: {total.motivo_incompleto} Até a falha, contei {numbers}. Não use como total do período."
-    )
-
-
 @router.post("/chat", response_model=ChatResponse)
 async def chat(question: ChatRequest, request: Request):
     """Lista os pedidos de venda de um período ou calcula o total de vendas.
@@ -155,19 +101,19 @@ async def chat(question: ChatRequest, request: Request):
         else:
             text = f"Posso trazer de 1 a {MAX_LIMIT} pedidos por página, a partir da página 1. Ajuste a pergunta."
         return ChatResponse(tipo="parametros_invalidos", resposta=text)
-    if not all(_year_was_informed(day, question.mensagem) for day in (query.data_inicial, query.data_final)):
+    if not all(year_was_informed(day, question.mensagem) for day in (query.data_inicial, query.data_final)):
         return ChatResponse(tipo="periodo_necessario", resposta=ASK_PERIOD)
     if query.data_inicial > query.data_final:
         return ChatResponse(
             tipo="parametros_invalidos",
             resposta=(
-                f"A data inicial ({_br(query.data_inicial)}) é posterior à final ({_br(query.data_final)}). "
+                f"A data inicial ({br(query.data_inicial)}) é posterior à final ({br(query.data_final)}). "
                 "Corrija o período e envie a pergunta de novo."
             ),
         )
 
     if isinstance(query, _ProposedQuery):
         page = await orders_of(use, query.data_inicial, query.data_final, query.pagina, query.limite)
-        return ChatResponse(tipo="pedidos", resposta=_describe_page(page), consulta=page)
+        return ChatResponse(tipo="pedidos", resposta=describe_page(page), consulta=page)
     total = await total_of(use, query.data_inicial, query.data_final)
-    return ChatResponse(tipo="total", resposta=_describe_total(total), total=total)
+    return ChatResponse(tipo="total", resposta=describe_total(total), total=total)

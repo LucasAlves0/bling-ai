@@ -51,6 +51,30 @@ De uma pessoa, em uma empresa. **Ninguém mais a lê:** nem o proprietário, nem
 
 A área **Conversas** só aparece quando `/sessao` devolve `conversas`, isto é, com um assistente ativado.
 
+## Quem decide o quê
+
+O modelo escreve texto ou **propõe uma consulta**. A aplicação decide se ela acontece, faz a leitura e escreve o resultado.
+
+1. O modelo recebe a pergunta, as anteriores da conversa e as consultas que **aquela pessoa** pode fazer. Uma consulta que ela não pode fazer nem é oferecida.
+2. Ele responde a uma pergunta geral, pede um dado que falta ou propõe **uma** consulta. É uma chamada por pergunta.
+3. A aplicação confere a proposta contra uma lista fechada, valida cada campo e confere de novo a permissão.
+4. O resultado sai do Bling direto para a página. **O modelo nunca recebe pedidos, produtos, saldos nem totais**, nem nas perguntas seguintes.
+
+| Consulta | O que lê | Quem pode |
+| --- | --- | --- |
+| `consultar_pedidos_de_venda` | Uma página de pedidos de um período | Quem vê pedidos na empresa toda |
+| `calcular_total_de_vendas` | Quantidade e valor, pela regra da empresa | Quem vê faturamento na empresa toda |
+| `procurar_produto` | Um produto pelo código ou pela descrição, com o estoque | Quem vê estoque, nas próprias unidades |
+| `pedir_informacao` | Nada. Faz uma pergunta pronta | Todos |
+
+- **Nenhuma consulta altera o Bling**, e não há como o modelo criar uma nova.
+- Uma data que não está na pergunta não vale: a aplicação pede o período. "Hoje", "esta semana" e "este mês" usam o fuso da empresa.
+- Uma consulta diz a fonte, o horário e os critérios. Um total parcial é dito parcial; o Bling fora do ar é uma falha, nunca um zero.
+- Uma resposta geral traz o aviso de que não foi conferida na loja. Ela não vale como prova de que uma peça serve em um aparelho.
+- O catálogo real ainda não foi comprovado (DT-49). Sem ele, a consulta de produto não é oferecida.
+
+O assistente é ligado na criação da aplicação, em `create_app`. Hoje só existe o simulado, que a produção recusa.
+
 ## Limites
 
 | O quê | Limite |

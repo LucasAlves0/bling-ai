@@ -189,6 +189,7 @@ class StatusGroup(StrEnum):
 
     COUNTED = "incluidas"
     OPEN = "abertas"
+    CANCELLED = "canceladas"
 
 
 async def fetch_statuses(bling: BlingReader) -> SalesStatusCatalog:
@@ -201,8 +202,15 @@ async def fetch_order(bling: BlingReader, id_pedido: int) -> dict[str, Any]:
         return await get_sales_order(bling, id_pedido)
 
 
+_UNDEFINED = {
+    StatusGroup.COUNTED: "vendas",
+    StatusGroup.OPEN: "pedidos em aberto",
+    StatusGroup.CANCELLED: "vendas canceladas",
+}
+
+
 def _statuses_of(group: StatusGroup, policy: Policy, catalog: SalesStatusCatalog) -> list[int]:
-    wanted: tuple[StatusRef, ...] = policy.abertas if group is StatusGroup.OPEN else policy.incluidas
+    wanted: tuple[StatusRef, ...] = getattr(policy, group.value)
     only = resolve(
         policy.model_copy(update={"incluidas": wanted, "excluidas": (), "canceladas": (), "abertas": ()}),
         catalog.statuses,
@@ -347,8 +355,8 @@ async def orders_of(
     if situacoes and grupo:
         raise QueryFailed(Failure.INVALID, "Escolha as situações ou um grupo, e não os dois.")
     policy = (await use.rules()).policy if grupo else None
-    if grupo is StatusGroup.OPEN and not policy.abertas:
-        raise QueryFailed(Failure.INVALID, "A empresa ainda não definiu quais situações são pedidos em aberto.")
+    if grupo and not getattr(policy, grupo.value):
+        raise QueryFailed(Failure.INVALID, f"A empresa ainda não definiu quais situações são {_UNDEFINED[grupo]}.")
 
     async def read(bling: BlingReader) -> SalesOrdersResponse:
         wanted = _statuses_of(grupo, policy, await fetch_statuses(bling)) if grupo else situacoes

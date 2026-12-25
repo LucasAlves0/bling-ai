@@ -79,6 +79,11 @@ class DemoTests(unittest.IsolatedAsyncioTestCase):
                     break
                 await asyncio.sleep(0.5)
             self.assertEqual([one["sugerido"]["descricao"] for one in found], ["Retentor da bomba"])
+            asking = {"chave": "00000000-0000-4000-8000-000000000001"}
+            talk = (await http.post(f"{page}/conversas", headers=who | origin, json=asking)).json()["id"]
+            asking["mensagem"] = "Tem retentor em estoque?"
+            told = await http.post(f"{page}/conversas/{talk}/perguntas", headers=who | origin, json=asking)
+            self.assertIn("Retentor da bomba", told.text)
         process.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
         self.assertEqual(await asyncio.to_thread(process.wait, 60), 0)
         [name] = re.findall(r"apaga o banco (\w+)", self.printed())

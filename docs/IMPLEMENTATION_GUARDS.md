@@ -80,6 +80,9 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **Uma conversa é só da pessoa.** Não crie leitura administrativa, nem função com `SECURITY DEFINER` que leia `conversations`, `chat_questions` ou `chat_answers` de outra pessoa. É uma decisão do proprietário, ainda não tomada. Regras em [ASSISTANT.md](ASSISTANT.md).
 - **Uma resposta com dados da loja guarda `needs` e `units`**, e toda leitura confere os dois. Os registros do Bling não são guardados.
 - **A Central só mostra o que o Bling registrou.** Ela não é o total de vendas, e uma lacuna é dita, não escondida.
+- **Uma resposta que chega aos poucos confere o acesso a cada segundo**, e de novo antes de mostrar dados e de guardar. Não junte essa conferência à transação que guarda, nem espere o modelo com uma transação aberta.
+- **O modelo não recebe dados do Bling.** O resultado de uma consulta vai de `app/assistant/tools.py` para a página. No histórico, uma consulta vira um aviso de que ela aconteceu.
+- **`REGISTRY` é a lista do que o modelo pode propor, e só tem leitura.** Uma ferramenta nova leva a permissão, os campos fechados e um teste de quem não pode. Um código de produto só vale se a pessoa o escreveu.
 
 ### Como o chat funciona
 
