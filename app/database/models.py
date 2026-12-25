@@ -1219,7 +1219,7 @@ class OfferPush(Base):
             name="state_known",
         ),
         CheckConstraint("failure::text ~ '^[a-z_]{3,40}$'", name="failure_is_a_code"),
-        Index("ix_offer_pushes_waiting", "created_at", postgresql_where=text("state IN ('created', 'sending')")),
+        Index("ix_offer_pushes_waiting", "created_at", postgresql_where=text("state::text IN ('created', 'sending')")),
     )
 
     id: Mapped[uuid.UUID] = _new_id()

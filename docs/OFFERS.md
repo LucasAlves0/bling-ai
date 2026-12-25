@@ -62,6 +62,46 @@ Na área **Sugestões**, quem administra vê os números da avaliação: como as
 
 **A venda não espera por nada disto.** Ela já está guardada quando a avaliação começa, e uma falha daqui só vai para o log.
 
+## Como a pessoa recebe
+
+A sugestão aparece na área **Sugestões** de quem está na venda, só no computador autorizado em que essa pessoa entrou. Em qualquer outra área, um aviso no topo diz qual venda tem uma sugestão. A página pergunta a cada 10 s, e só com a aba à vista.
+
+**Cada leitura confere tudo de novo no banco:** a venda, a regra, a conexão, o vínculo, a unidade, a sessão, o computador, a pausa e o modo. O que deixou de valer some. Se o motivo for da venda ou da regra, a sugestão é retirada de vez e não volta, mesmo que a venda volte ao que era. Ela vale por 10 minutos.
+
+**Pausar** é da própria pessoa e vale em qualquer computador. Vendas durante a pausa ficam com o motivo `pessoa_pausou` e não viram sugestão depois.
+
+### Avisos do navegador
+
+Servem para quem está com o Teseu em outra aba ou minimizado. **Desligados por padrão, e nunca testados com o Chrome real:** isso é da 9.6. Nos testes, o serviço de avisos é simulado.
+
+1. A pessoa clica em **Ligar avisos** e permite no Chrome. Nada é pedido sozinho.
+2. O aviso passa pelo serviço do Google, cifrado para aquele navegador, e leva **só um identificador**. Nem a venda, nem a peça, nem o nome.
+3. Ao chegar, o navegador pergunta ao Teseu se ainda deve mostrar, com a sessão de quem está ali naquele momento. Outra pessoa, ninguém ou uma sugestão vencida recebem "não".
+4. A notificação diz só "Há uma sugestão para uma venda em andamento", porque pode aparecer com a tela bloqueada.
+
+| Estado | O que prova |
+| --- | --- |
+| `created`, `sending` | Espera a vez, ou está sendo enviado |
+| `accepted` | O serviço aceitou. **Não quer dizer que chegou** |
+| `received` | O navegador recebeu. **Não quer dizer que alguém viu** |
+| `failed`, `expired`, `withdrawn`, `unsubscribed`, `skipped` | Não saiu, e por quê |
+
+Chegar à página (`delivered_at`) e ficar à vista (`seen_at`) são guardados na sugestão, separados.
+
+- **Uma falha é tentada até 3 vezes**, com 15 s entre elas, e só enquanto a sugestão vale. Uma repetição substitui a anterior no navegador.
+- **No máximo um aviso por minuto para cada pessoa.** As outras sugestões aparecem na página.
+- **Um navegador avisa uma pessoa só.** Quando outra liga os avisos nele, a anterior deixa de receber. Retirar o computador encerra a inscrição, e ele não volta a avisar sem um novo clique.
+- **O endereço do navegador é cifrado** com as mesmas chaves dos acessos do Bling, e apagado ao encerrar. O Teseu só envia para `fcm.googleapis.com`.
+- **Quando o navegador não pode avisar, a tela diz por quê:** servidor desligado, endereço inseguro, navegador sem suporte, computador sem autorização ou permissão negada.
+
+Para ligar em um teste com dados fictícios, gere a chave e copie a linha para o `.env`, junto com `PDV_OFFERS=true`, `PDV_PUSH=true` e `PDV_PUSH_CONTACT`. O servidor não inicia assim em produção:
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.push new-key
+```
+
+Trocar a chave encerra as inscrições: cada pessoa liga de novo.
+
 ## Desempenho medido
 
 Carga sintética, com 1 a 50 vendas mudando **no mesmo instante** e cada aviso enviado duas vezes. São de verdade a entrada, a fila, o worker, o banco, a conexão MCP e o limite de 3 consultas por segundo; o Bling é simulado e responde em 0,15 s. Segundos, da mudança na venda até a decisão, com um worker:
@@ -98,10 +138,12 @@ Sem a variável, rodam só 1 e 5 vendas. `OFFER_LOAD_WORKERS` muda a quantidade 
 | Tabelas, funções e travas | Migração `0032`: `offer_rules` e `offer_rule_versions` |
 | Decisões, sugestões e modo | Migração `0033`: `offer_decisions`, `offers` e `offer_settings` |
 | Tempos | Migração `0034` e `app/offers/metrics.py` |
+| Caixa, pausa, inscrições e avisos | Migração `0035` e `app/offers/inbox.py` |
+| Envio ao navegador | `app/offers/push.py`, com `http-ece` e `py-vapid`, e `app/static/push-worker.js` |
 | Condições e escolha | `app/offers/engine.py` |
 | Avaliação, no worker | `app/offers/evaluation.py` |
 | Rascunho, publicação e histórico | `app/offers/rules.py` |
-| Rotas | `app/routers/offer_rules.py`, em `/sugestoes` |
-| Tela | `app/static/offer-rules.js`, `offer-checks.js` e as `-view.js` delas |
+| Rotas | `app/routers/offer_rules.py` e `offers.py`, em `/sugestoes` |
+| Tela | `app/static/offers.js`, `offer-rules.js`, `offer-checks.js` e as `-view.js` delas; `browser-notices.js` |
 
 O banco recusa mudar uma versão publicada, publicar sem evidência e gravar sem a curadoria, mesmo que a aplicação erre.

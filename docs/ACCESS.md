@@ -378,7 +378,8 @@ Cada regra está em um lugar só:
 | Total de vendas | `VIEW_REVENUE` | O mesmo |
 | [Regras de negócio](RULES.md): ver; mudar e publicar | `VIEW_REVENUE`; `MANAGE_RULES`, só do proprietário | Empresa toda |
 | [Regras de sugestão](OFFERS.md): ver, escrever, simular, publicar e pausar | `CURATE` | Empresa toda, em qualquer perfil que a recebeu |
-| Avaliação das vendas: ver se está ligada; ligar e desligar | `CURATE`; `MANAGE_RULES`, só do proprietário | Empresa toda |
+| Avaliação das vendas: ver se está ligada; ver os números; ligar e desligar | `RECEIVE_RECOMMENDATIONS`; `VIEW_AUDIT`; `MANAGE_RULES`, só do proprietário | Empresa toda |
+| [Receber sugestões](OFFERS.md#como-a-pessoa-recebe), pausar e ligar os avisos do navegador | `RECEIVE_RECOMMENDATIONS` | Só as da própria pessoa, no computador autorizado |
 | Conectar o Bling, situação e ferramentas | `MANAGE_BLING` | O mesmo |
 | Pessoas e convites | `MANAGE_PEOPLE` | Qualquer empresa. O perfil de cada pessoa é conferido na operação |
 | Ver unidades; criar, renomear e desativar | `MANAGE_PEOPLE`; `MANAGE_UNITS` | Qualquer empresa |

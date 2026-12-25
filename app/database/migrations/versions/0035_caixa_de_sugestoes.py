@@ -496,7 +496,7 @@ def upgrade() -> None:
         "ix_offer_pushes_waiting",
         "offer_pushes",
         ["created_at"],
-        postgresql_where=sa.text("state IN ('created', 'sending')"),
+        postgresql_where=sa.text("state::text IN ('created', 'sending')"),
     )
     for statement in (*_INTERNAL.values(), *_FOR_API.values(), *_FOR_WORKER.values(), _emit(pushing=True)):
         op.execute(statement)

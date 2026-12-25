@@ -100,14 +100,17 @@ test("no meio de outra área, a página avisa sem dizer qual peça, e só conta 
   assert.match(cards()[0], /Venda 901Está levando Bomba de drenagem \(código BOMBA-1\)\.Ofereça também Anel de vedação\.Confira a medida\..*Norte · havia 4 em estoque.*Vale por 10 minutos/);
 });
 
-test("com a aba escondida nada é marcado como visto", async () => {
+test("com a aba escondida nada é perguntado nem marcado como visto", async () => {
+  await become(person(), inbox());
   await click($("area-offers"));
+  routes.set("GET /sugestoes", inbox([offer("1")]));
+  calls.length = 0;
   hidden = true;
-  await become(person(), inbox([offer("1")]));
-  assert.equal(asked("GET /sugestoes").length, 0);
-  hidden = false;
   document.dispatchEvent(new window.Event("visibilitychange"));
   await settle();
+  assert.deepEqual(calls, []);
+  hidden = false;
+  document.dispatchEvent(new window.Event("visibilitychange"));
   await settle();
   assert.equal(asked("POST /sugestoes/vistas").length, 1);
 });
