@@ -131,6 +131,7 @@ tbody tr { border-top: 1px solid var(--edge); }
 .rows > .connector p.warning { color: var(--alert); }
 .connector-title { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; }
 .status-tag { padding: .125rem .625rem; border-radius: var(--radius-pill); background: var(--hover); color: var(--muted); font-size: var(--small); font-weight: 700; }
+strong + .status-tag { margin-left: .5rem; }
 .status-tag[data-tone="on"] { background: var(--indicate); color: var(--accent-text); }
 .status-tag[data-tone="bad"] { color: var(--alert); }
 .status-tag[data-tone="wait"] { color: var(--ink); }
