@@ -95,7 +95,7 @@ class StoreJourneyTests(StoreTestCase):
         self.assertEqual(len(shown), 9)
         self.assertEqual({pair for pair, show in shown.items() if show}, {("0", 0), ("1", 1), ("2", 2)})
 
-        # A Central mostra as mesmas vendas: tudo para o proprietário, a unidade para o gerente, a própria para quem vende.
+        # A Central mostra as mesmas vendas: todas, as da unidade ou só as próprias, conforme o perfil.
         for person, company, expected in (
             (ANA, A, ["9501", "9502"]),
             (HUGO, A, ["9501", "9502"]),

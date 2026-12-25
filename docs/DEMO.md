@@ -1,0 +1,48 @@
+# Demonstração local
+
+O Teseu em funcionamento no seu computador, com duas lojas inventadas e um **caixa de mentira** no lugar do Frente de Caixa. Serve para conferir as entregas 6 a 9 sem nenhum dado real.
+
+- **Não lê o `.env`**, não sai do computador, não chama IA e não acessa o Bling.
+- **Usa o banco dos testes**, na porta 55432. Cria um banco próprio e o apaga ao encerrar.
+- **Os avisos do navegador ficam desligados.** As sugestões aparecem na página.
+- **Pode ficar aberta junto com o Teseu de verdade:** o endereço, as portas e o cookie são outros.
+
+## Abrir
+
+Com o Docker Desktop aberto, na raiz do repositório:
+
+```powershell
+docker compose --env-file tests/integration/banco.env -p bling-ai-test up -d --wait
+.\.venv\Scripts\python.exe -X utf8 tests\integration\demo.py
+```
+
+Em cerca de meio minuto aparecem dois endereços. Abra os dois no Chrome, em abas lado a lado:
+
+| Endereço | O que é |
+| --- | --- |
+| `http://teseu-demo.localhost:8011` | O caixa de mentira. Vende, inclui peças, finaliza e cancela |
+| `http://teseu-demo.localhost:8010` | O Teseu |
+
+Entre no Teseu pelos botões "Entrar no Teseu como…" do caixa. Eles dispensam a senha e já trazem o computador autorizado de cada vendedor. Para ver duas pessoas ao mesmo tempo, abra uma janela anônima.
+
+Para encerrar, use **Ctrl+C** no PowerShell. Fechar a janela deixa o banco da demonstração para trás; ele some com o `down -v` de [TESTING.md](TESTING.md#integração-com-o-postgresql).
+
+## Roteiro
+
+| Passo | O que fazer | O que deve acontecer |
+| --- | --- | --- |
+| 1 | No caixa de Fábio, **Vender uma bomba**. Depois, **Entrar no Teseu como Fábio** | Operações mostra a venda aberta, e um aviso diz que ela tem uma sugestão |
+| 2 | **Ver sugestão** e **Já ofereci** | Ela sai da tela e vai para Recentes |
+| 3 | No caixa, **Incluir o retentor** e **Finalizar** | Em Operações, a venda aparece como finalizada |
+| 4 | **Vender uma bomba** no caixa de Nina, e olhar como Fábio | Fábio não vê a venda nem a sugestão de Nina |
+| 5 | **Entrar como Bruno**, gerente da Norte | Só a venda de Nina, que é da unidade dele |
+| 6 | **Entrar como Ana**, proprietária, e abrir Sugestões | Resultados mostra "1 de 1", com a venda de Fábio em "Mais recentes" |
+| 7 | **Vender uma bomba** no caixa de Otto e **Entrar como Davi** | Só a venda da outra loja, mesmo com os mesmos códigos do Bling |
+| 8 | Como Ana, em Sugestões, **Pausar** a regra. Vender outra bomba com Fábio | A venda aparece, sem sugestão. Depois, **Retomar** a regra |
+| 9 | Como Fábio, **Pausar sugestões** | Nenhuma nova chega a Fábio. Nina continua recebendo |
+
+Também funcionam Produtos, com um catálogo inventado, e Administração. **O chat não responde aqui**, porque ele depende do modelo de IA.
+
+## O que ela não prova
+
+O Bling, o estoque e o caixa são simulados. O comportamento com o Bling real, o tempo na loja e os avisos com o caixa em tela cheia são das validações 8.5 e 9.6, que ainda não foram feitas.

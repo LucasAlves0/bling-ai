@@ -77,6 +77,11 @@ def admin(statement: str, *names: str) -> None:
         connection.execute(sql.SQL(statement).format(*map(sql.Identifier, names)))
 
 
+def database_names() -> set[str]:
+    with psycopg.connect(**test_settings(AdminDatabase).connection("testes")) as connection:
+        return {name for (name,) in connection.execute("SELECT datname FROM pg_database")}
+
+
 def create_database(name: str, source: str | None = None) -> None:
     """Como fica depois de `ops.provision`. O acesso ao banco não vem com o modelo, então é refeito."""
     if source:

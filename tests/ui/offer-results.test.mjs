@@ -43,9 +43,9 @@ test("cada número diz sobre quantas, e nenhum diz que a sugestão causou a vend
   assert.match(text(), /ficou em 1 de 2 vendas finalizadas/);
   assert.match(text(), /Não prova que a sugestão foi a causa/);
   assert.doesNotMatch(text(), /%/); // poucas para um percentual
-  assert.match(text(), /9 vendas em que uma regra servia.*5 sugestões criadas.*4 chegaram à página.*3 foram vistas/);
-  assert.match(text(), /respondeu \(de 3 vistas\).*2 já ofereci.*1 sem resposta/);
-  assert.match(text(), /terminaram \(de 3 vistas\).*1 cancelada ou excluída/);
+  assert.match(text(), /9 vendas em que uma regra servia.*5 sugestões criadas.*4 entregues na página.*3 vistas/);
+  assert.match(text(), /respondeu, entre as vistas \(3\).*2 já ofereci.*1 sem resposta/);
+  assert.match(text(), /terminaram, entre as vistas \(3\).*1 cancelada ou excluída/);
   assert.doesNotMatch(text(), /navegador/); // zero não ocupa espaço
 });
 
@@ -53,6 +53,13 @@ test("o percentual só aparece com vendas bastantes", async () => {
   const { results } = show(found({ totais: totals({ incluidas_depois: 5, comparaveis: 20 }) }));
   await results.start();
   assert.match(text(), /5 de 20 \(25%\)/);
+});
+
+test("sem venda para comparar, não aparece 0 de 0", async () => {
+  const empty = totals({ vistas: 0, sem_resposta: 0, incluidas_depois: 0, comparaveis: 0, respostas: none(ANSWERS), vendas: none(ENDINGS) });
+  await show(found({ totais: empty })).results.start();
+  assert.match(text(), /Ainda não há venda finalizada.*5 sugestões criadas/);
+  assert.doesNotMatch(text(), /0 de 0|entre as vistas/);
 });
 
 test("o gerente não vê o total de oportunidades, e o silêncio não vira sugestão", async () => {

@@ -21,7 +21,7 @@ const number = (value) => value.toLocaleString("pt-BR");
 const share = ({ incluidas_depois: some, comparaveis: all }) =>
   `${number(some)} de ${number(all)}${all >= FOR_A_RATE ? ` (${(some / all).toLocaleString("pt-BR", { style: "percent" })})` : ""}`;
 
-const counts = (title, entries) => [
+const counts = (title, entries) => !entries.some(([count]) => count) ? [] : [
   el("h4", { textContent: title }),
   el("ul", { className: "counts" }, ...entries.filter(([count]) => count).map(([count, text]) => el("li", {}, el("strong", { textContent: number(count) }), ` ${text}`))),
 ];
@@ -37,24 +37,24 @@ function drawTotals({ totais: totals, oportunidades: chances, em_silencio: silen
     const text = silent ? "Nenhuma sugestão foi mostrada neste período. As decididas em silêncio não contam aqui." : "Nenhuma sugestão neste período.";
     return [el("p", { className: "empty", textContent: text })];
   }
-  const seen = `(de ${number(totals.vistas)} vistas)`;
+  const seen = `entre as vistas (${number(totals.vistas)})`;
   return [
-    el("p", {}, "A peça sugerida entrou depois da sugestão e ficou em ", el("strong", { textContent: share(totals) }), " vendas finalizadas."),
+    !totals.comparaveis ? el("p", { textContent: "Ainda não há venda finalizada para comparar." }) : el("p", {}, "A peça sugerida entrou depois da sugestão e ficou em ", el("strong", { textContent: share(totals) }), " vendas finalizadas."),
     el("p", { className: "hint", textContent: "Isto mostra o que aconteceu. Não prova que a sugestão foi a causa: a pessoa poderia levar a peça de qualquer jeito." }),
     cut ? el("p", { className: "warning", textContent: "Havia mais do que isto. Só as mais novas foram contadas." }) : null,
     ...counts("Até chegar à pessoa", [
       [chances, "vendas em que uma regra servia"],
       [totals.emitidas, "sugestões criadas"],
-      [totals.entregues, "chegaram à página"],
-      [totals.recebidas_pelo_navegador, "chegaram como aviso do navegador"],
-      [totals.vistas, "foram vistas"],
+      [totals.entregues, "entregues na página"],
+      [totals.recebidas_pelo_navegador, "recebidas como aviso do navegador"],
+      [totals.vistas, "vistas"],
       [silent, "decididas em silêncio, fora destas contas"],
     ]),
-    ...counts(`O que a equipe respondeu ${seen}`, [
+    ...counts(`O que a equipe respondeu, ${seen}`, [
       ...Object.entries(ANSWERS).map(([key, text]) => [totals.respostas[key], text.toLowerCase()]),
       [totals.sem_resposta, "sem resposta"],
     ]),
-    ...counts(`Como as vendas terminaram ${seen}`, Object.entries(ENDINGS).map(([key, text]) => [totals.vendas[key], text])),
+    ...counts(`Como as vendas terminaram, ${seen}`, Object.entries(ENDINGS).map(([key, text]) => [totals.vendas[key], text])),
   ];
 }
 
