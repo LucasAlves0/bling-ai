@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass, field
 
-from sqlalchemy import ColumnElement, Row, func, select, true
+from sqlalchemy import ARRAY, UUID, ColumnElement, Row, func, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.permissions import Access, AccessDenied, Permission, Role
@@ -50,19 +50,9 @@ async def _enter(
 
 
 async def load_access(session: AsyncSession, identity: Identity) -> Access:
+    """Uma ida ao banco: toda transação de uma empresa passa por aqui."""
     member = CompanyMembership
-    found = await session.execute(
-        select(member.role, member.can_view_costs, member.can_curate).where(
-            member.company_id == identity.company_id,
-            member.user_id == identity.user_id,
-            # Só responde se a pessoa, o vínculo e a empresa estiverem ativos.
-            member.company_id == func.actor_company(),
-        )
-    )
-    row = found.one_or_none()
-    if row is None:
-        raise AccessDenied()
-    units = await session.scalars(
+    units = (
         select(UnitMembership.unit_id)
         .join(Unit, Unit.id == UnitMembership.unit_id)
         .where(
@@ -72,12 +62,28 @@ async def load_access(session: AsyncSession, identity: Identity) -> Access:
             Unit.deactivated_at.is_(None),
         )
     )
+    found = await session.execute(
+        select(
+            member.role,
+            member.can_view_costs,
+            member.can_curate,
+            func.array(units.scalar_subquery(), type_=ARRAY(UUID)).label("units"),
+        ).where(
+            member.company_id == identity.company_id,
+            member.user_id == identity.user_id,
+            # Só responde se a pessoa, o vínculo e a empresa estiverem ativos.
+            member.company_id == func.actor_company(),
+        )
+    )
+    row = found.one_or_none()
+    if row is None:
+        raise AccessDenied()
     extras = {Permission.VIEW_COSTS: row.can_view_costs, Permission.CURATE: row.can_curate}
     return Access(
         user_id=identity.user_id,
         company_id=identity.company_id,
         role=Role(row.role),
-        units=frozenset(units),
+        units=frozenset(row.units),
         extras=frozenset(permission for permission, enabled in extras.items() if enabled),
     )
 

@@ -425,6 +425,42 @@ class MigrationTests(DatabaseTestCase):
                 command.downgrade(self.config, revision)
                 self.assertEqual((self.version(), differences(before, self.snapshot())), (revision, []))
 
+    async def test_what_was_spent_is_kept_and_goes_to_the_question(self):
+        """Antes da 0056, cada tentativa apontava para a própria resposta. Uma, aqui, é de uma conversa já apagada."""
+        command.upgrade(self.config, "0055")
+        self.query(FORMER_RECORDS)
+        self.query("""
+            SET session_replication_role = replica;
+            WITH who AS (SELECT company_id, user_id FROM company_memberships LIMIT 1),
+                 talk AS (INSERT INTO conversations (company_id, user_id, request_key)
+                          SELECT company_id, user_id, gen_random_uuid() FROM who RETURNING *),
+                 asked AS (INSERT INTO chat_questions (company_id, user_id, conversation_id, request_key, number, body)
+                           SELECT company_id, user_id, id, gen_random_uuid(), 1, 'Oi' FROM talk RETURNING *),
+                 tries AS (INSERT INTO chat_answers (company_id, user_id, question_id, conversation_id, attempt, state,
+                                                     started_at, deadline_at, ended_at, failure)
+                           SELECT company_id, user_id, id, conversation_id, n, 'failed', now(), now(), now(), 'interno'
+                           FROM asked, generate_series(1, 2) n RETURNING *)
+            INSERT INTO ai_usage (id, company_id, user_id, feature, origin_id, provider, model, price_version,
+                                  simulated, state, reserved, cost, input_tokens, output_tokens, cached_tokens,
+                                  created_at, expires_at, ended_at)
+            SELECT gen_random_uuid(), company_id, user_id, 'conversation', origin, 'simulado', 'simulado', 'v1',
+                   true, 'settled', 9, 7, 1, 1, 0, now(), now(), now()
+            FROM who, (SELECT id FROM tries UNION ALL SELECT gen_random_uuid()) AS made (origin);
+            SET session_replication_role = DEFAULT
+        """)
+        kept = "SELECT id, cost, counted, origin_id FROM ai_usage ORDER BY id"
+        before = self.query(kept)
+        command.upgrade(self.config, "0056")
+        after = self.query("SELECT id, cost, counted, attempt_id FROM ai_usage ORDER BY id")
+        self.assertEqual(after, before)
+        found = self.query(
+            "SELECT count(*), count(DISTINCT u.origin_id) FROM ai_usage u JOIN chat_questions q ON q.id = u.origin_id"
+        )
+        self.assertEqual(found, [(2, 1)])  # as duas tentativas são da mesma pergunta
+        self.assertEqual(self.value("SELECT count(*) FROM ai_usage WHERE origin_id = attempt_id"), 1)
+        command.downgrade(self.config, "0055")
+        self.assertEqual(self.query(kept), before)
+
     async def test_reversal_waits_for_whoever_is_writing(self):
         """Sem o bloqueio antes da pergunta, a reversão não veria o registro e o apagaria."""
         command.upgrade(self.config, "0003")

@@ -76,6 +76,17 @@ class WorkerProcessTests(ProcessTestCase):
         self.assertIn("1 tarefas esperando", shown)
         self.assertNotIn("segredo", shown)
 
+    async def test_a_worker_whose_supervisor_was_killed_finishes_and_leaves(self):
+        """Sem isto, quem recomeçasse o supervisor teria dois workers, e o primeiro ninguém pararia."""
+        self.run_command("app.jobs", "demo", "arquivo", "--chave", "nota", "--paginas", "20", "--segundos", "0.1")
+        supervisor, log = self.start("app.jobs", "supervise")
+        await eventually(lambda: self.query(STATUS) == [("doing",)])
+        self.kill(supervisor)
+        await eventually(lambda: "Worker encerrado." in log(), 40)
+        self.assertEqual(self.query(STATUS), [("succeeded",)])  # terminou a tarefa antes de sair
+        await eventually(lambda: self.value("SELECT count(*) FROM fila.procrastinate_workers") == 0, 40)
+        self.assertEqual(log().count("PID"), 1)
+
     async def test_repeating_a_task_when_an_equal_one_waits(self):
         self.run_command("app.jobs", "demo", "evento", "--chave", "chave-reservada")
         self.query("UPDATE fila.procrastinate_jobs SET status = 'failed'")

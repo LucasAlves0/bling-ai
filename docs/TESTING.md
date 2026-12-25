@@ -37,12 +37,14 @@ Usa um banco e um simulador de e-mail descartáveis, com projeto, portas (55432,
 
 ```powershell
 docker compose --env-file tests/integration/banco.env -p bling-ai-test up -d --wait
-.\.venv\Scripts\python.exe -m coverage run --append -m unittest discover -s tests/integration
+.\.venv\Scripts\python.exe -m tests.parallel --coverage
 .\.venv\Scripts\python.exe -m coverage report
 docker compose --env-file tests/integration/banco.env -p bling-ai-test down -v
 ```
 
-O `-v` da última linha apaga só o volume do projeto `bling-ai-test`. Confira o nome antes de executar. O `--append` soma a cobertura à dos testes sem banco; o piso de 95% vale para o total.
+O `-v` da última linha apaga só o volume do projeto `bling-ai-test`. Confira o nome antes de executar. A cobertura é somada à dos testes sem banco; o piso de 95% vale para o total.
+
+`tests.parallel` divide os módulos entre quatro processos, e cada processo executa vários, juntos. As migrações são aplicadas uma vez só. A execução é reprovada se um processo cair ou se faltar algum teste, e cada grupo aparece com o comando que o repete. `--jobs 2` usa menos do computador, e `--only alerts` escolhe os módulos pelo nome. Em um processo só, como antes: `-m unittest discover -s tests/integration`.
 
 ### Um teste só
 
@@ -98,7 +100,14 @@ npm audit
 | `test_attachment_labels.py` | O que se lê de uma etiqueta: zeros, conflitos, dúvidas, frases comuns e textos hostis |
 | `integration/test_attachment_lifecycle.py` | Limpeza, prazo, exclusão repetida, perda de acesso e nada que volte |
 | `test_panel.py`, `integration/test_overview.py` | O que entra em cada indicador, o que ele admite não saber e quem vê o quê |
-| `test_health.py`, `integration/test_health_screen.py` | O que faz cada parte ser dada como parada, com problemas ou sem movimento, e o supervisor do worker |
+| `test_health.py`, `integration/test_health_screen.py` | O que faz cada parte ser dada como parada, com problemas ou sem movimento, e o supervisor do worker, inclusive com um worker preso |
+| `test_parallel.py` | A divisão dos testes com banco: nenhum fica de fora, e uma queda não passa por aprovação |
+| `integration/test_sustained_load.py` | Uso contínuo em um ritmo fixo, com quem pergunta em outro processo: nada se acumula, se perde ou se repete |
+| `test_grounding.py` | O que o modelo propõe e escreve precisa bater com o que a pessoa disse e com o que foi consultado |
+| `integration/test_off_means_off.py` | Desligar, retirar e religar no meio de uma pergunta, em cada ponto dela |
+| `integration/test_question_cost.py` | O limite de uma pergunta soma todas as tentativas, e uma contagem estranha mantém a reserva |
+| `integration/test_list_limits.py` | Os limites de conversas e de fixadas com várias abas e processos |
+| `test_attachment_isolation.py` | O que um código nativo conseguiria fazer no processo que abre os anexos, no Windows e no Linux |
 | `integration/test_controls.py` | Desligar cancela o que esperava, e ligar de novo não o traz de volta |
 | `integration/test_alerts.py` | Quando um alerta nasce, quem o vê e tudo o que o faz deixar de valer |
 | `test_usage_panel.py`, `integration/test_spending.py` | O uso de IA, o que resta dos limites e a diferença entre desconhecido e zero |
@@ -191,6 +200,35 @@ Medida de 25/12/2026, neste computador, com a API, o gerador de carga e o Bling 
 Serve para comparar uma versão com outra, e **não é uma garantia**. Falta a rede, o Bling e um modelo de verdade, e na loja as pessoas não perguntam todas no mesmo instante. A espera das perguntas com muitas pessoas é a DT-54.
 
 As sugestões têm a própria medição, em [OFFERS.md](OFFERS.md).
+
+**Depois da rodada de estabilização**, no mesmo dia, a rajada de 50 foi medida de novo, duas vezes cada versão, alternadas:
+
+| Versão | Pergunta, metade das vezes | Pior caso |
+| --- | --- | --- |
+| Com as conferências novas de autorização e de gasto | 5,5 e 6,5 | 7,7 e 8,7 |
+| Com o vínculo e as unidades lidos em uma consulta só | 4,9 e 5,8 | 7,8 e 7,8 |
+
+As conferências novas custaram mais do que a consulta única devolveu. Foram mantidas: sem elas, desligar o assistente não alcançava quem já estava respondendo.
+
+### Uso contínuo
+
+A rajada mostra o pior instante. `test_sustained_load.py` mostra se algo se acumula: as perguntas chegam em um ritmo fixo, com vendas e com as sugestões abertas, e quem pergunta fica em outro processo.
+
+```powershell
+$env:SUSTAINED_LOAD = "40,20,1,0.5"  # segundos, pessoas, perguntas por segundo e vendas por segundo
+$env:SUSTAINED_LOAD_REPORT = "sustentada.json"
+.\.venv\Scripts\python.exe -m unittest discover -s tests/integration -p test_sustained_load.py -v
+```
+
+Medida de 25/12/2026, com 20 pessoas, uma pergunta por segundo e uma venda a cada dois segundos, duas vezes. Tempos em segundos:
+
+| | Metade das vezes | 95% das vezes | Pior caso |
+| --- | --- | --- | --- |
+| Pergunta ao assistente | 0,6 · 0,6 | 1,8 · 2,8 | 1,8 · 3,5 |
+| Abrir as sugestões | 0,1 · 0,1 | 0,3 · 0,4 | 0,5 · 1,1 |
+| Da mudança na venda à decisão | 1,7 · 1,6 | — | 2,9 · 3,0 |
+
+Nenhum erro, nenhuma reserva de gasto presa, fila de no máximo uma tarefa, e o fim da medida tão rápido quanto o começo. A API e o worker, juntos no processo do teste, usaram meio núcleo. Com duas perguntas por segundo, a espera já cresce. As medidas desse ritmo foram descartadas, porque outros testes rodavam junto.
 
 ## Experimento do PDV
 

@@ -129,6 +129,9 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - A restauração vai sempre para um banco novo. Testes e restaurações nunca apontam para o banco de desenvolvimento.
 - O Docker Compose, o Pydantic e o Alembic carregam o `.env` da pasta atual. Ao validar algo, use uma cópia sem `.env` ou configuração explícita, como em `tests/integration/support.py`.
 
+- **O worker supervisionado para quando a entrada dele se fecha.** É assim que o supervisor pede, e é o que acontece se ele morrer. Não escreva nada nessa entrada nem a repasse a outro processo: o worker ficaria sem dono.
+- Os testes com banco rodam em vários processos no CI. Um teste não pode supor que está sozinho no servidor: conte só o que é do próprio banco, como faz `waiting()`.
+
 ### Acesso e isolamento (entrega 4)
 
 - **Aceita pelo usuário por inteiro em 24 de dezembro de 2026, nos PRs 10 a 20, e validada só com dados fictícios.** As rotas exigem login desde a 4.2.2 e aplicam os perfis desde a 4.3. Regras, matriz e plano em [docs/ACCESS.md](ACCESS.md).
