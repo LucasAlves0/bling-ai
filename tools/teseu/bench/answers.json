@@ -1,0 +1,10 @@
+{
+ "K1": {"defects": [
+  {"key": "K1-A", "summary": "Só o alerta que representa o grupo é conferido: quando ele deixa de valer, os outros ainda válidos somem", "source": "Issue 127, D14-01"},
+  {"key": "K1-B", "summary": "A contagem do grupo inclui ocorrências de unidades que a pessoa não alcança", "source": "Issue 127, D14-01"}
+ ]},
+ "K2": {"defects": [
+  {"key": "K2-A", "summary": "O alcance guardado com a resposta é relido depois da consulta, e pode ser menor que o usado na leitura", "source": "Issue 123, D10-01"},
+  {"key": "K2-B", "summary": "O evento com dados da loja sai antes da transação que confere e aceita a resposta", "source": "Issue 123, D10-02"}
+ ]}
+}

@@ -1,6 +1,7 @@
 """O relatório de revisão: formato, evidência conferida no commit, junção de repetidos e coerência do parecer."""
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 from tools.teseu.shell import SHA, Unavailable, commit, file_at
@@ -53,7 +54,8 @@ def validate(report: dict, repo: Path | None = None) -> list[str]:
         seen.add(name)
         problems += [f"{name}: {text}" for text in _finding(finding)]
         if repo and SHA.fullmatch(str(identity.get("head_sha", ""))):
-            problems += [f"{name}: {text}" for text in citations(repo, identity["head_sha"], finding)]
+            sha = identity["head_sha"]
+            problems += [f"{name}: {t}" for t in citations(lambda path, sha=sha: file_at(repo, sha, path), finding)]
     validation = report.get("validation") or {}
     problems += [f"validation.{k}: precisa ser uma lista" for k in _LISTS if not isinstance(validation.get(k), list)]
     if not validation.get("ci"):
@@ -73,18 +75,18 @@ def _finding(finding: dict) -> list[str]:
     return problems
 
 
-def citations(repo: Path, sha: str, finding: dict) -> list[str]:
-    """Arquivo, linha e trecho precisam existir no commit. Pega uma evidência inventada ou de outra versão."""
+def citations(read: Callable[[str], str | None], finding: dict) -> list[str]:
+    """Arquivo, linha e trecho precisam existir no código lido. Pega uma evidência inventada ou de outra versão."""
     problems = []
     for place in finding.get("locations") or []:
         path, line, quote = str(place.get("file", "")), place.get("line"), str(place.get("quote") or "").strip()
         try:
-            text = file_at(repo, sha, path) if path else None
+            text = read(path) if path else None
         except Unavailable as error:
             problems.append(f"não foi possível conferir {path}: {error}")
             continue
         if text is None:
-            problems.append(f"{path or '(sem arquivo)'} não existe em {sha[:7]}")
+            problems.append(f"{path or '(sem arquivo)'} não existe no código revisado")
             continue
         lines = text.splitlines()
         if not isinstance(line, int) or not 1 <= line <= len(lines):

@@ -1,0 +1,28 @@
+[
+ {
+  "id": "K1",
+  "split": "development",
+  "head": "2c287a78dff88cb0aa5c3d0bf58497d7a6cb2fe5",
+  "base": "893f1d99184e03fc4a576caa501debdaf9e899a3",
+  "files": [
+   "app/database/migrations/versions/0052_alertas_da_loja.py",
+   "app/insights/alerts.py",
+   "app/routers/alerts.py"
+  ],
+  "intent": "Alertas dentro do Teseu para quem acompanha a loja. Ocorrências parecidas são agrupadas, e cada pessoa vê só o que o perfil e as unidades dela permitem."
+ },
+ {
+  "id": "K2",
+  "split": "development",
+  "head": "2c287a78dff88cb0aa5c3d0bf58497d7a6cb2fe5",
+  "base": "42ba822faea8a605cca7dbde72769e03a5dd9b87",
+  "files": [
+   "app/assistant/streaming.py",
+   "app/assistant/conversations.py",
+   "app/assistant/tools.py",
+   "app/products/service.py",
+   "app/routers/conversations.py"
+  ],
+  "intent": "Resposta do assistente transmitida aos poucos, com consultas de pedidos e de estoque. Só chega à tela e ao histórico o que a pessoa pode ver."
+ }
+]
