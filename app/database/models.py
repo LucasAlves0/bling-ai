@@ -956,6 +956,110 @@ class BlingEvent(Base):
     finished_at: Mapped[datetime | None]
 
 
+class OfferRule(Base):
+    """Uma regra "quem leva X pode precisar de Y". O conteúdo fica nas versões; aqui, o que vale para todas."""
+
+    __tablename__ = "offer_rules"
+    __table_args__ = (_member("created_by", "fk_offer_rules_created_by"), UniqueConstraint("company_id", "id"))
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    revision: Mapped[int] = mapped_column(server_default=text("1"))  # muda a cada gravação
+    paused_at: Mapped[datetime | None]
+    archived_at: Mapped[datetime | None]
+    created_by: Mapped[uuid.UUID]
+    created_at: Mapped[datetime]
+
+
+class OfferRuleVersion(Base):
+    """Rascunho, em vigor ou antiga: as datas dizem qual. Depois de publicada, só o fim dela é escrito."""
+
+    __tablename__ = "offer_rule_versions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "rule_id"],
+            ["offer_rules.company_id", "offer_rules.id"],
+            name="fk_offer_rule_versions_offer_rules",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
+        _member("created_by", "fk_offer_rule_versions_created_by"),
+        _member("published_by", "fk_offer_rule_versions_published_by"),
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "rule_id", "number"),
+        CheckConstraint("trigger_product <> offer_product", name="different_products"),
+        CheckConstraint("compatibility::text IN ('unknown', 'confirmed', 'incompatible')", name="compatibility_known"),
+        CheckConstraint("(published_at IS NULL) = (published_by IS NULL)", name="published_whole"),
+        CheckConstraint(
+            "published_at IS NULL OR (compatibility::text = 'confirmed' AND btrim(coalesce(evidence, '')) <> '')",
+            name="published_with_evidence",
+        ),
+        CheckConstraint("ended_at IS NULL OR published_at IS NOT NULL", name="ended_after_published"),
+        CheckConstraint("ends_at > starts_at", name="period_in_order"),
+        CheckConstraint("btrim(title) <> ''", name="title_filled"),
+        CheckConstraint("min_stock > 0", name="stock_positive"),
+        CheckConstraint("priority BETWEEN 1 AND 100", name="priority_bounded"),
+        Index(
+            "uq_offer_rule_versions_draft",
+            "company_id",
+            "rule_id",
+            unique=True,
+            postgresql_where=text("published_at IS NULL"),
+        ),
+        Index(
+            "uq_offer_rule_versions_current",
+            "company_id",
+            "rule_id",
+            unique=True,
+            postgresql_where=text("published_at IS NOT NULL AND ended_at IS NULL"),
+        ),
+        Index(
+            "uq_offer_rule_versions_pair",
+            "company_id",
+            "connector",
+            "generation",
+            "trigger_product",
+            "offer_product",
+            text("COALESCE(unit_id, '00000000-0000-0000-0000-000000000000'::uuid)"),
+            unique=True,
+            postgresql_where=text("published_at IS NOT NULL AND ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    rule_id: Mapped[uuid.UUID]
+    number: Mapped[int]
+    connector: Mapped[str] = mapped_column(String(20))
+    generation: Mapped[int]
+    account_id: Mapped[str | None] = mapped_column(String(200))
+    title: Mapped[str] = mapped_column(String(80))
+    trigger_product: Mapped[str] = mapped_column(String(64))  # X
+    trigger_code: Mapped[str | None] = mapped_column(String(64))
+    trigger_name: Mapped[str] = mapped_column(String(200))
+    offer_product: Mapped[str] = mapped_column(String(64))  # Y
+    offer_code: Mapped[str | None] = mapped_column(String(64))
+    offer_name: Mapped[str] = mapped_column(String(200))
+    unit_id: Mapped[uuid.UUID | None]
+    compatibility: Mapped[str] = mapped_column(String(20))
+    evidence: Mapped[str | None] = mapped_column(String(500))
+    note: Mapped[str | None] = mapped_column(String(500))
+    min_stock: Mapped[Decimal] = mapped_column(Numeric(14, 4))
+    priority: Mapped[int]
+    starts_at: Mapped[datetime | None]
+    ends_at: Mapped[datetime | None]
+    created_by: Mapped[uuid.UUID]
+    created_at: Mapped[datetime]
+    published_by: Mapped[uuid.UUID | None]
+    published_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+
+
 class PosCompany(Base):
     """O contador de mudanças das vendas de uma empresa: a página pede só o que mudou depois do número que ela tem."""
 

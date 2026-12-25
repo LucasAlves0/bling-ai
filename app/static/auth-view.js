@@ -17,12 +17,12 @@ const LINK_OPEN = "Você abriu o link recebido. Falta só confirmar que este end
 
 const PANELS = [
   "checking", "unavailable", "sign-in", "email-proof", "second-factor", "enrollment", "recovery-codes", "company",
-  "use-email", "leaving", "blocked", "chat", "sales", "operations", "products", "team",
+  "use-email", "leaving", "blocked", "chat", "sales", "operations", "products", "offers", "team",
 ];
 // As áreas da lateral e o que o servidor precisa permitir para cada uma. Uma área nova entra aqui e no HTML.
-const AREAS = { chat: "pedidos", sales: "pedidos", operations: "operacoes", products: "estoque", team: "pessoas" };
+const AREAS = { chat: "pedidos", sales: "pedidos", operations: "operacoes", products: "estoque", offers: "curadoria", team: "pessoas" };
 // O título da aba, sem dizer quem está dentro.
-const NAMES = { chat: "Chat", sales: "Vendas", operations: "Operações", products: "Produtos", team: "Administração" };
+const NAMES = { chat: "Chat", sales: "Vendas", operations: "Operações", products: "Produtos", offers: "Sugestões", team: "Administração" };
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);
 
 function places(units) {

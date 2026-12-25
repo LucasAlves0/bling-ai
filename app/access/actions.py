@@ -24,6 +24,7 @@ class Resource(StrEnum):
     PERSON_LINK = "person_link"  # um vendedor ou operador do Bling e uma pessoa
     BUSINESS_RULES = "business_rules"  # uma versão das regras de negócio
     POS_SETTINGS = "pos_settings"  # como as vendas do caixa são acompanhadas; o registro é o da empresa
+    OFFER_RULE = "offer_rule"  # quem leva X pode precisar de Y
     EVENT_SOURCE = "event_source"  # por onde chegam os avisos de venda do Bling
     COMPUTER = "computer"  # onde uma pessoa atua, autorizado por quem administra
 
@@ -68,6 +69,11 @@ class Action(StrEnum):
     EVENT_SOURCE_REGISTERED = "event_source.registered"
     EVENT_SOURCE_REMOVED = "event_source.removed"
     POS_SETTINGS_CHANGED = "pos_settings.changed"
+    OFFER_RULE_SAVED = "offer_rule.saved"  # o rascunho
+    OFFER_RULE_PUBLISHED = "offer_rule.published"
+    OFFER_RULE_PAUSED = "offer_rule.paused"
+    OFFER_RULE_RESUMED = "offer_rule.resumed"
+    OFFER_RULE_ARCHIVED = "offer_rule.archived"
 
     @property
     def resource(self) -> Resource:

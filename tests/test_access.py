@@ -79,7 +79,7 @@ class MatrixTests(unittest.TestCase):
     def test_what_the_page_offers_follows_the_matrix(self):
         """Escrito por extenso: o Bling serve só à empresa ligada, e só a quem alcança a empresa toda."""
         local = {
-            Role.OWNER: {"chat", "estoque", "operacoes", "pessoas", "unidades", "auditoria", "regras"},
+            Role.OWNER: {"chat", "estoque", "operacoes", "pessoas", "unidades", "auditoria", "regras", "curadoria"},
             Role.ADMIN: {"chat", "estoque", "operacoes", "pessoas", "auditoria"},
             Role.MANAGER: {"chat", "estoque", "operacoes"},
             Role.SELLER: {"chat", "estoque", "operacoes"},
