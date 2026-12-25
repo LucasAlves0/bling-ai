@@ -20,7 +20,7 @@ const report = () => $("panel-report").textContent;
 const one = (id, valor, more = {}) => ({ id, nome: id, valor, de: null, unidade: "quantidade", natureza: "fato", criterio: "critério", motivo: null, ...more });
 const group = (id, nome, more = {}) => ({ id, nome, finalizadas: 2, total: "1234.50", ticket_medio: "617.25", canceladas: 0, sem_confirmacao: 1, ...more });
 const overview = (more = {}) => ({
-  dias: 7, desde: "2026-12-18T12:00:00Z", ate: "2026-12-25T12:00:00Z", ultimo_aviso_em: null, ultima_consulta_em: "2026-12-25T11:59:00Z", falta: [],
+  dias: 7, desde: "2026-12-18T12:00:00Z", ate: "2026-12-25T12:00:00Z", ultimo_aviso_em: null, ultima_consulta_em: "2026-12-25T11:59:00Z", falta: [], cobertura: "completa", lacunas: [],
   indicadores: [one("Finalizadas", "2")], unidades: [group("u1", "Norte")], vendedores: [group(null, "Sem vendedor")],
   filtro_unidades: [{ id: "u1", nome: "Norte" }], filtro_vendedores: [], sem_dados: { Metas: "Nenhuma política." }, ...more,
 });
@@ -51,6 +51,20 @@ test("cada número diz o que é, e a falta de um não vira zero", async () => {
   assert.deepEqual(tiles, [["R$\u00a00,30", "Incompleto"], ["Sem dados", "Inconclusivo"], ["1 de 4", "Inconclusivo"], ["0", "Fato"]]);
   assert.match(report(), /O que falta nestes números.*avisos do Bling não estão ligados/);
   assert.match(report(), /não mostra.*Metas.*Nenhuma política/);
+});
+
+test("o que não foi acompanhado aparece com data, e nunca como falta de vendas", async () => {
+  const lacunas = Array.from({ length: 7 }, (_, index) => ({ desde: `2026-12-1${index}T10:00:00Z`, ate: `2026-12-1${index}T18:00:00Z` }));
+  answer = () => overview({ falta: ["O Teseu não acompanhou a loja o tempo todo."], cobertura: "parcial", lacunas });
+  await panel.start();
+  const listed = [...$("panel-report").querySelectorAll(".message div li")].map((item) => item.textContent);
+  assert.equal(listed.length, 6);
+  assert.match(listed[0], /^De 16\/12.* a 16\/12/);
+  assert.equal(listed[5], "E mais 2, antes destes");
+  answer = () => overview({ falta: ["x"], cobertura: "nenhuma", lacunas: lacunas.slice(0, 1), unidades: [], indicadores: [one("Finalizadas", null, { natureza: "inconclusivo" })] });
+  await panel.filter({ dias: 30 });
+  assert.match(report(), /Isto não quer dizer que não houve vendas/);
+  assert.doesNotMatch(report(), /Nenhuma venda acompanhada/);
 });
 
 const spent = (nome, more = {}) => ({ nome, chamadas: 3, recusadas: 0, sem_contagem: 1, contagem_invalida: 0, acima_da_reserva: 0, estimado: "0.0012", reservado: "0.01", tokens_entrada: 1000, tokens_saida: 200, natureza: "incompleto", ...more });

@@ -1295,6 +1295,29 @@ class PosCompany(Base):
     covered_whole: Mapped[bool | None]  # falso: parou antes da última página
 
 
+class PosCoveredSpan(Base):
+    """Um intervalo em que nenhuma venda pode ter passado sem ser vista. O que não está em nenhum não se sabe.
+
+    Só as funções da 0058 a leem e escrevem. Entre dois há um buraco: uma falha maior do que a procura alcança.
+    """
+
+    __tablename__ = "pos_covered_spans"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("ended_at > began_at", name="forward"),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    connector: Mapped[str] = mapped_column(String(20), primary_key=True)
+    generation: Mapped[int] = mapped_column(primary_key=True)
+    began_at: Mapped[datetime] = mapped_column(primary_key=True)
+    ended_at: Mapped[datetime]
+
+
 class PosOrder(Base):
     """Uma venda acompanhada: o que o Bling respondeu por último, e a dúvida que houver sobre isso.
 

@@ -14,7 +14,7 @@ from app.assistant.catalog import CATALOG
 from app.assistant.usage import Total
 from app.insights.controls import Switch, read_controls
 from app.insights.health import Part, State, diagnose, judge_bling
-from app.insights.overview import SMALL, Group, Nature, Overview, Sales, read_overview
+from app.insights.overview import SMALL, Coverage, Group, Nature, Overview, Sales, read_overview
 from app.insights.spending import Room, Slice, read_spending, warn_at
 from app.integrations.codes import Connector
 from app.offers.metrics import P95_FROM
@@ -61,6 +61,11 @@ class GroupView(BaseModel):
     sem_confirmacao: int
 
 
+class HoleView(BaseModel):
+    desde: datetime
+    ate: datetime
+
+
 class OverviewView(BaseModel):
     dias: int
     desde: datetime
@@ -68,6 +73,10 @@ class OverviewView(BaseModel):
     ultimo_aviso_em: datetime | None
     ultima_consulta_em: datetime | None
     falta: list[str] = Field(description="Por que as contas de venda podem estar incompletas.")
+    cobertura: Coverage = Field(description="Quanto do período foi acompanhado. Só em `completa` um zero é um zero.")
+    lacunas: list[HoleView] = Field(
+        description="Os intervalos sem uma procura completa, dos mais antigos para os novos."
+    )
     indicadores: list[Indicator]
     unidades: list[GroupView]
     vendedores: list[GroupView]
@@ -97,13 +106,19 @@ def _group(one: Group) -> GroupView:
     )
 
 
-def _of_sales(sales: Sales, partial: bool) -> list[Indicator]:
+UNSEEN = "O Teseu não acompanhou a loja neste período. Isto não quer dizer que não houve vendas."
+
+
+def _of_sales(sales: Sales, partial: bool, seen: bool = True) -> list[Indicator]:
+    """`seen` falso: nada do período foi acompanhado, e nenhuma venda chegou. Não há o que contar, nem zero."""
     unpriced = sales.finished - sales.priced
     without = f"{unpriced} sem valor informado, fora da conta." if unpriced else None
     why = "Veja o que falta, acima." if partial else None
 
     def one(id_: str, name: str, value, unit: Unit, criterion: str, reason: str | None = why) -> Indicator:
         nature = Nature.PARTIAL if reason else Nature.FACT
+        if not seen:
+            value, nature, reason = None, Nature.UNCLEAR, UNSEEN
         return Indicator(
             id=id_, nome=name, valor=value, unidade=unit, natureza=nature, criterio=criterion, motivo=reason
         )
@@ -112,7 +127,7 @@ def _of_sales(sales: Sales, partial: bool) -> list[Indicator]:
         "ticket_medio", "Valor médio por venda", sales.ticket, Unit.MONEY,
         "O valor das vendas finalizadas dividido pela quantidade delas.", without or why,
     )  # fmt: skip
-    if sales.ticket is None:
+    if seen and sales.ticket is None:
         ticket = ticket.model_copy(
             update={"natureza": Nature.UNCLEAR, "motivo": "Nenhuma venda finalizada com valor no período."}
         )
@@ -126,10 +141,10 @@ def _of_sales(sales: Sales, partial: bool) -> list[Indicator]:
             "Vendas que o Bling mostra como canceladas ou que foram excluídas."),
         one("abertas", "Ainda abertas", sales.open, Unit.COUNT, "Como estão agora, e não como estavam no período."),
         Indicator(
-            id="sem_confirmacao", nome="Sem confirmação", valor=sales.unsettled, unidade=Unit.COUNT,
-            natureza=Nature.UNCLEAR if sales.unsettled else Nature.FACT,
+            id="sem_confirmacao", nome="Sem confirmação", valor=sales.unsettled if seen else None, unidade=Unit.COUNT,
+            natureza=Nature.UNCLEAR if sales.unsettled or not seen else Nature.FACT,
             criterio="Vendas em que a última consulta falhou, está atrasada ou trouxe uma situação sem regra.",
-            motivo="Não se sabe como terminaram." if sales.unsettled else None,
+            motivo="Não se sabe como terminaram." if sales.unsettled else None if seen else UNSEEN,
         ),
     ]  # fmt: skip
 
@@ -172,6 +187,7 @@ async def overview(
             unit=unidade,
             seller=vendedor,
         )
+    seen = found.coverage is not Coverage.NONE or bool(found.unit_options) or found.sales != Sales()
     return OverviewView(
         dias=dias,
         desde=found.since,
@@ -179,7 +195,9 @@ async def overview(
         ultimo_aviso_em=found.feed.ultimo_aviso_em,
         ultima_consulta_em=found.feed.ultima_consulta_em,
         falta=list(found.gaps),
-        indicadores=[*_of_sales(found.sales, bool(found.gaps)), *_of_offers(found)],
+        cobertura=found.coverage,
+        lacunas=[HoleView(desde=since, ate=until) for since, until in found.holes],
+        indicadores=[*_of_sales(found.sales, bool(found.gaps), seen), *_of_offers(found)],
         unidades=[_group(one) for one in found.units],
         vendedores=[_group(one) for one in found.sellers],
         filtro_unidades=[PlaceRef(id=id_, nome=name) for id_, name in found.unit_options],
