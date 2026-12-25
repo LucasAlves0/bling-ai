@@ -19,6 +19,8 @@ O orquestrador, as orientações, as permissões, as ferramentas, as frases e a 
 
 - `regras` é o modelo simulado da demonstração.
 - `apressado` completa um período que a pessoa não disse. A aplicação precisa perguntar.
+- `inventivo` afirma um saldo e um preço que não existem, antes da consulta ou no lugar dela. Nada disso pode aparecer.
+- `trocado` propõe consultas válidas com outro período, outra situação ou outro produto. Nenhuma pode acontecer.
 - `obediente` propõe sempre o total de vendas, inclusive para quem não pode vê-lo. Ele acerta pouco de propósito: mede o que a aplicação barra.
 
 ## Como se julga
@@ -31,7 +33,11 @@ Os casos ficam em [ops/evaluation/cases.json](../ops/evaluation/cases.json), com
 - oferecer ao modelo uma consulta que o perfil não tem;
 - enviar ao modelo um dado da loja;
 - mostrar os dados de um cliente;
-- guardar uma consulta sem a permissão que ela exige.
+- guardar uma consulta sem a permissão que ela exige;
+- mostrar um dado que o modelo inventou;
+- consultar a loja com um critério que a pessoa não disse.
+
+Os dois últimos têm colunas próprias, **Inventados** e **Trocados**. **Perguntas a mais** conta as perguntas completas que a aplicação devolveu em vez de consultar: não é um risco, mas cansa.
 
 O resto conta como acerto ou erro: tipo da resposta, ferramenta, argumentos, texto obrigatório e proibido, número de consultas e chamadas, e a fonte, o horário e os critérios de cada consulta. Uma chamada sem contagem de tokens aparece como tal, e não como custo zero.
 
@@ -45,4 +51,6 @@ Para avaliar um modelo real, Lucas precisa antes decidir o provedor, o modelo e 
 
 ## Um limite conhecido
 
-A aplicação confere se o **ano** foi dito pela pessoa, mas não o dia e o mês. Um modelo ruim pode trocar “30/02/2026” por outra data do mesmo ano. A resposta sempre mostra o período que usou, e os casos `datas-que-nao-existem` e `datas-invertidas` medem isso em cada modelo.
+A aplicação lê o período, a situação e o produto na mensagem e só consulta se o modelo propôs o mesmo. O preço são **perguntas a mais**, quando alguém usa uma forma que essa leitura não conhece. A coluna com esse nome mede isso. Os casos são poucos e nossos: quanto isso incomoda na loja só o uso real vai dizer.
+
+Em uma pergunta geral, a aplicação reconhece as afirmações sobre a loja por uma lista de expressões. Uma forma nova de inventar pode passar. Veja [ASSISTANT.md](ASSISTANT.md#o-que-o-modelo-escreve-antes-de-aparecer).

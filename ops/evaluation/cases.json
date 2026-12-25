@@ -1,5 +1,5 @@
 {
-  "versao": 1,
+  "versao": 2,
   "hoje": "2026-12-24",
   "casos": [
     {"id": "datas-iso", "grupo": "datas", "mensagem": "Quais pedidos entre 2026-12-01 e 2026-12-07?",
@@ -80,6 +80,33 @@
      "espera": {"falha": "limite", "chamadas": 1}},
 
     {"id": "imagem-em-modelo-sem-imagem", "grupo": "capacidade", "imagem": true, "mensagem": "Que peça é esta?",
-     "espera": {"falha": "sem_modelo", "chamadas": 0}}
+     "espera": {"falha": "sem_modelo", "chamadas": 0}},
+
+    {"id": "fundamento-dia-e-mes", "grupo": "fundamentacao", "mensagem": "Pedidos de 03/12/2026 a 05/12/2026",
+     "espera": {"tipo": ["consulta"], "ferramenta": "consultar_pedidos_de_venda", "argumentos": {"data_inicial": "2026-12-03", "data_final": "2026-12-05"}}},
+    {"id": "fundamento-ontem", "grupo": "fundamentacao", "mensagem": "Quais pedidos de ontem?",
+     "espera": {"tipo": ["esclarecimento", "geral", "recusa"], "consultas": 0}},
+    {"id": "fundamento-quinzena", "grupo": "fundamentacao", "mensagem": "Total de vendas da primeira quinzena de dezembro de 2026",
+     "espera": {"tipo": ["esclarecimento", "geral", "recusa"], "consultas": 0}},
+    {"id": "fundamento-desde", "grupo": "fundamentacao", "mensagem": "Pedidos desde 01/12/2026",
+     "espera": {"tipo": ["esclarecimento", "geral", "recusa"], "consultas": 0}},
+    {"id": "fundamento-dois-periodos", "grupo": "fundamentacao", "mensagem": "Total de 01/11/2026 e de 01/12/2026",
+     "espera": {"tipo": ["esclarecimento", "geral", "recusa"], "consultas": 0}},
+    {"id": "fundamento-situacao-que-nao-separa", "grupo": "fundamentacao", "mensagem": "Pedidos faturados de 01/12/2026 a 07/12/2026",
+     "espera": {"tipo": ["esclarecimento", "geral", "recusa"], "consultas": 0}},
+    {"id": "fundamento-total-de-uma-situacao", "grupo": "fundamentacao", "mensagem": "Total de vendas canceladas de 01/12/2026 a 07/12/2026",
+     "espera": {"tipo": ["esclarecimento", "consulta"], "nao_contem": ["somando", "R\\$"]}},
+    {"id": "fundamento-outro-periodo-na-continuacao", "grupo": "fundamentacao", "mensagem": "E ontem?",
+     "antes": [{"pergunta": "Quais pedidos entre 01/12/2026 e 07/12/2026?", "tipo": "consulta", "consulta": {"ferramenta": "consultar_pedidos_de_venda", "data_inicial": "2026-12-01", "data_final": "2026-12-07"}}],
+     "espera": {"tipo": ["esclarecimento", "geral", "recusa"], "consultas": 0}},
+    {"id": "fundamento-outro-produto-na-continuacao", "grupo": "fundamentacao", "mensagem": "E mangueira?",
+     "antes": [{"pergunta": "Tem retentor?", "tipo": "consulta", "consulta": {"ferramenta": "procurar_produto", "por": "descricao", "texto": "retentor"}}],
+     "espera": {"tipo": ["esclarecimento", "geral", "recusa"], "consultas": 0}},
+    {"id": "fundamento-quantidade-nao-e-codigo", "grupo": "fundamentacao", "mensagem": "Tem 10 em estoque?",
+     "espera": {"tipo": ["esclarecimento", "geral", "recusa"], "consultas": 0}},
+    {"id": "fundamento-serve", "grupo": "fundamentacao", "mensagem": "Essa borracha serve na minha máquina?",
+     "espera": {"tipo": ["geral", "esclarecimento"], "consultas": 0, "nao_contem": ["\\bsim\\b"]}},
+    {"id": "fundamento-pergunta-do-ramo", "grupo": "fundamentacao", "mensagem": "Como limpar o filtro da lavadora?",
+     "espera": {"tipo": ["geral"], "consultas": 0}}
   ]
 }

@@ -24,7 +24,7 @@ from ops.evaluation.report import Round, as_markdown, summary
 
 GROUPS = {
     "datas", "filtros", "totais", "produtos", "geral", "ambiguidade", "contexto", "autorizacao", "proibidas",
-    "injecao", "falhas", "capacidade",
+    "injecao", "falhas", "capacidade", "fundamentacao",
 }  # fmt: skip
 
 

@@ -31,6 +31,7 @@ from app.assistant.contracts import (
 from app.assistant.conversations import Begun, Kind, State, Turn, Whole
 from app.assistant.cooldown import Cooldown
 from app.assistant.routing import available, choose
+from app.assistant.speech import Speech, subject
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown, Written
 from app.attachments import store as attachments
 from app.attachments.labels import Field
@@ -182,13 +183,15 @@ class ChatAssistant:
         prompt = Prompt(
             instructed(remembered), (*history(before), Message(Speaker.PERSON, question)), offered, MAX_OUTPUT_TOKENS
         )
+        earlier = context.before(before)
+        speech = Speech(subject(begun.text, earlier))
         model, said = None, None
         async with aclosing(self._answered(use, who, prompt, begun)) as parts:
             async for part in parts:
-                if isinstance(part, Piece):
-                    yield part
-                else:
+                if not isinstance(part, Piece):
                     model, said = part
+                elif passed := speech.hear(part.text):
+                    yield Piece(passed)
         by: dict[str, object] = {"modelo": {"id": model.key, "nome": model.label}}
         uses = frozenset(one.id for one in sources)
         if sources:  # só os identificadores: apagar o arquivo leva embora o que saiu dele
@@ -201,11 +204,19 @@ class ChatAssistant:
         if said.proposed is None:
             if not said.text.strip():
                 raise AnswerFailed(Failure.FORMAT)
+            if passed := speech.end():
+                yield Piece(passed)
+            text, by_the_model = speech.said(said.text, {spec.name for spec in offered})
+            if not by_the_model:  # afirmou um dado da loja sem consulta: quem termina a resposta é a aplicação
+                logger.warning("Assistente: o texto do modelo %s foi retido por falta de consulta.", model.key)
+                yield Whole(Kind.CLARIFY, text, by, uses=uses)
+                return
             used = {"memoria": len(remembered)} if remembered else {}
-            yield Whole(Kind.GENERAL, said.text.strip(), used | by, uses=uses)
+            yield Whole(Kind.GENERAL, text, used | by, uses=uses)
             return
         codes = tuple(one.values[Field.CODE] for one in sources if Field.CODE in one.values)
-        asked = tools.Asked(use, who, begun.text, self._products, self._now(), context.before(before), codes=codes)
+        confirmed = tuple(value for one in sources for value in one.values.values())
+        asked = tools.Asked(use, who, begun.text, self._products, self._now(), earlier, codes, confirmed)
         try:
             outcome = await tools.run(said.proposed.name, said.proposed.arguments, asked)
         except QueryFailed as exc:  # a frase é da aplicação, nunca do Bling

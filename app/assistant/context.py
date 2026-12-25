@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from app.access.context import Identity, company_transaction
 from app.access.permissions import Permission, Reach
 from app.assistant.conversations import State, Turn
+from app.assistant.heard import another_unit
 from app.assistant.phrases import fold
 from app.database.engine import Database
 from app.database.models import Unit
@@ -132,20 +133,22 @@ def pick(found: Sequence[Place], said: str, message: str, previous: UUID | None)
     """A unidade de que a pessoa falou, ou a pergunta a fazer. O nome precisa estar na mensagem."""
     name = fold(said).strip()
     if name in _OTHER:
+        if not another_unit(message):
+            return which(found)
         others = [one for one in found if one.id != previous]
         if len(others) == len(found) or len(others) > 1:  # sem uma unidade anterior, "outra" não diz qual
-            return _which(found)
+            return which(found)
         return others[0] if others else "Não encontrei outra unidade entre as suas."
     if not name or name not in fold(message):
-        return _which(found)
+        return which(found)
     same = [one for one in found if fold(one.name) == name]
     close = same or [one for one in found if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", fold(one.name))]
     if len(close) == 1:
         return close[0]
-    return _which(close) if close else "Não encontrei essa unidade entre as suas. " + _which(found)
+    return which(close) if close else "Não encontrei essa unidade entre as suas. " + which(found)
 
 
-def _which(found: Sequence[Place]) -> str:
+def which(found: Sequence[Place]) -> str:
     if not found:
         return "Nenhuma unidade está ligada a você."
     return "De qual unidade? " + ", ".join(one.name for one in found[:10]) + "."

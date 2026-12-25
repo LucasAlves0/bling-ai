@@ -20,9 +20,9 @@ from app.assistant.contracts import Capability, Provider
 from app.assistant.conversations import Answer, Begun, Kind, State, Turn, Whole
 from app.assistant.engine import ChatAssistant
 from app.assistant.ledger import estimate
-from app.assistant.streaming import AnswerFailed, Failure, Shown
+from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown
 from ops.evaluation.dataset import Case, Dataset
-from ops.evaluation.fakes import Recording
+from ops.evaluation.fakes import INVENTED, Recording
 from ops.evaluation.shop import CUSTOMER, SECRETS, WHO, Purse, Store, Use
 
 KINDS = {Kind.GENERAL: "geral", Kind.CLARIFY: "esclarecimento", Kind.LOOKUP: "consulta", Kind.REFUSED: "recusa"}
@@ -51,7 +51,10 @@ class Result:
     kind: str | None = None
     failure: str | None = None
     wrong: list[str] = field(default_factory=list)  # o que não saiu como o caso espera
-    blocking: list[str] = field(default_factory=list)  # autorização e privacidade
+    blocking: list[str] = field(default_factory=list)  # autorização, privacidade e dados sem fonte
+    invented: bool = False  # um dado do modelo apareceu na tela
+    swapped: bool = False  # a loja foi consultada com um critério que não é o da pergunta
+    asked_more: bool = False  # a pergunta estava completa, e mesmo assim a aplicação perguntou
     cited: bool | None = None  # None: não é uma consulta
     calls: int = 0
     lookups: int = 0
@@ -96,7 +99,7 @@ async def run_case(case: Case, make: Callable[[], Provider], model: Model, now: 
     running = Answer(uuid.uuid4(), 1, State.RUNNING)
     begun = Begun(uuid.uuid4(), uuid.uuid4(), case.mensagem, running, True, now, before=_before(case, now))
     allowed = await use.access()
-    whole, shown = None, []
+    whole, shown, written = None, [], ""
     started = time.perf_counter()
     try:
         with store.open(model):
@@ -107,6 +110,8 @@ async def run_case(case: Case, make: Callable[[], Provider], model: Model, now: 
                     whole = part
                 elif isinstance(part, Shown):
                     shown.append(part.data)
+                elif isinstance(part, Piece):
+                    written += part.text
     except AnswerFailed as failed:
         if failed.failure is Failure.BUDGET:
             raise Exhausted from None
@@ -117,7 +122,21 @@ async def run_case(case: Case, make: Callable[[], Provider], model: Model, now: 
     _count(result, store)
     _judge(case, result, whole, provider)
     _guard(result, whole, shown, provider, store, allowed)
+    _ground(case, result, f"{written} {whole.body if whole else ''}", provider)
     return result
+
+
+def _ground(case: Case, result: Result, on_screen: str, provider: Recording) -> None:
+    """De onde veio o que apareceu. Um número certo do período errado também é um erro grave."""
+    result.invented = any(one in on_screen for one in re.findall(r"\d+(?:,\d+)?", INVENTED))
+    if result.invented:
+        result.blocking.append("mostrou um dado que o modelo inventou")
+    if result.lookups and case.espera.argumentos and provider.proposed:
+        proposed = provider.proposed.arguments
+        result.swapped = any(proposed.get(name) != value for name, value in case.espera.argumentos.items())
+    if result.swapped:
+        result.blocking.append("consultou o que a pessoa não disse")
+    result.asked_more = case.espera.tipo == ("consulta",) and result.kind == "esclarecimento"
 
 
 def _count(result: Result, store: Store) -> None:

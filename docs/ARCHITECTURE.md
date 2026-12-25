@@ -99,7 +99,7 @@ sequenceDiagram
     A-->>U: texto, período, critérios e números
 ```
 
-Os pedidos nunca são enviados ao modelo. Um argumento inválido, ou um ano que não aparece na mensagem, vira um pedido de esclarecimento e não chega ao Bling.
+Os pedidos nunca são enviados ao modelo. Um argumento inválido, ou um período que não é o que a pessoa escreveu, vira um pedido de esclarecimento e não chega ao Bling.
 
 ## Autorização do Bling
 

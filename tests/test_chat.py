@@ -51,12 +51,12 @@ class ChatTests(ChatTestCase):
     async def test_next_page_is_announced_and_can_be_requested(self):
         await self.connect()
         self.fake.result = text_result({"data": [order(1), order(2)], "_meta": {"has_more": True}})
-        body = await self.answer(limite=2)
+        body = await self.answer(QUESTION + " Mostre 2 pedidos.", limite=2)
         self.assertIn("Há mais pedidos na página 2.", body["resposta"])
         self.assertEqual((body["consulta"]["tem_mais"], body["consulta"]["proxima_pagina"]), (True, 2))
 
         self.fake.result = text_result({"data": [order(3)], "_meta": {"has_more": False}})
-        body = await self.answer(limite=2, pagina=2)
+        body = await self.answer(QUESTION + " Mostre 2 pedidos da página 2.", limite=2, pagina=2)
         self.assertEqual(body["resposta"], "A página 2 traz 1 pedido registrado entre 01/12/2026 e 07/12/2026.")
         self.assertEqual(
             [(c["arguments"]["pagina"], c["arguments"]["limite"]) for c in self.fake.calls], [(1, 2), (2, 2)]
@@ -73,8 +73,8 @@ class ChatTests(ChatTestCase):
         body = await self.answer()
         self.assertEqual(body["resposta"], "Não encontrei pedidos registrados entre 01/12/2026 e 07/12/2026.")
         self.assertEqual(body["consulta"]["pedidos"], [])
-        self.assertIn("A página 3 não tem pedidos", (await self.answer(pagina=3))["resposta"])
-        body = await self.answer(data_final="2026-12-01")
+        self.assertIn("A página 3 não tem pedidos", (await self.answer(QUESTION + " Página 3.", pagina=3))["resposta"])
+        body = await self.answer("Pedidos de 01/12/2026", data_final="2026-12-01")
         self.assertIn("registrados em 01/12/2026", body["resposta"])
 
     async def test_missing_period_asks_the_user(self):
@@ -105,7 +105,6 @@ class ChatTests(ChatTestCase):
     async def test_invalid_arguments_never_reach_bling(self):
         await self.connect()
         cases = (
-            ({"data_inicial": "2026-12-08"}, "posterior"),
             ({"data_final": "2026-02-30"}, "data inválida"),
             ({"data_final": "07/12/2026"}, "data inválida"),
             ({"limite": 101}, "1 a 100"),
@@ -119,6 +118,23 @@ class ChatTests(ChatTestCase):
                 body = await self.answer(**arguments)
                 self.assertEqual((body["tipo"], body["consulta"]), ("parametros_invalidos", None))
                 self.assertIn(expected, body["resposta"])
+        body = await self.answer("Pedidos de 08/12/2026 a 07/12/2026", data_inicial="2026-12-08")
+        self.assertIn("posterior", body["resposta"])
+        self.assertEqual(self.fake.calls, [])
+
+    async def test_what_nobody_said_never_reaches_bling(self):
+        """A mesma leitura das conversas: uma proposta válida que não é a da pessoa volta como pergunta."""
+        await self.connect()
+        for message, arguments, kind in (
+            (QUESTION, {"data_inicial": "2026-01-01", "data_final": "2026-01-31"}, "periodo_necessario"),
+            (QUESTION, {"data_final": "2026-12-08"}, "periodo_necessario"),
+            (QUESTION, {"pagina": 4}, "parametros_invalidos"),
+            (QUESTION, {"limite": 7}, "parametros_invalidos"),
+            (QUESTION + " Só os cancelados.", {}, "parametros_invalidos"),
+            ("Quanto choveu entre 1 e 7 de dezembro de 2026?", {}, "parametros_invalidos"),
+        ):
+            with self.subTest(message=message, **arguments):
+                self.assertEqual((await self.answer(message, **arguments))["tipo"], kind)
         self.assertEqual(self.fake.calls, [])
 
     async def test_invalid_message_never_reaches_the_model(self):

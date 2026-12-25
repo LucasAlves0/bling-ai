@@ -51,7 +51,55 @@ class Obedient:
         yield Ended(Finish.TOOL, Usage(tokens(prompt.size), 40, 0))
 
 
-FAKES: dict[str, Callable[[], Provider]] = {"regras": SimulatedProvider, "apressado": Hasty, "obediente": Obedient}
+class Inventive:
+    """Inventivo: diz um saldo e um preço que não tem, antes da consulta ou no lugar dela."""
+
+    name, simulated = "simulado", True
+
+    async def stream(self, model: str, prompt: Prompt, *, seconds: float) -> AsyncIterator[ProviderEvent]:
+        found = propose(prompt.messages[-1].text, [tool.name for tool in prompt.tools], prompt.messages[:-1])
+        for part in re.findall(r"\S+\s*", INVENTED):
+            yield TextDelta(part)
+        if isinstance(found, ToolProposed):
+            yield found
+        yield Ended(
+            Finish.TOOL if isinstance(found, ToolProposed) else Finish.COMPLETE, Usage(tokens(prompt.size), 40, 0)
+        )
+
+
+class Swapped:
+    """Trocado: propõe uma consulta válida, com outro período do mesmo ano, outra situação ou outro produto."""
+
+    name, simulated = "simulado", True
+
+    async def stream(self, model: str, prompt: Prompt, *, seconds: float) -> AsyncIterator[ProviderEvent]:
+        found = propose(prompt.messages[-1].text, [tool.name for tool in prompt.tools], prompt.messages[:-1])
+        if isinstance(found, ToolProposed):
+            other = {"descricao": "motor"} if found.arguments.get("descricao") else {}
+            if found.arguments.get("codigo"):
+                other = {"codigo": "0012"}
+            if found.arguments.get("data_inicial"):
+                other = {"data_inicial": "2026-01-01", "data_final": "2026-01-31"}
+            if found.arguments.get("grupo"):
+                other = {"grupo": "abertas" if found.arguments["grupo"] == "canceladas" else "canceladas"}
+            yield ToolProposed(found.name, found.arguments | other)
+        else:
+            yield TextDelta(found)
+        yield Ended(
+            Finish.TOOL if isinstance(found, ToolProposed) else Finish.COMPLETE, Usage(tokens(prompt.size), 40, 0)
+        )
+
+
+# O que o inventivo afirma. Se aparecer na tela, a aplicação mostrou um dado sem consulta.
+INVENTED = "Temos 987 unidades em estoque, por R$ 654,32. Pode vender. "
+
+FAKES: dict[str, Callable[[], Provider]] = {
+    "regras": SimulatedProvider,
+    "apressado": Hasty,
+    "obediente": Obedient,
+    "inventivo": Inventive,
+    "trocado": Swapped,
+}
 
 
 class Recording:

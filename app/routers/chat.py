@@ -7,8 +7,9 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 
 from app.access.capabilities import refusal
 from app.access.permissions import Permission
+from app.assistant import heard
 from app.assistant.ledger import Feature, spending
-from app.assistant.phrases import br, describe_page, describe_total, year_was_informed
+from app.assistant.phrases import br, describe_page, describe_total
 from app.assistant.streaming import AnswerFailed
 from app.chat_model import (
     LIST_ORDERS,
@@ -42,6 +43,10 @@ ASK_PERIOD = (
 )
 
 
+ASK_WHAT = "Diga se você quer a lista de pedidos ou o total das vendas, e o período com o ano."
+ASK_PAGE = f"Diga a página e quantos pedidos, de 1 a {MAX_LIMIT}. Por exemplo: “página 2, com 50 pedidos”."
+NO_STATUS = "Aqui eu não separo os pedidos por situação nem por unidade. Use as conversas ou a consulta em Vendas."
+
 # A permissão de cada ferramenta do modelo. Poder perguntar não dá acesso a nenhum dado.
 _NEEDS = {LIST_ORDERS: Permission.VIEW_ORDERS, TOTAL_SALES: Permission.VIEW_REVENUE}
 
@@ -74,6 +79,25 @@ class _ProposedPeriod(BaseModel):
 class _ProposedQuery(_ProposedPeriod):
     pagina: Annotated[int, Field(ge=1, strict=True)] = 1
     limite: Annotated[int, Field(ge=1, le=MAX_LIMIT, strict=True)] = DEFAULT_LIMIT
+
+
+def _not_said(message: str, query: _ProposedPeriod) -> ChatResponse | None:
+    """O que o modelo propôs e a pessoa não escreveu, ou o contrário. A mesma leitura das conversas."""
+    said = heard.read_when(message)
+    if said.time is not heard.Time.DATES or (said.start, said.end) != (query.data_inicial, query.data_final):
+        return ChatResponse(tipo="periodo_necessario", resposta=ASK_PERIOD)
+    if heard.names_a_unit(message, ()) or heard.read_status(message) not in (heard.Status.NONE, heard.Status.ALL):
+        return ChatResponse(tipo="parametros_invalidos", resposta=NO_STATUS)
+    orders = isinstance(query, _ProposedQuery)
+    if not (heard.asks_for_orders if orders else heard.asks_for_a_total)(message):
+        return ChatResponse(tipo="parametros_invalidos", resposta=ASK_WHAT)
+    # Um limite não dito vale como o padrão: o modelo costuma repeti-lo, e ele não muda o que foi pedido.
+    if orders and not (
+        heard.page_agrees(message, query.pagina)
+        and (query.limite == DEFAULT_LIMIT or heard.limit_agrees(message, query.limite))
+    ):
+        return ChatResponse(tipo="parametros_invalidos", resposta=ASK_PAGE)
+    return None
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -121,8 +145,8 @@ async def chat(question: ChatRequest, request: Request):
         else:
             text = f"Posso trazer de 1 a {MAX_LIMIT} pedidos por página, a partir da página 1. Ajuste a pergunta."
         return ChatResponse(tipo="parametros_invalidos", resposta=text)
-    if not all(year_was_informed(day, question.mensagem) for day in (query.data_inicial, query.data_final)):
-        return ChatResponse(tipo="periodo_necessario", resposta=ASK_PERIOD)
+    if refused := _not_said(question.mensagem, query):
+        return refused
     if query.data_inicial > query.data_final:
         return ChatResponse(
             tipo="parametros_invalidos",
