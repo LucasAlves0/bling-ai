@@ -167,8 +167,58 @@ def _rehearse(kind: str) -> None:
     inspect(kind, out.getvalue())
 
 
+# Tudo o que calcular, ler a entrada e escrever a resposta ainda pedem ao Linux. O resto o kernel recusa, inclusive a um
+# código nativo: abrir, criar ou listar arquivos, usar a rede, criar processos e olhar os outros.
+_CALLS = {
+    "x86_64": (
+        0xC000003E,
+        "read 0, write 1, close 3, fstat 5, lseek 8, mmap 9, mprotect 10, munmap 11, brk 12, rt_sigaction 13, "
+        "rt_sigprocmask 14, rt_sigreturn 15, sched_yield 24, mremap 25, madvise 28, getpid 39, exit 60, "
+        "sigaltstack 131, gettid 186, futex 202, clock_gettime 228, clock_nanosleep 230, exit_group 231, getrandom 318",
+    ),
+    "aarch64": (
+        0xC00000B7,
+        "close 57, lseek 62, read 63, write 64, fstat 80, exit 93, exit_group 94, futex 98, clock_gettime 113, "
+        "clock_nanosleep 115, sched_yield 124, sigaltstack 132, rt_sigaction 134, rt_sigprocmask 135, "
+        "rt_sigreturn 139, getpid 172, gettid 178, brk 214, munmap 215, mremap 216, mmap 222, mprotect 226, "
+        "madvise 233, getrandom 278",
+    ),
+}
+
+
+def _ask_the_kernel() -> None:
+    """O filtro de chamadas do Linux (seccomp). Vale até o processo acabar, e falhar em ligá-lo encerra o processo."""
+    if sys.platform != "linux":
+        return
+    import ctypes
+    import os
+    import struct
+
+    architecture, listed = _CALLS[os.uname().machine]
+    allowed = [int(call.split()[1]) for call in listed.split(",")]
+    load, equal, answer = 0x20, 0x15, 0x06
+    kill, refuse, allow = 0x80000000, 0x00050001, 0x7FFF0000  # recusar é responder EPERM
+    # Cada passo: a instrução, quantos pular se for igual, quantos se não for, e o valor.
+    steps = [(load, 0, 0, 4), (equal, 1, 0, architecture), (answer, 0, 0, kill), (load, 0, 0, 0)]
+    steps += [(equal, len(allowed) - place, 0, call) for place, call in enumerate(allowed)]
+    steps += [(answer, 0, 0, refuse), (answer, 0, 0, allow)]
+    code = ctypes.create_string_buffer(b"".join(struct.pack("HBBI", *step) for step in steps))
+
+    class Program(ctypes.Structure):
+        _fields_ = (("length", ctypes.c_ushort), ("steps", ctypes.c_void_p))
+
+    program = Program(len(steps), ctypes.addressof(code))
+    kernel, number = ctypes.CDLL(None, use_errno=True), ctypes.c_ulong
+    no_new_privileges, set_filter = 38, 22
+    if kernel.prctl(no_new_privileges, number(1), number(0), number(0), number(0)) or kernel.prctl(
+        set_filter, number(2), ctypes.byref(program), number(0), number(0)
+    ):
+        raise OSError(ctypes.get_errno(), "seccomp")
+
+
 def _close_the_doors() -> None:
-    """Depois daqui, este processo só calcula. Não segura código nativo: é mais uma barreira, sobre as do sistema."""
+    """Depois daqui, este processo só calcula. Primeiro o sistema, que segura até código nativo; depois, o Python."""
+    _ask_the_kernel()
     forbidden = ("open", "socket.", "subprocess.", "os.", "ctypes.", "winreg.", "_winapi.", "shutil.", "tempfile.")
 
     def refuse(event: str, _arguments: object) -> None:

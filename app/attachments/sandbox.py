@@ -3,8 +3,8 @@
 O processo não herda variáveis de ambiente, porque nelas estão as senhas do banco e as chaves. Ele recebe os bytes pela
 entrada e responde pela saída: nenhum arquivo temporário é criado, e o nome do anexo não chega até ele.
 
-O que isto não faz está em docs/ATTACHMENTS.md: o sistema operacional ainda deixaria um código nativo malicioso ler o
-que o usuário do worker lê. Fechar isso é uma decisão da hospedagem.
+No Linux, o kernel recusa arquivos, rede e processos até a um código nativo. No Windows, ele só não consegue alterar os
+arquivos do usuário: ainda leria o que o worker lê e chegaria à rede. O que falta está em docs/ATTACHMENTS.md.
 """
 
 import asyncio
@@ -15,12 +15,12 @@ import subprocess
 import sys
 import tempfile
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.attachments.files import MAX_BYTES, FileKind
+from app.attachments.files import MAX_BYTES, FileKind, kind_of
 
 SECONDS = 20
 MEMORY = 768 * 1024 * 1024
@@ -74,7 +74,13 @@ def _confined(process: subprocess.Popen, seconds: float, memory: int) -> Iterato
         yield
 
 
-def run(kind: FileKind, content: bytes, seconds: float = SECONDS, memory: int = MEMORY) -> Inspected:
+def run(
+    kind: FileKind,
+    content: bytes,
+    seconds: float = SECONDS,
+    memory: int = MEMORY,
+    started: Callable[[subprocess.Popen], None] = lambda _: None,
+) -> Inspected:
     """Bloqueia até o prazo. O arquivo só é entregue depois de os limites estarem valendo."""
     with tempfile.TemporaryDirectory(prefix="teseu-", ignore_cleanup_errors=True) as empty:
         process = subprocess.Popen(  # noqa: S603 (só o Python desta instalação, com argumentos fixos)
@@ -86,6 +92,7 @@ def run(kind: FileKind, content: bytes, seconds: float = SECONDS, memory: int = 
             env=_environment(),
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
+        started(process)
         deadline = threading.Timer(seconds, process.kill)
         deadline.start()
         try:
@@ -104,7 +111,10 @@ def run(kind: FileKind, content: bytes, seconds: float = SECONDS, memory: int = 
             process.stdout.close()
             with suppress(OSError):
                 process.stdin.close()
-    return _read(answer)
+    found = _read(answer)
+    if found.reason is None and kind_of(found.content) is not kind:  # seria servido com o tipo do original
+        raise Broken
+    return found
 
 
 def _give(process: subprocess.Popen, given: bytes) -> None:
@@ -116,13 +126,15 @@ def _give(process: subprocess.Popen, given: bytes) -> None:
 def _read(answer: bytes) -> Inspected:
     """O filho leu um arquivo desconhecido: a resposta dele também não merece confiança."""
     header, _, content = answer.partition(b"\n")
+    if len(header) > _HEADER:
+        raise Broken
     try:
         found = json.loads(header)
         if found["ok"] is not True:
             return Inspected(reason=found["reason"] if found["reason"] in REASONS else "invalido")
         sizes = {name: found.get(name) for name in ("pages", "width", "height")}
         texts = tuple(found.get("texts", ()))
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):
         raise Broken from None
     if not 0 < len(content) <= MAX_BYTES or any(
         value is not None and (type(value) is not int or not 0 < value < 100_000) for value in sizes.values()
@@ -130,9 +142,28 @@ def _read(answer: bytes) -> Inspected:
         raise Broken
     if len(texts) > (sizes["pages"] or 0) or not all(isinstance(text, str) for text in texts):
         raise Broken
+    # O banco não guarda um nulo nem meia letra, e um PDF pode trazer os dois.
+    texts = tuple(text.encode("utf-8", "replace").decode().replace("\0", " ") for text in texts)
     return Inspected(content=content, texts=texts, **sizes)
 
 
 async def inspect(kind: FileKind, content: bytes, seconds: float = SECONDS, memory: int = MEMORY) -> Inspected:
-    """Em uma thread: o loop de eventos que o banco exige no Windows não sabe iniciar processos."""
-    return await asyncio.to_thread(run, kind, content, seconds, memory)
+    """Em uma thread: o loop de eventos que o banco exige no Windows não sabe iniciar processos.
+
+    Cancelar encerra o processo. A thread não pode ser cancelada, e ele seguiria até o prazo com o arquivo aberto.
+    """
+    running: list[subprocess.Popen] = []
+    gone = threading.Event()
+
+    def started(process: subprocess.Popen) -> None:
+        running.append(process)
+        if gone.is_set():  # cancelado antes de ele existir
+            process.kill()
+
+    try:
+        return await asyncio.to_thread(run, kind, content, seconds, memory, started)
+    except asyncio.CancelledError:
+        gone.set()
+        for process in running:
+            process.kill()
+        raise
