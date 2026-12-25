@@ -180,9 +180,9 @@ class ChatPermissionTests(ChatTestCase):
         here, demoted = Access(PERSON, COMPANY, Role.OWNER), Access(PERSON, COMPANY, Role.SELLER)
         query = "?data_inicial=2026-12-01&data_final=2026-12-07"
         for path, result, before in (
-            (f"/pedidos/vendas{query}", page, 2),
-            ("/pedidos/vendas/1001", text_result({"data": detailed_order(1)}), 2),
-            ("/chat", page, 3),
+            (f"/pedidos/vendas{query}", page, 3),
+            ("/pedidos/vendas/1001", text_result({"data": detailed_order(1)}), 3),
+            ("/chat", page, 4),
         ):
             self.fake.result = result
             for after, status_code, reason in ((None, 401, "sessao_encerrada"), (demoted, 403, "sem_permissao")):
