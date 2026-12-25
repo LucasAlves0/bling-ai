@@ -40,16 +40,29 @@ De uma pessoa, em uma empresa. **Ninguém mais a lê:** nem o proprietário, nem
 | --- | --- |
 | `inicio` | Os IDs da conversa, da pergunta e da resposta, e o número da tentativa |
 | `texto` | Um trecho. Nada aqui é definitivo |
-| `dados` | O resultado de uma consulta, para a tela. Não é guardado |
+| `dados` | O resultado de uma consulta, para a tela. Não é guardado, e só vem junto com o `fim` |
 | `fim` | Sempre o último: o estado que ficou guardado e, se algo deu errado, uma frase pronta |
 
-- A cada segundo, antes de mostrar dados e antes de guardar, o banco confere de novo a sessão, o perfil, o pedido de parada e se a conversa ainda existe. Nenhuma transação fica aberta na espera.
+- A cada segundo e antes de guardar, o banco confere de novo a sessão, o perfil, o pedido de parada e se a conversa ainda existe. Nenhuma transação fica aberta na espera.
 - Sair, trocar de empresa, ser bloqueado ou perder o perfil encerra a resposta, mesmo com o modelo em silêncio.
 - **Se a transmissão cair, releia a conversa.** Ela diz o que ficou guardado. Nada é gerado de novo sozinho.
 - Tentar de novo é um gesto da pessoa, e só da última pergunta que falhou, foi parada ou interrompida.
 - As falhas têm uma lista fechada, em `Failure`. O texto do provedor não chega ao banco, à página nem ao log.
 
 A área **Conversas** só aparece quando `/sessao` devolve `conversas`, isto é, com um assistente ativado.
+
+### Quando um dado da loja pode sair
+
+Uma resposta com dados carrega a **prova** do que foi lido (`app/assistant/proof.py`): a permissão, a conexão do Bling, as unidades da pessoa e os depósitos usados, com a data em que cada vínculo passou a valer. A prova é anotada na leitura. Nada é reconstruído depois.
+
+1. A tabela fica retida no servidor até a resposta terminar.
+2. Uma transação curta compara a prova com o banco e, se ela ainda valer, guarda a resposta. **Este é o instante que decide.**
+3. `dados` e `fim` saem logo em seguida, em um envio só.
+
+- Perder uma unidade, trocar um vínculo ou reconectar o Bling antes do passo 2 descarta a resposta inteira, **mesmo que tudo volte a ser como era**. Nada dela é guardado.
+- Vale igual para a conversa temporária.
+- **Limite:** uma mudança depois do passo 2 não recolhe o que já foi enviado. Ela vale para a próxima leitura: reler exige as unidades que a consulta usou.
+- Reler o histórico confere quem lê, e não se o saldo ainda é o mesmo. Por isso a resposta diz a data dela.
 
 ## Quem decide o quê
 

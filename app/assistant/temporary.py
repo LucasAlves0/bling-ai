@@ -19,7 +19,7 @@ from app.assistant.conversations import (
     State,
     Turn,
     Whole,
-    still_sees,
+    deliverable,
     wait_for_a_place,
 )
 from app.database.engine import Database
@@ -68,7 +68,7 @@ class Passing:
 
     async def finish(self, whole: Whole) -> Answer | None:
         async with company_transaction(self.database, self.who) as operation:
-            if not still_sees(operation.access, whole.needs, sorted(whole.units) if whole.units is not None else None):
+            if not await deliverable(operation, whole):
                 return None
             stopped = await operation.session.scalar(self._gone().returning(ChatTemporaryRun.stopped))
         if stopped is not False:

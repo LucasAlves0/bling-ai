@@ -6,6 +6,7 @@ esconder depois deixaria o total contar o que ela não pode ver.
 
 import logging
 from collections.abc import Awaitable, Callable, Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
@@ -102,6 +103,8 @@ class ProductView(BaseModel):
 
 
 class ProductsResponse(BaseModel):
+    """O que a página recebe. O alcance usado na consulta vai à parte, em `Found`: ele é do servidor."""
+
     pagina: int
     tem_mais: bool
     proxima_pagina: int | None
@@ -112,6 +115,12 @@ class ProductsResponse(BaseModel):
     simulada: bool
     estoque_em: datetime | None = Field(description="Quando o Bling informou os saldos.")
     defasado: bool
+
+
+@dataclass(frozen=True)
+class Found:
+    response: ProductsResponse
+    scope: DepositScope  # o mesmo do começo ao fim: os saldos são destes depósitos, e de nenhum outro
 
 
 def _checked(products: Iterable[Product]) -> list[Product]:
@@ -212,7 +221,7 @@ async def find_products(
     page: int,
     limit: int,
     unit: UUID | None = None,
-) -> ProductsResponse:
+) -> Found:
     async def same_scope() -> None:
         if await read_scope() != scope:
             raise QueryFailed(Failure.UNAVAILABLE, _CHANGED)
@@ -240,7 +249,7 @@ async def find_products(
             await same_scope()
     if found is None:
         notes.append(_NO_STOCK)
-    return ProductsResponse(
+    response = ProductsResponse(
         pagina=page,
         tem_mais=answer.more,
         proxima_pagina=page + 1 if answer.more else None,
@@ -262,6 +271,7 @@ async def find_products(
         estoque_em=balances.read_at if balances else None,
         defasado=balances is not None and datetime.now(UTC) - balances.read_at > STALE_AFTER,
     )
+    return Found(response, scope)
 
 
 async def _balances(

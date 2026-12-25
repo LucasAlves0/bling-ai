@@ -1,0 +1,73 @@
+"""O que uma resposta com dados da loja usou, anotado na leitura e conferido de novo antes de ela sair.
+
+Nada aqui é reconstruído depois: uma segunda leitura do acesso diria o que a pessoa pode ver agora, e não de onde o
+número veio. Com uma unidade a menos, um saldo de duas passaria a valer como se fosse de uma só.
+"""
+
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from app.access.capabilities import refusal
+from app.access.context import Operation
+from app.access.links import DepositScope, connection_generation, read_deposit_scope
+from app.access.permissions import AccessDenied, Permission
+from app.bling_mcp import BlingReading
+from app.business_rules.versions import RulesVersion
+from app.mcp_auth import ConnectionChanged
+from app.sales_service import Company
+
+
+@dataclass(frozen=True)
+class Proof:
+    needs: Permission
+    generation: int | None  # a conexão do Bling em que tudo foi lido; sem ela, a prova não vale
+    deposits: DepositScope | None = None  # só o estoque é separado por unidade
+    unit: uuid.UUID | None = None
+
+    @property
+    def units(self) -> frozenset[uuid.UUID] | None:
+        """De quem reler vai ser exigido. None é a empresa toda."""
+        if self.unit is not None:
+            return frozenset({self.unit})
+        return None if self.deposits is None or self.deposits.whole_company else self.deposits.reached
+
+
+async def holds(operation: Operation, proof: Proof) -> bool:
+    """Se o que foi lido ainda vale, na transação de quem vai entregar. Perder e recuperar também muda a prova."""
+    if refusal(operation.access, proof.needs) or proof.generation is None:
+        return False
+    if await connection_generation(operation) != proof.generation:
+        return False
+    if proof.deposits is None:
+        return True
+    try:
+        return await read_deposit_scope(operation, proof.needs, unit=proof.unit) == proof.deposits
+    except AccessDenied:  # a unidade fechou ou deixou de ser da pessoa
+        return False
+
+
+class Witness:
+    """A empresa da sessão, anotando em que conexão do Bling cada leitura aconteceu."""
+
+    def __init__(self, use: Company) -> None:
+        self._use = use
+        self.generation: int | None = None
+
+    async def require(self, permission: Permission) -> None:
+        await self._use.require(permission)
+
+    async def rules(self) -> RulesVersion:
+        return await self._use.rules()
+
+    async def run[T](
+        self, permission: Permission, call: Callable[[BlingReading], Awaitable[T]], *, unit: uuid.UUID | None = None
+    ) -> T:
+        async def noted(bling: BlingReading) -> T:
+            result = await call(bling)
+            if self.generation not in (None, bling.generation):  # duas leituras, duas contas: nenhuma vale
+                raise ConnectionChanged()
+            self.generation = bling.generation
+            return result
+
+        return await self._use.run(permission, noted, unit=unit)

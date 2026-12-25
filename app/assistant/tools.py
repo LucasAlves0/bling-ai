@@ -16,16 +16,17 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from app.access.capabilities import UNIT_NOT_SEPARATED, refusal
 from app.access.context import Identity
 from app.access.links import deposit_scope
-from app.access.permissions import Access, Permission, Reach
+from app.access.permissions import Access, Permission
 from app.assistant.context import Before, Lookup, Place, pick, places
 from app.assistant.contracts import ToolSpec
 from app.assistant.conversations import Kind, Whole
 from app.assistant.phrases import brl, describe_page, describe_total, period, year_was_informed
+from app.assistant.proof import Proof, Witness
 from app.bling_mcp import BlingReading
 from app.business_rules.policy import Relative
 from app.business_rules.versions import RulesVersion
 from app.database.engine import Database
-from app.products.service import NO_SOURCE, ProductsResponse, StockState, find_products
+from app.products.service import NO_SOURCE, Found, ProductsResponse, StockState, find_products
 from app.products.source import ProductSource, SearchBy
 from app.sales_service import (
     MAX_LIMIT,
@@ -286,6 +287,11 @@ def _orders_table(page: SalesOrdersResponse) -> dict[str, Any] | None:
     }
 
 
+def _looked_up(text: str, detail: dict[str, Any], proof: Proof, table: dict[str, Any] | None = None) -> Outcome:
+    """Uma resposta com dados da loja. O que ela exige sai da leitura que a fez, e nunca de outra."""
+    return Outcome(Whole(Kind.LOOKUP, text, detail, proof.needs, proof.units, proof=proof), table)
+
+
 def _waiting(outcome: Outcome, waiting: Lookup) -> Outcome:
     """Uma pergunta feita no meio de uma consulta guarda o que já se sabe dela."""
     return Outcome(replace(outcome.whole, detail={"consulta": waiting.stored()}))
@@ -307,7 +313,8 @@ async def _orders(asked: Asked, found: _Orders) -> Outcome:
     if isinstance(dates, Outcome):
         return _waiting(dates, Lookup(ORDERS, group=group))
     rules: RulesVersion | None = await asked.use.rules() if group else None
-    page = await orders_of(asked.use, *dates, found.pagina or 1, found.limite or SHOWN_ORDERS, grupo=group)
+    seen = Witness(asked.use)
+    page = await orders_of(seen, *dates, found.pagina or 1, found.limite or SHOWN_ORDERS, grupo=group)
     criteria = [("Período", period(*dates)), ("Data", "Data do pedido"), ("Lojas", "Todas as lojas somadas")]
     if group:
         criteria.append(("Situações", _GROUPS[group]))
@@ -317,7 +324,7 @@ async def _orders(asked: Asked, found: _Orders) -> Outcome:
     text = describe_page(page)
     if group:
         text = f"{_GROUPS[group]}: {text[0].lower()}{text[1:]}"
-    return Outcome(Whole(Kind.LOOKUP, text, detail, Permission.VIEW_ORDERS), _orders_table(page))
+    return _looked_up(text, detail, Proof(Permission.VIEW_ORDERS, seen.generation), _orders_table(page))
 
 
 async def _total(asked: Asked, found: _Total) -> Outcome:
@@ -331,7 +338,8 @@ async def _total(asked: Asked, found: _Total) -> Outcome:
     dates = await _dates(asked, found)
     if isinstance(dates, Outcome):
         return _waiting(dates, Lookup(TOTAL))
-    total: SalesTotalResponse = await total_of(asked.use, *dates)
+    seen = Witness(asked.use)
+    total: SalesTotalResponse = await total_of(seen, *dates)
     criteria = [
         ("Período", period(*dates)),
         ("Situações somadas", ", ".join(total.criterios.situacoes)),
@@ -351,7 +359,7 @@ async def _total(asked: Asked, found: _Total) -> Outcome:
     warnings += _changed_rule(asked, found, total.regra.versao)
     lookup = Lookup(TOTAL, *dates, rules=total.regra.versao)
     detail = _detail(asked, "Bling", total.calculado_em, criteria, lookup, avisos=warnings)
-    return Outcome(Whole(Kind.LOOKUP, describe_total(total), detail, Permission.VIEW_REVENUE))
+    return _looked_up(describe_total(total), detail, Proof(Permission.VIEW_REVENUE, seen.generation))
 
 
 # --- produtos e estoque ----------------------------------------------------------------------
@@ -420,14 +428,12 @@ async def _product(asked: Asked, found: _Product) -> Outcome:
     source, unit = asked.products, place.id if place else None
     scope = partial(deposit_scope, asked.use.database, asked.who, Permission.VIEW_STOCK, unit=unit)
 
-    async def search(bling: BlingReading) -> tuple[ProductsResponse, int]:
-        return await find_products(bling, source, scope, by, text, 1, SHOWN_PRODUCTS, unit), bling.generation
+    async def search(bling: BlingReading) -> Found:
+        return await find_products(bling, source, scope, by, text, 1, SHOWN_PRODUCTS, unit)
 
-    result, generation = await asked.use.run(Permission.VIEW_STOCK, search)
-    access = await asked.use.access()
-    units = None if access.reach(Permission.VIEW_STOCK) is Reach.COMPANY else access.units
-    if units is not None and unit:
-        units = frozenset({unit})
+    seen = Witness(asked.use)
+    found_now = await seen.run(Permission.VIEW_STOCK, search)
+    result = found_now.response
     criteria = [("Código" if by is SearchBy.CODE else "Descrição", text), ("Depósitos", result.escopo)]
     warnings = [*result.avisos, *(["Os saldos têm mais de 15 minutos."] if result.defasado else [])]
     detail = _detail(
@@ -435,7 +441,7 @@ async def _product(asked: Asked, found: _Product) -> Outcome:
         result.fonte,
         result.estoque_em or asked.now,
         criteria,
-        Lookup(PRODUCT, by=by, text=text, unit=unit, generation=generation),
+        Lookup(PRODUCT, by=by, text=text, unit=unit, generation=seen.generation),
         avisos=warnings,
         simulada=result.simulada,
     )
@@ -445,8 +451,8 @@ async def _product(asked: Asked, found: _Product) -> Outcome:
         "linhas": [[one.codigo, one.descricao, quantity(one.estoque)] for one in result.produtos],
         "nota": "Há mais produtos. Veja em Produtos." if result.tem_mais else None,
     }
-    whole = Whole(Kind.LOOKUP, _describe_products(result, text), detail, Permission.VIEW_STOCK, units)
-    return Outcome(whole, table if result.produtos else None)
+    proof = Proof(Permission.VIEW_STOCK, seen.generation, found_now.scope, unit)
+    return _looked_up(_describe_products(result, text), detail, proof, table if result.produtos else None)
 
 
 async def _missing(_: Asked, found: _Missing) -> Outcome:

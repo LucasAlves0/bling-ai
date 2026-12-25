@@ -43,7 +43,7 @@ class StreamTests(AssistantTestCase):
         reading = self.ask(conversation)
         events = await reading.rest()
         self.assertEqual(
-            (reading.status, [kind for kind, _ in events]), (200, ["inicio", "texto", "dados", "texto", "fim"])
+            (reading.status, [kind for kind, _ in events]), (200, ["inicio", "texto", "texto", "dados", "fim"])
         )
         end = events[-1][1]
         self.assertEqual(

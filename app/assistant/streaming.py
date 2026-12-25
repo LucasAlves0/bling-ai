@@ -84,7 +84,10 @@ class Piece:
 
 @dataclass(frozen=True)
 class Shown:
-    """O resultado de uma consulta, para a tela. Não é guardado: os registros continuam no Bling."""
+    """O resultado de uma consulta, para a tela. Não é guardado: os registros continuam no Bling.
+
+    Só sai junto com o fim da resposta a que pertence, e se ela for aceita.
+    """
 
     data: dict[str, Any]
 
@@ -199,7 +202,7 @@ async def answer_events(
     ends = time.monotonic() + max(0.0, (begun.deadline - datetime.now(UTC)).total_seconds())
     checked = time.monotonic()
     step: asyncio.Task[Written] | None = None
-    length, settled = 0, False
+    length, settled, shown = 0, False, b""
     ended: dict[str, Any]
     try:
         try:
@@ -224,17 +227,17 @@ async def answer_events(
                     if kept is None:
                         raise _Over(await place.state() or State.INTERRUPTED)
                     settled = True
-                    ended = {"situacao": view(kept), "mensagem": None}
-                    break
+                    # Um envio só, logo depois da transação que conferiu tudo. O que já saiu não volta.
+                    yield shown + Event("fim", {**ids, "situacao": view(kept), "mensagem": None}).encode()
+                    return
                 if isinstance(found, Piece):
                     length += len(found.text)
                     if length > MAX_TEXT:
                         raise AnswerFailed(Failure.TOO_LONG)
                     yield Event("texto", {"texto": found.text}).encode()
                 else:
-                    await check()  # dados da loja: nunca com a conferência de um segundo atrás
-                    checked = time.monotonic()
-                    yield Event("dados", found.data).encode()
+                    # A sessão valer não basta: quem sabe do que estes dados dependem é a resposta que vem depois.
+                    shown = Event("dados", found.data).encode()
         except _Over as over:
             settled = over.state is not State.INTERRUPTED and over.state is not State.RUNNING
             state = State.INTERRUPTED if over.state is State.RUNNING else over.state
