@@ -1666,6 +1666,17 @@ class ChatMemoryItem(Base):
     changed_at: Mapped[datetime | None]
 
 
+class Erasure(Base):
+    """O que foi apagado, sem dizer o que era nem de quem. Só gatilhos escrevem, e só `ops/quarantine.py` lê."""
+
+    __tablename__ = "erasures"
+    __table_args__ = (CheckConstraint("kind::text IN ('journal', 'conversation', 'memory')", name="kind_known"),)
+
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    target: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    erased_at: Mapped[datetime]
+
+
 class AssistantSettings(Base):
     """O que a empresa decidiu sobre o assistente. Sem uma linha, ele está desligado."""
 

@@ -62,7 +62,7 @@ class QuarantineTestCase(test_recovery.RecoveryTestCase):
 
     def release(self, *people: uuid.UUID, keys: FactorKeys | None = None, **options) -> tuple[int, int, list[str]]:
         """Confirma os acessos destas pessoas; sem nenhuma, todos os que podem ser confirmados."""
-        found = self.review(keys, **options)
+        found = self.review(keys, trust=options.get("trust", True))
         keep = {
             n
             for n, (item, _, allowed) in enumerate(found.lines, 1)
@@ -190,7 +190,7 @@ class ReleaseTests(QuarantineTestCase):
         refused = [n for n, (item, *_) in enumerate(found.lines, 1) if (item.company, item.person) == (A, FABIO)]
         with self.assertRaisesRegex(OpsError, "não podem ser confirmados"):
             quarantine.release(self.admin, self.target, self.keys, found.code, set(refused))
-        kept, dropped, lost = self.release()
+        kept, dropped, lost, _ = self.release()
         self.assertEqual((kept, dropped, lost), (len(found.lines) - 3, 3, []))
 
         self.move(self.target)
@@ -350,7 +350,7 @@ class ReleaseTests(QuarantineTestCase):
             with self.assertRaisesRegex(OpsError, "--without-reference"):
                 quarantine.release(self.admin, self.target, self.keys, found.code, {1})
         self.assertTrue(all("e-mail comprovado em" in note for _, note, _ in self.review(trust=False).lines))
-        kept, dropped, _ = self.release(ANA, DAVI, trust=False)
+        kept, dropped, *_ = self.release(ANA, DAVI, trust=False)
         self.assertEqual(kept, 2)
         self.assertGreater(dropped, 2)
         active = self.query_in_target("SELECT count(*) FROM company_memberships WHERE deactivated_at IS NULL")

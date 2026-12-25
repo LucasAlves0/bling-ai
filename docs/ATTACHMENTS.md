@@ -155,7 +155,7 @@ Não há "tentar de novo" para um arquivo recusado: os bytes já foram apagados,
 
 ### Depois de restaurar um backup
 
-Os anexos não são copiados, então um arquivo apagado nunca volta por uma restauração. As conversas voltam, e uma resposta que usou um arquivo mostra "um arquivo que foi apagado". Para conferir:
+Os anexos não são copiados, então um arquivo apagado nunca volta por uma restauração. As conversas que ninguém apagou voltam, e uma resposta que usou um arquivo mostra "um arquivo que foi apagado". Para conferir:
 
 1. Restaure para um banco novo, como em [BACKUP.md](BACKUP.md). A restauração já recusa uma cópia que traga anexos.
 2. Inicie o worker. A primeira limpeza acontece em seguida e se repete a cada hora.
