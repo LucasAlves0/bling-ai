@@ -196,7 +196,7 @@ Um modelo só aparece para a equipe quando três coisas valem: está no catálog
 **Nenhuma chamada sai sem uma reserva no banco.** O proprietário define cinco limites em Administração > Assistente: por pergunta, por pessoa e por empresa em 24 horas, por empresa em 30 dias, e perguntas por minuto de cada pessoa. Sem os cinco, o assistente não liga.
 
 1. **Reserva**, antes da chamada, pelo pior caso: cada byte do texto como um token, mais uma folga, e a resposta no tamanho máximo. O banco trava a linha da empresa, soma tudo e só então concede. Cinquenta pedidos juntos são somados um por um, com qualquer número de processos.
-2. **Acerto**, depois, com os tokens que o provedor informou e o preço do catálogo.
+2. **Acerto**, depois, com os tokens que o provedor informou e o preço do catálogo. Ele passa pela mesma trava, e a reserva seguinte já soma o valor certo.
 3. Sem uma contagem, ou se o processo cair, a chamada fica **sem fim conhecido e continua valendo a reserva inteira**. O worker marca as que passaram do prazo. Uma contagem que chega depois ainda entra, uma vez só.
 
 | Situação em `ai_usage` | Quanto conta |
@@ -205,6 +205,10 @@ Um modelo só aparece para a equipe quando três coisas valem: está no catálog
 | `settled` | A estimativa |
 | `released`, recusada antes de gerar | Zero |
 
+- **O limite por pergunta soma a pergunta inteira:** todas as tentativas e todos os modelos chamados por ela, por mais tempo que passe. Em `ai_usage`, `origin_id` é a pergunta, `attempt_id`, a tentativa, e `id`, a chamada. Uma pergunta nova tem o próprio limite.
+- Em uma conversa temporária, quem diz que é a mesma pergunta é a página, pela `chave`. Sem ela, valem só os limites por pessoa e por empresa.
+- **Um uso acima da reserva é guardado inteiro**, marcado como `over_reserve`, e ocupa o limite das próximas chamadas. A chamada que passou não volta.
+- **Uma contagem impossível não vale como conta:** número negativo, cache maior que a entrada ou zero depois de um texto. A reserva fica no lugar, marcada como `inconsistent`. As duas marcas aparecem no consumo e no painel.
 - **O valor é uma estimativa, e nunca a cobrança.** Ela só aparece no painel do provedor. Defina também um limite lá.
 - O preço vem da documentação de cada provedor, com data e versão, em `app/assistant/catalog.py`. Sem um preço conferido, o modelo não é usado. Um preço novo é uma versão nova, e as chamadas antigas guardam a delas.
 - `ai_usage` não guarda pergunta, resposta nem título. Apagar uma conversa não apaga o que ela gastou. Só o proprietário lê o uso.

@@ -8,7 +8,7 @@ import { JSDOM } from "jsdom";
 const HOSTILE = "<img src=x onerror=alert(1)>";
 const model = (id, nome, more = {}) => ({ id, nome, provedor: "um", simulado: false, le_imagens: true, aprovado: false, instalado: true, ...more });
 const LIMITS = { por_pergunta: "0.05", pessoa_por_dia: "0.5", empresa_por_dia: "1", empresa_por_mes: "10", perguntas_por_minuto: 20 };
-const used = (more = {}) => ({ nome: null, chamadas: 0, recusadas: 0, sem_contagem: 0, estimado: "0", reservado: "0", tokens_entrada: 0, tokens_saida: 0, ...more });
+const used = (more = {}) => ({ nome: null, chamadas: 0, recusadas: 0, sem_contagem: 0, contagem_invalida: 0, acima_da_reserva: 0, estimado: "0", reservado: "0", tokens_entrada: 0, tokens_saida: 0, ...more });
 const usage = (more = {}) => ({ dia: used(), mes: used(), modelos: [], pessoas: [], limites: LIMITS, ...more });
 const settings = (more = {}) => ({
   versao: 3, ligado: true, reserva: false, limites: LIMITS,
@@ -142,11 +142,11 @@ describe("configuração do assistente", { concurrency: false }, () => {
   });
 
   test("o uso separa o estimado do reservado e do que ficou sem contagem", async () => {
-    const some = used({ nome: HOSTILE, chamadas: 3, recusadas: 1, sem_contagem: 1, estimado: "0.0123", reservado: "0.0200", tokens_entrada: 1500, tokens_saida: 40 });
+    const some = used({ nome: HOSTILE, chamadas: 3, recusadas: 1, sem_contagem: 2, contagem_invalida: 1, acima_da_reserva: 1, estimado: "0.0123", reservado: "0.0200", tokens_entrada: 1500, tokens_saida: 40 });
     routes.set("GET /assistente/consumo", usage({ dia: some, mes: some, pessoas: [some] }));
     await openAssistant();
     const text = $("assistant-usage").textContent;
-    for (const part of ["US$ 0,0123 estimados em 3 chamadas", "até US$ 0,02 reservados", "1 chamada sem contagem", "1 recusada pelo provedor, sem custo", "1.500 de entrada", "Limite da empresa: US$ 10,00", HOSTILE]) assert.ok(text.includes(part), part);
+    for (const part of ["US$ 0,0123 estimados em 3 chamadas", "até US$ 0,02 reservados", "2 chamadas sem contagem", "1 delas veio com números que não fecham", "1 chamada passou da reserva", "1 recusada pelo provedor, sem custo", "1.500 de entrada", "Limite da empresa: US$ 10,00", HOSTILE]) assert.ok(text.includes(part), part);
     assert.equal(document.querySelector("#assistant-usage img"), null);
   });
 

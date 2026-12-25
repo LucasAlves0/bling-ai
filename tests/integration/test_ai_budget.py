@@ -118,7 +118,7 @@ class ReservationTests(BudgetTestCase):
         approve(self, A)
         await self.spend(5000)
         (found,) = self.query("SELECT id FROM ai_usage")
-        settle = text("SELECT settle_ai_usage(:id, 'settled', :cost, 1, 1, 0)")
+        settle = text("SELECT settle_ai_usage(:id, 'settled', :cost, 1, 1, 0, false)")
         for who, cost, changed, counted in (
             (identity(FABIO), 7, False, 5000),  # de outra pessoa
             (identity(DAVI, B), 7, False, 5000),  # de outra empresa
@@ -132,7 +132,8 @@ class ReservationTests(BudgetTestCase):
     async def test_the_same_reservation_never_counts_twice(self):
         approve(self, A)
         reserve = text(
-            "SELECT reserve_ai_usage(:id, 'question', :id, 'simulado', 'simulado', 'simulado-1', true, :amount, 30)"
+            "SELECT reserve_ai_usage(:id, 'question', :id, :id, 'simulado', 'simulado', 'simulado-1',"
+            " true, :amount, 30)"
         )
         same = uuid.uuid4()
         for amount, works in ((1000, True), (1000, False), (0, False), (None, False), (-5, False)):
