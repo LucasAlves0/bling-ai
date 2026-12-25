@@ -85,6 +85,7 @@ test("só o proprietário liga, e sem o servidor liberar não há como avisar", 
   agree = true;
   await open(["auditoria"], mode("shadow", { avisos_liberados: true }));
   assert.deepEqual([buttons(), $("offers-rules").hidden, $("offer-checks-numbers").hidden], [[], true, false]);
+  assert.deepEqual([$("areas").hidden, $("area-offers").hidden, $("area-chat").hidden], [false, false, true]);
 });
 
 test("avisar pede confirmação, e um servidor com os avisos desligados é dito na tela", async () => {

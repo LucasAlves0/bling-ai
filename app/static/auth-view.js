@@ -30,9 +30,11 @@ function places(units) {
   return `${units.length === 1 ? "Sua unidade" : "Suas unidades"}: ${units.join(", ")}`;
 }
 
+const opens = (name, can) => AREAS[name].split(" ").some((one) => can.includes(one));
+
 // Quem não consulta pedidos aqui, mas administra, começa pela equipe.
 export function areaOf({ can, area }) {
-  const allowed = Object.keys(AREAS).filter((name) => AREAS[name].split(" ").some((one) => can.includes(one)));
+  const allowed = Object.keys(AREAS).filter((name) => opens(name, can));
   return allowed.includes(area) ? area : allowed[0];
 }
 
@@ -85,10 +87,10 @@ export function installAuthView(auth) {
     if ($("account").parentElement !== home) home.append($("account"));
     $("where").hidden = !inside;
     // Os códigos de emergência aparecem uma vez só: nada convida a sair dali antes de guardá-los.
-    $("areas").hidden = Boolean(codes) || !Object.values(AREAS).some((needed) => can.includes(needed));
+    $("areas").hidden = Boolean(codes) || !Object.keys(AREAS).some((name) => opens(name, can));
     $("new-question").hidden = Boolean(codes) || !can.includes(AREAS.chat);
-    for (const [area, needed] of Object.entries(AREAS)) {
-      $(`area-${area}`).hidden = !can.includes(needed);
+    for (const area of Object.keys(AREAS)) {
+      $(`area-${area}`).hidden = !opens(area, can);
       if (area === panel) $(`area-${area}`).setAttribute("aria-current", "page");
       else $(`area-${area}`).removeAttribute("aria-current");
     }
