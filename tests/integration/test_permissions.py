@@ -322,6 +322,7 @@ class PermissionTests(DatabaseTestCase):
                 ("pending_factor", True, safe_path, api),
                 ("pending_states", True, safe_path, api),
                 ("person_choosing", True, safe_path, api),
+                ("pos_coverage", True, safe_path, api),
                 ("pos_feed_state", True, safe_path, api),
                 ("pos_sale_places", True, safe_path, api),
                 ("pos_scope", True, safe_path, api),

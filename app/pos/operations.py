@@ -140,7 +140,7 @@ async def _places(session: AsyncSession, orders: Sequence[PosOrder]) -> dict[uui
     return {row.sale: row for row in await session.execute(wanted, {"sales": [order.id for order in orders]})}
 
 
-def _seller(code: str | None, place: Row) -> SellerView:
+def seller_view(code: str | None, place: Row) -> SellerView:
     if place.person_id is not None:
         return SellerView(estado=SellerState.KNOWN, id=place.person_id, nome=place.person_name)
     if code is None:
@@ -159,7 +159,7 @@ def view_of(order: PosOrder, place: Row) -> SaleView:
         etapa=_STAGES[Stage(order.stage)],
         situacao=order.status_name,
         unidade=None if place.unit_id is None else PlaceRef(id=place.unit_id, nome=place.unit_name),
-        vendedor=_seller(order.seller_ref, place),
+        vendedor=seller_view(order.seller_ref, place),
         total=order.total,
         itens=[ItemView(**{key: item.get(key) for key in ItemView.model_fields}) for item in order.items],
         duvida=None if order.doubt is None else _DOUBTS[Doubt(order.doubt)],

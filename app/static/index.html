@@ -29,6 +29,7 @@
       <button id="area-operations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#pulse"></use></svg>Operações</button>
       <button id="area-products" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Produtos</button>
       <button id="area-offers" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Sugestões<span id="area-offers-count" class="count" aria-hidden="true" hidden></span></button>
+      <button id="area-panel" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eye"></use></svg>Painel</button>
       <button id="area-team" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Administração</button>
     </nav>
     <div id="sidebar-account"></div>
@@ -468,6 +469,22 @@
       <p id="products-loading" class="loading" role="status"></p>
       <p id="products-error" class="message warning" role="alert"></p>
       <div id="products-list" class="stack"></div>
+    </section>
+
+    <section id="panel" class="stack" aria-labelledby="panel-title" hidden>
+      <div class="title">
+        <h2 id="panel-title" tabindex="-1">Painel</h2>
+        <p class="hint">As vendas do caixa que o Teseu acompanha. Não é o total de vendas da empresa.</p>
+      </div>
+      <form id="panel-form" class="filters" method="post" role="search" aria-label="Filtrar o painel">
+        <label>Período <select id="panel-days" name="dias"><option value="1">Últimas 24 horas</option><option value="7" selected>Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></label>
+        <label>Unidade <select id="panel-unit" name="unidade"></select></label>
+        <label>Vendedor <select id="panel-seller" name="vendedor"></select></label>
+      </form>
+      <div class="actions"><button id="panel-refresh" type="button" class="secondary">Atualizar</button></div>
+      <p id="panel-loading" class="loading" role="status"></p>
+      <p id="panel-error" class="message warning" role="alert"></p>
+      <div id="panel-report" class="stack"></div>
     </section>
 
     <section id="team" aria-labelledby="team-title" hidden>

@@ -229,6 +229,9 @@ body:has(#sign-in:not([hidden])) .fio-login { display: block; width: 6.5rem; hei
 #team .rows, #team .heading, #team .stack { width: 100%; }
 .stack { display: grid; gap: .875rem; }
 #team-failed { justify-items: start; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr)); gap: .75rem; margin: 0; padding: 0; list-style: none; }
+.tile { display: grid; align-content: start; justify-items: start; gap: .375rem; min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); overflow-wrap: anywhere; }
+.tile .figure { color: var(--ink); font-size: var(--title); font-weight: 700; letter-spacing: var(--tight); }
 .filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); align-items: end; gap: .75rem; }
 .filters label { display: grid; gap: .375rem; min-width: 0; font-size: var(--small); }
 .filters :is(input, select) { width: 100%; font-weight: 400; }
