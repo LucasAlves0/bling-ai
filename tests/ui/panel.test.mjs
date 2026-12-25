@@ -52,6 +52,49 @@ test("cada número diz o que é, e a falta de um não vira zero", async () => {
   assert.match(report(), /não mostra.*Metas.*Nenhuma política/);
 });
 
+const spent = (nome, more = {}) => ({ nome, chamadas: 3, recusadas: 0, sem_contagem: 1, estimado: "0.0012", reservado: "0.01", tokens_entrada: 1000, tokens_saida: 200, natureza: "incompleto", ...more });
+const used = (more = {}) => ({
+  dias: 30, moeda: "USD", total: spent("Total"), por_provedor: [spent("simulado")], por_modelo: [spent("Simulado")], por_recurso: [spent("Conversas")], por_pessoa: [spent(HOSTILE)],
+  limites: [{ nome: "Últimas 24 horas", limite: "1", usado: "0.9", resta: "0.1", situacao: "perto" }, { nome: "Últimos 30 dias", limite: null, usado: "0.9", resta: null, situacao: "sem_limite" }],
+  avisar_em: 80, tabelas: [{ versao: "simulado-1", modelos: ["Simulado"], fonte: "Inventado", simulada: true }], so_simuladas: true, sem_dados: { "Custo por mil sugestões": "Não usam IA." }, ...more,
+});
+
+test("o uso separa estimado, reservado e desconhecido, e um preço de teste não parece cobrança", async () => {
+  answer = () => used();
+  view.allow(["assistente"]);
+  await view.start();
+  assert.deepEqual(asked, ["/painel/uso"]);
+  assert.match(report(), /simuladas, com preços inventados\. Nada disto foi cobrado/);
+  assert.match(report(), /Restam US\$ 0,10.*Perto do limite.*Usados US\$ 0,90 de US\$ 1,00/);
+  assert.match(report(), /Sem limite definido/);
+  assert.match(report(), /US\$ 0,0012US\$ 0,011/);
+  assert.equal($("panel-report").querySelectorAll("img").length, 0);
+  answer = () => used({ total: spent("Total", { estimado: null }) });
+  await panel.refresh();
+  assert.match(report(), /TotalTotal|Total3Sem dados/);
+  answer = () => used({ total: spent("Total", { chamadas: 0, recusadas: 0 }), so_simuladas: false });
+  await panel.refresh();
+  assert.match(report(), /Nenhum uso de IA no período/);
+});
+
+test("mudar quando avisar relê a tela, e uma recusa aparece", async () => {
+  answer = () => used();
+  view.allow(["assistente"]);
+  await view.start();
+  const change = async () => {
+    const select = $("panel-report").querySelector('[name="avisar_em"]');
+    select.value = "60";
+    select.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await settle();
+  };
+  await change();
+  assert.deepEqual(asked, ["/painel/uso", "/painel/uso/aviso", "/painel/uso"]);
+  answer = (path) => { if (path.endsWith("aviso")) throw new Error("Defina antes os limites."); return used(); };
+  await change();
+  assert.equal($("panel-error").textContent, "Defina antes os limites.");
+  assert.equal($("panel-report").querySelector('[name="avisar_em"]').value, "80");
+});
+
 test("as naturezas são as do servidor", async () => {
   const source = await readFile(new URL("../../app/insights/overview.py", import.meta.url), "utf8");
   const [, names] = /class Nature\(StrEnum\):([\s\S]*?)\n\n\n/.exec(source);

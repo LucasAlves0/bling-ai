@@ -382,6 +382,7 @@ class PermissionTests(DatabaseTestCase):
                 ("session_is_idle", False, safe_path, []),
                 ("session_step", False, safe_path, []),
                 ("session_to_leave", False, safe_path, []),
+                ("set_ai_warning", True, safe_path, api),
                 ("set_offer_mode", True, safe_path, api),
                 ("set_pos_inactivity", True, safe_path, api),
                 ("settle_ai_usage", True, safe_path, api),

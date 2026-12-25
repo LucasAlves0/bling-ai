@@ -10,12 +10,16 @@ from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from app.access.permissions import Permission
+from app.assistant.catalog import CATALOG
+from app.assistant.usage import Total
 from app.insights.health import Part, State, diagnose, judge_bling
 from app.insights.overview import SMALL, Group, Nature, Overview, Sales, read_overview
+from app.insights.spending import Room, Slice, read_spending, warn_at
 from app.offers.metrics import P95_FROM
 from app.pos.operations import PlaceRef
+from app.routers.assistant import dollars
 from app.routers.guard import company_use, database_of
-from app.routers.team import identity_of, team_refusals
+from app.routers.team import Done, identity_of, team_refusals
 
 router = APIRouter(prefix="/painel", tags=["painel"])
 
@@ -267,3 +271,122 @@ async def health(
             files_enabled=state.attachments,
         )
     return HealthView(horas=horas, agora=found.at, partes=[_health_part(one, horas) for one in found.parts])
+
+
+class Used(BaseModel):
+    nome: str
+    chamadas: int
+    recusadas: int = Field(description="O provedor recusou antes de gerar. Não custam.")
+    sem_contagem: int = Field(description="Ninguém sabe quanto usaram. Valem o máximo reservado.")
+    estimado: Decimal | None = Field(description="null: nenhuma chamada com custo conhecido. Não é zero.")
+    reservado: Decimal
+    tokens_entrada: int
+    tokens_saida: int
+    natureza: Nature
+
+
+class CeilingView(BaseModel):
+    nome: str
+    limite: Decimal | None
+    usado: Decimal
+    resta: Decimal | None
+    situacao: Room
+
+
+class TariffView(BaseModel):
+    versao: str
+    modelos: list[str]
+    fonte: str
+    simulada: bool
+
+
+class SpendingView(BaseModel):
+    dias: int
+    moeda: str = "USD"
+    total: Used
+    por_provedor: list[Used]
+    por_modelo: list[Used]
+    por_recurso: list[Used]
+    por_pessoa: list[Used] = Field(description="As vinte que mais usaram.")
+    limites: list[CeilingView]
+    avisar_em: int = Field(description="A partir de quantos por cento do limite a tela avisa.")
+    tabelas: list[TariffView]
+    so_simuladas: bool = Field(description="true: nenhuma chamada foi a um provedor de verdade.")
+    sem_dados: dict[str, str]
+
+
+class WarnAt(BaseModel):
+    avisar_em: Annotated[int, Field(ge=50, le=95)]
+
+
+NO_COST = {
+    "Valor em reais": "Nenhuma regra de câmbio foi definida. Os valores ficam na moeda da tabela, o dólar.",
+    "Custo por mil sugestões": "As sugestões vêm de regras fixas e não usam IA. Não há custo de IA para dividir.",
+    "Cobrança do provedor": "O Teseu só estima, pela tabela de preços. A cobrança está na conta de cada provedor.",
+    "Uso por unidade": "Uma pergunta é de uma pessoa, e não de uma unidade.",
+}
+FEATURES = {"conversation": "Conversas", "temporary": "Conversas temporárias", "question": "Chat de uma pergunta"}
+
+
+def _used(found: Total, name: str) -> Used:
+    nature = Nature.UNCLEAR if not found.calls else Nature.PARTIAL if found.held else Nature.ESTIMATE
+    return Used(
+        nome=name,
+        chamadas=found.calls,
+        recusadas=found.refused,
+        sem_contagem=found.unknown,
+        estimado=dollars(found.estimated) if found.settled else None,
+        reservado=dollars(found.held),
+        tokens_entrada=found.input_tokens,
+        tokens_saida=found.output_tokens,
+        natureza=nature,
+    )
+
+
+@router.get("/uso")
+async def usage(request: Request, dias: Annotated[Days, Query()] = Days.MONTH) -> SpendingView:
+    """Quanto a IA usou e quanto ainda cabe. Nenhuma pergunta nem resposta aparece aqui."""
+    with team_refusals():
+        found = await read_spending(database_of(request), identity_of(request), timedelta(days=dias))
+
+    def divided(one: Slice, shown) -> list[Used]:
+        return [_used(total, shown(total.key)) for total in found.slices[one]]
+
+    return SpendingView(
+        dias=dias,
+        total=_used(found.whole, "Total"),
+        por_provedor=divided(Slice.PROVIDER, str),
+        por_modelo=divided(Slice.MODEL, lambda key: CATALOG[key].label if key in CATALOG else key),
+        por_recurso=divided(Slice.FEATURE, lambda key: FEATURES.get(key, key)),
+        por_pessoa=divided(Slice.PERSON, lambda key: key or "Sem nome"),
+        limites=[
+            CeilingView(
+                nome=one.name,
+                limite=None if one.limit is None else dollars(one.limit),
+                usado=dollars(one.used),
+                resta=None if one.left is None else dollars(one.left),
+                situacao=one.room(found.warn_at),
+            )
+            for one in found.ceilings
+        ],
+        avisar_em=found.warn_at,
+        tabelas=[
+            TariffView(
+                versao=one.version,
+                modelos=list(one.models),
+                fonte=one.source or "Tabela antiga, que este programa não conhece mais.",
+                simulada=one.simulated,
+            )
+            for one in found.tariffs
+        ],
+        so_simuladas=not found.real_calls,
+        sem_dados=NO_COST,
+    )
+
+
+@router.post("/uso/aviso")
+async def change_warning(wanted: WarnAt, request: Request) -> Done:
+    """Só muda quando a tela avisa. Quem impede uma chamada são os limites do assistente."""
+    with team_refusals():
+        await warn_at(database_of(request), identity_of(request), wanted.avisar_em)
+    return Done()

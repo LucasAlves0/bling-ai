@@ -47,6 +47,9 @@ function fill(select, all, options, chosen) {
   select.value = chosen;
 }
 
+const missing = (reasons) => el("details", {}, el("summary", { textContent: "O que esta tela não mostra" }),
+  el("dl", {}, ...Object.entries(reasons).flatMap(([name, why]) => [el("dt", { textContent: name }), el("dd", { textContent: why })])));
+
 function overview(found, filters, panel) {
   fill($("panel-unit"), "Todas", found.filtro_unidades, filters.unidade);
   fill($("panel-seller"), "Todos", found.filtro_vendedores, filters.vendedor);
@@ -61,8 +64,7 @@ function overview(found, filters, panel) {
       el("h3", { textContent: "Por unidade" }), table("Vendas por unidade", "Unidade", found.unidades, (unidade) => void panel.filter({ unidade })),
       el("h3", { textContent: "Por vendedor" }), table("Vendas por vendedor", "Vendedor", found.vendedores, (vendedor) => void panel.filter({ vendedor })),
     ]),
-    el("details", {}, el("summary", { textContent: "O que este painel não mostra" }),
-      el("dl", {}, ...Object.entries(found.sem_dados).flatMap(([name, why]) => [el("dt", { textContent: name }), el("dd", { textContent: why })]))),
+    missing(found.sem_dados),
   ];
 }
 
@@ -92,10 +94,52 @@ function health(found) {
   ];
 }
 
+const dollars = (value) => (value === null ? "Sem dados" : `US$ ${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`);
+export const ROOMS = { livre: "Há espaço", perto: "Perto do limite", esgotado: "Limite atingido", sem_limite: "Sem limite definido" };
+const ROOM_TONES = { livre: "on", perto: "bad", esgotado: "bad", sem_limite: "wait" };
+
+function ceiling(one) {
+  const room = el("span", { className: "status-tag", textContent: ROOMS[one.situacao] });
+  room.dataset.tone = ROOM_TONES[one.situacao];
+  return el("li", { className: "tile" }, el("h3", { textContent: one.nome }),
+    el("p", { className: "figure", textContent: one.resta === null ? dollars(one.usado) : `Restam ${dollars(one.resta)}` }), room,
+    el("p", { textContent: one.limite === null ? "Sem limites, o assistente não liga." : `Usados ${dollars(one.usado)} de ${dollars(one.limite)}, contando o que está reservado.` }));
+}
+
+function spending(title, first, rows) {
+  const heads = [first, "Chamadas", "Custo estimado", "Reservado", "Sem contagem", "Recusadas", "Tokens de entrada", "Tokens de saída", "Natureza"];
+  return [el("h3", { textContent: title }), el("div", { className: "table", role: "region", ariaLabel: title, tabIndex: 0 }, el("table", {},
+    el("thead", {}, el("tr", {}, ...heads.map((textContent) => el("th", { scope: "col", textContent })))),
+    el("tbody", {}, ...rows.map((one) => el("tr", {}, el("th", { scope: "row", textContent: one.nome }),
+      ...[number(one.chamadas), dollars(one.estimado), dollars(one.reservado), number(one.sem_contagem), number(one.recusadas), number(one.tokens_entrada), number(one.tokens_saida), NATURES[one.natureza]].map((textContent) => el("td", { textContent })))))))];
+}
+
+function usage(found, _filters, panel) {
+  const used = found.total.chamadas + found.total.recusadas;
+  const select = el("select", { name: "avisar_em" }, ...[50, 60, 70, 80, 90, 95].map((value) => el("option", { value, textContent: `${value}% do limite` })));
+  if (!select.querySelector(`[value="${found.avisar_em}"]`)) select.append(el("option", { value: found.avisar_em, textContent: `${found.avisar_em}% do limite` }));
+  select.value = found.avisar_em;
+  select.addEventListener("change", () => void panel.send("/painel/uso/aviso", { avisar_em: Number(select.value) }));
+  return [
+    used && found.so_simuladas ? el("p", { className: "message", textContent: "Todas as chamadas foram simuladas, com preços inventados. Nada disto foi cobrado." }) : null,
+    el("ul", { className: "tiles" }, ...found.limites.map(ceiling)),
+    el("div", { className: "filters narrow" }, el("label", {}, "Avisar a partir de ", select)),
+    ...(used ? [
+      ...spending(`Total em ${found.dias === 1 ? "24 horas" : `${found.dias} dias`}`, "", [found.total]),
+      ...spending("Por provedor", "Provedor", found.por_provedor), ...spending("Por modelo", "Modelo", found.por_modelo),
+      ...spending("Por recurso", "Recurso", found.por_recurso), ...spending("Por pessoa", "Pessoa", found.por_pessoa),
+      el("h3", { textContent: "Tabelas de preço usadas" }),
+      el("ul", { className: "plain" }, ...found.tabelas.map((one) => el("li", { textContent: `${one.versao}: ${one.modelos.join(", ")}. ${one.simulada ? "Preço inventado, para testes" : `Fonte: ${one.fonte}`}` }))),
+    ] : [el("p", { className: "empty", textContent: "Nenhum uso de IA no período." })]),
+    missing(found.sem_dados),
+  ];
+}
+
 // Cada parte e o que o servidor precisa permitir para ela. Uma parte nova entra aqui e no HTML.
 const PARTS = {
   visao: { needs: "resultados", draw: overview, about: "As vendas do caixa que o Teseu acompanha. Não é o total de vendas da empresa." },
   saude: { needs: "auditoria", draw: health, about: "O que trabalha sozinho no Teseu, nas últimas 24 horas. Abrir esta tela não consulta o Bling." },
+  uso: { needs: "assistente", draw: usage, about: "Quanto o assistente usou em 30 dias. Nenhuma pergunta nem resposta aparece aqui." },
 };
 
 export function installPanelView(panel) {
@@ -118,7 +162,7 @@ export function installPanelView(panel) {
     },
     render(state) {
       $("panel-loading").textContent = state.loading ? "Carregando…" : "";
-      $("panel-error").textContent = state.error ?? "";
+      $("panel-error").textContent = state.error ?? state.notice ?? "";
       $("panel-form").hidden = state.part !== "visao";
       $("panel-about").textContent = PARTS[state.part].about;
       for (const part of Object.keys(PARTS)) {

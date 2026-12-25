@@ -343,6 +343,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 | --- | --- |
 | 14.1 | Implementada e em revisão, com dados fictícios. Metas e devoluções dependem de decisões do proprietário. [Painel](PANEL.md) |
 | 14.2 | Implementada e em revisão, com dados fictícios. [Saúde](PANEL.md#saúde) |
+| 14.3 | Implementada e em revisão, com provedores simulados. Os valores dos limites dependem do proprietário. [Uso da IA](PANEL.md#uso-da-ia) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
