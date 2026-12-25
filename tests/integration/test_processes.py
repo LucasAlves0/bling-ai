@@ -16,6 +16,8 @@ RESULTS = "SELECT count(*) FROM task_results"
 STATUS = "SELECT status::text FROM fila.procrastinate_jobs ORDER BY id"
 # O sinal que o Ctrl+C ou um serviço enviaria; no Windows, só o Ctrl+Break alcança outro processo.
 STOP = signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGTERM
+# Uma queda. No Linux, o SIGTERM seria um pedido, e o supervisor acertaria em não iniciar outro; no Windows, ele mata.
+FALL = signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL
 
 
 class WorkerProcessTests(ProcessTestCase):
@@ -61,7 +63,7 @@ class WorkerProcessTests(ProcessTestCase):
         pids = lambda: re.findall(r"PID (\d+)", log())  # noqa: E731
         await eventually(lambda: len(pids()) == 1)
         self.assertIn("Tudo certo", self.run_command("app.jobs", "check"))
-        os.kill(int(pids()[0]), signal.SIGTERM)  # no Windows, morto na hora, como em uma queda
+        os.kill(int(pids()[0]), FALL)
         await eventually(lambda: len(pids()) == 2, 40)
         self.assertIn("Outro começa em 1 s", log())
         supervisor.send_signal(STOP)
