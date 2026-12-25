@@ -52,6 +52,7 @@ Abra **Conversas** e pergunte. As respostas da loja vêm do Bling simulado; as g
 | Fábio | Tem retentor em estoque? | O estoque da unidade dele, com a fonte e o horário |
 | Fábio | Qual o total de vendas hoje? | O Teseu diz que ainda não faz isso por ele |
 | Ana | Qual o total de vendas entre 1 e 7 de dezembro de 2026? | O total da empresa, com os critérios usados |
+| Fábio | Depois da primeira: E agora? | O mesmo produto, com "Aproveitado da pergunta anterior" em **De onde veio** |
 | Davi | Abrir Conversas | Nenhuma conversa de Ana ou de Fábio |
 
 ## O que ela não prova

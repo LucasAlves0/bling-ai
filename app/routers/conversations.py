@@ -114,6 +114,12 @@ def _line(found: Summary) -> dict[str, Any]:
     }
 
 
+def _sources(detail: dict[str, Any] | None) -> dict[str, Any] | None:
+    """O que a página mostra. Os critérios guardados para continuar a conversa são da aplicação."""
+    shown = {name: value for name, value in (detail or {}).items() if name != "consulta"}
+    return shown or None
+
+
 def answer_view(answer: Answer) -> AnswerView:
     return AnswerView(
         id=answer.id,
@@ -121,7 +127,7 @@ def answer_view(answer: Answer) -> AnswerView:
         estado=STATES[answer.state],
         tipo=KINDS[answer.kind] if answer.kind else None,
         texto=answer.body,
-        detalhes=answer.detail,
+        detalhes=_sources(answer.detail),
         retida=answer.withheld,
         falha=answer.failure,
         avaliacao=answer.rating,

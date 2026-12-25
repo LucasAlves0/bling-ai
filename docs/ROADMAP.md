@@ -268,6 +268,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 | 10.1 | Implementada e em revisão. [De quem é uma conversa](ASSISTANT.md#de-quem-é-uma-conversa) |
 | 10.2 | Implementada e em revisão, com um assistente simulado. [Como a resposta chega](ASSISTANT.md#como-a-resposta-chega) |
 | 10.3 | Implementada e em revisão, com provedor, Bling e catálogo simulados. [Quem decide o quê](ASSISTANT.md#quem-decide-o-quê) |
+| 10.4 | Implementada e em revisão, com provedor, Bling e catálogo simulados. [O que uma pergunta aproveita](ASSISTANT.md#o-que-uma-pergunta-aproveita-da-anterior) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
