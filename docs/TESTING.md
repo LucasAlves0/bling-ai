@@ -149,6 +149,8 @@ npm audit
 | `test_push.py`, `integration/test_offer_inbox.py`, `ui/offers.test.mjs` | Caixa de sugestões e aviso do navegador: para onde vai, o que leva, validade e desligamento |
 | `test_offer_endings.py`, `integration/test_offer_results.py`, `ui/offer-results.test.mjs` | O que a pessoa respondeu, como a venda terminou e o que um número pode afirmar |
 | `integration/test_store_journey.py` | As entregas 6 a 9 em uma história só, em duas empresas com os mesmos códigos |
+| `integration/test_whole_teseu.py` | As entregas 6 a 14 em uma história só, em duas empresas com os mesmos códigos: da venda e do arquivo até o painel. Também a troca de empresa no meio de uma resposta, um provedor fora do ar e o orçamento no limite |
+| `integration/test_session_load.py` | De 1 a 50 pessoas ao mesmo tempo nas conversas, sugestões e operações, sem ninguém receber algo de outra |
 | `integration/test_demo.py` | A [demonstração local](DEMO.md) abre, funciona e apaga o próprio banco |
 | `ui/sales.test.mjs` | Estado das vendas e chamadas à API |
 | `ui/auth.test.mjs` | Estado de quem entrou: respostas fora de ordem, várias abas, espera e falta de confirmação |
@@ -163,6 +165,32 @@ npm audit
 | `ui/design.test.mjs` | Contraste dos dois temas, cores só em `tokens.css`, desenhos que existem e nada embutido no HTML |
 | `ui/navigation.test.mjs` | Lateral nas duas larguras, áreas por permissão, envio da pergunta, consulta direta e troca de empresa com resposta pendente |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros, nova tentativa, foco depois da resposta e HTML hostil |
+
+## Muitas pessoas ao mesmo tempo
+
+Os testes comuns usam 1 e 5 sessões. Para medir com mais, escolha os tamanhos:
+
+```powershell
+$env:SESSION_LOAD = "1,5,10,20,50"
+$env:SESSION_LOAD_REPORT = "sessoes.json"
+.\.venv\Scripts\python.exe -m unittest discover -s tests/integration -p test_session_load.py -v
+```
+
+Metade das pessoas fica em cada loja, com os mesmos códigos. Cada uma tem uma venda e uma palavra só dela, e abre sugestões, operações e uma conversa com duas perguntas. O teste reprova se algo de uma aparecer para outra.
+
+Medida de 25/12/2026, neste computador, com a API, o gerador de carga e o Bling simulado no mesmo processo, cinco conexões com o banco e um modelo simulado que responde na hora. Tempos em segundos, metade das vezes e o pior caso:
+
+| Sessões | Sugestões | Operações | Pergunta ao assistente | Histórico |
+| --- | --- | --- | --- | --- |
+| 1 | 0,06 · 0,06 | 0,08 · 0,08 | 0,3 · 0,3 | 0,03 · 0,03 |
+| 5 | 0,08 · 0,09 | 0,11 · 0,14 | 0,8 · 0,9 | 0,08 · 0,09 |
+| 10 | 0,09 · 0,11 | 0,19 · 0,23 | 0,7 · 0,8 | 0,06 · 0,09 |
+| 20 | 0,28 · 0,75 | 0,53 · 1,05 | 3,0 · 3,7 | 0,28 · 0,55 |
+| 50 | 0,39 · 0,88 | 0,52 · 1,39 | 4,3 · 7,0 | 0,63 · 2,34 |
+
+Serve para comparar uma versão com outra, e **não é uma garantia**. Falta a rede, o Bling e um modelo de verdade, e na loja as pessoas não perguntam todas no mesmo instante. A espera das perguntas com muitas pessoas é a DT-54.
+
+As sugestões têm a própria medição, em [OFFERS.md](OFFERS.md).
 
 ## Experimento do PDV
 
