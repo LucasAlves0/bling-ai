@@ -29,6 +29,7 @@ class SimulatedProducts:
         self.fail: Exception | None = None
         self.more = False
         self.asked: list[tuple[str, ...]] = []  # os depósitos de cada consulta de saldo
+        self.answered: list[str] = []  # o que o Bling chegou a responder
         self.before: Callable[[str], Awaitable[None]] | None = None
 
     def put(self, product: str, deposit: str, available: str | None, physical: str | None = None) -> None:
@@ -39,6 +40,7 @@ class SimulatedProducts:
         if self.before is not None:
             await self.before(what)
         await bling.verify()
+        self.answered.append(what)
 
     async def search(self, bling: BlingReading, by: SearchBy, text: str, page: int, limit: int) -> ProductPage:
         await self._read(bling, "search")
