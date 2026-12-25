@@ -203,7 +203,10 @@ async def fetch_order(bling: BlingReader, id_pedido: int) -> dict[str, Any]:
 
 def _statuses_of(group: StatusGroup, policy: Policy, catalog: SalesStatusCatalog) -> list[int]:
     wanted: tuple[StatusRef, ...] = policy.abertas if group is StatusGroup.OPEN else policy.incluidas
-    only = resolve(policy.model_copy(update={"incluidas": wanted, "excluidas": (), "abertas": ()}), catalog.statuses)
+    only = resolve(
+        policy.model_copy(update={"incluidas": wanted, "excluidas": (), "canceladas": (), "abertas": ()}),
+        catalog.statuses,
+    )
     for problem in only.blocking:
         raise _does_not_apply(problem, "este grupo depende dela")
     return sorted(only.included)

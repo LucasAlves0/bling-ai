@@ -60,15 +60,20 @@ class Policy(_Strict):
 
     incluidas: Annotated[Statuses, Field(min_length=1)]
     excluidas: Statuses = ()  # ficariam fora de qualquer jeito; escrevê-las impede que entrem por engano
+    # Ficar fora do total é uma conta; a venda ter sido cancelada é outra coisa. Uma devolução está fora e aconteceu.
+    canceladas: Statuses = ()  # vazio: a empresa ainda não disse quais são, e nenhuma é chamada de cancelada
     abertas: Statuses = ()  # vazio: a empresa ainda não disse o que é um pedido em aberto
     valor: Literal["total"] = "total"
     data: Literal["data"] = "data"
     agrupamento: Literal["consolidado"] = "consolidado"
     periodos: RelativePeriods | None = None
 
+    def _cited(self) -> tuple[StatusRef, ...]:
+        return *self.incluidas, *self.excluidas, *self.canceladas, *self.abertas
+
     @model_validator(mode="after")
     def _each_status_in_one_group(self) -> "Policy":
-        chosen = [(normalize_label(s.nome), s.id) for s in (*self.incluidas, *self.excluidas, *self.abertas)]
+        chosen = [(normalize_label(s.nome), s.id) for s in self._cited()]
         names = [name for name, _ in chosen]
         for name, status_id in chosen:
             # Duas com o mesmo nome só se distinguem pelo ID: sem ele, uma das duas valeria por ambas.
@@ -98,6 +103,7 @@ class Resolution:
 
     included: frozenset[int]
     excluded: frozenset[int]
+    cancelled: frozenset[int]
     open: frozenset[int]
     problems: tuple[StatusProblem, ...]
     blocking: tuple[StatusProblem, ...]  # as que impedem um total: falta saber o que somar
@@ -121,8 +127,10 @@ def _find(wanted: Iterable[StatusRef], statuses: list[dict[str, Any]]) -> tuple[
 def resolve(policy: Policy, statuses: list[dict[str, Any]]) -> Resolution:
     included, blocking = _find(policy.incluidas, statuses)
     excluded, unknown = _find(policy.excluidas, statuses)
+    cancelled, lost = _find(policy.canceladas, statuses)
     opened, unclear = _find(policy.abertas, statuses)
-    return Resolution(included, excluded, opened, (*blocking, *unknown, *unclear), tuple(blocking))
+    problems = (*blocking, *unknown, *lost, *unclear)
+    return Resolution(included, excluded, cancelled, opened, problems, tuple(blocking))
 
 
 class Relative(StrEnum):

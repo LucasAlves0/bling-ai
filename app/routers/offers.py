@@ -111,6 +111,7 @@ class TotalsView(BaseModel):
     vistas: int = Field(description="A base das respostas e das vendas abaixo.")
     respostas: dict[Response, int] = Field(description="Uma sugestão pode ter duas: oferecida e depois dispensada.")
     sem_resposta: int
+    respondidas_sem_ver: int = Field(description="Fora das vistas: a resposta veio depois de a venda andar.")
     vendas: dict[Ending, int] = Field(description="Cada sugestão vista está em exatamente uma.")
     incluidas_depois: int = Field(description="Y entrou depois de vista e estava na venda finalizada.")
     comparaveis: int = Field(description="Finalizadas pela mesma pessoa, em que se sabe o que houve com Y.")
@@ -208,6 +209,7 @@ def _totals(found: Totals) -> TotalsView:
         vistas=found.seen,
         respostas={shown: found.answers.get(answer, 0) for shown, answer in ANSWERS.items()},
         sem_resposta=found.unanswered,
+        respondidas_sem_ver=found.answered_unseen,
         vendas={one: found.endings.get(one, 0) for one in Ending},
         incluidas_depois=found.included,
         comparaveis=found.comparable,

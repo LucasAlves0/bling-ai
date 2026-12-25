@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0039"
+HEAD = "0040"
 # Uma sessão como a API abriria na versão atual.
 OPENED = (
     "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), NULL, false, "

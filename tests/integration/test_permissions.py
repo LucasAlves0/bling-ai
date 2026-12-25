@@ -270,6 +270,7 @@ class PermissionTests(DatabaseTestCase):
                 ("note_listed_pos_orders", True, safe_path, worker),
                 ("note_offered_item", True, safe_path, []),
                 ("offer_inbox", True, safe_path, api),
+                ("offer_moved", True, safe_path, []),
                 ("offer_problem", True, safe_path, []),
                 ("offer_reader", True, safe_path, []),
                 ("offer_results", True, safe_path, api),

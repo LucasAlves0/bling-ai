@@ -26,6 +26,8 @@ from app.sales_service import (
 
 router = APIRouter(prefix="/regras", tags=["regras de negócio"])
 
+Use = Literal["entra", "fora", "cancelada", "aberta", "nao_citada"]
+
 
 class RulesView(BaseModel):
     id: UUID | None = Field(description="null na regra inicial do Teseu.")
@@ -78,7 +80,7 @@ class Period(BaseModel):
 class StatusUse(BaseModel):
     id: int
     nome: str
-    uso: Literal["entra", "fora", "aberta", "nao_citada"]
+    uso: Use
 
 
 class ProblemView(BaseModel):
@@ -150,11 +152,13 @@ async def restore(id_versao: UUID, wanted: Restoration, request: Request) -> Don
     return Done()
 
 
-def _uses(resolution: Resolution, status_id: int) -> Literal["entra", "fora", "aberta", "nao_citada"]:
+def _uses(resolution: Resolution, status_id: int) -> Use:
     if status_id in resolution.included:
         return "entra"
     if status_id in resolution.excluded:
         return "fora"
+    if status_id in resolution.cancelled:
+        return "cancelada"
     return "aberta" if status_id in resolution.open else "nao_citada"
 
 

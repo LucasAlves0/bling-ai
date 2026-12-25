@@ -18,6 +18,8 @@ BOUGHT = {
     "same_seller": True,
     "added_when": "after",
     "present": True,
+    "moved": False,
+    "complete": True,
 }
 
 
@@ -38,6 +40,9 @@ class EndingTests(unittest.TestCase):
             (Ending.OTHER_SELLER, {"same_seller": False}),
             (Ending.CANCELLED, {"stage": "cancelled"}),
             (Ending.CANCELLED, {"stage": "deleted", "doubt": True}),
+            (Ending.MOVED, {"moved": True}),
+            (Ending.MOVED, {"moved": True, "stage": None, "doubt": None, "same_seller": None, "present": None}),
+            (Ending.UNKNOWN, {"present": False, "added_when": None, "complete": False}),
             (Ending.PENDING, {"stage": "open"}),
             (Ending.UNKNOWN, {"stage": "open", "followed": False}),
             (Ending.UNKNOWN, {"stage": "unknown"}),
@@ -89,8 +94,10 @@ class TotalsTests(unittest.TestCase):
             [entry(end) for end in Ending]
             + [entry(Ending.INCLUDED, Answer.OFFERED), entry(Ending.MISSING, Answer.OFFERED, Answer.DISMISSED)]
             + [entry(Ending.INCLUDED, seen=False)]  # ninguém viu: não entra em nenhuma conta de venda
+            + [entry(Ending.MISSING, Answer.DISMISSED, seen=False)]  # respondeu, mas a venda já tinha andado
         )
-        self.assertEqual((found.emitted, found.seen), (len(Ending) + 3, len(Ending) + 2))
+        self.assertEqual((found.emitted, found.seen), (len(Ending) + 4, len(Ending) + 2))
+        self.assertEqual(found.answered_unseen, 1)
         self.assertEqual((found.included, found.comparable), (2, 5))
         self.assertEqual(found.answers, {Answer.OFFERED: 2, Answer.DISMISSED: 1})
         self.assertEqual(found.unanswered, len(Ending))

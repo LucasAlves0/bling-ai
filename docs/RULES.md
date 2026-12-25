@@ -8,11 +8,14 @@ Como uma empresa muda o que conta como venda sem alterar o programa nem perder a
 | --- | --- | --- |
 | `incluidas` | Situações da conta, pelo nome | Decisão de 22/12/2026: só **Atendido** |
 | `excluidas` | Situações que ficam fora por escrito | Qualquer situação não citada já fica fora. Escrever impede incluir por engano |
+| `canceladas` | Situações de uma venda desfeita | **A empresa ainda não definiu.** Também ficam fora do total |
 | `abertas` | O grupo "pedido em aberto" | **A empresa ainda não definiu.** Vazio aparece como "Ainda não definido" |
 | `valor` | `total` | É o campo final do Bling, com desconto e frete dentro. O Bling não descreve outro valor com segurança |
 | `data` | `data` | É a data do pedido, com os dois limites. Os outros filtros não foram provados |
 | `agrupamento` | `consolidado` | Todas as lojas somadas |
 | `periodos` | Fuso, começo da semana e até onde vão a semana e o mês | **A empresa ainda não definiu.** Ou os três estão decididos, ou nenhum vale |
+
+**Fora do total não é o mesmo que cancelada.** Uma devolução pode ficar fora da conta e, mesmo assim, a venda aconteceu. `excluidas` só decide a conta. O que a Central de Operações e os resultados das sugestões chamam de cancelada vem de `canceladas`; uma situação que só está em `excluidas` aparece como desconhecida. Regras publicadas antes desta separação continuam valendo, sem nenhuma cancelada. **Decisão pendente do proprietário:** quais situações da conta são cancelamentos, e o que é uma devolução.
 
 Um valor fora dessas listas é recusado, e não ignorado. O conteúdo é conferido em `app/business_rules/policy.py`.
 
@@ -40,7 +43,7 @@ stateDiagram-v2
 | Problema na conta | O que acontece com o total |
 | --- | --- |
 | A situação somada não existe, ou aparece duas vezes | Erro, com o nome dela. Nenhuma soma é feita |
-| Uma situação só informativa (`excluidas`, `abertas`) não existe | O total sai igual. A simulação avisa, e publicar é recusado |
+| Uma situação só informativa (`excluidas`, `canceladas`, `abertas`) não existe | O total sai igual. A simulação avisa, e publicar é recusado |
 | A regra gravada não é reconhecida pelo programa | Erro 503. Usar outra regra no lugar mudaria os números sem ninguém saber |
 
 ## Quem pode

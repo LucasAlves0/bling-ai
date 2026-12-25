@@ -11,7 +11,7 @@ const HOSTILE = "<img src=x onerror=alert(1)>";
 const WHEN = "2026-12-24T12:00:00Z";
 const PERIODS = { fuso: "America/Sao_Paulo", semana_comeca_em: "segunda", vai_ate: "hoje" };
 const rule = (included, more = {}) => ({
-  incluidas: included.map((nome) => ({ nome, id: null })), excluidas: [], abertas: [], valor: "total", data: "data",
+  incluidas: included.map((nome) => ({ nome, id: null })), excluidas: [], canceladas: [], abertas: [], valor: "total", data: "data",
   agrupamento: "consolidado", periodos: null, ...more,
 });
 const version = (numero, regra, more = {}) => ({
@@ -130,7 +130,7 @@ describe("regras de negócio", { concurrency: false }, () => {
     await submit("rules-form");
     const one = (nome) => [{ nome, id: null }];
     assert.deepEqual(sent("POST /regras/rascunho"), [{
-      versao: null, regra: { incluidas: one("Atendido"), excluidas: one("Cancelado"), abertas: one("Em aberto"), periodos: PERIODS },
+      versao: null, regra: { incluidas: one("Atendido"), excluidas: one("Cancelado"), canceladas: [], abertas: one("Em aberto"), periodos: PERIODS },
     }]);
     assert.match($("team-notice").textContent, /Rascunho gravado/);
   });
@@ -197,7 +197,7 @@ describe("regras de negócio", { concurrency: false }, () => {
 
   test("situações com o mesmo nome se distinguem pelo ID, e a que sumiu continua à vista", () => {
     const twins = [{ id: 9, nome: "Atendido" }, { id: 90, nome: "ATENDIDO" }];
-    const rows = statusRows({ incluidas: [{ nome: "Atendido", id: 90 }], excluidas: [{ nome: "Faturado", id: null }], abertas: [] }, twins);
+    const rows = statusRows({ incluidas: [{ nome: "Atendido", id: 90 }], excluidas: [{ nome: "Faturado", id: null }], canceladas: [], abertas: [] }, twins);
     assert.deepEqual(rows.map(({ id, use, twin, lost }) => [id, use, twin, Boolean(lost)]), [
       [9, "nenhum", true, false], [90, "incluidas", true, false], [null, "excluidas", false, true],
     ]);

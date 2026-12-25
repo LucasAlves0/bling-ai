@@ -36,6 +36,7 @@ class Ending(StrEnum):
 
     PENDING = "em_andamento"
     UNKNOWN = "inconclusiva"  # em dúvida, de outra conexão ou parada: ninguém vai confirmar
+    MOVED = "mudou_de_unidade"  # o que ela virou é assunto da outra unidade, e não chega aqui
     CANCELLED = "cancelada"
     # As de baixo são de vendas finalizadas.
     INCLUDED = "incluida_depois"  # entrou depois da sugestão e estava na versão finalizada
@@ -51,7 +52,9 @@ COMPARABLE = frozenset({Ending.INCLUDED, Ending.REMOVED, Ending.MISSING})
 
 
 def ending(row: Any) -> Ending:
-    """`row` é uma linha de `offer_results`, da migração 0036."""
+    """`row` é uma linha de `offer_results`, da migração 0040."""
+    if row.moved:
+        return Ending.MOVED
     if row.stage in ("cancelled", "deleted"):
         return Ending.CANCELLED
     if row.doubt or row.stage not in ("open", "finished"):
@@ -61,7 +64,9 @@ def ending(row: Any) -> Ending:
     if not row.same_seller:
         return Ending.OTHER_SELLER
     if row.added_when is None:
-        return Ending.UNCLEAR if row.present else Ending.MISSING
+        if row.present:
+            return Ending.UNCLEAR
+        return Ending.MISSING if row.complete else Ending.UNKNOWN  # a peça sem código pode ser a sugerida
     if row.added_when != "after":
         return Ending.ALREADY if row.added_when == "before" else Ending.UNCLEAR
     return Ending.INCLUDED if row.present else Ending.REMOVED
@@ -94,6 +99,7 @@ class Totals:
     seen: int
     answers: dict[Answer, int]
     unanswered: int  # das vistas
+    answered_unseen: int  # responderam quando a venda já tinha andado: não dizem nada sobre ela
     endings: dict[Ending, int]  # das vistas
 
     @property
@@ -116,6 +122,7 @@ class Totals:
             seen=len(seen),
             answers=dict(Counter(answer for one in seen for answer in one.answers)),
             unanswered=sum(not one.answers for one in seen),
+            answered_unseen=sum(bool(one.answers) and not one.seen for one in found),
             endings=dict(Counter(one.ending for one in seen)),
         )
 
