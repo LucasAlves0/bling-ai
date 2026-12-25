@@ -17,9 +17,12 @@ Atualizado em 25/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 7 | Implementada, **em revisão** | [Regras em versões](RULES.md), [pedidos, totais e comparações](SALES.md) e [produtos e estoque](PRODUCTS.md). Produtos só com catálogo simulado |
 | 8 | 8.1 a 8.4 implementadas, **em revisão** | [Entrada dos avisos](POS_EVENTS.md) e [Central de Operações](OPERATIONS.md), com avisos simulados. Falta a 8.5, na loja |
 | 9 | 9.1 a 9.5 implementadas, **em revisão** | [Regras, motor, avisos e resultados](OFFERS.md), com tudo simulado. Falta a 9.6, na loja |
-| 10 | **Em desenvolvimento** | [Conversas privadas](ASSISTANT.md), com dados fictícios e sem modelo real. O chat de uma pergunta por vez continua |
-| 11 | Adiantada em parte | Um provedor, sem medição de consumo |
-| 12 a 17 | Não iniciadas | — |
+| 10 | Implementada, **em revisão** | [Conversas privadas, transmissão, consultas, contexto e memória](ASSISTANT.md), com modelo e Bling simulados. O chat de uma pergunta por vez continua |
+| 11 | Implementada, **em revisão** | [Provedores, modelos e orçamento](ASSISTANT.md#provedores-de-modelo) e [avaliação](EVALUATION.md). Nenhum modelo real foi chamado |
+| 12 | Implementada, **em revisão** | [Anexos](ATTACHMENTS.md), com arquivos inventados. Desligados fora da demonstração, por falta de um analisador de ameaças |
+| 13 | Em trabalho separado | — |
+| 14 | Implementada, **em revisão** | [Painel, alertas e controles](PANEL.md), com dados fictícios |
+| 15 a 17 | Não iniciadas | — |
 
 As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 

@@ -43,6 +43,7 @@ from app.assistant.simulated import SimulatedProvider  # noqa: E402
 from app.attachments.processing import Processing  # noqa: E402
 from app.config import WorkerDatabase  # noqa: E402
 from app.http_security import COMPUTER_COOKIE, SESSION_COOKIE  # noqa: E402
+from app.insights.alerts import evaluate  # noqa: E402
 from app.offers.settings import Mode  # noqa: E402
 
 PRODUCTS = (replace(BOMBA, description="Bomba de drenagem"), replace(RETENTOR, description="Retentor da bomba"))
@@ -89,7 +90,8 @@ class Demo(StoreTestCase):
     async def prepare(self) -> None:
         app.state.assistant = ChatAssistant([SimulatedProvider(), SimulatedProvider("simulado-b")], self.products)
         app.state.attachments = True
-        self.attachments = Processing(self.open(WorkerDatabase), PretendScanner(), reader=PretendReader())
+        self.worker = self.open(WorkerDatabase)
+        self.attachments = Processing(self.worker, PretendScanner(), reader=PretendReader())
         for company in (A, B):
             approve(self, company, "simulado", "simulado-reserva", fallback=True)
         self.products.products += PRODUCTS
@@ -106,6 +108,7 @@ class Demo(StoreTestCase):
         for company in (A, B):
             await self.rule(company, title="Bomba com retentor", trigger=PRODUCTS[0], offer=PRODUCTS[1])
             await self.turn(Mode.LIVE, company)
+        await self.alerts()
         self.numbers, self.moves = 500, 0
         self.tills: list[Till] = []
         people = [("Fábio", FABIO, DEPOSITO, 7, 101, A)]
@@ -120,6 +123,17 @@ class Demo(StoreTestCase):
         for name, person, unit, code, store, company in people:
             seller = await self.seat(person, unit, code, store, company)
             self.tills.append(Till(name, company, seller, self.last_code))
+
+    async def alerts(self) -> None:
+        """Os alertas de Ana, criados pelas mesmas rotas da página. Os da outra loja ficam desligados."""
+        tab = await self.page(ANA)
+        for kind, title in (("cancelamento", "Venda cancelada"), ("nova_venda", "Venda nova")):
+            wanted = {"tipo": kind, "titulo": title, "para": ["proprietario", "gerente"]}
+            version = (await tab.post("/painel/alertas/regras", **wanted)).json()["versao"]
+            for path in ("simulacao", "ativacao"):
+                await tab.post(f"/painel/alertas/regras/{path}", versao=version)
+        answer = await tab.post("/painel/alertas/ligacao", ligados=True)
+        self.assertEqual(answer.status_code, 200, answer.text)
 
     async def sell(self, till: Till, action: str) -> None:
         """O que o caixa faz. O Teseu só fica sabendo pelo aviso, e lê a venda no Bling simulado."""
@@ -220,6 +234,7 @@ class Demo(StoreTestCase):
             await self.work()
             await self.evaluator.catch_up()
             await self.attachments.turn()
+            await evaluate(self.worker)
             await asyncio.sleep(0.5)
 
     async def test_demo(self) -> None:

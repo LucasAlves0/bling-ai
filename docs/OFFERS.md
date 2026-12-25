@@ -178,7 +178,7 @@ $env:OFFER_LOAD = "1,5,10,20,50"
 .\.venv\Scripts\python.exe -m unittest discover -s tests/integration -p test_offer_load.py -v
 ```
 
-Sem a variável, rodam só 1 e 5 vendas. `OFFER_LOAD_WORKERS` muda a quantidade de workers, e `OFFER_LOAD_REPORT` grava os números em um arquivo.
+As outras telas têm a própria medição, em [TESTING.md](TESTING.md#muitas-pessoas-ao-mesmo-tempo). Sem a variável, rodam só 1 e 5 vendas. `OFFER_LOAD_WORKERS` muda a quantidade de workers, e `OFFER_LOAD_REPORT` grava os números em um arquivo.
 
 ## Onde está
 

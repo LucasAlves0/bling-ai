@@ -1,6 +1,6 @@
 # Demonstração local
 
-O Teseu em funcionamento no seu computador, com duas lojas inventadas e um **caixa de mentira** no lugar do Frente de Caixa. Serve para conferir as entregas 6 a 9 sem nenhum dado real.
+O Teseu em funcionamento no seu computador, com duas lojas inventadas e um **caixa de mentira** no lugar do Frente de Caixa. Serve para conferir as entregas 6 a 12 e a 14 sem nenhum dado real.
 
 - **Não lê o `.env`**, não sai do computador, não chama IA e não acessa o Bling. O assistente segue um roteiro fixo.
 - **Usa o banco dos testes**, na porta 55432. Cria um banco próprio e o apaga ao encerrar.
@@ -67,6 +67,27 @@ Na conversa, use o botão **+**, arraste um arquivo ou cole uma imagem. Use arqu
 | `manual.pdf`, da mesma página | Os dados vêm com a página. O código aparece de duas formas, e você escolhe |
 | `com-programa.pdf` | É recusado: tem algo que age sozinho |
 | O mesmo arquivo como Fábio, e depois entre como Ana | Ana não vê a conversa nem o arquivo |
+
+### Memória, conversa temporária e modelo
+
+| Entre como | O que fazer | O que deve acontecer |
+| --- | --- | --- |
+| Fábio | Ligar a memória em Conversas e guardar uma preferência | Ela só vale para Fábio, e pode ser apagada a qualquer momento |
+| Fábio | Abrir uma conversa temporária e perguntar | Ela não entra na lista. Ao sair, não sobra texto |
+| Ana | Em Conversas, trocar o modelo | Só aparecem os que Ana aprovou em Administração, os dois simulados |
+
+### Painel
+
+Só quem acompanha a loja o vê. Entre como Ana.
+
+| Onde | O que fazer | O que deve acontecer |
+| --- | --- | --- |
+| Visão | Depois de finalizar e cancelar vendas no caixa | Cada número diz se é um fato, uma estimativa ou se falta informação |
+| Saúde | Abrir | Cada parte diz se está funcionando, sem movimento ou desligada |
+| Uso | Fazer perguntas e voltar | As chamadas simuladas são contadas, e nenhum valor é uma cobrança |
+| Alertas | Cancelar uma venda no caixa de Fábio | Em até um minuto aparece "Venda cancelada". Davi não vê nada |
+| Controles | **Desligar** as sugestões, e vender outra bomba | A venda aparece, sem sugestão. Para voltar, use Sugestões |
+| Qualquer uma | Entrar como Bruno | Só a parte da Norte, e sem Controles |
 
 ## O que ela não prova
 

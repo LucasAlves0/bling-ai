@@ -9,7 +9,7 @@ O repositório se chama `bling-ai`; Teseu é o nome do produto.
 
 Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 5 do [roadmap](docs/ROADMAP.md) estão aceitas e integradas. As entregas 6 a 9 estão implementadas e em revisão, só com o Bling simulado: veja-as na [demonstração local](docs/DEMO.md). A entrega 5 foi validada com dados fictícios; ainda faltam testes com leitor de tela real, computador de um vendedor e celular físico.
+**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 5 do [roadmap](docs/ROADMAP.md) estão aceitas e integradas. As entregas 6 a 12 e a 14 estão implementadas e em revisão, só com o Bling e os modelos de IA simulados: veja-as na [demonstração local](docs/DEMO.md). A entrega 5 foi validada com dados fictícios; ainda faltam testes com leitor de tela real, computador de um vendedor e celular físico.
 
 ## O que já faz
 
