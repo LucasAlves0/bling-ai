@@ -1472,6 +1472,17 @@ class Attachment(Base):
         CheckConstraint("size BETWEEN 1 AND 10485760", name="size_bounded"),
         CheckConstraint("width > 0 AND height > 0", name="dimensions_positive"),
         CheckConstraint("pages > 0", name="pages_positive"),
+        CheckConstraint(
+            "(state = 'processing') = (lease IS NOT NULL) AND (lease IS NULL) = (lease_until IS NULL)",
+            name="lease_while_processing",
+        ),
+        CheckConstraint("attempts BETWEEN 0 AND 3", name="attempts_counted"),
+        Index(
+            "ix_attachments_waiting",
+            "created_at",
+            "id",
+            postgresql_where=text("state::text IN ('quarantine', 'processing')"),
+        ),
         UniqueConstraint("company_id", "user_id", "id", name="uq_attachments_owner"),
         UniqueConstraint("company_id", "user_id", "request_key", name="uq_attachments_request"),
         Index("ix_attachments_conversation", "conversation_id"),
@@ -1493,6 +1504,11 @@ class Attachment(Base):
     width: Mapped[int | None]
     height: Mapped[int | None]
     pages: Mapped[int | None]
+    # Quem está analisando, e até quando. Um código novo a cada vez: a resposta de quem perdeu o prazo não vale.
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default="0")
+    lease: Mapped[uuid.UUID | None]
+    lease_until: Mapped[datetime | None]
+    retry_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     ended_at: Mapped[datetime | None]
 

@@ -29,6 +29,7 @@ os.environ["ACCESS_PUBLIC_URL"] = f"http://{HOST}:{PAGE}"
 import uvicorn  # noqa: E402
 from access_support import BRUNO, DAVI  # noqa: E402
 from app_support import app  # noqa: E402
+from attachment_samples import PretendScanner  # noqa: E402
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.responses import HTMLResponse, RedirectResponse  # noqa: E402
 from offer_support import BOMBA, RETENTOR  # noqa: E402
@@ -39,6 +40,8 @@ from test_links import DEPOSITO, NORTE, SUL  # noqa: E402
 from app.access.links import PlaceKind  # noqa: E402
 from app.assistant.engine import ChatAssistant  # noqa: E402
 from app.assistant.simulated import SimulatedProvider  # noqa: E402
+from app.attachments.processing import Processing  # noqa: E402
+from app.config import WorkerDatabase  # noqa: E402
 from app.http_security import COMPUTER_COOKIE, SESSION_COOKIE  # noqa: E402
 from app.offers.settings import Mode  # noqa: E402
 
@@ -79,6 +82,8 @@ class Demo(StoreTestCase):
 
     async def prepare(self) -> None:
         app.state.assistant = ChatAssistant([SimulatedProvider(), SimulatedProvider("simulado-b")], self.products)
+        app.state.attachments = True
+        self.attachments = Processing(self.open(WorkerDatabase), PretendScanner())
         for company in (A, B):
             approve(self, company, "simulado", "simulado-reserva", fallback=True)
         self.products.products += PRODUCTS
@@ -199,6 +204,7 @@ class Demo(StoreTestCase):
         while True:
             await self.work()
             await self.evaluator.catch_up()
+            await self.attachments.turn()
             await asyncio.sleep(0.5)
 
     async def test_demo(self) -> None:

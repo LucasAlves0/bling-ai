@@ -1,0 +1,189 @@
+"""Abre um arquivo desconhecido e devolve uma cópia limpa, ou o motivo da recusa.
+
+É executado sozinho, por `app/attachments/sandbox.py`, em outro processo: sem o ambiente da aplicação, sem banco, sem
+rede e sem outros arquivos. Por isso **não importa nada de `app`**. Uma falha aqui, por pior que seja, só recusa um
+anexo.
+
+Entrada: o arquivo. Saída: uma linha JSON e, se aprovado, a cópia limpa.
+"""
+
+import io
+import json
+import sys
+from collections.abc import Iterator
+
+MAX_PIXELS = 24_000_000  # uma foto de celular comum
+MAX_SIDE = 12_000
+MAX_PAGES = 50
+MAX_OBJECTS = 50_000
+MAX_RESULT = 10 * 1024 * 1024
+
+# O que faz um PDF agir ao ser aberto ou carregar outra coisa consigo.
+_ACTIONS = {
+    "/JavaScript", "/Launch", "/GoToR", "/GoToE", "/SubmitForm", "/ImportData", "/Rendition", "/Movie", "/Sound",
+    "/RichMediaExecute",
+}  # fmt: skip
+_KEYS = {"/JS", "/JavaScript", "/EmbeddedFiles", "/XFA", "/EF", "/RichMediaContent", "/3DD"}
+_KINDS = {"/EmbeddedFile", "/FileAttachment", "/RichMedia", "/Movie", "/Screen", "/3D", "/Sound"}
+
+
+class Rejected(Exception):
+    """O motivo é um código fixo. O texto de um erro do leitor poderia trazer um pedaço do arquivo."""
+
+
+def _image(kind: str, content: bytes) -> tuple[dict, bytes]:
+    """Os pixels são desenhados em uma imagem nova: nenhum metadado, perfil ou sobra do original vai junto."""
+    from PIL import Image, ImageOps
+
+    with Image.open(io.BytesIO(content), formats=[kind.upper()]) as opened:
+        if opened.width * opened.height > MAX_PIXELS or max(opened.size) > MAX_SIDE:
+            raise Rejected("dimensoes")
+        # Muitos celulares guardam uma miniatura como segundo quadro do JPEG; dela só fica a primeira imagem.
+        if kind == "png" and getattr(opened, "n_frames", 1) > 1:
+            raise Rejected("animada")
+        opened.load()
+        upright = ImageOps.exif_transpose(opened)  # a orientação só existe nos metadados que vão sumir
+        see_through = kind == "png" and upright.has_transparency_data
+        pixels = upright.convert("RGBA" if see_through else "RGB")
+    clean = Image.new(pixels.mode, pixels.size)
+    clean.paste(pixels)
+    out = io.BytesIO()
+    if kind == "jpeg":
+        clean.save(out, "JPEG", quality=90)
+    else:
+        clean.save(out, "PNG", optimize=False)
+    return {"width": clean.width, "height": clean.height}, out.getvalue()
+
+
+def _everything(reader) -> Iterator[object]:
+    """Todos os objetos do arquivo, até os que nenhuma página usa. Sem recursão: o arquivo escolheria a altura."""
+    from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
+
+    numbers = {(number, generation) for generation, table in reader.xref.items() for number in table}
+    numbers |= {(number, 0) for number in reader.xref_objStm}
+    waiting: list[object] = [reader.trailer]
+    waiting += [reader.get_object(IndirectObject(number, generation, reader)) for number, generation in numbers]
+    seen = 0
+    while waiting:
+        seen += 1
+        if seen > MAX_OBJECTS:
+            raise Rejected("invalido")
+        found = waiting.pop()
+        yield found
+        inside = found.values() if isinstance(found, DictionaryObject) else found
+        if isinstance(found, DictionaryObject | ArrayObject):
+            # As referências já estão na lista: seguir cada uma daria voltas.
+            waiting += [one for one in inside if isinstance(one, DictionaryObject | ArrayObject)]
+
+
+def _acts(found: object) -> bool:
+    from pypdf.generic import DictionaryObject, StreamObject
+
+    if not isinstance(found, DictionaryObject):
+        return False
+    if _KEYS & set(found) or found.get("/S") in _ACTIONS:
+        return True
+    if {found.get("/Type"), found.get("/Subtype")} & _KINDS:
+        return True
+    return isinstance(found, StreamObject) and "/F" in found  # o conteúdo estaria em outro arquivo
+
+
+def _pdf(content: bytes) -> tuple[dict, bytes]:
+    """Um PDF que age é recusado. Dos outros, só as páginas passam para um arquivo novo."""
+    from pypdf import PdfReader, PdfWriter
+
+    reader = PdfReader(io.BytesIO(content), strict=False)
+    if reader.is_encrypted:
+        raise Rejected("protegido")
+    if any(map(_acts, _everything(reader))):
+        raise Rejected("conteudo_ativo")
+    if not 1 <= len(reader.pages) <= MAX_PAGES:
+        raise Rejected("paginas" if len(reader.pages) else "invalido")
+    writer = PdfWriter()
+    for page in reader.pages:
+        for extra in ("/Annots", "/AA", "/Metadata", "/PieceInfo", "/B"):  # links, comentários e metadados
+            page.pop(extra, None)
+        writer.add_page(page)
+    out = io.BytesIO()
+    writer.write(out)
+    clean = out.getvalue()
+    # A cópia é lida de novo: se algo que age sobrou, ela não serve.
+    if any(map(_acts, _everything(PdfReader(io.BytesIO(clean), strict=False)))):
+        raise Rejected("conteudo_ativo")
+    return {"pages": len(reader.pages)}, clean
+
+
+def inspect(kind: str, content: bytes) -> tuple[dict, bytes]:
+    found, clean = _pdf(content) if kind == "pdf" else _image(kind, content)
+    if not 0 < len(clean) <= MAX_RESULT:
+        raise Rejected("dimensoes")
+    return found, clean
+
+
+def _rehearse(kind: str) -> None:
+    """Trata um arquivo feito aqui mesmo, para carregar tudo o que o leitor importa só quando precisa."""
+    out = io.BytesIO()
+    if kind == "pdf":
+        from pypdf import PdfWriter
+
+        writer = PdfWriter()
+        writer.add_blank_page(10, 10)
+        writer.write(out)
+    else:
+        import PIL.MpoImagePlugin  # noqa: F401 (o JPEG de muitos celulares)
+        from PIL import Image
+
+        about = Image.Exif()
+        about[0x112] = 6
+        Image.new("RGB", (2, 2)).save(out, kind.upper(), exif=about)
+    inspect(kind, out.getvalue())
+
+
+def _close_the_doors() -> None:
+    """Depois daqui, este processo só calcula. Não segura código nativo: é mais uma barreira, sobre as do sistema."""
+    forbidden = ("open", "socket.", "subprocess.", "os.", "ctypes.", "winreg.", "_winapi.", "shutil.", "tempfile.")
+
+    def refuse(event: str, _arguments: object) -> None:
+        if event.startswith(forbidden):
+            raise PermissionError(event)
+
+    sys.addaudithook(refuse)
+
+
+def _limit(seconds: int, memory: int) -> None:
+    """No Linux o próprio processo se limita, antes de ler o arquivo. No Windows quem limita é o `sandbox.py`."""
+    if sys.platform == "win32":
+        return
+    import resource
+
+    for what, value in (
+        (resource.RLIMIT_AS, memory),
+        (resource.RLIMIT_CPU, seconds),
+        (resource.RLIMIT_FSIZE, 0),
+        (resource.RLIMIT_CORE, 0),
+        (resource.RLIMIT_NPROC, 0),
+    ):
+        resource.setrlimit(what, (value, value))
+
+
+def main(kind: str, libraries: str, seconds: str, memory: str) -> None:
+    sys.path.append(libraries)
+    _limit(int(seconds), int(memory))
+    _rehearse(kind)
+    _close_the_doors()
+    content = sys.stdin.buffer.read()
+    try:
+        found, clean = inspect(kind, content)
+        answer = {"ok": True, **found}
+    except Rejected as exc:
+        answer, clean = {"ok": False, "reason": str(exc)}, b""
+    except MemoryError:
+        answer, clean = {"ok": False, "reason": "dimensoes"}, b""
+    except Exception:  # noqa: BLE001 (qualquer defeito do arquivo é uma recusa, sem o texto do erro)
+        answer, clean = {"ok": False, "reason": "invalido"}, b""
+    sys.stdout.buffer.write(json.dumps(answer).encode() + b"\n" + clean)
+    sys.stdout.buffer.flush()
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])

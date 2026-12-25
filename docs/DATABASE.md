@@ -97,8 +97,8 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `assistant_settings` | ler, só a da própria empresa; **grava só por função**, que exige o proprietário | — | ler | dona |
 | `ai_usage` | ler, **só o proprietário**; grava só por `reserve_ai_usage` e `settle_ai_usage` | só marca as sem fim conhecido, por `expire_ai_usage` | ler | dona |
 | `chat_memory`, `chat_memories`, `chat_temporary_runs` | ler e gravar, **só as da própria pessoa** | — | ler; `chat_temporary_runs`, sem conteúdo | dona |
-| `attachments` | ler, apagar e ligar a uma pergunta, **só os da própria pessoa**; grava só por `add_attachment` | — | ler, sem conteúdo | dona |
-| `attachment_contents` | ler, **só os da própria pessoa e já aprovados** | — | ler, sem conteúdo | dona |
+| `attachments` | ler, apagar e ligar a uma pergunta, **só os da própria pessoa**; grava só por `add_attachment` | **só por funções** | ler, sem conteúdo | dona |
+| `attachment_contents` | ler, **só os da própria pessoa e já aprovados** | **só por funções** | ler, sem conteúdo | dona |
 | `bling_turns` | — | — | ler | dona |
 | `bling_event_sources`, `bling_events` | **só por funções** | **só por funções** | ler | dona |
 | `computers` | ler, menos o código do cookie; **grava só por funções** | — | ler | dona |

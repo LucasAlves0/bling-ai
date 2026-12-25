@@ -26,7 +26,7 @@ export function installFilesView(files, talks, { confirm = (text) => window.conf
     const remove = el("button", { type: "button", className: "icon-button" }, icon("close"));
     remove.setAttribute("aria-label", `${label} ${name}`);
     remove.addEventListener("click", () => {
-      if (sending || confirm(`Tirar ${name}? O arquivo é apagado.`)) void files.remove(id);
+      if (sending || warning || confirm(`Tirar ${name}? O arquivo é apagado.`)) void files.remove(id);
       $("talk-question").focus();
     });
     const row = el("li", { className: "attachment" }, icon("file"), el("div", {}, el("span", { textContent: name }), el("small", { className: warning ? "warning" : "", textContent: text })), remove);

@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import httpx2
+from attachment_samples import png
 from support import ROOT, database_names, eventually
 
 from app.http_security import COMPUTER_COOKIE, SESSION_COOKIE
@@ -84,6 +85,16 @@ class DemoTests(unittest.IsolatedAsyncioTestCase):
             asking["mensagem"] = "Tem retentor em estoque?"
             told = await http.post(f"{page}/conversas/{talk}/perguntas", headers=who | origin, json=asking)
             self.assertIn("Retentor da bomba", told.text)
+            sent = {"x-anexo-chave": asking["chave"], "x-anexo-nome": "etiqueta.png"}
+            path = f"{page}/conversas/{talk}/anexos"
+            file = await http.post(path, headers=who | origin | sent, content=png())
+            self.assertEqual(file.json()["estado"], "em_analise", file.text)
+            for _ in range(60):
+                [kept] = (await http.get(path, headers=who)).json()["anexos"]
+                if kept["estado"] != "em_analise":
+                    break
+                await asyncio.sleep(0.5)
+            self.assertEqual(kept["estado"], "pronto")
         process.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
         self.assertEqual(await asyncio.to_thread(process.wait, 60), 0)
         [name] = re.findall(r"apaga o banco (\w+)", self.printed())
