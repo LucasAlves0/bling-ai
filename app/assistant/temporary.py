@@ -85,7 +85,7 @@ class Passing:
         )
 
     async def close(self, state: State, failure: str | None = None) -> bool:
-        async with company_transaction(self.database, self.who) as operation:
+        async with company_transaction(self.database, self.who.settling()) as operation:
             return (await operation.session.execute(self._gone())).rowcount == 1
 
     def _gone(self):

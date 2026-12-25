@@ -2,12 +2,14 @@
 
 import uuid
 
+import psycopg
 from access_support import ANA, FABIO, A, B
 from invitation_support import PASSWORD, SETTINGS, InvitationTestCase
 
 from app.access import sessions
 from app.access.sessions import CurrentSession, OpenedSession, SignOut, Step
 from app.access.tokens import hash_token
+from app.config import AdminDatabase
 
 LIMITS = {  # em bilionésimos de dólar, menos o último; folgados, para quem não testa o orçamento
     "question_limit": 10**9,
@@ -27,11 +29,41 @@ def approve(case, company=A, *models: str, enabled: bool = True, fallback: bool 
     case.query(insert, company, *values.values())
 
 
+_CONTEXTS: dict[str, str] = {}
+_running: list["SessionTestCase"] = []
+
+
+def context_of(code: str) -> str:
+    """O que uma aba que acabou de perguntar por esta sessão saberia dela. Vazio para um código que não existe.
+
+    Lido por fora, para um teste que conta ou interrompe consultas não encontrar uma a mais, e desfeito, porque ler uma
+    sessão vencida a encerra. Só a de uma sessão pronta é guardada: durante a entrada, cada etapa pode mudá-la. Quem
+    testa a aba parada é test_company_context.py.
+    """
+    if code in _CONTEXTS or not code or not _running:
+        return _CONTEXTS.get(code, "")
+    with psycopg.connect(**_running[-1].settings(AdminDatabase).connection("contexto")) as connection:
+        step, session, person, company, epoch = connection.execute(
+            "SELECT step, session_id, user_id, company_id, epoch FROM read_session(%s, false, 30, 60)",
+            [hash_token(code)],
+        ).fetchone()
+        connection.rollback()
+    step = Step(step)
+    if not step.alive:
+        return ""
+    context = CurrentSession(step, session, person, company if step.identified else None, epoch=epoch).context
+    if step is Step.READY:
+        _CONTEXTS[code] = context
+    return context
+
+
 class SessionTestCase(InvitationTestCase):
     """Ana só está em A. Fábio é vendedor em A e gerente em B."""
 
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
+        _running.append(self)
+        self.addCleanup(_running.remove, self)
         self.backdate_links()
 
     def backdate_links(self) -> None:

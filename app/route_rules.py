@@ -46,6 +46,8 @@ class Rule:
     recent_password: bool = False
     steps: frozenset[Step] = frozenset()  # em quais etapas da entrada a rota serve
     permission: Permission | None = None  # a matriz diz quais perfis a têm (app/access/permissions.py)
+    # Toda rota com sessão confere em que empresa a aba está. Uma exceção traz escrito por que ela não faz falta.
+    without_context: str = ""
 
     def __post_init__(self) -> None:
         if not self.reason.strip():
@@ -56,6 +58,8 @@ class Rule:
             raise ValueError("Uma rota da entrada diz em quais etapas vale, e só ela.")
         if (self.access is RouteAccess.COMPANY) != (self.permission is not None):
             raise ValueError("Uma rota da empresa diz qual permissão exige, e só ela.")
+        if self.without_context and (not self.needs_session or self.access is RouteAccess.LEAVING):
+            raise ValueError("Só uma rota que lê a sessão pode dispensar o contexto.")
         if not all(step.alive for step in self.steps):
             raise ValueError("Uma etapa sem sessão aberta não dá acesso a nada.")
 
@@ -95,8 +99,12 @@ RULES: Mapping[str, Rule] = {
     "POST /senha/recuperacao": _public("A resposta é a mesma para qualquer endereço"),
     "POST /senha/consulta": _public("O código do link é a credencial"),
     "POST /senha/redefinicao": _public("O código do link é a credencial, com o segundo fator de quem o tem"),
-    "GET /sessao": _entrance(
-        "Diz à página quem entrou e o que falta", *(step for step in Step if step.alive), activity=False
+    "GET /sessao": Rule(
+        RouteAccess.ANY_SESSION,
+        "Diz à página quem entrou e o que falta",
+        activity=False,
+        steps=frozenset(step for step in Step if step.alive),
+        without_context="É a rota que o informa",
     ),
     "POST /sessao/email/envio": _entrance("Pede o link que comprova o e-mail da própria conta", Step.EMAIL),
     "POST /sessao/email/confirmacao": _entrance("Usa o link na sessão da própria pessoa", Step.EMAIL),
@@ -196,7 +204,12 @@ RULES: Mapping[str, Rule] = {
         Permission.USE_CHAT, "A página confere sozinha a análise dos próprios arquivos", activity=False
     ),
     "POST /conversas/{id_conversa}/anexos": _company(Permission.USE_CHAT, "Envia um arquivo à própria conversa"),
-    "GET /anexos/{id_anexo}/conteudo": _company(Permission.USE_CHAT, "Abre um arquivo próprio já analisado"),
+    "GET /anexos/{id_anexo}/conteudo": Rule(
+        RouteAccess.COMPANY,
+        "Abre um arquivo próprio já analisado",
+        permission=Permission.USE_CHAT,
+        without_context="O navegador o abre por um link. Só lê, e o banco só o acha na empresa e na pessoa dele",
+    ),
     "POST /anexos/{id_anexo}/dados": _company(Permission.USE_CHAT, "Confere os dados lidos em um arquivo próprio"),
     "POST /anexos/{id_anexo}/exclusao": _company(Permission.USE_CHAT, "Apaga um arquivo próprio"),
     "POST /conversas/respostas/{id_resposta}/parada": _company(Permission.USE_CHAT, "Para a própria resposta"),
@@ -256,8 +269,12 @@ RULES: Mapping[str, Rule] = {
     "POST /sugestoes/navegador/desligamento": _company(
         Permission.RECEIVE_RECOMMENDATIONS, "Desliga os avisos deste navegador"
     ),
-    "POST /sugestoes/navegador/{id_aviso}/recebimento": _company(
-        Permission.RECEIVE_RECOMMENDATIONS, "O navegador pergunta se ainda mostra um aviso", activity=False
+    "POST /sugestoes/navegador/{id_aviso}/recebimento": Rule(
+        RouteAccess.COMPANY,
+        "O navegador pergunta se ainda mostra um aviso",
+        activity=False,
+        permission=Permission.RECEIVE_RECOMMENDATIONS,
+        without_context="Não há aba: quem pergunta é o navegador. O aviso só vale para a pessoa e a empresa dele",
     ),
     "GET /sugestoes/avaliacao": _company(Permission.VIEW_AUDIT, "O que a avaliação das vendas fez, em números"),
     "GET /sugestoes/modo": _company(Permission.RECEIVE_RECOMMENDATIONS, "Se as vendas são avaliadas"),

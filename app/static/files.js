@@ -1,5 +1,7 @@
 // Os arquivos da conversa aberta: enviar, acompanhar a análise e tirar. Sem acesso à página.
 
+import { contextHeader, STALE } from "./http.js";
+
 export const MAX_FILES = 5;
 export const MAX_BYTES = 10 * 1024 * 1024;
 const TYPES = ["image/jpeg", "image/png", "application/pdf"];
@@ -8,18 +10,18 @@ const WAITS = 90;
 const NOT_STARTED = "Não foi possível começar a conversa para enviar o arquivo.";
 
 // O fetch não conta quanto já foi enviado; o XMLHttpRequest, sim.
-export function createUpload({ open = () => new XMLHttpRequest(), onSession = () => {} } = {}) {
+export function createUpload({ open = () => new XMLHttpRequest(), onSession = () => {}, context = () => ({ token: null }) } = {}) {
   return ({ path, file, headers, signal, onProgress }) => new Promise((resolve, reject) => {
     const sending = open();
     const fail = (message) => reject(new Error(message));
     sending.open("POST", path);
-    for (const [name, value] of Object.entries({ "Content-Type": "application/octet-stream", ...headers })) sending.setRequestHeader(name, value);
+    for (const [name, value] of Object.entries({ "Content-Type": "application/octet-stream", ...contextHeader(context()), ...headers })) sending.setRequestHeader(name, value);
     sending.upload.addEventListener("progress", (event) => { if (event.lengthComputable) onProgress(event.loaded / event.total); });
     sending.addEventListener("load", () => {
       let data = null;
       try { data = JSON.parse(sending.responseText); } catch { /* fica sem resposta */ }
       if (sending.status === 200 && data) return resolve(data);
-      if (sending.status === 401) onSession();
+      if (sending.status === 401 || data?.motivo === STALE) onSession();
       fail(typeof data?.detail === "string" ? data.detail : "O arquivo não pôde ser enviado. Tente de novo.");
     });
     sending.addEventListener("error", () => fail("O envio foi interrompido. Confira a conexão e tente de novo."));

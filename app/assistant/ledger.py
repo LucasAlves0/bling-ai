@@ -145,7 +145,7 @@ async def _settle(database: Database, who: Identity, reservation: UUID, spent: S
     elif cost is not None and cost > spent.reserved:
         logger.warning("Assistente: uma chamada ao modelo %s passou da reserva.", spent.model.key)
     try:
-        async with company_transaction(database, who) as operation:
+        async with company_transaction(database, who.settling()) as operation:  # o gasto é real, mesmo sem a sessão
             await operation.session.execute(
                 text("SELECT settle_ai_usage(:id, :state, :cost, :input, :output, :cached, :doubtful)"),
                 {

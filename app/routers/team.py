@@ -16,7 +16,7 @@ from app.access import team, trail, units
 from app.access.accounts import InvalidEmail
 from app.access.actions import Action
 from app.access.audit import Outcome
-from app.access.context import Identity
+from app.access.context import ContextOver, Identity
 from app.access.invitations import Delivery, InvitationRefused, State, cancel, issue, list_pending, reissue
 from app.access.permissions import Access, AccessDenied, Permission, Role
 from app.routers.guard import AccessRefused, Reason, database_of
@@ -143,6 +143,8 @@ class Trail(BaseModel):
 def team_refusals() -> Iterator[None]:
     try:
         yield
+    except ContextOver:
+        raise  # não é uma permissão que falta: a sessão mudou de empresa no meio do pedido
     except AccessDenied as exc:
         raise AccessRefused(403, Reason.NOT_ALLOWED, str(exc)) from None
     except team.TeamChanged as exc:

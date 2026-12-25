@@ -20,7 +20,7 @@ from app.access import invitations, passwords, sessions
 from app.access.accounts import SignInRefused, TooManyAttempts
 from app.access.actions import AccountAction, Action
 from app.access.audit import audited
-from app.access.context import available_companies, company_transaction
+from app.access.context import ContextOver, available_companies, company_transaction
 from app.access.permissions import AccessDenied, Role
 from app.access.sessions import ReauthenticationRequired, SessionIncomplete, SignOut, Step
 from app.access.tokens import hash_token
@@ -490,9 +490,14 @@ class RevocationTests(SessionTestCase):
         self.assertEqual((await self.read(in_b)).identity().company_id, B)
 
     async def test_change_during_a_request_uses_the_new_role(self):
-        """A sessão foi conferida, e o perfil muda antes da consulta."""
+        """A sessão foi conferida, e o perfil muda antes da consulta: a sessão acabou, e com ela a operação."""
         identity = (await self.read(await self.enter(HUGO))).identity()
         self.change("role = 'seller'", HUGO, A)
+        with self.assertRaises(ContextOver):
+            async with company_transaction(self.database, identity):
+                self.fail("O perfil antigo não pode continuar.")
+        # O que só encerra algo já feito continua, com o perfil de agora.
+        identity = identity.settling()
         async with company_transaction(self.database, identity) as operation:
             self.assertEqual(operation.access.role, Role.SELLER)
         self.change("deactivated_at = now()", HUGO, A)

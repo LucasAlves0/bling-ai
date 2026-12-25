@@ -256,6 +256,7 @@ erDiagram
         bytea token_hash UK "SHA-256, 32 bytes"
         uuid user_id FK
         uuid company_id FK "vazio até escolher"
+        integer epoch "trocas de empresa; só um gatilho muda"
         timestamptz created_at
         timestamptz expires_at "até 12 h depois"
         timestamptz last_activity_at
@@ -316,7 +317,7 @@ A API não tem **nenhuma** permissão nas duas tabelas. Ela só chama as funçõ
 | Função | Recebe | Devolve |
 | --- | --- | --- |
 | `open_session` | E-mail, hash da senha **já conferida**, hash renovado, hora da conferência, hash do código, hash do código que o navegador já tinha, se ele ainda precisa valer, empresa desejada, horas e limites de inatividade | Etapa; nada, se a senha ou a conta mudou |
-| `read_session` | Hash do código, se conta como atividade, limites de inatividade | Etapa, sessão, pessoa, empresa, perfil e prazo |
+| `read_session` | Hash do código, se conta como atividade, limites de inatividade | Etapa, sessão, pessoa, empresa, contagem, perfil e prazo |
 | `choose_company` | Hash do código atual e do novo, empresa | `ready`, `refused`, `reauthenticate` ou o motivo de a sessão não valer |
 | `close_session` | Hash do código, atual ou recém-trocado, e limites de inatividade | `closed`, `expired`, `ended` ou `none` |
 | `close_all_sessions` | Hash do código **atual** e os mesmos limites | A etapa de quem pediu, ou `replaced`, e quantas foram encerradas |
@@ -327,7 +328,8 @@ A API não tem **nenhuma** permissão nas duas tabelas. Ela só chama as funçõ
 | `label_session` | Hash do código e o apelido | A etapa. Só muda a sessão que pede, se estiver `ready` |
 | `close_own_session` | Hash do código e o identificador de outra sessão da mesma pessoa | `closed` ou `gone`, a mesma resposta para uma sessão alheia |
 | `close_member_sessions` | Pessoa. A empresa e quem pede vêm do contexto da transação | Quantas foram encerradas nesta empresa |
-| `session_access` | Sessão, pessoa e empresa | Perfil, adicionais e unidades ativas; tudo vazio se a sessão não estiver pronta nessa empresa |
+| `session_holds` | Sessão e contagem | Se ela ainda é a da pessoa e da empresa desta transação |
+| `session_access` | Sessão, pessoa, empresa e contagem | Perfil, adicionais e unidades ativas; tudo vazio se a sessão não estiver pronta nessa empresa |
 
 - **`open_session` exige o hash da senha conferida.** Uma rota com defeito não abre uma sessão só com o e-mail de alguém.
 - **`choose_company` é a única que recebe uma empresa do navegador.** Empresa alheia, desativada e inexistente têm a mesma resposta.
@@ -337,6 +339,29 @@ A API não tem **nenhuma** permissão nas duas tabelas. Ela só chama as funçõ
 - **Worker:** nada. **Backup:** lê, porque o `pg_dump` exige isso mesmo sem copiar os dados.
 
 **Limite que permanece:** quem controlar a API executa essas funções e pode informar outra pessoa a `company_transaction` ([detalhes](ACCESS.md#limites-desta-proteção)).
+
+## Em que empresa a aba está
+
+O cookie é do navegador inteiro; o que uma aba mostra, só dela. Antes, uma aba parada na empresa A escrevia na empresa B assim que outra aba entrava em B, porque o cookie já era o da nova. E voltar a A devolvia a autorização a tudo o que tinha começado antes da ida.
+
+- **A sessão conta as trocas de empresa** em `sessions.epoch`. Só um gatilho o muda, sempre para cima. Ir e voltar são duas trocas.
+- **`GET /sessao` devolve um `contexto`**: um resumo da sessão, da pessoa, da empresa e dessa contagem. Não é um segredo nem um código de acesso, e sozinho não abre nada.
+- **A aba o apresenta em cada pedido**, no cabeçalho `Teseu-Contexto`. O guard compara antes da permissão, da consulta e de qualquer efeito. Diferente ou ausente: 409, `contexto_mudou`, e a página pergunta de novo onde está.
+- **Cada transação confere outra vez**, na mesma consulta que lê o vínculo (`session_holds`, em `load_access`). Vale para o que demora: uma resposta sendo escrita, uma consulta ao Bling ou uma conexão que esperava o retorno.
+- **A página não mostra** uma resposta que chega depois de ela mudar de empresa.
+- Avisar as outras abas pelo navegador continua, para a tela mudar logo. **A segurança não depende desse aviso.**
+
+**Rotas sem contexto** são três, cada uma com o motivo em `app/route_rules.py`: `GET /sessao`, que o informa; o conteúdo de um arquivo próprio, que o navegador abre por um link; e a confirmação de um aviso do navegador, que não tem aba. As duas últimas só alcançam o que é da pessoa na empresa atual.
+
+**Onde fica o corte.** A conferência vale para o instante em que é feita, no começo de cada transação. Uma troca confirmada depois dele não desfaz a transação curta que já começou: é como se ela tivesse terminado antes da troca. Nenhuma transação fica aberta durante uma consulta externa, e a conferência se repete depois dela. O que já foi mostrado ou enviado ao Bling não volta.
+
+**Isto não é a aprovação da empresa.** Desligar o assistente ou um modelo é outra contagem, da empresa ([como](ASSISTANT.md#quem-decide-o-quê)). As duas são conferidas.
+
+| O que não acompanha a troca | Por quê |
+| --- | --- |
+| Analisar um arquivo enviado, avaliar uma venda | Trabalho da empresa, autorizado quando foi pedido. O worker confere a empresa, e o resultado só aparece para quem tem acesso a ela |
+| Fechar um gasto, devolver uma vaga de resposta | Encerra o que já aconteceu. Sem isso, a empresa ficaria com uma reserva presa |
+| Uma página aberta antes da atualização para esta versão | Não manda o contexto e recebe 409 até ser recarregada |
 
 ## Concorrência
 
@@ -358,6 +383,7 @@ Toda função trava as linhas na **mesma ordem**: pessoa, vínculos, empresas, s
 | Duas requisições gravando a atividade | Só uma grava |
 | Prazo vencido durante a espera | `expired` |
 | Revogação durante uma consulta | A consulta em andamento termina. A próxima é recusada |
+| Troca de empresa, inclusive de ida e volta, durante uma resposta ou consulta | Nada é mostrado nem guardado. O gasto já feito é fechado |
 | Perfil alterado depois da conferência e antes da consulta | `company_transaction` lê o vínculo de novo e usa o atual |
 
 `tests/integration/test_session_concurrency.py` executa cada caso com uma conexão parada de verdade em uma trava, e não por sorte. Um deles usa outro processo, com configuração e conexões próprias.
