@@ -18,7 +18,7 @@ jobs:
   api:
     name: API (lint, testes e cobertura)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45  # a suíte com banco leva de 15 a 25 min, conforme a máquina do GitHub
     steps:
       - uses: actions/checkout@v7
         with:
