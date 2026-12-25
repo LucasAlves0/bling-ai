@@ -257,6 +257,7 @@ class PermissionTests(DatabaseTestCase):
                 ("person_choosing", True, safe_path, api),
                 ("pos_feed_state", True, safe_path, api),
                 ("pos_sale_places", True, safe_path, api),
+                ("pos_scope", True, safe_path, api),
                 ("prepare_email", True, safe_path, worker),
                 ("present_computer", True, safe_path, api),
                 ("proof_delivery", True, safe_path, api),

@@ -186,6 +186,9 @@ RULES: Mapping[str, Rule] = {
     "GET /produtos": _company(Permission.VIEW_STOCK, "Procura produtos e o estoque ao alcance da pessoa"),
     "GET /produtos/situacao": _company(Permission.VIEW_STOCK, "Diz se produtos e estoque podem ser consultados"),
     "GET /operacoes": _company(Permission.VIEW_OPERATIONS, "As vendas acompanhadas ao alcance da pessoa"),
+    "GET /operacoes/atualizacoes": _company(
+        Permission.VIEW_OPERATIONS, "As mudanças nas vendas acompanhadas", activity=False
+    ),
     "POST /operacoes/inatividade": _company(Permission.MANAGE_RULES, "Muda quando uma venda aparece como parada"),
     "POST /operacoes/{id_venda}/conferencia": _company(
         Permission.VIEW_OPERATIONS, "Pede que a venda seja lida de novo"
