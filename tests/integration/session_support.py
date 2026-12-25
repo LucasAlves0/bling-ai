@@ -9,6 +9,23 @@ from app.access import sessions
 from app.access.sessions import CurrentSession, OpenedSession, SignOut, Step
 from app.access.tokens import hash_token
 
+LIMITS = {  # em bilionésimos de dólar, menos o último; folgados, para quem não testa o orçamento
+    "question_limit": 10**9,
+    "person_day_limit": 10**10,
+    "company_day_limit": 10**10,
+    "company_month_limit": 10**11,
+    "person_minute_calls": 60,
+}
+
+
+def approve(case, company=A, *models: str, enabled: bool = True, fallback: bool = False, **limits: int) -> None:
+    """Deixa a empresa como se o proprietário tivesse aprovado `models` e um orçamento. Sem nenhum, o simulado."""
+    values = {"enabled": enabled, "fallback": fallback, "models": list(models or ("simulado",)), **LIMITS, **limits}
+    case.query("DELETE FROM assistant_settings WHERE company_id = %s", company)
+    names, places = ", ".join(values), ", %s" * len(values)
+    insert = f"INSERT INTO assistant_settings (company_id, version, changed_at, {names}) VALUES (%s, 1, now(){places})"  # noqa: S608
+    case.query(insert, company, *values.values())
+
 
 class SessionTestCase(InvitationTestCase):
     """Ana só está em A. Fábio é vendedor em A e gerente em B."""

@@ -379,7 +379,7 @@ Cada regra está em um lugar só:
 | Total de vendas | `VIEW_REVENUE` | O mesmo |
 | [Regras de negócio](RULES.md): ver; mudar e publicar | `VIEW_REVENUE`; `MANAGE_RULES`, só do proprietário | Empresa toda |
 | [Regras de sugestão](OFFERS.md): ver, escrever, simular, publicar e pausar | `CURATE` | Empresa toda, em qualquer perfil que a recebeu |
-| Assistente: escolher um modelo aprovado; aprovar, ligar e desligar | `USE_CHAT`; `MANAGE_ASSISTANT`, só do proprietário | Empresa toda |
+| Assistente: escolher um modelo aprovado; aprovar, limitar, ligar, desligar e ver o uso | `USE_CHAT`; `MANAGE_ASSISTANT`, só do proprietário | Empresa toda |
 | Avaliação das vendas: ver se está ligada; ver os números; ligar e desligar | `RECEIVE_RECOMMENDATIONS`; `VIEW_AUDIT`; `MANAGE_RULES`, só do proprietário | Empresa toda |
 | [Resultados das sugestões](OFFERS.md#como-os-resultados-são-contados) | `VIEW_OFFER_RESULTS` | Empresa toda; o gerente, só as unidades dele |
 | [Receber sugestões](OFFERS.md#como-a-pessoa-recebe), responder, pausar e ligar os avisos do navegador | `RECEIVE_RECOMMENDATIONS` | Só as da própria pessoa, no computador autorizado |

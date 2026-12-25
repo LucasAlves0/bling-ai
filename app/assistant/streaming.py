@@ -44,6 +44,7 @@ class Failure(StrEnum):
     LOOKUP = "consulta"  # o Bling não respondeu
     OFF = "desligado"  # o proprietário não ligou, ou desligou no meio
     NO_MODEL = "sem_modelo"
+    BUDGET = "orcamento"  # a frase diz qual limite
     INTERNAL = "interna"
 
 
@@ -57,6 +58,7 @@ SHOWN = {
     Failure.LOOKUP: "A consulta não pôde ser concluída agora. Tente de novo em instantes.",
     Failure.OFF: "O assistente está desligado nesta empresa. Quem o liga é o proprietário.",
     Failure.NO_MODEL: "Nenhum modelo aprovado está disponível agora. Avise o proprietário.",
+    Failure.BUDGET: "Um limite de uso da empresa foi atingido. Avise o proprietário.",
     Failure.INTERNAL: "A resposta não pôde ser concluída. Tente de novo.",
 }
 _ENDED = {

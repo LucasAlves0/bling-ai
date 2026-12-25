@@ -2,6 +2,22 @@
 
 import { $, el } from "./ui.js";
 
+const LIMITS = ["por_pergunta", "pessoa_por_dia", "empresa_por_dia", "empresa_por_mes", "perguntas_por_minuto"];
+const dollars = (value) => `US$ ${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+const count = (number, one, many) => `${number.toLocaleString("pt-BR")} ${number === 1 ? one : many}`;
+
+// O que se estima e o que só está reservado nunca viram um número só sem dizer.
+export function spent({ chamadas, recusadas, sem_contagem, estimado, reservado, tokens_entrada, tokens_saida }) {
+  if (!chamadas && !recusadas) return "Nenhum uso.";
+  return [
+    `${dollars(estimado)} estimados em ${count(chamadas, "chamada", "chamadas")}`,
+    Number(reservado) ? `até ${dollars(reservado)} reservados, em andamento ou sem contagem` : null,
+    sem_contagem ? `${count(sem_contagem, "chamada sem contagem", "chamadas sem contagem")}, valendo o máximo` : null,
+    recusadas ? `${count(recusadas, "recusada", "recusadas")} pelo provedor, sem custo` : null,
+    `tokens contados: ${tokens_entrada.toLocaleString("pt-BR")} de entrada e ${tokens_saida.toLocaleString("pt-BR")} de saída`,
+  ].filter(Boolean).join(" · ");
+}
+
 export function installAssistantView(team, { button, ask }) {
   let models = []; // na ordem da tela: ela é a do modo automático
   let version = 0;
@@ -29,9 +45,35 @@ export function installAssistantView(team, { button, ask }) {
         el("div", {},
           el("label", { className: "choice" }, box, ` ${one.nome}`),
           el("p", { textContent: about.join(" · ") }),
-          one.instalado ? null : el("p", { className: "warning", textContent: "Falta a chave deste provedor no servidor. Aprovado ou não, ele ainda não responde." })),
+          one.instalado ? null : el("p", { className: "warning", textContent: "Este provedor ainda não está ligado nesta instalação. Aprovado ou não, ele não responde." })),
         el("div", { className: "actions" }, step("Subir", -1, index === 0), step("Descer", 1, index === models.length - 1)));
     }));
+  }
+
+  function drawUsage({ dia, mes, modelos, pessoas, limites }) {
+    const total = (title, found, limit) => el("div", {}, el("strong", { textContent: title }), el("p", { textContent: spent(found) }),
+      limit ? el("p", { className: "hint", textContent: `Limite da empresa: ${dollars(limit)}` }) : null);
+    const list = (title, found) => (found.length ? [el("h4", { textContent: title }), el("ul", { className: "rows" },
+      ...found.map((one) => el("li", {}, el("div", {}, el("strong", { textContent: one.nome ?? "Sem nome" }), el("p", { textContent: spent(one) })))))] : []);
+    $("assistant-usage").replaceChildren(total("Últimas 24 horas", dia, limites?.empresa_por_dia), total("Últimos 30 dias", mes, limites?.empresa_por_mes),
+      ...list("Por modelo, em 30 dias", modelos), ...list("Por pessoa, em 30 dias", pessoas));
+  }
+
+  // null se nada foi preenchido; undefined se falta algum.
+  function wantedLimits() {
+    const { elements } = $("assistant-form");
+    const values = Object.fromEntries(LIMITS.map((name) => [name, elements[name].value.trim()]));
+    const filled = LIMITS.filter((name) => values[name]).length;
+    if (!filled) return null;
+    return filled === LIMITS.length ? { ...values, perguntas_por_minuto: Number(values.perguntas_por_minuto) } : undefined;
+  }
+
+  function refusal({ ligado, modelos, limites }) {
+    if (limites === undefined) return "Preencha todos os limites, ou nenhum.";
+    if (ligado && !modelos.length) return "Aprove ao menos um modelo antes de ligar o assistente.";
+    if (ligado && !limites) return "Defina os limites de uso antes de ligar o assistente.";
+    const amounts = limites ? LIMITS.slice(0, 4).map((name) => Number(limites[name])) : [];
+    return amounts.some((amount, index) => index && amount < amounts[index - 1]) ? "Cada limite precisa caber no seguinte: pergunta, pessoa por dia, empresa por dia, empresa por mês." : "";
   }
 
   function draw({ assistant }) {
@@ -42,15 +84,17 @@ export function installAssistantView(team, { button, ask }) {
     $("assistant-on").checked = assistant.ligado;
     $("assistant-fallback").checked = assistant.reserva;
     $("assistant-form-error").textContent = "";
+    for (const name of LIMITS) $("assistant-form").elements[name].value = assistant.limites ? Number(assistant.limites[name]) : "";
     drawModels();
+    drawUsage(assistant.consumo);
   }
 
   $("assistant-form").addEventListener("submit", (event) => {
     event.preventDefault();
     if (team.state.busy) return;
-    const wanted = { versao: version, ligado: $("assistant-on").checked, reserva: $("assistant-fallback").checked, modelos: models.filter((one) => one.aprovado).map((one) => one.id) };
-    const missing = wanted.ligado && !wanted.modelos.length;
-    $("assistant-form-error").textContent = missing ? "Aprove ao menos um modelo antes de ligar o assistente." : "";
+    const wanted = { versao: version, ligado: $("assistant-on").checked, reserva: $("assistant-fallback").checked, modelos: models.filter((one) => one.aprovado).map((one) => one.id), limites: wantedLimits() };
+    const missing = refusal(wanted);
+    $("assistant-form-error").textContent = missing;
     if (!missing) void team.saveAssistant(wanted);
   });
   $("assistant-off").addEventListener("click", () => ask("Desligar o assistente agora?", [
@@ -58,5 +102,5 @@ export function installAssistantView(team, { button, ask }) {
     "As conversas guardadas não são apagadas.",
   ], "Desligar", team.turnAssistantOff));
 
-  return { draw, forget() { models = []; $("assistant-form").reset(); } };
+  return { draw, forget() { models = []; $("assistant-form").reset(); $("assistant-usage").replaceChildren(); } };
 }

@@ -18,15 +18,16 @@ from bling_support import CODE, ISSUER, FakeBling
 from cryptography.fernet import Fernet
 from invitation_support import PASSWORD, WRONG
 from mail_support import code_for
-from session_support import ANA, FABIO, SETTINGS, A, B, SessionTestCase
+from session_support import ANA, FABIO, SETTINGS, A, B, SessionTestCase, approve
 
 from app import bling_mcp
 from app.access import passwords
 from app.access.capabilities import NO_UNITS_YET
 from app.access.sessions import Step
 from app.access.tokens import hash_token
+from app.assistant.catalog import CATALOG
 from app.bling_mcp import BlingConnections
-from app.chat_model import LIST_ORDERS, ToolProposal
+from app.chat_model import LIST_ORDERS, Configured, ToolProposal
 from app.config import BlingSettings
 from app.database.errors import DatabaseUnavailable
 from app.http_security import SESSION_COOKIE
@@ -336,9 +337,11 @@ class ProtectionTests(SessionRouteTestCase):
             return ToolProposal(LIST_ORDERS, period)
 
         question = {"mensagem": "Pedidos entre 01/12/2026 e 02/12/2026"}
+        approve(self, A, "openai-gpt-6-luna")
         with (
             patch("app.sales_service.list_sales_orders", side_effect=orders) as asked,
             patch("app.routers.chat.propose_query", side_effect=model),
+            patch("app.routers.chat.configured", return_value=Configured(None, CATALOG["openai-gpt-6-luna"])),
         ):
             for call, expected in (
                 (lambda browser: browser.get(ORDERS), 1),

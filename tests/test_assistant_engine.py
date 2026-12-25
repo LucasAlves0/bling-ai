@@ -2,6 +2,7 @@
 
 import unittest
 import uuid
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
@@ -24,6 +25,7 @@ from app.assistant.contracts import (
 )
 from app.assistant.conversations import Answer, Begun, Kind, Opened, State, Summary, Turn, Whole
 from app.assistant.engine import ChatAssistant
+from app.assistant.ledger import Spending
 from app.assistant.settings import Policy
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown
 from app.business_rules.versions import RulesVersion
@@ -94,6 +96,14 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
         self.replace(engine.memory, "active", AsyncMock(side_effect=lambda *_: self.remembered))
         self.policy = Policy(True, False, ("simulado",), 1)
         self.replace(engine.settings, "read", AsyncMock(side_effect=lambda *_: self.policy))
+        self.spent: list[Spending] = []
+        self.replace(engine.ledger, "spending", self.spending)
+
+    @asynccontextmanager
+    async def spending(self, _database, _who, _feature, _origin, model, _amount, _seconds):
+        """Sem banco: a reserva sempre é concedida. O que importa aqui é como cada chamada termina."""
+        self.spent.append(Spending(model))
+        yield self.spent[-1]
 
     def replace(self, target, name, value):
         changed = patch.object(target, name, value)

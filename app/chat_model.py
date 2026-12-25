@@ -13,10 +13,15 @@ from typing import Any
 import httpx2
 import openai
 
-from app.config import load_model_settings
+from app.assistant import ledger
+from app.assistant.catalog import CATALOG, Model
+from app.assistant.contracts import Usage
+from app.assistant.providers.common import refused
+from app.config import ModelSettings, load_model_settings
 from app.sales_service import DEFAULT_LIMIT, MAX_LIMIT
 
 MODEL_TIMEOUT_SECONDS = 30
+MAX_OUTPUT_TOKENS = 2000  # inclui o que o modelo pensa antes de propor a consulta
 LIST_ORDERS = "consultar_pedidos_de_venda"
 TOTAL_SALES = "calcular_total_de_vendas"
 
@@ -143,20 +148,49 @@ def _describe(exc: openai.OpenAIError) -> ModelFailure:
     return ModelFailure("Falha inesperada ao consultar o modelo de linguagem.")
 
 
-async def propose_query(message: str, allowed: Collection[str]) -> ToolProposal | None:
+@dataclass(frozen=True)
+class Configured:
+    settings: ModelSettings
+    model: Model
+
+
+def configured() -> Configured:
+    """O modelo do .env, se o catálogo tiver o preço dele: sem um preço, não há como limitar o gasto."""
+    settings = load_model_settings()
+    if settings is None:
+        raise ModelFailure("Configure OPENAI_API_KEY e OPENAI_MODEL no .env para usar o chat.", 503, OUT_OF_SERVICE)
+    for model in CATALOG.values():
+        if model.provider == "openai" and model.api_name == settings.openai_model and model.price:
+            return Configured(settings, model)
+    raise ModelFailure("O modelo de OPENAI_MODEL não está no catálogo com um preço conferido.", 503, OUT_OF_SERVICE)
+
+
+def most(model: Model, message: str, allowed: Collection[str]) -> int:
+    """O máximo que esta pergunta pode custar."""
+    size = len(message.encode()) + sum(len(json.dumps(TOOLS[name]).encode()) for name in allowed)
+    return ledger.ceiling(model, size, MAX_OUTPUT_TOKENS)
+
+
+def _counted(response: Any) -> Usage | None:
+    if response.usage is None:
+        return None
+    details = response.usage.input_tokens_details
+    return Usage(response.usage.input_tokens, response.usage.output_tokens, details.cached_tokens if details else None)
+
+
+async def propose_query(
+    message: str, allowed: Collection[str], settings: ModelSettings, spent: ledger.Spending
+) -> ToolProposal | None:
     """O modelo só conhece as ferramentas de `allowed`, e uma resposta com outra é recusada.
 
     Devolve a ferramenta e argumentos propostos pelo modelo, ainda não validados; None se ele não chamou a ferramenta.
     """
-    settings = load_model_settings()
-    if settings is None:
-        raise ModelFailure("Configure OPENAI_API_KEY e OPENAI_MODEL no .env para usar o chat.", 503, OUT_OF_SERVICE)
     http_client = httpx2.AsyncClient(transport=_http_transport) if _http_transport else None
     try:
         async with openai.AsyncOpenAI(
             api_key=settings.openai_api_key.get_secret_value(),
             timeout=MODEL_TIMEOUT_SECONDS,
-            max_retries=1,
+            max_retries=0,  # repetir pode custar duas vezes, e a reserva é de uma
             http_client=http_client,
         ) as client:
             response = await client.responses.create(
@@ -165,9 +199,12 @@ async def propose_query(message: str, allowed: Collection[str]) -> ToolProposal 
                 tools=[TOOLS[name] for name in allowed],
                 parallel_tool_calls=False,
                 store=False,
+                max_output_tokens=MAX_OUTPUT_TOKENS,
             )
     except openai.OpenAIError as exc:
+        spent.free = isinstance(exc, openai.APIStatusError) and refused(exc.status_code).charged is False
         raise _describe(exc) from None
+    spent.usage = _counted(response)
 
     unexpected = ModelFailure("O modelo de linguagem respondeu em um formato inesperado.")
     if response.status != "completed":

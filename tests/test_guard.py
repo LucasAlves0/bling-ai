@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 113
+PRIVATE_ROUTES = 114
 SOMEONE = str(uuid.uuid4())
 
 
@@ -330,7 +330,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(curating), 6)
         # Qualquer um sabe se a avaliação está ligada. Ligar é só do proprietário, e os números, de quem administra.
         settings = {"/operacoes/inatividade", "/sugestoes/modo", "/assistente/desligamento"}
-        assistant = {"/assistente/configuracao"}
+        assistant = {"/assistente/configuracao", "/assistente/consumo"}
         numbers = {"/sugestoes/avaliacao"}
         # A caixa é da própria pessoa: o perfil não muda o que ela alcança, e a sessão diz qual é o computador.
         inbox = {f"/sugestoes{path}" for path in ("", "/vistas", "/pausa", "/navegador", "/navegador/desligamento")}

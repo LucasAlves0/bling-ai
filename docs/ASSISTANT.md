@@ -148,6 +148,30 @@ Um modelo só aparece para a equipe quando três coisas valem: está no catálog
 - Uma pergunta que se sabe que ninguém vai responder é recusada antes de ser guardada, e o texto volta para a caixa.
 - Cada resposta diz qual modelo a escreveu, em `detail`.
 
+## Orçamento
+
+**Nenhuma chamada sai sem uma reserva no banco.** O proprietário define cinco limites em Administração > Assistente: por pergunta, por pessoa e por empresa em 24 horas, por empresa em 30 dias, e perguntas por minuto de cada pessoa. Sem os cinco, o assistente não liga.
+
+1. **Reserva**, antes da chamada, pelo pior caso: cada byte do texto como um token, mais uma folga, e a resposta no tamanho máximo. O banco trava a linha da empresa, soma tudo e só então concede. Cinquenta pedidos juntos são somados um por um, com qualquer número de processos.
+2. **Acerto**, depois, com os tokens que o provedor informou e o preço do catálogo.
+3. Sem uma contagem, ou se o processo cair, a chamada fica **sem fim conhecido e continua valendo a reserva inteira**. O worker marca as que passaram do prazo. Uma contagem que chega depois ainda entra, uma vez só.
+
+| Situação em `ai_usage` | Quanto conta |
+| --- | --- |
+| `reserved` e `unknown` | A reserva inteira |
+| `settled` | A estimativa |
+| `released`, recusada antes de gerar | Zero |
+
+- **O valor é uma estimativa, e nunca a cobrança.** Ela só aparece no painel do provedor. Defina também um limite lá.
+- O preço vem da documentação de cada provedor, com data e versão, em `app/assistant/catalog.py`. Sem um preço conferido, o modelo não é usado. Um preço novo é uma versão nova, e as chamadas antigas guardam a delas.
+- `ai_usage` não guarda pergunta, resposta nem título. Apagar uma conversa não apaga o que ela gastou. Só o proprietário lê o uso.
+- `POST /chat` entra no mesmo orçamento: exige o assistente ligado e o modelo de `OPENAI_MODEL` aprovado, não repete chamadas e limita a saída a 2.000 tokens.
+- Depois de três falhas seguidas, um provedor descansa um minuto. Isso vale por processo: é uma economia, e não um limite.
+- **Não há cache de respostas.** Uma pergunta geral quase nunca se repete igual, e a resposta depende da memória, da conversa e das permissões da pessoa. O risco de mostrar a resposta de alguém a outra pessoa não compensa.
+- O contexto já é seletivo: vão as últimas trocas, até 6.000 caracteres, e o resultado de uma consulta nunca volta. O título é feito sem um modelo.
+
+**Decisão pendente do proprietário:** os valores dos limites. Até lá, nada é chamado.
+
 ## Limites
 
 | O quê | Limite |

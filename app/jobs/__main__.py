@@ -11,7 +11,7 @@ from collections.abc import Callable
 from procrastinate import App
 from sqlalchemy import text
 
-from app.assistant.retention import retention_chores
+from app.assistant.retention import retention_chores, usage_chore
 from app.config import (
     AccessConfigurationError,
     ApiDatabase,
@@ -72,7 +72,7 @@ async def work(settings: DatabaseSettings, database: Database, options: WorkerOp
     offers = offer_evaluator(database, access, connections, live=pos.offers, pusher=pusher)
     projection = pos_projection(database, connections, offers)
     queue = _queue(settings, mail, register_pos_tasks(projection), connections=options.concurrency + 3)
-    chores = (*pos_chores(projection, offers, pusher), *retention_chores(chat.retention_days))
+    chores = (*pos_chores(projection, offers, pusher), *retention_chores(chat.retention_days), usage_chore())
     worker = Worker(database, queue, options, chores)
     stopped = False
 

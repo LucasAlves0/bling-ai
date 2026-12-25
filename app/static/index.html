@@ -632,11 +632,27 @@
             <h3 id="assistant-models">Modelos aprovados</h3>
             <p id="assistant-help" class="hint">No modo automático, responde o primeiro da lista que consegue. Só aparecem para a equipe os marcados.</p>
             <ol id="assistant-list" class="rows" aria-labelledby="assistant-models" aria-describedby="assistant-help"></ol>
+            <fieldset class="stack">
+              <legend>Limites de uso</legend>
+              <p id="assistant-limits-help" class="hint">Em dólares, pela tabela de preços de cada provedor. Cada pergunta reserva o máximo que pode custar antes de ser enviada. Sem todos os limites, o assistente não liga. O dia são as últimas 24 horas, e o mês, os últimos 30 dias.</p>
+              <div class="filters" aria-describedby="assistant-limits-help">
+                <label>Por pergunta (US$) <input name="por_pergunta" type="number" min="0.0001" max="10000" step="0.0001" inputmode="decimal"></label>
+                <label>Cada pessoa, por dia (US$) <input name="pessoa_por_dia" type="number" min="0.0001" max="10000" step="0.0001" inputmode="decimal"></label>
+                <label>Empresa, por dia (US$) <input name="empresa_por_dia" type="number" min="0.0001" max="10000" step="0.0001" inputmode="decimal"></label>
+                <label>Empresa, por mês (US$) <input name="empresa_por_mes" type="number" min="0.0001" max="10000" step="0.0001" inputmode="decimal"></label>
+                <label>Perguntas por minuto, cada pessoa <input name="perguntas_por_minuto" type="number" min="1" max="60" step="1" inputmode="numeric"></label>
+              </div>
+            </fieldset>
             <label class="choice"><input id="assistant-fallback" type="checkbox"> Se o primeiro recusar antes de começar, tentar o próximo</label>
             <label class="choice"><input id="assistant-on" type="checkbox"> Ligar o assistente para a equipe</label>
             <p id="assistant-form-error" class="warning" role="alert"></p>
             <div class="actions"><button type="submit">Gravar</button></div>
           </form>
+          <section class="card" aria-labelledby="assistant-usage-title">
+            <h3 id="assistant-usage-title">Uso</h3>
+            <p class="hint">É uma estimativa. A cobrança certa está no painel de cada provedor. Nenhuma pergunta aparece aqui.</p>
+            <div id="assistant-usage" class="stack"></div>
+          </section>
         </div>
       </div>
 

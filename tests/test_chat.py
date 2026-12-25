@@ -43,6 +43,7 @@ class ChatTests(ChatTestCase):
                     "tools": list(chat_model.TOOLS.values()),
                     "parallel_tool_calls": False,
                     "store": False,
+                    "max_output_tokens": chat_model.MAX_OUTPUT_TOKENS,
                 }
             ],
         )

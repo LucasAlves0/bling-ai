@@ -29,11 +29,10 @@ os.environ["ACCESS_PUBLIC_URL"] = f"http://{HOST}:{PAGE}"
 import uvicorn  # noqa: E402
 from access_support import BRUNO, DAVI  # noqa: E402
 from app_support import app  # noqa: E402
-from assistant_support import approve  # noqa: E402
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.responses import HTMLResponse, RedirectResponse  # noqa: E402
 from offer_support import BOMBA, RETENTOR  # noqa: E402
-from session_support import ANA, FABIO, A, B  # noqa: E402
+from session_support import ANA, FABIO, A, B, approve  # noqa: E402
 from store_support import CANCELLED, DONE, OPEN, OTHER, Seller, StoreTestCase, X, Y, order  # noqa: E402
 from test_links import DEPOSITO, NORTE, SUL  # noqa: E402
 
