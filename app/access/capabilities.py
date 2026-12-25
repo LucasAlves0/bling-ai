@@ -19,6 +19,7 @@ _NAMES = {
     Permission.VIEW_ORDERS: "pedidos",
     Permission.VIEW_REVENUE: "faturamento",
     Permission.USE_CHAT: "chat",
+    Permission.MANAGE_RULES: "regras",
     Permission.MANAGE_PEOPLE: "pessoas",
     Permission.MANAGE_UNITS: "unidades",
     Permission.VIEW_AUDIT: "auditoria",

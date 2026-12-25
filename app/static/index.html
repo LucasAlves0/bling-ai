@@ -252,6 +252,7 @@
         <button id="show-links" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Vínculos</button>
         <button id="show-computers" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#computer"></use></svg>Computadores</button>
         <button id="show-integrations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sliders"></use></svg>Integrações</button>
+        <button id="show-rules" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Regras</button>
         <button id="show-trail" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>Registro</button>
       </nav>
       <p id="team-notice" class="message" role="status"></p>
@@ -352,6 +353,44 @@
           <button id="integrations-refresh" type="button" class="secondary">Atualizar</button>
         </div>
         <div id="integrations-results" hidden><ul id="integrations-list" class="rows"></ul></div>
+      </div>
+
+      <div id="team-rules" hidden>
+        <p>O que conta como venda nos totais da tela e do chat. Cada total mostra a versão que o produziu.</p>
+        <div id="rules-results" class="stack" hidden>
+          <section id="rules-active" class="card"></section>
+          <p id="rules-only-owner" class="hint" hidden>Só o proprietário muda as regras.</p>
+          <section id="rules-draft" class="card" aria-labelledby="rules-draft-title" hidden>
+            <h3 id="rules-draft-title">Rascunho</h3>
+            <p id="rules-draft-state"></p>
+            <p id="rules-offline" class="warning" hidden>O Bling não informou as situações da conta. Só aparecem as que a regra já cita.</p>
+            <form id="rules-form" method="post" aria-labelledby="rules-draft-title">
+              <ul id="rules-statuses" class="rows choices-list"></ul>
+              <label class="choice"><input id="rules-relative" type="checkbox"> Definir “hoje”, “esta semana” e “este mês”</label>
+              <div id="rules-relative-row" class="filters" hidden>
+                <label>Fuso horário <input id="rules-zone" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Área/Cidade" required disabled></label>
+                <label>A semana começa <select id="rules-week" required disabled><option value="">Escolha</option><option value="segunda">Na segunda-feira</option><option value="domingo">No domingo</option></select></label>
+                <label>Semana e mês vão <select id="rules-end" required disabled><option value="">Escolha</option><option value="hoje">Até hoje</option><option value="fim">Até o último dia</option></select></label>
+              </div>
+              <p id="rules-form-error" class="warning" role="alert"></p>
+              <div class="actions">
+                <button type="submit" class="secondary">Gravar rascunho</button>
+                <button id="rules-discard" type="button" class="danger" hidden>Descartar</button>
+                <button id="rules-publish" type="button" hidden>Publicar</button>
+              </div>
+            </form>
+            <form id="rules-simulation-form" class="filters" method="post" aria-label="Simular o rascunho em um período" hidden>
+              <label>De <input name="de" type="date" min="2000-01-01" max="2099-12-31" required></label>
+              <label>Até <input name="ate" type="date" min="2000-01-01" max="2099-12-31" required></label>
+              <button type="submit" class="secondary">Simular</button>
+            </form>
+            <p id="rules-simulating" class="loading" role="status"></p>
+            <div id="rules-simulation"></div>
+          </section>
+          <h3>Versões antigas</h3>
+          <p id="rules-empty" class="empty" hidden>Nenhuma ainda.</p>
+          <ul id="rules-list" class="rows"></ul>
+        </div>
       </div>
 
       <div id="team-trail" hidden>

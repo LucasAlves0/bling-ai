@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 58
+PRIVATE_ROUTES = 64
 SOMEONE = str(uuid.uuid4())
 
 
@@ -318,22 +318,26 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         reading = sign_in(self, session(Step.COMPANY))
         business = self.routes(RouteAccess.COMPANY)
         team = {path for _, path in business if path.startswith("/equipe/")}
-        self.assertEqual({path for _, path in business}, bling | orders | team | {"/chat"})
+        rules = {path for _, path in business if path.startswith("/regras")}
+        self.assertEqual(len(rules), 6)
+        self.assertEqual({path for _, path in business}, bling | orders | team | rules | {"/chat"})
         self.assertEqual(len([path for _, path in business if path in team]), 22)
         only_owner = "/equipe/unidades", "/equipe/vinculos/lojas"
         units = [route for route in business if route[0] == "POST" and route[1].startswith(only_owner)]
         self.assertEqual(len(units), 5)
+        changing = [route for route in business if route[0] == "POST" and route[1] in rules]
+        self.assertEqual(len(changing), 5)
         await self.refused(business, 403, "escolher_empresa")
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)
             await self.refused([route for route in business if route[1] != "/chat"], 403, "sem_permissao")
         reading.return_value = session(role=Role.ADMIN)
-        await self.refused(units, 403, "sem_permissao")
+        await self.refused(units + changing, 403, "sem_permissao")
         for role in (Role.OWNER, Role.ADMIN):
             reading.return_value = session(role=role)
             for method, path in business:
                 # Os outros fazem algo, e têm testes próprios.
-                if path not in team | {"/auth/bling/connect", "/chat"}:
+                if path not in team | rules | {"/auth/bling/connect", "/chat"}:
                     answer = await self.http.request(method, path)
                     self.assertNotIn(answer.status_code, (401, 403), path)
 

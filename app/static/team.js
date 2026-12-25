@@ -10,7 +10,7 @@ const UNSURE = "Não sabemos se a mudança foi feita, porque a resposta não che
 const FILTER = { busca: "", perfil: "", situacao: "active", unidade: "" };
 const TRAIL = { de: "", ate: "", acao: "", resultado: "" };
 const EMPTY = {
-  section: "people", // people | invitations | units | links | computers | integrations | trail
+  section: "people", // people | invitations | units | links | computers | integrations | rules | trail
   people: null, // a resposta do servidor: pessoas, página e o que esta pessoa concede
   filter: FILTER,
   page: 1,
@@ -19,6 +19,8 @@ const EMPTY = {
   links: null, // as lojas e pessoas ligadas ao Bling, e a conexão em que foram vistas
   computers: null,
   integrations: null, // a situação de cada conector
+  rules: null, // a regra em vigor, o rascunho, as antigas e as situações da conta
+  simulation: null,
   trail: null, // { registros, continua }
   trailFilter: TRAIL,
   dialog: null, // { kind: "access" | "invite" | "rename" | "authorize" | "confirm", … }
@@ -70,6 +72,14 @@ export function createTeam({ request, askProof, onChange = () => {}, onDisconnec
     links: async () => ({ links: await request("/equipe/vinculos", { seconds: SECONDS }) }),
     computers: async () => ({ computers: await request("/equipe/computadores", { seconds: SECONDS }) }),
     integrations: async () => ({ integrations: await request("/integracoes", { seconds: SECONDS }) }),
+    // Sem o Bling, a regra ainda pode ser lida: as situações da conta só completam o formulário.
+    async rules() {
+      const [rules, catalog] = await Promise.all([
+        request("/regras", { seconds: SECONDS }),
+        request("/pedidos/vendas/situacoes", { seconds: VERIFY_SECONDS }).catch(() => null),
+      ]);
+      return { rules: { ...rules, situacoes: catalog?.situacoes ?? null }, simulation: null };
+    },
     trail: async () => ({ trail: await readTrail() }),
   };
 
@@ -133,6 +143,18 @@ export function createTeam({ request, askProof, onChange = () => {}, onDisconnec
     }
   }
 
+  async function simulateRules(period) {
+    if (state.busy) return;
+    const current = turn;
+    update({ busy: "simulating", error: null, notice: null, simulation: null });
+    try {
+      const found = await request("/regras/rascunho/simulacao", { method: "POST", body: period, seconds: VERIFY_SECONDS });
+      if (current === turn) update({ busy: null, simulation: { ...found, periodo: period } });
+    } catch (failure) {
+      if (current === turn) update({ busy: null, error: failure.message });
+    }
+  }
+
   function show(section) {
     update({ section, notice: null, error: null, dialog: null });
     return load();
@@ -151,6 +173,7 @@ export function createTeam({ request, askProof, onChange = () => {}, onDisconnec
   const open = (dialog) => update({ dialog, error: null, notice: null });
   const close = () => state.busy || update({ dialog: null, error: null });
   const done = (text) => () => text;
+  const draft = () => ({ id: state.rules.rascunho.id, versao: state.rules.rascunho.versao });
   // A geração é a da conexão que está na tela: se a empresa conectou de novo, o servidor recusa.
   const seen = (wanted) => ({ ...wanted, geracao: state.links.conexao.geracao });
 
@@ -189,6 +212,11 @@ export function createTeam({ request, askProof, onChange = () => {}, onDisconnec
       }
     },
     verify,
+    simulateRules,
+    saveRules: (regra) => act("saving", "/regras/rascunho", { versao: state.rules.rascunho?.versao ?? null, regra }, done("Rascunho gravado. Simule e publique quando estiver pronto.")),
+    discardRules: () => act("confirming", "/regras/rascunho/descarte", draft(), done("Rascunho descartado.")),
+    publishRules: () => act("confirming", "/regras/rascunho/publicacao", { ...draft(), ativa: state.rules.ativa.id }, done("Regra publicada. Ela vale para as próximas consultas.")),
+    restoreRules: ({ id, numero }) => act("confirming", `/regras/${id}/restauracao`, { versao: state.rules.rascunho?.versao ?? null }, done(`Versão ${numero} copiada para o rascunho.`)),
     disconnect: () => act("confirming", "/auth/bling/disconnect", undefined, () => {
       onDisconnect(); // os pedidos na tela eram da conexão que acabou
       return "A empresa foi desconectada do Bling.";

@@ -17,8 +17,8 @@ from app.routers.sales_orders import (
     IsoDate,
     SalesOrdersResponse,
     SalesTotalResponse,
-    compute_total,
     fetch_orders_page,
+    total_of,
 )
 
 logger = logging.getLogger("uvicorn.error")
@@ -26,7 +26,7 @@ logger = logging.getLogger("uvicorn.error")
 router = APIRouter()
 
 ASK_PERIOD = (
-    "Eu listo os pedidos de venda registrados entre duas datas ou calculo o total dos atendidos. "
+    "Eu listo os pedidos de venda registrados entre duas datas ou calculo o total de vendas. "
     "Informe a data inicial e a final com o ano, por exemplo: "
     "“Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?”"
 )
@@ -96,10 +96,20 @@ def _describe_page(page: SalesOrdersResponse) -> str:
     return f"{text} O Bling não informou se há mais pedidos; confira a página {page.proxima_pagina}."
 
 
+def _counted(total: SalesTotalResponse) -> str:
+    """Quais pedidos a regra somou, no singular ou no plural."""
+    names, one = total.criterios.situacoes, total.quantidade == 1
+    if names == ["Atendido"]:
+        return "pedido atendido" if one else "pedidos atendidos"
+    listed = " ou ".join(f"“{name}”" for name in names)
+    return f"{'pedido' if one else 'pedidos'} em {listed}"
+
+
 def _describe_total(total: SalesTotalResponse) -> str:
     amount = f"{total.valor:,.2f}".translate(str.maketrans(",.", ".,"))
-    noun = "pedido atendido" if total.quantidade == 1 else "pedidos atendidos"
-    numbers = f"{total.quantidade} {noun} {_period(total.data_inicial, total.data_final)}, somando R$ {amount}"
+    numbers = (
+        f"{total.quantidade} {_counted(total)} {_period(total.data_inicial, total.data_final)}, somando R$ {amount}"
+    )
     if total.completo:
         return f"Foram {numbers}."
     return (
@@ -109,7 +119,7 @@ def _describe_total(total: SalesTotalResponse) -> str:
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(question: ChatRequest, request: Request):
-    """Lista os pedidos de venda de um período ou calcula o total dos atendidos.
+    """Lista os pedidos de venda de um período ou calcula o total de vendas.
 
     Cada mensagem é independente. O provedor do modelo recebe só a mensagem e o esquema das
     ferramentas; os pedidos ficam na aplicação, que também escreve a resposta.
@@ -160,5 +170,5 @@ async def chat(question: ChatRequest, request: Request):
             lambda bling: fetch_orders_page(bling, query.data_inicial, query.data_final, query.pagina, query.limite),
         )
         return ChatResponse(tipo="pedidos", resposta=_describe_page(page), consulta=page)
-    total = await use.run(_NEEDS[TOTAL_SALES], lambda bling: compute_total(bling, query.data_inicial, query.data_final))
+    total = await total_of(use, query.data_inicial, query.data_final)
     return ChatResponse(tipo="total", resposta=_describe_total(total), total=total)

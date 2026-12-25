@@ -46,6 +46,13 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - Status e logs usam mensagens fixas por etapa. Não registre textos de exceções, corpos de resposta ou URLs de autorização.
 - O servidor não abre o navegador: a página mostra o endereço, e a pessoa clica.
 
+### Regras de negócio
+
+- **Os critérios de um total vêm da versão em vigor** (7.1), lida uma vez por `CompanyUse.rules`. Nunca escreva o nome de uma situação no cálculo, nem leia a regra de novo no meio dele. Funcionamento em [RULES.md](RULES.md).
+- **Uma versão publicada não muda.** Corrigir é publicar outra; voltar é copiar e publicar.
+- O que o proprietário não decidiu fica vazio em `Policy` e aparece como não definido. Não ponha um valor padrão "provisório".
+- Uma opção nova em `valor`, `data` ou `agrupamento` exige um contrato do Bling que a sustente.
+
 ### Como o chat funciona
 
 - O modelo recebe só a mensagem e o esquema de duas ferramentas: listar pedidos e calcular o total. As orientações ficam na descrição das ferramentas; não há prompt de sistema nem data atual, e os pedidos nunca são enviados ao provedor.

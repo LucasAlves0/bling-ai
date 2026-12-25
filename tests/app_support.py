@@ -13,6 +13,8 @@ from app.access.permissions import Access, Role
 from app.access.sessions import CurrentSession, Step
 from app.application import create_app
 from app.bling_mcp import BlingConnections
+from app.business_rules.policy import INITIAL
+from app.business_rules.versions import RulesVersion
 from app.config import AccessSettings, BlingSettings
 
 PERSON, COMPANY = uuid.uuid4(), uuid.uuid4()
@@ -57,7 +59,9 @@ def sign_in(case: unittest.TestCase, current: CurrentSession | None = None) -> A
     connections = app.state.bling
     if not isinstance(connections.store, MemoryConnections):  # sem banco, as conexões também são simuladas
         connections = BlingConnections(BLING, MemoryConnections())
+    case.rules = AsyncMock(return_value=RulesVersion(INITIAL))  # sem banco, vale a regra inicial
     for changed in (
+        patch("app.routers.guard.current_rules", case.rules),
         patch.object(app.state, "database", object()),
         patch.object(app.state, "bling", connections),
         patch("app.routers.guard.read_session", reading),

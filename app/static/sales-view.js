@@ -56,13 +56,15 @@ function renderTotal(sales, place, { canTotal }, total, busy) {
     el("h3", { id: `${PREFIX[place]}total-title`, tabIndex: -1, textContent: total.completo ? "Total do período" : "Total incompleto" }),
     total.completo ? null : el("p", { className: "warning", textContent: `Ainda não foi possível calcular o total do período. ${total.motivo_incompleto} Os números abaixo são parciais e não valem como total do período.` }),
     el("p", { className: "amount", textContent: formatMoney(total.valor) }),
-    el("p", { textContent: `${total.quantidade} ${total.quantidade === 1 ? "pedido atendido" : "pedidos atendidos"} de ${total.pedidos_consultados} consultados` }),
+    el("p", { textContent: `${total.quantidade} ${total.quantidade === 1 ? "pedido" : "pedidos"} de ${total.pedidos_consultados} consultados` }),
+    total.regra?.substituida ? el("p", { className: "warning", textContent: "Outra regra foi publicada durante o cálculo. Calcule de novo para usá-la." }) : null,
     facts([
       ["Período", formatPeriod(total)],
       ["Situações incluídas", criteria.situacoes.join(", ")],
       ["Data usada", criteria.data],
       ["Valor usado", criteria.valor],
       ["Lojas", criteria.lojas],
+      ...(total.regra ? [["Regra", total.regra.versao ? `Versão ${total.regra.versao}` : "Inicial do Teseu"]] : []),
     ]),
     again);
 }

@@ -12,7 +12,7 @@ from chat_support import ChatTestCase, function_call
 
 from app import chat_model
 from app.routers import sales_orders as router
-from app.sales_totals import IncludedStatusNotFound, InvalidOrder, TotalAccumulator, included_status_ids
+from app.sales_totals import InvalidOrder, TotalAccumulator
 
 # IDs fictícios: o cálculo precisa achar a situação pelo nome no catálogo.
 DONE, OPEN, CANCELED, RETURNED = 71, 72, 73, 74
@@ -81,6 +81,7 @@ class SalesTotalTests(TotalTestCase):
                     "valor": "Campo total do pedido no Bling",
                     "lojas": "Todas as lojas somadas",
                 },
+                "regra": {"versao": 0, "publicada_em": None, "substituida": False},
             },
         )
         self.assertEqual(self.pages_read(), [1, 2, 3])
@@ -262,12 +263,6 @@ class TotalAccumulatorTests(unittest.TestCase):
                 totals = self.accumulator()
                 totals.add_page([sale(1, amount)])
                 self.assertEqual((totals.count, str(totals.amount)), (1, expected))
-
-    def test_status_is_found_by_exact_name(self):
-        statuses = [{"id": 5, "nome": "ATENDIDO "}, {"id": 6, "nome": "Atendido parcial"}]
-        self.assertEqual(included_status_ids(statuses), {5})
-        with self.assertRaises(IncludedStatusNotFound):
-            included_status_ids([{"id": 6, "nome": "Atendido parcial"}])
 
 
 if __name__ == "__main__":

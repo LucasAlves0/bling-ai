@@ -30,6 +30,7 @@ GRANTED = {
         "public.bling_person_links": {"SELECT"},
         "fila.procrastinate_jobs": {"INSERT"},
         "fila.procrastinate_events": {"INSERT"},
+        "public.business_rules": {"SELECT"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -122,7 +123,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 31)
+        self.assertEqual(len(tables), 32)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -198,6 +199,7 @@ class PermissionTests(DatabaseTestCase):
                 ("confirm_recovery_codes", True, safe_path, api),
                 ("count_refusal", False, safe_path, []),
                 ("delivery_state", False, safe_path, []),
+                ("discard_business_rules", True, safe_path, api),
                 ("disconnect_bling", True, safe_path, api),
                 ("email_of_code", False, safe_path, []),
                 ("end_bling_attempt", True, safe_path, api),
@@ -217,6 +219,7 @@ class PermissionTests(DatabaseTestCase):
                 ("invitation_state", False, safe_path, []),
                 ("keep_a_unit", True, safe_path, []),
                 ("keep_an_owner", True, safe_path, []),
+                ("keep_published_rules", False, safe_path, []),
                 ("label_session", True, safe_path, api),
                 ("limit_factor", False, safe_path, []),
                 ("link_bling_person", True, safe_path, api),
@@ -237,6 +240,7 @@ class PermissionTests(DatabaseTestCase):
                 ("proof_delivery", True, safe_path, api),
                 ("proof_is_recent", False, safe_path, []),
                 ("prove_email", True, safe_path, api),
+                ("publish_business_rules", True, safe_path, api),
                 ("queue_email", False, safe_path, []),
                 ("queue_notice", False, safe_path, []),
                 ("read_session", True, safe_path, api),
@@ -266,6 +270,7 @@ class PermissionTests(DatabaseTestCase):
                 ("revoke_sessions", True, safe_path, []),
                 ("rotate_session", False, safe_path, []),
                 ("save_bling_authorization", True, safe_path, api),
+                ("save_business_rules", True, safe_path, api),
                 ("save_preferences", True, safe_path, api),
                 ("session_access", True, safe_path, api),
                 ("session_is_idle", False, safe_path, []),
