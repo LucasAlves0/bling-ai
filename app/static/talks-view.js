@@ -74,12 +74,8 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
   }
 
   function reply(...content) {
-    const mark = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const mark = icon("fio-chat");
     mark.setAttribute("class", "fio fio-chat");
-    mark.setAttribute("aria-hidden", "true");
-    const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-    use.setAttribute("href", "/static/icons.svg#fio-chat");
-    mark.append(use);
     return el("div", { className: "reply" }, mark, el("div", { className: "reply-body" }, ...content));
   }
 
