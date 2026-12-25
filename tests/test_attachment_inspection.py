@@ -5,9 +5,11 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from contextlib import suppress
+from pathlib import Path
 from unittest.mock import patch
 
 from attachment_samples import ACTIVE, GOOD, HARMLESS, SECRET, animation, jpeg, pdf, png
@@ -162,10 +164,14 @@ class SandboxTests(unittest.TestCase):
             self.assertIsNotNone(found.reason)
 
     def test_the_deadline_is_kept(self):
-        started = time.monotonic()
-        with self.assertRaises(Broken):
-            sandbox.run(FileKind.PNG, png(), seconds=0.05)
-        self.assertLess(time.monotonic() - started, 5)
+        """Um processo que nunca responderia. Com um arquivo de verdade, uma máquina rápida terminaria antes do prazo."""
+        with tempfile.TemporaryDirectory() as folder:
+            stuck = Path(folder, "parado.py")
+            stuck.write_text("import time\ntime.sleep(60)\n", "utf-8")
+            started = time.monotonic()
+            with patch.object(sandbox, "_PROGRAM", stuck), self.assertRaises(Broken):
+                sandbox.run(FileKind.PNG, png(), seconds=0.5)
+            self.assertLess(time.monotonic() - started, 10)
 
     def test_it_can_only_compute(self):
         python = getattr(sys, "_base_executable", None) or sys.executable
