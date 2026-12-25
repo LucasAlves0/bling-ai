@@ -59,7 +59,7 @@ A cópia do PDF é lida de novo antes de ser aprovada. A busca pelo que age perc
 | Ver senhas e chaves da aplicação | não recebe as variáveis de ambiente | igual |
 | Abrir arquivos e usar a rede | o Python recusa | o Python recusa, e nenhum arquivo pode crescer |
 
-**Limite conhecido:** as duas últimas barreiras são do Python. Se um defeito no código nativo de um leitor desse a alguém o controle do processo, ele agiria com o usuário do worker: leria o que esse usuário lê e chegaria à rede. Fechar isso exige um usuário próprio ou um contêiner sem rede, e é uma decisão da hospedagem (DT-45).
+**Limite conhecido:** as duas últimas barreiras são do Python. Se um defeito no código nativo de um leitor desse a alguém o controle do processo, ele agiria com o usuário do worker: leria o que esse usuário lê e chegaria à rede. Fechar isso exige um usuário próprio ou um contêiner sem rede, e é uma decisão da hospedagem (DT-52).
 
 ### O que se teme e o que responde a isso
 
