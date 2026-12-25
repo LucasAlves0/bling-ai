@@ -1,17 +1,18 @@
 """As regras de sugestão de venda: escrever, simular, publicar, pausar e arquivar. Nada aqui avisa ninguém."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Annotated, Self
 from uuid import UUID
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import AwareDatetime, BaseModel, Field, StringConstraints, model_validator
 
 from app.access.permissions import Permission
 from app.access.units import open_units
 from app.offers import rules
 from app.offers.engine import Compatibility, Line, Reason, SaleFacts, Verdict, in_order, judge, winner
+from app.offers.metrics import read_report
 from app.offers.settings import Mode, read_mode, set_mode
 from app.products.service import NO_SOURCE, Quantity
 from app.products.source import ProductSource
@@ -295,6 +296,48 @@ async def change_mode(wanted: NewMode, request: Request) -> Done:
         allowed = request.app.state.pos.offers
         await set_mode(database_of(request), identity_of(request), wanted.modo, live_allowed=allowed)
     return Done()
+
+
+class SpreadView(BaseModel):
+    """Em segundos. Um percentil só aparece com medidas bastantes: p95 com 20, p99 com 100."""
+
+    medidas: int
+    media: float | None
+    p50: float | None
+    p95: float | None
+    p99: float | None
+    maximo: float | None
+
+
+class ReportView(BaseModel):
+    dias: int
+    avaliadas: int
+    incompleta: bool = Field(description="true: havia mais, e só as mais novas foram contadas.")
+    esperando: int
+    resultados: dict[str, int] = Field(description="Quantas decisões terminaram de cada jeito.")
+    motivos_das_regras: dict[str, int] = Field(description="Por regra: uma venda com três regras conta três vezes.")
+    consultas_de_estoque: int
+    tempos: dict[str, SpreadView]
+
+
+@router.get("/avaliacao")
+async def read_evaluation(request: Request, dias: Annotated[int, Query(ge=1, le=30)] = 7) -> ReportView:
+    """O que a avaliação fez. Só contagens e tempos: nenhum pedido, produto ou nome."""
+    with team_refusals():
+        found = await read_report(database_of(request), identity_of(request), timedelta(days=dias))
+    return ReportView(
+        dias=dias,
+        avaliadas=found.total,
+        incompleta=found.cut,
+        esperando=found.waiting,
+        resultados=found.outcomes,
+        motivos_das_regras=found.refusals,
+        consultas_de_estoque=found.stock_calls,
+        tempos={
+            step: SpreadView(medidas=one.count, media=one.mean, p50=one.p50, p95=one.p95, p99=one.p99, maximo=one.worst)
+            for step, one in found.steps.items()
+        },
+    )
 
 
 def _verdict(verdict: Verdict, drafts: set[UUID]) -> VerdictView:

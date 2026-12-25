@@ -293,6 +293,19 @@
         <h2 id="offers-title" tabindex="-1">Sugestões</h2>
         <p class="hint">Peças que a equipe sabe que costumam faltar em uma venda. Quem escreve as regras é a equipe, e não a IA.</p>
       </div>
+      <section id="offer-checks" class="stack" aria-labelledby="offer-checks-title">
+        <h3 id="offer-checks-title" tabindex="-1">Avaliação das vendas</h3>
+        <p id="offer-checks-loading" class="loading" role="status"></p>
+        <p id="offer-checks-error" class="message warning" role="alert"></p>
+        <div id="offer-mode" class="card"></div>
+        <div id="offer-checks-numbers" class="stack" hidden>
+          <div class="filters">
+            <label>Período <select id="offer-days"><option value="1">Últimas 24 horas</option><option value="7" selected>Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></label>
+            <button id="offer-checks-refresh" type="button" class="secondary">Atualizar</button>
+          </div>
+          <div id="offer-checks-report" class="card"></div>
+        </div>
+      </section>
       <section id="offers-rules" class="stack" aria-labelledby="offers-rules-title">
         <div class="heading">
           <h3 id="offers-rules-title" tabindex="-1">Regras</h3>

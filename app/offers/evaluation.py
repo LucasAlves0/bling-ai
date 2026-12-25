@@ -12,7 +12,7 @@ import uuid
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Protocol
@@ -50,6 +50,7 @@ logger = logging.getLogger("app.jobs")
 # Quem ainda está no balcão precisa da sugestão agora. Depois disto, ela só confundiria.
 LATE_SECONDS = 300
 LASTS_SECONDS = 600
+STOCK_LASTS = timedelta(minutes=5)
 CATCH_UP = 20
 
 
@@ -63,10 +64,14 @@ class Outcome(StrEnum):
     NO_SOURCE = "sem_consulta_de_estoque"
 
 
+@dataclass(frozen=True)
+class StockAnswer:
+    amounts: dict[str, Decimal | None]
+    read_at: datetime  # quando o Bling o informou
+
+
 class StockReader(Protocol):
-    async def available(
-        self, place: Place, products: Sequence[str], deposits: Sequence[str]
-    ) -> dict[str, Decimal | None]: ...
+    async def available(self, place: Place, products: Sequence[str], deposits: Sequence[str]) -> StockAnswer: ...
 
 
 class BlingStock:
@@ -75,11 +80,13 @@ class BlingStock:
     def __init__(self, connections: BlingConnections, source: ProductSource) -> None:
         self._connections, self._source = connections, source
 
-    async def available(
-        self, place: Place, products: Sequence[str], deposits: Sequence[str]
-    ) -> dict[str, Decimal | None]:
+    async def available(self, place: Place, products: Sequence[str], deposits: Sequence[str]) -> StockAnswer:
         reading = self._connections.of(Identity(SERVICE, place.company)).reading(generation=place.generation)
-        return available_in(await self._source.balances(reading, products, deposits), products, deposits)
+        balances = await self._source.balances(reading, products, deposits)
+        amounts = available_in(balances, products, deposits)
+        if datetime.now(UTC) - balances.read_at > STOCK_LASTS:  # um saldo antigo é um saldo que não se sabe
+            amounts = dict.fromkeys(products)
+        return StockAnswer(amounts, balances.read_at)
 
 
 @dataclass(frozen=True)
@@ -174,17 +181,16 @@ class OfferEvaluator:
         if self._stock is None:
             return await self._finish(decision, Outcome.NO_SOURCE, refusals)
 
-        deposits, stock = await self._deposits(decision.place, destination.unit_id), {}
+        deposits, stock = await self._deposits(decision.place, destination.unit_id), None
         if deposits:
             stock = await self._stock.available(decision.place, sorted({rule.offer for rule in rules}), deposits)
-        calls = int(bool(deposits))
         for rule in in_order(rules):
-            available = stock.get(rule.offer)
+            available = stock.amounts.get(rule.offer) if stock else None
             if reason := Verdict(rule, about_stock(rule, available)).refused:
                 refusals[reason] += 1
                 continue
-            return await self._emit(decision, rule, destination, available, refusals, calls)
-        return await self._finish(decision, Outcome.NO_RULE, refusals, calls)
+            return await self._emit(decision, rule, destination, available, refusals, stock)
+        return await self._finish(decision, Outcome.NO_RULE, refusals, stock)
 
     @staticmethod
     def _fitting(
@@ -225,17 +231,24 @@ class OfferEvaluator:
             )
 
     async def _finish(
-        self, decision: Decision, outcome: StrEnum, refusals: Counter[str] | None = None, calls: int = 0
+        self,
+        decision: Decision,
+        outcome: StrEnum,
+        refusals: Counter[str] | None = None,
+        stock: StockAnswer | None = None,
     ) -> None:
         async with self._database.transaction() as session:
             await session.execute(
-                text("SELECT finish_offer_decision(:id, :attempt, :outcome, CAST(:refusals AS jsonb), :calls)"),
+                text(
+                    "SELECT finish_offer_decision(:id, :attempt, :outcome, CAST(:refusals AS jsonb), :calls, :stock_at)"
+                ),
                 {
                     "id": decision.id,
                     "attempt": decision.attempt,
                     "outcome": outcome.value,
                     "refusals": json.dumps(refusals or {}),
-                    "calls": calls,
+                    "calls": int(stock is not None),
+                    "stock_at": stock and stock.read_at,
                 },
             )
 
@@ -246,11 +259,11 @@ class OfferEvaluator:
         destination: Destination,
         available: Decimal,
         refusals: Counter[str],
-        calls: int,
+        stock: StockAnswer,
     ) -> None:
         call = text(
             "SELECT emit_offer(:id, :attempt, :revision, :version, :user, :unit, :computer, :available, "
-            "CAST(:refusals AS jsonb), :calls, :live, :lasts, :idle, :seller_idle)"
+            "CAST(:refusals AS jsonb), 1, :stock_at, :live, :lasts, :idle, :seller_idle)"
         )
         values = {
             "id": decision.id,
@@ -262,7 +275,7 @@ class OfferEvaluator:
             "computer": destination.computer_id,
             "available": available,
             "refusals": json.dumps(refusals),
-            "calls": calls,
+            "stock_at": stock.read_at,
             "live": self._live,
             "lasts": LASTS_SECONDS,
         }

@@ -15,7 +15,7 @@ from app.access.links import PlaceKind
 from app.config import WorkerDatabase
 from app.offers import rules
 from app.offers.engine import Compatibility
-from app.offers.evaluation import OfferEvaluator
+from app.offers.evaluation import OfferEvaluator, StockAnswer
 from app.offers.settings import Mode, set_mode
 from app.pos.projection import Projection
 from app.products.source import Product
@@ -49,7 +49,7 @@ class FakeStock:
             await self.before()
         if self.fail is not None:
             raise self.fail
-        return {product: self.amounts.get(product) for product in products}
+        return StockAnswer({product: self.amounts.get(product) for product in products}, datetime.now(UTC))
 
 
 class OfferTestCase(IntakeTestCase):

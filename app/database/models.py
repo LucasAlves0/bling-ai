@@ -1100,6 +1100,7 @@ class OfferDecision(Base):
     claim: Mapped[int]  # a leitura da venda que a causou
     revision: Mapped[int]
     event_at: Mapped[datetime]
+    received_at: Mapped[datetime | None]
     created_at: Mapped[datetime]
     claimed_at: Mapped[datetime | None]
     attempts: Mapped[int] = mapped_column(server_default=text("0"))
@@ -1107,6 +1108,7 @@ class OfferDecision(Base):
     outcome: Mapped[str | None] = mapped_column(String(40))
     refusals: Mapped[dict[str, Any] | None]  # quantas regras cada motivo recusou
     stock_calls: Mapped[int] = mapped_column(server_default=text("0"))
+    stock_at: Mapped[datetime | None]  # quando o Bling informou o estoque usado
 
 
 class Offer(Base):

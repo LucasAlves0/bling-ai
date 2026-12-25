@@ -5,6 +5,8 @@ import { createAuth } from "./auth.js";
 import { createRequest } from "./http.js";
 import { installMenus } from "./menu.js";
 import { installOfferRulesView } from "./offer-rules-view.js";
+import { createOfferChecks } from "./offer-checks.js";
+import { installOfferChecksView } from "./offer-checks-view.js";
 import { createOfferRules } from "./offer-rules.js";
 import { installOperationsView } from "./operations-view.js";
 import { createOperations } from "./operations.js";
@@ -27,6 +29,7 @@ let manager = null;
 let shopper = null;
 let watcher = null;
 let curator = null;
+let checker = null;
 let watching = false;
 let seated = null;
 let bling = null;
@@ -35,6 +38,7 @@ let renderSales = () => {};
 let productsView = { render() {}, forget() {} };
 let operationsView = { render() {}, forget() {} };
 let offerRulesView = { render() {}, forget() {} };
+let offerChecksView = { render() {}, forget() {}, allow() {} };
 let teamView = { render() {}, allow() {}, forget() {} };
 
 const auth = createAuth({
@@ -76,6 +80,11 @@ const operations = createOperations({
 const offerRules = createOfferRules({
   request: createRequest({ fetch, onSession: () => void auth.check() }),
   onChange: (state) => offerRulesView.render(state),
+});
+
+const offerChecks = createOfferChecks({
+  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  onChange: (state) => offerChecksView.render(state),
 });
 
 // O link do e-mail traz um código depois do "#". Ele sai do endereço antes de qualquer outra coisa.
@@ -158,7 +167,17 @@ function followOffers(state) {
     offerRules.reset();
     offerRulesView.forget();
   }
-  if (next && areaOf(state) === "offers") void offerRules.start();
+  $("offers-rules").hidden = !next;
+  const here = step === "ready" && ["curadoria", "auditoria"].some((one) => can.includes(one)) ? [person.email, company.id, ...can].join(" ") : null;
+  if (here !== checker) {
+    checker = here;
+    offerChecksView.allow(can);
+    offerChecks.reset();
+    offerChecksView.forget();
+  }
+  if (areaOf(state) !== "offers") return;
+  if (next) void offerRules.start();
+  if (here) void offerChecks.start(can.includes("auditoria"));
 }
 
 // A lista de pessoas segue a mesma regra das vendas. Ela só é pedida quando a área é aberta.
@@ -184,10 +203,12 @@ renderAuth = installAuthView(auth);
 productsView = installProductsView(products);
 operationsView = installOperationsView(operations);
 offerRulesView = installOfferRulesView(offerRules);
+offerChecksView = installOfferChecksView(offerChecks);
 teamView = installTeamView(team, { connect: () => void sales.connect() });
 renderSales(sales.state);
 productsView.render(products.state);
 operationsView.render(operations.state);
 offerRulesView.render(offerRules.state);
+offerChecksView.render(offerChecks.state);
 renderAuth(auth.state);
 void auth.start(...takeLink());
