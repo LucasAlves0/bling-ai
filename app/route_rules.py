@@ -183,6 +183,11 @@ RULES: Mapping[str, Rule] = {
     "POST /equipe/vinculos/depositos/{id_vinculo}/remocao": _company(
         Permission.MANAGE_UNITS, "Desfaz a ligação de um depósito", recent_password=True
     ),
+    "GET /conversas": _company(Permission.USE_CHAT, "As conversas da própria pessoa, e de mais ninguém"),
+    "POST /conversas": _company(Permission.USE_CHAT, "Começa uma conversa da própria pessoa"),
+    "GET /conversas/{id_conversa}": _company(Permission.USE_CHAT, "Abre uma conversa da própria pessoa"),
+    "POST /conversas/{id_conversa}": _company(Permission.USE_CHAT, "Muda o título, fixa ou arquiva a própria conversa"),
+    "POST /conversas/{id_conversa}/exclusao": _company(Permission.USE_CHAT, "Apaga a própria conversa"),
     "GET /produtos": _company(Permission.VIEW_STOCK, "Procura produtos e o estoque ao alcance da pessoa"),
     "GET /produtos/situacao": _company(Permission.VIEW_STOCK, "Diz se produtos e estoque podem ser consultados"),
     "GET /sugestoes/regras": _company(Permission.CURATE, "As regras de sugestão de venda da empresa"),

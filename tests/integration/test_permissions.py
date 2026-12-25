@@ -39,6 +39,9 @@ GRANTED = {
         "public.offer_settings": {"SELECT"},
         "public.offer_decisions": {"SELECT"},
         "public.offers": {"SELECT"},
+        "public.conversations": {"SELECT", "INSERT", "DELETE"},
+        "public.chat_questions": {"SELECT", "INSERT"},
+        "public.chat_answers": {"SELECT", "INSERT"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -73,6 +76,19 @@ COLUMNS = {
         "resource_id",
         "outcome",
         "correlation_id",
+    },
+    ("bling_ai_api", "public.conversations", "UPDATE"): {"title", "last_at", "pinned_at", "archived_at"},
+    # A pergunta e de quem ela é não mudam. Um gatilho recusa mudar uma resposta que já terminou.
+    ("bling_ai_api", "public.chat_answers", "UPDATE"): {
+        "state",
+        "kind",
+        "body",
+        "detail",
+        "needs",
+        "units",
+        "failure",
+        "rating",
+        "ended_at",
     },
     # Sem o hash nem a sessão do computador.
     ("bling_ai_api", "public.computers", "SELECT"): {
@@ -136,7 +152,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 46)
+        self.assertEqual(len(tables), 49)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -180,6 +196,7 @@ class PermissionTests(DatabaseTestCase):
                 ("actor_curates", True, safe_path, api),
                 ("actor_generations", True, safe_path, api),
                 ("actor_manages", True, safe_path, api),
+                ("actor_person", True, safe_path, api),
                 ("actor_reaches_unit", True, safe_path, api),
                 ("actor_role", True, safe_path, both),
                 ("actor_sale_codes", True, safe_path, api),
@@ -206,6 +223,8 @@ class PermissionTests(DatabaseTestCase):
                 ("carries_link", False, safe_path, []),
                 ("change_own_name", True, safe_path, api),
                 ("change_password", True, safe_path, api),
+                ("chat_answer_is_final", False, safe_path, []),
+                ("chat_fold", False, safe_path, api),
                 ("check_offer", True, safe_path, []),
                 ("choose_company", True, safe_path, api),
                 ("claim_due_pos_order", True, safe_path, worker),

@@ -93,6 +93,7 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `offer_settings`, `offer_decisions`, `offers` | ler, só o que a pessoa alcança; **o modo muda só por função** | **só por funções** | ler | dona |
 | `offer_preferences`, `push_subscriptions`, `offer_pushes` | **só por funções** | **só por funções** | ler | dona |
 | `offer_answers` | **só por funções** | — | ler | dona |
+| `conversations`, `chat_questions`, `chat_answers` | ler e gravar, **só as da própria pessoa** | — | ler | dona |
 | `bling_turns` | — | — | ler | dona |
 | `bling_event_sources`, `bling_events` | **só por funções** | **só por funções** | ler | dona |
 | `computers` | ler, menos o código do cookie; **grava só por funções** | — | ler | dona |

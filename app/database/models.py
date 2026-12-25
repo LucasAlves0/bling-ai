@@ -25,6 +25,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
     text,
     true,
@@ -1385,4 +1386,107 @@ class BusinessRules(Base):
     updated_at: Mapped[datetime]
     published_by: Mapped[uuid.UUID | None]
     published_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+
+
+def _owned(table: str, parent: str, column: str) -> ForeignKeyConstraint:
+    """A linha de cima, sempre com a mesma pessoa e a mesma empresa."""
+    return ForeignKeyConstraint(
+        ["company_id", "user_id", column],
+        [f"{parent}.company_id", f"{parent}.user_id", f"{parent}.id"],
+        name=f"fk_{table}_{parent}",
+        ondelete="CASCADE",
+    )
+
+
+class Conversation(Base):
+    """Uma conversa de uma pessoa, em uma empresa. O banco não a mostra a mais ninguém, em nenhum perfil."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "user_id"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            name="fk_conversations_user_id",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("btrim(title) <> ''", name="title_filled"),
+        CheckConstraint("pinned_at IS NULL OR archived_at IS NULL", name="pinned_or_archived"),
+        UniqueConstraint("company_id", "user_id", "id", name="uq_conversations_owner"),
+        UniqueConstraint("company_id", "user_id", "request_key", name="uq_conversations_request"),
+        Index("ix_conversations_recent", "company_id", "user_id", "last_at", "id"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    request_key: Mapped[uuid.UUID]  # escolhida pela página: repetir o pedido não cria outra conversa
+    title: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    last_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    pinned_at: Mapped[datetime | None]
+    archived_at: Mapped[datetime | None]
+
+
+class ChatQuestion(Base):
+    __tablename__ = "chat_questions"
+    __table_args__ = (
+        _owned("chat_questions", "conversations", "conversation_id"),
+        CheckConstraint("length(body) BETWEEN 1 AND 1000", name="body_bounded"),
+        CheckConstraint("number > 0", name="number_positive"),
+        UniqueConstraint("company_id", "user_id", "id", name="uq_chat_questions_owner"),
+        UniqueConstraint("conversation_id", "number", name="uq_chat_questions_number"),
+        UniqueConstraint("conversation_id", "request_key", name="uq_chat_questions_request"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    conversation_id: Mapped[uuid.UUID]
+    request_key: Mapped[uuid.UUID]
+    number: Mapped[int]
+    body: Mapped[str] = mapped_column(Text)
+    asked_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ChatAnswer(Base):
+    """Uma tentativa de responder. Só a que terminou inteira guarda o texto, e depois disso ela não muda."""
+
+    __tablename__ = "chat_answers"
+    __table_args__ = (
+        _owned("chat_answers", "chat_questions", "question_id"),
+        _owned("chat_answers", "conversations", "conversation_id"),
+        CheckConstraint("state::text IN ('running', 'done', 'stopped', 'failed', 'interrupted')", name="state_known"),
+        CheckConstraint("(state = 'done') = (body IS NOT NULL)", name="only_whole_is_kept"),
+        CheckConstraint("(state = 'done') = (kind IS NOT NULL)", name="kind_when_done"),
+        CheckConstraint("(state = 'running') = (ended_at IS NULL)", name="ended_when_over"),
+        CheckConstraint("(state = 'failed') = (failure IS NOT NULL)", name="failure_said"),
+        CheckConstraint("units IS NULL OR needs IS NOT NULL", name="units_need_permission"),
+        CheckConstraint("length(body) <= 20000", name="body_bounded"),
+        CheckConstraint(
+            "jsonb_typeof(detail) = 'object' AND octet_length(detail::text) <= 8000", name="detail_bounded"
+        ),
+        CheckConstraint("rating IN (-1, 1)", name="rating_known"),
+        CheckConstraint("attempt > 0", name="attempt_positive"),
+        UniqueConstraint("question_id", "attempt", name="uq_chat_answers_attempt"),
+        Index("uq_chat_answers_running", "conversation_id", unique=True, postgresql_where=text("state = 'running'")),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    question_id: Mapped[uuid.UUID]
+    conversation_id: Mapped[uuid.UUID]
+    attempt: Mapped[int] = mapped_column(SmallInteger)
+    state: Mapped[str] = mapped_column(String(20))
+    kind: Mapped[str | None] = mapped_column(String(20))
+    body: Mapped[str | None] = mapped_column(Text)
+    # Nulo é nulo, e não o `null` do JSON. A consulta feita e seus critérios, nunca os registros do Bling.
+    detail: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    needs: Mapped[str | None] = mapped_column(String(40))  # a permissão que ler esta resposta continua exigindo
+    units: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))  # nulo com `needs`: a empresa toda
+    failure: Mapped[str | None] = mapped_column(String(40))
+    rating: Mapped[int | None] = mapped_column(SmallInteger)
+    started_at: Mapped[datetime]
+    deadline_at: Mapped[datetime]  # depois disto ninguém mais a está gerando, mesmo que o processo tenha caído
     ended_at: Mapped[datetime | None]
