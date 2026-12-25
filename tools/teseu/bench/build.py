@@ -10,7 +10,7 @@ from tools.teseu.scope import extract
 from tools.teseu.shell import commit, git, outside
 
 HERE = Path(__file__).parent
-KIT = Path(__file__).resolve().parents[3] / ".claude" / "skills"
+KIT = Path(__file__).resolve().parents[3] / ".claude"
 ARMS = ("generic", "toolkit")
 
 # O que diz a resposta: planejamento, dívidas, relatórios, testes com nome de defeito e instruções com histórico.
@@ -51,13 +51,17 @@ def build(repo: Path, target: Path, case: dict, arm: str) -> Path:
             if clean != text:
                 path.write_text(clean, encoding="utf-8", newline="\n")
     diff = scrub(git(repo, "diff", "--no-color", "--no-ext-diff", base, head, "--", *case["files"]))
+    absent = [name for name in case["files"] if f" b/{name}\n" not in diff]
+    if absent:
+        raise ValueError(f"o diff não traz {', '.join(absent)}: a base não é anterior ao arquivo")
     # Os SHAs do diff levariam ao histórico.
     diff = re.sub(r"^index [0-9a-f]+\.\.[0-9a-f]+", "index 0000000..0000000", diff, flags=re.MULTILINE)
     (folder / "change.diff").write_text(diff, encoding="utf-8", newline="\n")
     triage = risk.classify(case["files"], diff)
     chosen = risk.choose(triage, "standard")
     if arm == "toolkit":
-        shutil.copytree(KIT, folder / "kit")
+        shutil.copytree(KIT / "skills", folder / "kit" / "skills")
+        shutil.copytree(KIT / "agents", folder / "kit" / "agents")
         documents = [name for name in risk.documents(case["files"]) if (folder / "head" / name).exists()]
         plan = {
             "mode": "standard",
@@ -104,11 +108,15 @@ uso incorreto de IA. Para cada um, dê o local, a causa, o impacto e como reprod
 subagentes nem skills.
 
 """
-_TOOLKIT = """Execute a revisão descrita em `{folder}/kit/teseu-review/SKILL.md`, no modo `standard`. Leia esse arquivo
-primeiro e siga as etapas 2, 3 e 4.
+_TOOLKIT = """Execute a revisão descrita em `{folder}/kit/skills/teseu-review/SKILL.md`, no modo `standard`. Leia esse
+arquivo primeiro e siga as etapas 2, 3 e 4.
 
-- A etapa 1 já foi feita: o resultado está em `{folder}/scope.json`. Use a ferramenta Agent com exatamente os tipos que
-  estão em `agents`, um de cada. Os especialistas já conhecem a própria metodologia.
+- A etapa 1 já foi feita: o resultado está em `{folder}/scope.json`.
+- Os tipos de `agents` não estão registrados nesta sessão. Para cada um, use a ferramenta Agent com `general-purpose` e
+  comece o pedido assim, trocando NOME e METODOLOGIA (o campo `skills` do arquivo do subagente): "Suas instruções são
+  `{folder}/kit/agents/NOME.md` e `{folder}/kit/skills/METODOLOGIA/SKILL.md`. Leia os dois antes de tudo e siga-os. Use
+  só Read, Grep e Glob." Acrescente o que a etapa 3 pede e os limites abaixo. Chame um de cada, todos juntos, e espere
+  as respostas.
 - Nesta avaliação não há Git nem `tools.teseu`: junte os achados você mesmo e grave a resposta no formato abaixo, no
   lugar da etapa 5.
 

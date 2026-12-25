@@ -103,11 +103,11 @@ def audit(folder: Path, transcripts: list[Path], allowed: tuple[Path, ...] = ())
         agents.add(transcript.stem)
         for line in transcript.read_text(encoding="utf-8").splitlines():
             entry = json.loads(line)
-            if entry.get("timestamp"):
-                moments.append(datetime.fromisoformat(entry["timestamp"]))
             message = entry.get("message")
             if entry.get("type") != "assistant" or not isinstance(message, dict):
                 continue
+            # Só as respostas: os anexos do início trazem a hora da sessão que chamou.
+            moments.append(datetime.fromisoformat(entry["timestamp"]))
             # A mesma mensagem aparece em várias linhas, com o consumo repetido.
             usage[f"{transcript.stem}:{message.get('id')}"] = message.get("usage") or {}
             for part in message.get("content") or []:

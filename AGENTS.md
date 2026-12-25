@@ -49,6 +49,7 @@ Instruções comuns a todas as IAs que colaboram neste repositório público. Lo
 | Marca, sistema visual e critérios | [docs/design/README.md](docs/design/README.md), [docs/design/ACCEPTANCE.md](docs/design/ACCEPTANCE.md) |
 | Git, revisão e handoff | [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md), [docs/COLLABORATION.md](docs/COLLABORATION.md) |
 | Gestão de tarefas | [docs/TASK_MANAGEMENT.md](docs/TASK_MANAGEMENT.md) |
+| Revisão com o toolkit do Claude Code (em revisão, DX.1) | [docs/TOOLKIT.md](docs/TOOLKIT.md) |
 | Conhecimento e RAG | [docs/KNOWLEDGE_BASE.md](docs/KNOWLEDGE_BASE.md) |
 
 O roadmap representa o planejamento e os aceites; Issues representam execução; PRs e CI representam alterações e evidências. Leia o contrato especializado da tarefa e as proteções correspondentes antes de modificar código. Em conflito entre fontes, preserve as restrições de segurança e peça decisão ao proprietário.

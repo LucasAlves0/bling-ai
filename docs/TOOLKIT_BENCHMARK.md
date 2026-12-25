@@ -62,3 +62,7 @@ Tokens, chamadas de ferramenta e subagentes vêm das transcrições. O **tempo n
 - O isolamento da pasta é uma instrução verificada depois, e não uma barreira: o subagente genérico tem ferramentas para sair dela.
 - Comentários do código corrigido explicam a proteção, o que ajuda qualquer revisor a não errar nos controles.
 - Subagentes recebem o `CLAUDE.md` do projeto e o índice da memória do usuário, iguais nos dois braços.
+
+## Desvios do plano
+
+- **Os subagentes registrados não puderam ser chamados.** O Claude Code só os registra em uma sessão aberta depois que `.claude/agents` existe. Na avaliação, cada especialista é um agente genérico que lê o texto exato do subagente e da metodologia. Isso mede o **conteúdo** do toolkit; a restrição de ferramentas e o carregamento pelo campo `skills` não são exercitados.

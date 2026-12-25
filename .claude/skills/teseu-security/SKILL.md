@@ -13,7 +13,8 @@ Procure caminhos em que **a pessoa errada lê, altera ou gasta**, ou em que **um
 2. **Siga cada dado, da entrada até a saída.** Quem pede → de onde vem a identidade → qual consulta → o que é guardado → o que sai, por qual canal. Anote onde cada promessa é imposta: rota, código, transação ou banco.
 3. **Para cada verificação, escreva o que pode mudar entre ela e o uso.** Monte a intercalação com duas pessoas ou dois processos, passo a passo. Uma verificação sem passo que a separe do uso está certa; uma com passo precisa de trava, versão ou nova conferência.
 4. **Compare os caminhos irmãos.** Se três rotas chegam ao mesmo dado, as três conferem o mesmo? E a versão temporária, a nova tentativa, a releitura, a página seguinte, a exportação, o worker, o item dentro de um grupo?
-5. **Tente derrubar o que achou.** A proteção pode estar em um gatilho, em uma regra de RLS, em uma função `SECURITY DEFINER` ou no chamador. Leia a migração **mais recente** que define o objeto; uma anterior pode estar substituída.
+5. **Achou algo que escapa de uma conferência? Liste cada conferência de que escapou** (empresa, unidade, perfil, situação, prazo, versão) e o efeito de cada uma. O mais visível costuma esconder o mais grave.
+6. **Tente derrubar o que achou.** A proteção pode estar em um gatilho, em uma regra de RLS, em uma função `SECURITY DEFINER` ou no chamador. Leia a migração **mais recente** que define o objeto; uma anterior pode estar substituída.
 
 ## Perguntas por assunto
 

@@ -14,7 +14,8 @@ Procure **defeitos concretos, regressões e garantias que ninguém testa**. Tudo
 3. **Percorra as bordas com valores:** vazio, um, muitos, repetido, atrasado, fora de ordem, fuso e virada do dia, nulo, negativo, limite exato, falha no meio.
 4. **Pergunte o que cada número e cada estado afirmam.** "Tudo certo", "zero" e "100%" são afirmações. O que aparece quando o dado está ausente, incompleto, velho ou em andamento? Um filtro tira do denominador justamente os casos ruins?
 5. **Siga cada item da fila por todos os fins:** sucesso, falha, espera, desistência, expiração, processo morto. Algum fim o deixa sem dono, invisível ou contado como outra coisa?
-6. **Tente derrubar o que achou.** Procure a restrição no banco, o gatilho, o teste que já cobre. Um defeito que não alcança ninguém não é defeito.
+6. **Achou uma causa? Liste todos os efeitos dela**, e não só o primeiro: o que some, o que sobra, o que é contado errado e quem vê.
+7. **Tente derrubar o que achou.** Procure a restrição no banco, o gatilho, o teste que já cobre. Um defeito que não alcança ninguém não é defeito.
 
 ## Perguntas por assunto
 

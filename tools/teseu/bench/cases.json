@@ -20,7 +20,6 @@
    "app/assistant/streaming.py",
    "app/assistant/conversations.py",
    "app/assistant/tools.py",
-   "app/products/service.py",
    "app/routers/conversations.py"
   ],
   "intent": "Resposta do assistente transmitida aos poucos, com consultas de pedidos e de estoque. Só chega à tela e ao histórico o que a pessoa pode ver."
