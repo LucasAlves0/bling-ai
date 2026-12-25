@@ -93,6 +93,7 @@ COMPANY = {
     "GET /assistente/configuracao": Permission.MANAGE_ASSISTANT,
     "POST /assistente/configuracao": Permission.MANAGE_ASSISTANT,
     "POST /assistente/desligamento": Permission.MANAGE_ASSISTANT,
+    "GET /assistente/consumo": Permission.MANAGE_ASSISTANT,
     "POST /chat": Permission.USE_CHAT,
     "POST /equipe/pessoas/consulta": Permission.MANAGE_PEOPLE,
     "GET /equipe/pessoas/{id_pessoa}": Permission.MANAGE_PEOPLE,
@@ -207,9 +208,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (134, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (135, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 134 + 4)
+        self.assertEqual(len(check_routes(app)), 135 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         address = "https://loja.example"

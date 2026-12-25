@@ -4,6 +4,7 @@ Um adaptador traduz isto para a API de um provedor e de volta. O resto da aplica
 que um provedor escreva em um erro passa daqui: só um dos códigos de `Fault`.
 """
 
+import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -57,6 +58,13 @@ class Prompt:
         # Imagens não entram na conta: cada provedor as mede de um jeito.
         tools = sum(len(tool.name) + len(tool.description) + len(str(tool.parameters)) for tool in self.tools)
         return len(self.instructions) + sum(len(message.text) for message in self.messages) + tools
+
+    @property
+    def bytes(self) -> int:
+        """O tamanho do que é enviado. Um token nunca é menor que um byte: serve de teto para o custo do texto."""
+        tools = [f"{tool.name}{tool.description}{json.dumps(tool.parameters)}" for tool in self.tools]
+        parts = (self.instructions, *(message.text for message in self.messages), *tools)
+        return sum(len(part.encode()) for part in parts)
 
     @property
     def needs(self) -> frozenset[Capability]:

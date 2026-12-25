@@ -81,7 +81,13 @@ export function createTeam({ request, askProof, onChange = () => {}, onDisconnec
       ]);
       return { rules: { ...rules, situacoes: catalog?.situacoes ?? null }, simulation: null };
     },
-    assistant: async () => ({ assistant: await request("/assistente/configuracao", { seconds: SECONDS }) }),
+    async assistant() {
+      const [found, consumo] = await Promise.all([
+        request("/assistente/configuracao", { seconds: SECONDS }),
+        request("/assistente/consumo", { seconds: SECONDS }),
+      ]);
+      return { assistant: { ...found, consumo } };
+    },
     trail: async () => ({ trail: await readTrail() }),
   };
 

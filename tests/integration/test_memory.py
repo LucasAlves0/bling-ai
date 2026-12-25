@@ -6,8 +6,8 @@ import uuid
 
 from access_support import BRUNO, DAVI, HUGO, identity
 from app_support import app
-from assistant_support import AssistantTestCase, Reading, approve
-from session_support import ANA, FABIO, A, B
+from assistant_support import AssistantTestCase, Reading
+from session_support import ANA, FABIO, A, B, approve
 from test_conversations import ConversationTestCase
 
 from app.assistant import conversations as store

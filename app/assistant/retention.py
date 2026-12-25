@@ -30,6 +30,22 @@ async def expire(database: Database, days: int) -> int:
     return gone
 
 
+async def lose_usage(database: Database) -> int:
+    """Chamadas cujo fim nunca chegou, porque o processo caiu. Continuam valendo a reserva inteira."""
+    async with database.transaction() as session:
+        lost = await session.scalar(text("SELECT expire_ai_usage()"))
+    if lost:
+        logger.warning("Chamadas de IA sem fim conhecido: %s.", lost)
+    return lost
+
+
+def usage_chore() -> Chore:
+    async def sweep(database: Database) -> None:
+        await lose_usage(database)
+
+    return Chore("consumo de IA", 60, sweep)
+
+
 def retention_chores(days: int | None) -> tuple[Chore, ...]:
     if days is None:
         return ()

@@ -46,6 +46,7 @@ GRANTED = {
         "public.chat_memories": {"SELECT", "INSERT", "DELETE"},
         "public.chat_temporary_runs": {"SELECT", "INSERT", "DELETE"},
         "public.assistant_settings": {"SELECT"},
+        "public.ai_usage": {"SELECT"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -159,7 +160,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 53)
+        self.assertEqual(len(tables), 54)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -260,6 +261,7 @@ class PermissionTests(DatabaseTestCase):
                 ("end_bling_attempt", True, safe_path, api),
                 ("end_push_subscriptions", True, safe_path, []),
                 ("end_sessions", False, safe_path, []),
+                ("expire_ai_usage", True, safe_path, worker),
                 ("expire_conversations", True, safe_path, worker),
                 ("factor_state", True, safe_path, api),
                 ("fail_bling_renewal", True, safe_path, both),
@@ -348,6 +350,7 @@ class PermissionTests(DatabaseTestCase):
                 ("request_password_reset", True, safe_path, api),
                 ("request_pos_check", True, safe_path, api),
                 ("require_bling_manager", False, safe_path, []),
+                ("reserve_ai_usage", True, safe_path, api),
                 ("reserve_attempt", False, safe_path, []),
                 ("reserve_origin", True, safe_path, api),
                 ("reserve_password", False, safe_path, []),
@@ -368,6 +371,7 @@ class PermissionTests(DatabaseTestCase):
                 ("session_to_leave", False, safe_path, []),
                 ("set_offer_mode", True, safe_path, api),
                 ("set_pos_inactivity", True, safe_path, api),
+                ("settle_ai_usage", True, safe_path, api),
                 ("settle_bling_renewal", True, safe_path, both),
                 ("settle_bling_revocation", True, safe_path, api),
                 ("settle_origin", True, safe_path, api),

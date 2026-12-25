@@ -17,7 +17,8 @@ _CANNOT = {
 def available(catalog: Mapping[str, Model], providers: Collection[str], policy: Policy) -> tuple[Model, ...]:
     """Os aprovados pela empresa que este servidor consegue usar agora, na ordem dela."""
     found = (catalog.get(key) for key in policy.models)
-    return tuple(one for one in found if one and one.status is Status.ACTIVE and one.provider in providers)
+    usable = (one for one in found if one and one.status is Status.ACTIVE and one.price is not None)
+    return tuple(one for one in usable if one.provider in providers)
 
 
 def choose(

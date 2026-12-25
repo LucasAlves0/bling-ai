@@ -14,6 +14,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -1550,6 +1551,17 @@ class AssistantSettings(Base):
             name="models_are_names",
         ),
         CheckConstraint("version > 0", name="version_positive"),
+        CheckConstraint(
+            "num_nulls(question_limit, person_day_limit, company_day_limit, company_month_limit, person_minute_calls)"
+            " IN (0, 5)",
+            name="limits_together",
+        ),
+        CheckConstraint(
+            "question_limit > 0 AND person_day_limit >= question_limit AND company_day_limit >= person_day_limit"
+            " AND company_month_limit >= company_day_limit AND person_minute_calls BETWEEN 1 AND 60",
+            name="limits_in_order",
+        ),
+        CheckConstraint("NOT enabled OR company_month_limit IS NOT NULL", name="on_needs_limits"),
     )
 
     company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
@@ -1558,6 +1570,58 @@ class AssistantSettings(Base):
     models: Mapped[list[str]] = mapped_column(ARRAY(Text))
     version: Mapped[int]
     changed_at: Mapped[datetime]
+    # Em bilionésimos de dólar, menos o último.
+    question_limit: Mapped[int | None] = mapped_column(BigInteger)
+    person_day_limit: Mapped[int | None] = mapped_column(BigInteger)
+    company_day_limit: Mapped[int | None] = mapped_column(BigInteger)
+    company_month_limit: Mapped[int | None] = mapped_column(BigInteger)
+    person_minute_calls: Mapped[int | None] = mapped_column(SmallInteger)
+
+
+class AiUsage(Base):
+    """Uma chamada de IA: a reserva, o custo estimado e o que o provedor contou. Nenhum texto."""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (
+        CheckConstraint("feature::text IN ('conversation', 'temporary', 'question')", name="feature_known"),
+        CheckConstraint("state::text IN ('reserved', 'settled', 'released', 'unknown')", name="state_known"),
+        CheckConstraint("reserved > 0", name="reserved_positive"),
+        CheckConstraint("(state = 'settled') = (cost IS NOT NULL)", name="cost_when_settled"),
+        CheckConstraint("cost >= 0", name="cost_not_negative"),
+        CheckConstraint("(state = 'reserved') = (ended_at IS NULL)", name="ended_when_over"),
+        CheckConstraint("input_tokens >= 0 AND output_tokens >= 0 AND cached_tokens >= 0", name="tokens_not_negative"),
+        ForeignKeyConstraint(
+            ["company_id", "user_id"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            name="fk_ai_usage_user_id",
+            ondelete="RESTRICT",
+        ),
+        Index("ix_ai_usage_period", "company_id", "created_at"),
+        Index("ix_ai_usage_open", "expires_at", postgresql_where=text("state = 'reserved'")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    feature: Mapped[str] = mapped_column(String(20))
+    origin_id: Mapped[uuid.UUID]  # a resposta; continua aqui depois que a conversa é apagada
+    provider: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(60))
+    price_version: Mapped[str] = mapped_column(String(40))
+    simulated: Mapped[bool]
+    state: Mapped[str] = mapped_column(String(20))
+    reserved: Mapped[int] = mapped_column(BigInteger)
+    cost: Mapped[int | None] = mapped_column(BigInteger)
+    # O que entra nos limites. Sem um fim conhecido, a reserva inteira.
+    counted: Mapped[int] = mapped_column(
+        BigInteger, Computed("CASE state WHEN 'settled' THEN cost WHEN 'released' THEN 0 ELSE reserved END")
+    )
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    cached_tokens: Mapped[int | None]
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
 
 
 class ChatTemporaryRun(Base):

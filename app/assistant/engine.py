@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from app.access.context import Identity
-from app.assistant import context, conversations, memory, settings, tools
+from app.assistant import context, conversations, ledger, memory, settings, tools
 from app.assistant.catalog import CATALOG, Model
 from app.assistant.contracts import (
     Capability,
@@ -29,6 +29,7 @@ from app.assistant.contracts import (
     ToolProposed,
 )
 from app.assistant.conversations import Begun, Kind, State, Turn, Whole
+from app.assistant.cooldown import Cooldown
 from app.assistant.routing import available, choose
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown, Written
 from app.products.source import ProductSource
@@ -52,6 +53,7 @@ MAX_OUTPUT_TOKENS = 800
 MAX_HISTORY = context.MAX_TURNS
 MAX_HISTORY_CHARS = 6000
 PROVIDER_SECONDS = 30.0
+RESTING = "O provedor do assistente está instável. Tente de novo em um minuto."
 _LOOKED_UP = "[A aplicação respondeu com uma consulta aos dados da loja.]"
 _LOOKED_UP_WITH = "[A aplicação respondeu com a consulta {}. O resultado não está aqui.]"
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
@@ -117,6 +119,7 @@ class ChatAssistant:
     ) -> None:
         self._providers = {one.name: one for one in providers}
         self._products, self._now, self._catalog = products, now, catalog
+        self._cooldown = Cooldown()
 
     @property
     def simulated(self) -> bool:
@@ -150,7 +153,7 @@ class ChatAssistant:
             instructed(remembered), (*history(before), Message(Speaker.PERSON, begun.text)), offered, MAX_OUTPUT_TOKENS
         )
         model, said = None, None
-        async with aclosing(self._answered(use, who, prompt, begun.choice)) as parts:
+        async with aclosing(self._answered(use, who, prompt, begun)) as parts:
             async for part in parts:
                 if isinstance(part, Piece):
                     yield part
@@ -178,7 +181,7 @@ class ChatAssistant:
         yield replace(outcome.whole, detail=(outcome.whole.detail or {}) | by)
 
     async def _answered(
-        self, use: tools.Use, who: Identity, prompt: Prompt, choice: str | None
+        self, use: tools.Use, who: Identity, prompt: Prompt, begun: Begun
     ) -> AsyncIterator[Piece | tuple[Model, Said]]:
         """Os trechos e, no fim, quem respondeu e o quê.
 
@@ -188,22 +191,39 @@ class ChatAssistant:
         tried: set[str] = set()
         while True:
             # De novo a cada tentativa: a aprovação pode ter mudado enquanto a anterior esperava.
-            models = [one for one in await self._choose(use, who, prompt.needs, choice) if one.key not in tried]
+            chosen = await self._choose(use, who, prompt.needs, begun.choice)
+            models = [one for one in chosen if one.key not in tried and not self._cooldown.resting(one.provider)]
             if not models:
-                raise AnswerFailed(Failure.NO_MODEL)
+                raise AnswerFailed(Failure.LIMITED, RESTING) if chosen else AnswerFailed(Failure.NO_MODEL)
             model = models[0]
             tried.add(model.key)
+            feature = ledger.Feature.TEMPORARY if begun.temporary else ledger.Feature.CONVERSATION
+            most = ledger.ceiling(model, prompt.bytes, prompt.max_output_tokens)
+            said = None
             try:
-                async with aclosing(self._attempt(model, prompt)) as parts:
-                    async for part in parts:
-                        yield part if isinstance(part, Piece) else (model, part)
+                async with ledger.spending(
+                    use.database, who, feature, begun.answer.id, model, most, PROVIDER_SECONDS
+                ) as spent:
+                    try:
+                        async with aclosing(self._attempt(model, prompt)) as parts:
+                            async for part in parts:
+                                if isinstance(part, Piece):
+                                    yield part
+                                else:
+                                    said, spent.usage = part, part.ended.usage
+                    except ProviderFailed as exc:
+                        spent.free = exc.charged is False
+                        raise
             except ProviderFailed as exc:
+                self._cooldown.failed(model.provider, exc.fault)
                 logger.error("Assistente: o provedor %s falhou (%s).", model.provider, exc.fault)
                 if exc.charged is False and len(models) > 1:
                     continue
                 raise AnswerFailed(FAILURES[exc.fault]) from None
+            self._cooldown.worked(model.provider)
             break
         await self._choose(use, who, prompt.needs, model.key)  # retirado enquanto escrevia: a resposta não vale
+        yield model, said
 
     async def _attempt(self, model: Model, prompt: Prompt) -> AsyncIterator[Piece | Said]:
         offered = {spec.name for spec in prompt.tools}

@@ -67,7 +67,9 @@ if (Test-Path .env) { "O .env ja existe e foi mantido." } else { Copy-Item .env.
 Abra o `.env` no editor e preencha as variáveis. Se o arquivo já existia, acrescente só as que faltarem, sem apagar as outras. Ele não vai para o Git.
 
 - `OPENAI_API_KEY`: chave da API. Cada pergunta é cobrada pela OpenAI.
-- `OPENAI_MODEL`: modelo com suporte a ferramentas, disponível para a chave.
+- `OPENAI_MODEL`: o nome de um modelo do [catálogo](app/assistant/catalog.py), com preço conferido, como `gpt-6-luna`. Fora dele, a pergunta é recusada.
+
+A chave não basta: o proprietário também aprova o modelo, define os [limites de uso](docs/ASSISTANT.md#orçamento) e liga o assistente em Administração > Assistente.
 
 Evite escrever dados de clientes nas perguntas: o texto digitado é enviado à OpenAI.
 
@@ -175,7 +177,7 @@ Os testes usam dados fictícios e não acessam a rede. Os de integração usam u
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/computers.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/links.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/assistant/context.py,app/assistant/conversations.py,app/assistant/memory.py,app/assistant/retention.py,app/assistant/settings.py,app/assistant/streaming.py,app/assistant/temporary.py,app/business_rules/versions.py,app/database/*,app/integrations/destination.py,app/integrations/storage.py,app/jobs/*,app/offers/evaluation.py,app/offers/inbox.py,app/offers/metrics.py,app/offers/rules.py,app/offers/settings.py,app/pos/intake.py,app/pos/operations.py,app/pos/projection.py,app/pos/worker.py,app/routers/assistant.py,app/routers/conversations.py,app/routers/invitations.py,app/routers/links.py,app/routers/memory.py,app/routers/offer_rules.py,app/routers/operations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/computers.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/links.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/assistant/context.py,app/assistant/conversations.py,app/assistant/ledger.py,app/assistant/memory.py,app/assistant/retention.py,app/assistant/settings.py,app/assistant/streaming.py,app/assistant/temporary.py,app/assistant/usage.py,app/business_rules/versions.py,app/database/*,app/integrations/destination.py,app/integrations/storage.py,app/jobs/*,app/offers/evaluation.py,app/offers/inbox.py,app/offers/metrics.py,app/offers/rules.py,app/offers/settings.py,app/pos/intake.py,app/pos/operations.py,app/pos/projection.py,app/pos/worker.py,app/routers/assistant.py,app/routers/conversations.py,app/routers/invitations.py,app/routers/links.py,app/routers/memory.py,app/routers/offer_rules.py,app/routers/operations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,ops/*"
 npm ci --ignore-scripts
 npm run lint
 npm run test:coverage

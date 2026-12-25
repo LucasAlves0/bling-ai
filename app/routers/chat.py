@@ -1,15 +1,26 @@
 import logging
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from app.access.capabilities import refusal
 from app.access.permissions import Permission
+from app.assistant.ledger import Feature, spending
 from app.assistant.phrases import br, describe_page, describe_total, year_was_informed
-from app.chat_model import LIST_ORDERS, TOTAL_SALES, ModelFailure, propose_query
-from app.routers.guard import company_use, only_whole_company
+from app.assistant.streaming import AnswerFailed
+from app.chat_model import (
+    LIST_ORDERS,
+    MODEL_TIMEOUT_SECONDS,
+    TOTAL_SALES,
+    ModelFailure,
+    configured,
+    most,
+    propose_query,
+)
+from app.routers.guard import AccessRefused, Reason, company_use, only_whole_company
+from app.routers.team import identity_of
 from app.sales_service import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
@@ -72,6 +83,8 @@ async def chat(question: ChatRequest, request: Request):
     Cada mensagem é independente. O provedor do modelo recebe só a mensagem e o esquema das
     ferramentas; os pedidos ficam na aplicação, que também escreve a resposta.
 
+    Conta no mesmo orçamento das conversas, e só responde com o assistente ligado e o modelo aprovado.
+
     As ferramentas oferecidas são só as que o perfil permite, e a escolha do modelo é conferida de novo.
     """
     use = company_use(request)
@@ -82,7 +95,14 @@ async def chat(question: ChatRequest, request: Request):
         return ChatResponse(tipo="indisponivel", resposta=f"Ainda não posso consultar dados. {refusals[LIST_ORDERS]}")
     only_whole_company(question.unidade)  # também antes da chamada paga
     try:
-        proposed = await propose_query(question.mensagem, allowed)
+        found = configured()
+        amount = most(found.model, question.mensagem, allowed)
+        async with spending(
+            use.database, identity_of(request), Feature.QUESTION, uuid4(), found.model, amount, MODEL_TIMEOUT_SECONDS
+        ) as spent:
+            proposed = await propose_query(question.mensagem, allowed, found.settings, spent)
+    except AnswerFailed as failed:  # desligado, ou sem orçamento
+        raise AccessRefused(409, Reason.CONFLICT, failed.shown) from None
     except ModelFailure as failure:
         logger.error("Interpretação da pergunta falhou: %s", failure.message)
         raise HTTPException(status_code=failure.status_code, detail=failure.shown) from None

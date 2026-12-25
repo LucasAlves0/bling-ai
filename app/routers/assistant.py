@@ -1,14 +1,17 @@
 """O assistente da empresa: quais modelos cada pessoa pode escolher, e o que o proprietário aprovou."""
 
-from typing import Annotated
+from decimal import Decimal
+from typing import Annotated, Self
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
-from app.assistant import settings
+from app.assistant import settings, usage
 from app.assistant.catalog import CATALOG, Model, Status
 from app.assistant.contracts import Capability
 from app.assistant.routing import available
+from app.assistant.settings import Limits
+from app.assistant.usage import Total
 from app.routers.guard import AccessRefused, Reason, database_of
 from app.routers.team import Done, identity_of, team_refusals
 
@@ -35,10 +38,51 @@ class KnownModel(ModelView):
     instalado: bool = Field(description="false: falta a chave deste provedor no servidor.")
 
 
+_NANO = 1_000_000_000
+Dollars = Annotated[Decimal, Field(gt=0, le=10_000, decimal_places=4)]
+
+
+class Budget(BaseModel):
+    """Em dólares, pela tabela de preços do catálogo. O dia são as últimas 24 horas, e o mês, os últimos 30 dias."""
+
+    por_pergunta: Dollars
+    pessoa_por_dia: Dollars
+    empresa_por_dia: Dollars
+    empresa_por_mes: Dollars
+    perguntas_por_minuto: int = Field(ge=1, le=60, description="De cada pessoa.")
+
+    @model_validator(mode="after")
+    def in_order(self) -> Self:
+        if not self.por_pergunta <= self.pessoa_por_dia <= self.empresa_por_dia <= self.empresa_por_mes:
+            raise ValueError("Cada limite precisa caber no seguinte.")
+        return self
+
+    def limits(self) -> Limits:
+        amounts = (self.por_pergunta, self.pessoa_por_dia, self.empresa_por_dia, self.empresa_por_mes)
+        return Limits(*(int(amount * _NANO) for amount in amounts), self.perguntas_por_minuto)
+
+
+def _dollars(nano: int) -> Decimal:
+    return Decimal(nano) / _NANO
+
+
+def _budget(limits: Limits | None) -> Budget | None:
+    if limits is None:
+        return None
+    return Budget(
+        por_pergunta=_dollars(limits.question),
+        pessoa_por_dia=_dollars(limits.person_day),
+        empresa_por_dia=_dollars(limits.company_day),
+        empresa_por_mes=_dollars(limits.company_month),
+        perguntas_por_minuto=limits.person_minute_calls,
+    )
+
+
 class SettingsView(BaseModel):
     versao: int
     ligado: bool
     reserva: bool = Field(description="Se outro modelo aprovado pode responder quando o primeiro recusa.")
+    limites: Budget | None = Field(description="null: nada foi decidido, e o assistente não liga.")
     modelos: list[KnownModel] = Field(description="Os aprovados primeiro, na ordem. Depois, os outros.")
 
 
@@ -46,7 +90,27 @@ class NewSettings(BaseModel):
     versao: int = Field(ge=0, description="A que a página mostrava. Se mudou, nada é gravado.")
     ligado: bool
     reserva: bool
+    limites: Budget | None = None
     modelos: list[ModelKey] = Field(max_length=10)
+
+
+class Spent(BaseModel):
+    nome: str | None
+    chamadas: int
+    recusadas: int = Field(description="O provedor recusou antes de gerar. Não contam.")
+    sem_contagem: int = Field(description="Sem fim conhecido. Valem o máximo reservado.")
+    estimado: Decimal = Field(description="Em dólares, pela tabela de preços. Não é a cobrança do provedor.")
+    reservado: Decimal = Field(description="O máximo do que está em andamento ou ficou sem contagem.")
+    tokens_entrada: int
+    tokens_saida: int
+
+
+class ConsumptionView(BaseModel):
+    dia: Spent
+    mes: Spent
+    modelos: list[Spent]
+    pessoas: list[Spent] = Field(description="As vinte que mais usaram em 30 dias.")
+    limites: Budget | None
 
 
 def _providers(request: Request) -> frozenset[str]:
@@ -86,6 +150,7 @@ async def read_settings(request: Request) -> SettingsView:
         versao=policy.version,
         ligado=policy.enabled,
         reserva=policy.fallback,
+        limites=_budget(policy.limits),
         modelos=[
             KnownModel(**_view(one), aprovado=one in approved, instalado=one.provider in providers)
             for one in (*approved, *others)
@@ -100,6 +165,8 @@ async def change_settings(wanted: NewSettings, request: Request) -> Done:
         raise AccessRefused(422, Reason.REJECTED, "A lista de modelos não é válida. Abra a tela de novo.")
     if wanted.ligado and not wanted.modelos:
         raise AccessRefused(422, Reason.REJECTED, "Aprove ao menos um modelo antes de ligar o assistente.")
+    if wanted.ligado and wanted.limites is None:
+        raise AccessRefused(422, Reason.REJECTED, "Defina os limites de uso antes de ligar o assistente.")
     with team_refusals():
         await settings.save(
             database_of(request),
@@ -108,8 +175,38 @@ async def change_settings(wanted: NewSettings, request: Request) -> Done:
             enabled=wanted.ligado,
             fallback=wanted.reserva,
             models=wanted.modelos,
+            limits=wanted.limites.limits() if wanted.limites else None,
         )
     return Done()
+
+
+def _spent(total: Total, name: str | None = None) -> Spent:
+    return Spent(
+        nome=name,
+        chamadas=total.calls,
+        recusadas=total.refused,
+        sem_contagem=total.unknown,
+        estimado=_dollars(total.estimated),
+        reservado=_dollars(total.held),
+        tokens_entrada=total.input_tokens,
+        tokens_saida=total.output_tokens,
+    )
+
+
+@router.get("/consumo")
+async def read_consumption(request: Request) -> ConsumptionView:
+    """Quanto o assistente usou. Nenhuma pergunta nem resposta aparece aqui."""
+    database, who = database_of(request), identity_of(request)
+    with team_refusals():
+        found = await usage.consumption(database, who)
+    policy = await settings.read(database, who)
+    return ConsumptionView(
+        dia=_spent(found.day),
+        mes=_spent(found.month),
+        modelos=[_spent(one, CATALOG[one.key].label if one.key in CATALOG else one.key) for one in found.models],
+        pessoas=[_spent(one, one.key) for one in found.people],
+        limites=_budget(policy.limits),
+    )
 
 
 @router.post("/desligamento")

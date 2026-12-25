@@ -6,8 +6,9 @@ import uuid
 
 from access_support import DAVI, HUGO, identity
 from app_support import app
-from assistant_support import AssistantTestCase, Reading, approve
-from session_support import FABIO, A, B
+from assistant_support import AssistantTestCase, Reading
+from psycopg.errors import CheckViolation
+from session_support import FABIO, A, B, approve
 from sqlalchemy import text
 
 from app.access.context import company_transaction
@@ -15,6 +16,14 @@ from app.assistant.contracts import Ended, Finish, TextDelta
 from app.assistant.engine import ChatAssistant
 from app.assistant.simulated import SimulatedProvider
 from app.database.errors import DatabaseFailure
+
+BUDGET = {
+    "por_pergunta": "0.05",
+    "pessoa_por_dia": "0.5",
+    "empresa_por_dia": "1",
+    "empresa_por_mes": "10",
+    "perguntas_por_minuto": 20,
+}
 
 
 class Waiting(SimulatedProvider):
@@ -39,7 +48,7 @@ class SettingsTests(AssistantTestCase):
         self.replace(app.state, "assistant", ChatAssistant([self.provider, SimulatedProvider("simulado-b")]))
 
     async def save(self, tab=None, version: int = 0, status: int = 200, **more):
-        body = {"versao": version, "ligado": True, "reserva": False, "modelos": ["simulado"], **more}
+        body = {"versao": version, "ligado": True, "reserva": False, "modelos": ["simulado"], "limites": BUDGET, **more}
         answer = await (tab or self.ana).post("/assistente/configuracao", **body)
         self.assertEqual(answer.status_code, status, answer.text)
         return answer.json()
@@ -83,7 +92,7 @@ class SettingsTests(AssistantTestCase):
 
     async def test_the_bank_also_refuses_who_is_not_the_owner(self):
         for statement in (
-            "SELECT save_assistant_settings(0, true, true, '{simulado}')",
+            "SELECT save_assistant_settings(0, true, true, '{simulado}', 1, 1, 1, 1, 1::smallint)",
             "INSERT INTO assistant_settings VALUES (:a, true, true, '{}', 1, now())",
         ):
             with self.subTest(statement=statement), self.assertRaises(DatabaseFailure):
@@ -95,7 +104,8 @@ class SettingsTests(AssistantTestCase):
         await self.save(version=0, status=409, modelos=["simulado-reserva"])
         await self.save(version=1, modelos=["simulado-reserva"])
         first, second = await asyncio.gather(
-            *(self.ana.post("/assistente/configuracao", versao=2, ligado=True, reserva=value, modelos=["simulado"])
+            *(self.ana.post("/assistente/configuracao", versao=2, ligado=True, reserva=value, modelos=["simulado"],
+                             limites=BUDGET)
               for value in (True, False))
         )  # fmt: skip
         self.assertEqual(sorted((first.status_code, second.status_code)), [200, 409])
@@ -109,6 +119,25 @@ class SettingsTests(AssistantTestCase):
         for modelos in ([], ["nao-existe"], ["simulado", "simulado"]):
             await self.save(modelos=modelos, status=422)
         await self.save(modelos=["Nome Inválido"], status=422)
+
+    async def test_no_limits_no_assistant(self):
+        await self.save(limites=None, status=422)
+        await self.save(ligado=False, limites=None)
+        for change in (
+            {"por_pergunta": "0"},
+            {"por_pergunta": "0.6"},
+            {"por_pergunta": "0.00001"},
+            {"empresa_por_mes": "0.9"},
+            {"perguntas_por_minuto": 0},
+        ):
+            await self.save(version=1, limites=BUDGET | change, status=422)
+        await self.save(version=1)
+        found = (await self.ana.get("/assistente/configuracao")).json()["limites"]
+        self.assertEqual(
+            {name: float(value) for name, value in found.items()}, {k: float(v) for k, v in BUDGET.items()}
+        )
+        with self.assertRaises(CheckViolation):  # nem pelo banco
+            self.query("UPDATE assistant_settings SET company_month_limit = NULL WHERE company_id = %s", A)
 
     async def test_turning_off_stops_what_is_being_written(self):
         await self.save()

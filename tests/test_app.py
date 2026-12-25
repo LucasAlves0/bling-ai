@@ -90,6 +90,7 @@ PUBLIC_API = {
     ("GET", "/assistente/configuracao"),
     ("POST", "/assistente/configuracao"),
     ("POST", "/assistente/desligamento"),
+    ("GET", "/assistente/consumo"),
     ("POST", "/chat"),
     ("POST", "/convites/consulta"),
     ("POST", "/convites/aceite"),

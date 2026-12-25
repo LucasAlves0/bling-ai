@@ -7,8 +7,11 @@ import { JSDOM } from "jsdom";
 
 const HOSTILE = "<img src=x onerror=alert(1)>";
 const model = (id, nome, more = {}) => ({ id, nome, provedor: "um", simulado: false, le_imagens: true, aprovado: false, instalado: true, ...more });
+const LIMITS = { por_pergunta: "0.05", pessoa_por_dia: "0.5", empresa_por_dia: "1", empresa_por_mes: "10", perguntas_por_minuto: 20 };
+const used = (more = {}) => ({ nome: null, chamadas: 0, recusadas: 0, sem_contagem: 0, estimado: "0", reservado: "0", tokens_entrada: 0, tokens_saida: 0, ...more });
+const usage = (more = {}) => ({ dia: used(), mes: used(), modelos: [], pessoas: [], limites: LIMITS, ...more });
 const settings = (more = {}) => ({
-  versao: 3, ligado: true, reserva: false,
+  versao: 3, ligado: true, reserva: false, limites: LIMITS,
   modelos: [model("um", "Modelo Um", { aprovado: true }), model("dois", HOSTILE), model("tres", "Modelo Três", { instalado: false })], ...more,
 });
 const A = { id: "a", nome: "Loja A", perfil: "owner" };
@@ -47,6 +50,7 @@ function defaults() {
   routes.set("GET /equipe/unidades", []);
   routes.set("GET /sessao/abertas", []);
   routes.set("GET /assistente/configuracao", settings());
+  routes.set("GET /assistente/consumo", usage());
 }
 defaults();
 Object.assign(globalThis, { window, document });
@@ -95,7 +99,7 @@ describe("configuração do assistente", { concurrency: false }, () => {
     await openAssistant();
     assert.deepEqual(names(), ["Modelo Um", HOSTILE, "Modelo Três"]);
     assert.equal(document.querySelector("#team-assistant img"), null);
-    assert.match(row(2).textContent, /Falta a chave deste provedor/);
+    assert.match(row(2).textContent, /ainda não está ligado nesta instalação/);
     assert.equal(inRow(0, "Subir").disabled, true);
     await click(inRow(1, "Subir"));
     assert.deepEqual(names().slice(0, 2), [HOSTILE, "Modelo Um"]);
@@ -103,7 +107,7 @@ describe("configuração do assistente", { concurrency: false }, () => {
     row(0).querySelector("input").click();
     routes.set("POST /assistente/configuracao", { resultado: "feito" });
     await submit("assistant-form");
-    assert.deepEqual(sent("POST /assistente/configuracao"), [{ versao: 3, ligado: true, reserva: false, modelos: ["dois", "um"] }]);
+    assert.deepEqual(sent("POST /assistente/configuracao"), [{ versao: 3, ligado: true, reserva: false, modelos: ["dois", "um"], limites: LIMITS }]);
     assert.match($("team-notice").textContent, /gravada/);
   });
 
@@ -115,6 +119,35 @@ describe("configuração do assistente", { concurrency: false }, () => {
     await submit("assistant-form");
     assert.match($("assistant-form-error").textContent, /Aprove ao menos um/);
     assert.deepEqual(sent("POST /assistente/configuracao"), []);
+  });
+
+  test("sem limites não liga, e eles vão todos ou nenhum, em ordem", async () => {
+    routes.set("GET /assistente/configuracao", settings({ ligado: false, limites: null }));
+    await openAssistant();
+    const { elements } = $("assistant-form");
+    const says = async (pattern, values) => {
+      for (const [name, value] of Object.entries(values)) elements[name].value = value;
+      await submit("assistant-form");
+      assert.match($("assistant-form-error").textContent, pattern);
+      assert.deepEqual(sent("POST /assistente/configuracao"), []);
+    };
+    $("assistant-on").checked = true;
+    await says(/Defina os limites/, {});
+    await says(/todos os limites, ou nenhum/, { por_pergunta: "0.05" });
+    await says(/caber no seguinte/, { ...LIMITS, pessoa_por_dia: "0.01" });
+    elements.pessoa_por_dia.value = "0.5";
+    routes.set("POST /assistente/configuracao", { resultado: "feito" });
+    await submit("assistant-form");
+    assert.deepEqual(sent("POST /assistente/configuracao")[0].limites, LIMITS);
+  });
+
+  test("o uso separa o estimado do reservado e do que ficou sem contagem", async () => {
+    const some = used({ nome: HOSTILE, chamadas: 3, recusadas: 1, sem_contagem: 1, estimado: "0.0123", reservado: "0.0200", tokens_entrada: 1500, tokens_saida: 40 });
+    routes.set("GET /assistente/consumo", usage({ dia: some, mes: some, pessoas: [some] }));
+    await openAssistant();
+    const text = $("assistant-usage").textContent;
+    for (const part of ["US$ 0,0123 estimados em 3 chamadas", "até US$ 0,02 reservados", "1 chamada sem contagem", "1 recusada pelo provedor, sem custo", "1.500 de entrada", "Limite da empresa: US$ 10,00", HOSTILE]) assert.ok(text.includes(part), part);
+    assert.equal(document.querySelector("#assistant-usage img"), null);
   });
 
   test("desligar agora pede uma confirmação, e não a versão da tela", async () => {

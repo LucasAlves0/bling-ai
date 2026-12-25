@@ -290,6 +290,7 @@ RULES: Mapping[str, Rule] = {
     "POST /assistente/configuracao": _company(
         Permission.MANAGE_ASSISTANT, "Decide para quem as perguntas da equipe são enviadas", recent_password=True
     ),
+    "GET /assistente/consumo": _company(Permission.MANAGE_ASSISTANT, "O uso e o custo estimado, sem nenhum texto"),
     "POST /assistente/desligamento": _company(
         Permission.MANAGE_ASSISTANT, "Desliga na hora. Sem senha recente: contém um problema"
     ),

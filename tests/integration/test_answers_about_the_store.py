@@ -8,8 +8,8 @@ import uuid
 
 from access_support import DAVI
 from app_support import app
-from assistant_support import Reading, approve
-from session_support import ANA, FABIO, A, B
+from assistant_support import Reading
+from session_support import ANA, FABIO, A, B, approve
 from store_support import StoreTestCase
 from test_links import DEPOSITO, NORTE, SUL
 

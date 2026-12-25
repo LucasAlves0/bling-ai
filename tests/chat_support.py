@@ -1,16 +1,18 @@
 """O modelo de linguagem simulado que os testes do chat e do total compartilham. Nenhuma chamada paga."""
 
 import json
+from contextlib import asynccontextmanager
 from unittest.mock import patch
 
 import httpx2
 from bling_support import PROVIDER_TEXT, SalesOrdersTestCase
 
 from app import chat_model
+from app.assistant.ledger import Spending
 from app.config import ModelSettings
 
 API_KEY = "chave-ficticia"
-MODEL = "modelo-ficticio"
+MODEL = "gpt-6-luna"  # precisa estar no catálogo; a chave é fictícia, e o transporte, simulado
 QUESTION = "Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?"
 ARGUMENTS = {"data_inicial": "2026-12-01", "data_final": "2026-12-07", "pagina": None, "limite": None}
 
@@ -62,14 +64,33 @@ class FakeModel:
                 "parallel_tool_calls": False,
                 "tool_choice": "auto",
                 "tools": [],
+                "usage": {
+                    "input_tokens": 900,
+                    "input_tokens_details": {"cached_tokens": 0},
+                    "output_tokens": 40,
+                    "output_tokens_details": {"reasoning_tokens": 0},
+                    "total_tokens": 940,
+                },
             },
         )
 
 
 class ChatTestCase(SalesOrdersTestCase):
+    """Sem banco: a reserva sempre é concedida, e `self.spent` guarda como cada chamada terminou."""
+
+    @asynccontextmanager
+    async def spending(self, _database, _who, _feature, _origin, model, amount, _seconds):
+        self.amounts.append(amount)
+        spent = Spending(model)
+        self.spent.append(spent)
+        yield spent
+
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
-        self.model = FakeModel()
+        self.model, self.amounts, self.spent = FakeModel(), [], []
+        budget = patch("app.routers.chat.spending", self.spending)
+        budget.start()
+        self.addCleanup(budget.stop)
         settings = ModelSettings(_env_file=None, openai_api_key=API_KEY, openai_model=MODEL)
         for target, value in (
             ("_http_transport", httpx2.MockTransport(self.model.handle)),
