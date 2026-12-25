@@ -21,7 +21,7 @@ from unittest.mock import patch
 from access_support import DAVI
 from app_support import app
 from assistant_support import Reading
-from session_support import ANA, A, B, approve
+from session_support import ANA, A, B, approve, context_of
 from store_support import Seller, StoreTestCase, X, order
 from test_links import DEPOSITO, SUL
 from test_session_routes import Browser
@@ -71,6 +71,7 @@ class SessionLoadTests(StoreTestCase):
             seller = await self.seat(person, unit, pair, 101, company)
             self.fake.put(self.accounts[company], order(pair, pair, 101, X))
             tab = Browser(self.http, seller.session)
+            context_of(tab.code)  # antes de medir: a página já o sabe, e aqui ele custa uma conexão
             found.append(Person(company, seller, tab, pair, f"palavra{uuid.uuid4().hex[:10]}"))
         return found
 
