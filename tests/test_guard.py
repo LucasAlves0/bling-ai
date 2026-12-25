@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 114
+PRIVATE_ROUTES = 118
 SOMEONE = str(uuid.uuid4())
 
 
@@ -337,7 +337,9 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         inbox |= {f"/sugestoes/navegador/{SOMEONE}/recebimento", f"/sugestoes/{SOMEONE}/resposta"}
         results = {"/sugestoes/resultados"}
         # As conversas também são só da própria pessoa, em qualquer perfil. Quem garante é o banco.
-        talks = {path for _, path in business if path.startswith(("/conversa", "/memoria"))} | {"/assistente/modelos"}
+        talks = {path for _, path in business if path.startswith(("/conversa", "/memoria", "/anexos"))} | {
+            "/assistente/modelos"
+        }
         self.assertEqual(
             {path for _, path in business},
             bling

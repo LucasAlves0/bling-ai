@@ -1,5 +1,6 @@
 // Desenha as conversas. O texto do modelo e o das perguntas entram sempre como texto, nunca como HTML.
 
+import { attached } from "./files-view.js";
 import { $, busy, el, icon, moment, release } from "./ui.js";
 
 const KINDS = {
@@ -15,6 +16,8 @@ const STATES = {
   falhou: "A resposta não pôde ser concluída.",
 };
 const OFF = "O assistente está desligado nesta empresa. Você ainda pode ler suas conversas.";
+const NO_FILES = { state: { kept: [] }, ready: () => [], blocked: () => false, load: async () => {}, clear: () => {} };
+const BUSY = "Espere a análise dos arquivos, ou tire os que foram recusados.";
 const WITHHELD = "Você não tem mais acesso aos dados desta resposta.";
 
 export function table({ titulo, colunas, linhas, nota }) {
@@ -37,10 +40,10 @@ export function sources(details) {
   return el("details", { className: "sources" }, el("summary", { textContent: "De onde veio" }), list, ...notes);
 }
 
-export function installTalksView(talks, { enterSends = () => true, clipboard = globalThis.navigator?.clipboard, confirm = (text) => window.confirm(text), remember = () => {} } = {}) {
+export function installTalksView(talks, { enterSends = () => true, clipboard = globalThis.navigator?.clipboard, confirm = (text) => window.confirm(text), remember = () => {}, files = NO_FILES } = {}) {
   const form = $("talk-form");
   const box = $("talk-question");
-  let drawn = { turns: null, writing: null, list: null, talk: undefined };
+  let drawn = { turns: null, writing: null, list: null, talk: undefined, files: null };
 
   function button(label, name, action, props = {}) {
     const made = el("button", { type: "button", className: "secondary", ...props }, icon(name), label);
@@ -99,19 +102,26 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     );
   }
 
+  // O que foi enviado com a pergunta. Um arquivo apagado simplesmente não aparece.
+  function sentWith(turn) {
+    const found = files.state.kept.filter((one) => one.pergunta === turn.id);
+    return found.length ? el("ul", { className: "attachments", ariaLabel: "Arquivos da pergunta" }, ...found.map(attached)) : null;
+  }
+
   const asked = (text) => el("p", { className: "asked", textContent: text });
 
   function renderTurns({ talk, writing }) {
     const turns = talk?.turns ?? [];
-    if (drawn.turns !== turns) {
+    if (drawn.turns !== turns || drawn.files !== files.state.kept) {
       const focused = document.activeElement?.dataset?.rating;
       $("talk-turns").replaceChildren(
         ...turns.map((turn, index) => {
           const last = index === turns.length - 1 && !writing;
-          return el("li", {}, asked(turn.pergunta), answered(turn, last));
+          return el("li", {}, asked(turn.pergunta), sentWith(turn), answered(turn, last));
         }),
       );
       drawn.turns = turns;
+      drawn.files = files.state.kept;
       if (focused) document.querySelector(`[data-rating="${focused}"]`)?.focus();
     }
     // Uma nova tentativa toma o lugar da resposta que falhou.
@@ -224,9 +234,14 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
   async function send() {
     const text = box.value;
     if (!text.trim() || talks.state.writing || talks.state.models?.ligado === false) return;
+    if (files.blocked()) {
+      $("talk-error").textContent = BUSY;
+      return;
+    }
     $("talk-done").textContent = "";
     box.value = "";
-    const accepted = await talks.ask(text);
+    const accepted = await talks.ask(text, files.ready());
+    if (accepted) await files.load(); // agora eles são da pergunta que acabou de ser feita
     if (!accepted && !box.value && talks.state.draftError) box.value = text; // não foi guardada: não se perde
     if (accepted) announce();
     render(talks.state);
@@ -297,7 +312,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
   return {
     render,
     forget() {
-      drawn = { turns: null, writing: null, list: null, talk: undefined };
+      drawn = { turns: null, writing: null, list: null, talk: undefined, files: null };
       box.value = "";
       $("talk-done").textContent = "";
       rename.elements.titulo.value = "";

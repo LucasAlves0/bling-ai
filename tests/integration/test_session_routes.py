@@ -55,6 +55,11 @@ class Browser:
             self.code = found[1] if found else ""
         return response
 
+    async def upload(self, path: str, content, **headers) -> httpx.Response:
+        """Um corpo que não é JSON; `content` pode ser um gerador, sem o tamanho declarado."""
+        sent = {"origin": BASE, "sec-fetch-site": "same-origin", "cookie": f"{SESSION_COOKIE}={self.code}", **headers}
+        return await self.http.request("POST", path, content=content, headers=sent)
+
     async def get(self, path: str) -> httpx.Response:
         return await self.send("GET", path)
 

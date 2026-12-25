@@ -241,7 +241,13 @@
         <form id="talk-form" class="composer" method="post" aria-label="Perguntar">
           <p id="talk-error" class="message warning" role="alert"></p>
           <label for="talk-question" class="visually-hidden">Mensagem para o Teseu</label>
+          <p id="talk-files-error" class="message warning" role="alert"></p>
+          <p id="talk-files-status" class="visually-hidden" role="status"></p>
+          <ul id="talk-drafts" class="attachments" aria-label="Arquivos da próxima pergunta" hidden></ul>
           <div class="composer-box">
+            <label for="talk-files" hidden>Arquivos</label>
+            <input id="talk-files" type="file" accept="image/jpeg,image/png,application/pdf" multiple hidden>
+            <button id="talk-attach" type="button" class="icon-button" aria-label="Enviar uma foto ou um PDF" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg></button>
             <textarea id="talk-question" rows="1" maxlength="1000" autocomplete="off" placeholder="Mensagem para o Teseu" aria-describedby="talk-help"></textarea>
             <button id="talk-send" type="submit" class="round" aria-label="Enviar a pergunta" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#send"></use></svg></button>
             <button id="talk-stop" type="button" class="round" aria-label="Parar a resposta" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"></use></svg></button>

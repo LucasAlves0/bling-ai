@@ -141,7 +141,7 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
 As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs empilhados e integradas na ordem 22, 24, 25 e 26. Lucas aprovou a revisão visual e autorizou os merges. As caixas registram esse aceite, não que todos os testes físicos foram feitos; veja as exceções abaixo.
 
-| Etapa | Estado |
+| Subentrega | Situação |
 | --- | --- |
 | 5.1 | Aceita e integrada. [Sistema visual](design/README.md) |
 | 5.2 | Aceita e integrada. [Navegação](INTERFACE.md#navegação). O seletor de unidade ficou para a 6.3: até lá, o Bling não informa a unidade de um pedido, e um seletor não filtraria nada |
@@ -170,7 +170,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 
 **Andamento** — Autorizada pelo proprietário em 24/12/2026, com um PR por etapa e aceite integrado na [Issue 27](https://github.com/LucasAlves0/bling-ai/issues/27). Nada foi aceito ainda.
 
-| Etapa | Estado |
+| Subentrega | Situação |
 | --- | --- |
 | 6.1 | Implementada e em revisão, só com o Bling simulado. [Conexões](BLING.md) e [decisão 0001](decisions/0001-conectores-do-bling.md), que aguarda aceite |
 | 6.2 | Implementada e em revisão, só com o Bling simulado. [Onde o acesso fica](BLING.md#onde-o-acesso-fica) |
@@ -192,7 +192,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 
 **Andamento** — Autorizada pelo proprietário em 24/12/2026, com aceite integrado na [Issue 35](https://github.com/LucasAlves0/bling-ai/issues/35). Nada foi aceito ainda.
 
-| Etapa | Estado |
+| Subentrega | Situação |
 | --- | --- |
 | 7.1 | Implementada e em revisão. [Regras em versões](RULES.md). Pedidos em aberto, fuso e períodos relativos esperam a decisão do proprietário |
 | 7.2 | Implementada e em revisão. [Pedidos](SALES.md). O filtro por situação nunca foi observado no Bling real (DT-48) |
@@ -215,7 +215,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 
 **Andamento** — Autorizada pelo proprietário em 24/12/2026, com aceite integrado na [Issue 40](https://github.com/LucasAlves0/bling-ai/issues/40). Nada foi aceito ainda.
 
-| Etapa | Estado |
+| Subentrega | Situação |
 | --- | --- |
 | 8.1 | Implementada e em revisão, só com avisos simulados. [Entrada](POS_EVENTS.md#entrada) |
 | 8.2 | Implementada e em revisão, só com o Bling simulado. [O que é guardado](POS_EVENTS.md#o-que-o-teseu-guarda-de-cada-venda) |
@@ -240,7 +240,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 
 **Andamento** — Autorizada pelo proprietário em 24/12/2026, com aceite integrado na [Issue 45](https://github.com/LucasAlves0/bling-ai/issues/45). Nada foi aceito ainda. A [demonstração local](DEMO.md) percorre as entregas 6 a 9.
 
-| Etapa | Estado |
+| Subentrega | Situação |
 | --- | --- |
 | 9.1 | Implementada e em revisão. [Regras](OFFERS.md#regras). Faltam os pares aprovados pela equipe |
 | 9.2 | Implementada e em revisão. [Como a decisão é tomada](OFFERS.md#como-a-decisão-é-tomada) |
@@ -303,6 +303,10 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **12.2 · Processamento seguro** — Usar armazenamento privado, quarentena, análise de arquivos e extração isolada. Bloquear formatos indevidos e remover metadados desnecessários.
 - [ ] **12.3 · Leitura de etiquetas e manuais** — Extrair texto, marca, código, modelo completo, revisão e tensão com OCR ou visão. Mostrar a origem, pedir confirmação de campos incertos e preservar zeros à esquerda.
 - [ ] **12.4 · Ciclo de vida dos anexos** — Restringir visualização e exclusão ao escopo correto. Remover derivados conforme a política e impedir inclusão automática de um documento privado na biblioteca coletiva.
+
+| Subentrega | Situação |
+| --- | --- |
+| 12.1 | Implementada e em revisão, com arquivos inventados. Desligada até existir a análise da 12.2. [Anexos](ATTACHMENTS.md) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

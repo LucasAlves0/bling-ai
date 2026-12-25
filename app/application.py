@@ -1,5 +1,6 @@
 """Monta a API. Separado de app/main.py para os testes montarem a deles sem ler o .env."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -15,6 +16,9 @@ from app.integrations.storage import DatabaseConnections
 from app.products.source import ProductSource
 from app.route_rules import RULES, RouteAccess, check_routes
 from app.routers import assistant as assistant_routes
+from app.routers import (
+    attachments as attachment_routes,
+)
 from app.routers import (
     bling_auth,
     business_rules,
@@ -64,6 +68,8 @@ def create_app(
     product_source: ProductSource | None = None,
     pos: PosSettings | None = None,
     assistant: Assistant | None = None,
+    *,
+    attachments: bool = False,
 ) -> FastAPI:
     pos = pos or PosSettings(_env_file=None)
     bling.check(settings)
@@ -84,6 +90,9 @@ def create_app(
     app.state.product_source = product_source
     app.state.assistant = assistant
     app.state.pos = pos
+    # Só com uma análise de arquivos ligada no worker: sem ela, tudo ficaria em quarentena para sempre.
+    app.state.attachments = attachments
+    app.state.uploads = asyncio.Semaphore(attachment_routes.MAX_AT_ONCE)
     app.state.bling_keys = bling.keys()
     # O banco só existe depois de iniciar; por isso a função, e não o valor.
     connections = DatabaseConnections(lambda: app.state.database, settings, app.state.bling_keys)
@@ -109,6 +118,7 @@ def create_app(
         offers,
         chat,
         conversations,
+        attachment_routes,
         memory,
         assistant_routes,
         invitations,

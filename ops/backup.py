@@ -53,6 +53,8 @@ TRANSIENT = frozenset(
         "public.bling_events",
         "public.push_subscriptions",  # cada pessoa liga os avisos de novo no próprio navegador
         "public.chat_temporary_runs",  # respostas que estavam sendo escritas
+        "public.attachments",  # um arquivo apagado depois da cópia voltaria com ela
+        "public.attachment_contents",
         "public.computers",  # a restauração não sabe quais computadores foram retirados depois da cópia
     }
 )

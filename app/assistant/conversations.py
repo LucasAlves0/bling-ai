@@ -7,7 +7,7 @@ aparece para quem ainda as tem.
 import base64
 import binascii
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -21,7 +21,7 @@ from app.access.capabilities import refusal
 from app.access.context import Identity, company_transaction
 from app.access.permissions import Access, Permission, Reach
 from app.database.engine import Database
-from app.database.models import ChatAnswer, ChatQuestion, ChatTemporaryRun, Conversation
+from app.database.models import Attachment, ChatAnswer, ChatQuestion, ChatTemporaryRun, Conversation
 
 PAGE = 30
 MESSAGES = 30
@@ -422,6 +422,7 @@ async def ask(
     key: uuid.UUID,
     text: str,
     seconds: float = ANSWER_SECONDS,
+    attachments: Collection[uuid.UUID] = (),
 ) -> Begun:
     """Guarda a pergunta e reserva a resposta. O mesmo `key` nunca vira uma segunda pergunta."""
     async with company_transaction(database, who) as operation:
@@ -451,7 +452,25 @@ async def ask(
         )
         session.add(question)
         await session.flush()
+        if attachments:
+            await _attach(session, question, attachments)
         return await _start(session, who, found, question, operation.access, seconds)
+
+
+async def _attach(session: AsyncSession, question: ChatQuestion, attachments: Collection[uuid.UUID]) -> None:
+    """Só arquivos desta conversa, já analisados e que ainda não foram com outra pergunta. Ou todos, ou nenhum."""
+    changed = await session.execute(
+        update(Attachment)
+        .where(
+            Attachment.id.in_(attachments),
+            Attachment.conversation_id == question.conversation_id,
+            Attachment.question_id.is_(None),
+            Attachment.state == "ready",
+        )
+        .values(question_id=question.id)
+    )
+    if changed.rowcount != len(set(attachments)):
+        raise Conflict("Um dos arquivos ainda está em análise, foi recusado ou foi apagado. Confira a lista.")
 
 
 async def retry(
