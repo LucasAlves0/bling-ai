@@ -361,6 +361,12 @@ class Begun:
     attachments: tuple[uuid.UUID, ...] = ()
     grant: Grant | None = None  # o que a empresa aprovava neste instante
     before: tuple[Turn, ...] | None = None  # uma conversa temporária traz as próprias trocas: não há onde lê-las
+    key: uuid.UUID | None = None  # a pergunta de uma temporária, repetida pela página ao tentar de novo
+
+    @property
+    def task(self) -> uuid.UUID:
+        """O que o limite por pergunta soma: a mesma em todas as tentativas e em qualquer modelo."""
+        return self.key or self.question
 
     @property
     def temporary(self) -> bool:

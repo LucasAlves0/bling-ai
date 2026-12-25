@@ -106,11 +106,11 @@ function ceiling(one) {
 }
 
 function spending(title, first, rows) {
-  const heads = [first, "Chamadas", "Custo estimado", "Reservado", "Sem contagem", "Recusadas", "Tokens de entrada", "Tokens de saída", "Natureza"];
+  const heads = [first, "Chamadas", "Custo estimado", "Reservado", "Sem contagem", "Contagem inválida", "Acima da reserva", "Recusadas", "Tokens de entrada", "Tokens de saída", "Natureza"];
   return [el("h3", { textContent: title }), el("div", { className: "table", role: "region", ariaLabel: title, tabIndex: 0 }, el("table", {},
     el("thead", {}, el("tr", {}, ...heads.map((textContent) => el("th", { scope: "col", textContent })))),
     el("tbody", {}, ...rows.map((one) => el("tr", {}, el("th", { scope: "row", textContent: one.nome }),
-      ...[number(one.chamadas), dollars(one.estimado), dollars(one.reservado), number(one.sem_contagem), number(one.recusadas), number(one.tokens_entrada), number(one.tokens_saida), NATURES[one.natureza]].map((textContent) => el("td", { textContent })))))))];
+      ...[number(one.chamadas), dollars(one.estimado), dollars(one.reservado), number(one.sem_contagem), number(one.contagem_invalida), number(one.acima_da_reserva), number(one.recusadas), number(one.tokens_entrada), number(one.tokens_saida), NATURES[one.natureza]].map((textContent) => el("td", { textContent })))))))];
 }
 
 function usage(found, _filters, panel) {

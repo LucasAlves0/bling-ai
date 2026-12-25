@@ -33,7 +33,15 @@ class PriceTests(unittest.TestCase):
         for usage in (None, Counted(), Counted(10, None), Counted(None, 10)):
             self.assertIsNone(estimate(HAIKU, usage))
         self.assertEqual(estimate(HAIKU, Counted(10, 0, None)), 1000)  # sem a conta do cache, o preço cheio
-        self.assertEqual(estimate(HAIKU, Counted(10, 0, 99)), 100)  # nunca um custo negativo
+
+    def test_a_count_that_does_not_add_up_is_not_a_price(self):
+        """Contar pouco também é um erro: um cache maior que a entrada deixaria tudo pelo preço mais baixo."""
+        for numbers in ((10, 0, 99), (-1, 5, 0), (5, -1, 0), (5, 5, -1), (2**31, 1, 0), (1, 10**15, 0)):
+            self.assertIsNone(estimate(HAIKU, Counted(*numbers)), numbers)
+        for numbers in ((0, 0, 0), (10, 0, 0), (0, 10, 0)):  # um zero só é possível se nada chegou
+            self.assertIsNotNone(estimate(HAIKU, Counted(*numbers)))
+            self.assertIsNone(estimate(HAIKU, Counted(*numbers), wrote=True))
+        self.assertEqual(estimate(HAIKU, Counted(10, 1, 10), wrote=True), 10 * HAIKU.price.cached + HAIKU.price.output)
 
     def test_the_ceiling_covers_any_way_of_cutting_the_text(self):
         prompt = Prompt("ç" * 10, (Message(Speaker.PERSON, "é🙂"),), (ToolSpec("a", "b", {"c": 1}),), 50)

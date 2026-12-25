@@ -1702,7 +1702,9 @@ class AiUsage(Base):
             name="fk_ai_usage_user_id",
             ondelete="RESTRICT",
         ),
+        CheckConstraint("mismatch::text IN ('over_reserve', 'inconsistent')", name="mismatch_known"),
         Index("ix_ai_usage_period", "company_id", "created_at"),
+        Index("ix_ai_usage_question", "company_id", "origin_id"),
         Index("ix_ai_usage_open", "expires_at", postgresql_where=text("state = 'reserved'")),
     )
 
@@ -1710,7 +1712,9 @@ class AiUsage(Base):
     company_id: Mapped[uuid.UUID]
     user_id: Mapped[uuid.UUID]
     feature: Mapped[str] = mapped_column(String(20))
-    origin_id: Mapped[uuid.UUID]  # a resposta; continua aqui depois que a conversa é apagada
+    # A pergunta, com todas as tentativas dela: é a soma do limite. As duas continuam aqui sem a conversa.
+    origin_id: Mapped[uuid.UUID]
+    attempt_id: Mapped[uuid.UUID]
     provider: Mapped[str] = mapped_column(String(40))
     model: Mapped[str] = mapped_column(String(60))
     price_version: Mapped[str] = mapped_column(String(40))
@@ -1725,6 +1729,7 @@ class AiUsage(Base):
     input_tokens: Mapped[int | None]
     output_tokens: Mapped[int | None]
     cached_tokens: Mapped[int | None]
+    mismatch: Mapped[str | None] = mapped_column(String(20))  # gastou acima da reserva, ou a contagem não fecha
     created_at: Mapped[datetime]
     expires_at: Mapped[datetime]
     ended_at: Mapped[datetime | None]

@@ -79,7 +79,7 @@ class ChatTestCase(SalesOrdersTestCase):
     """Sem banco: a reserva sempre é concedida, e `self.spent` guarda como cada chamada terminou."""
 
     @asynccontextmanager
-    async def spending(self, _database, _who, _feature, _origin, model, amount, _seconds, _still):
+    async def spending(self, _database, _who, _feature, _origin, model, amount, _seconds, _still, _attempt=None):
         self.amounts.append(amount)
         spent = Spending(model)
         self.spent.append(spent)
