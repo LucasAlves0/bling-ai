@@ -36,7 +36,7 @@ class TotalTests(EngineTestCase):
 
     async def ask(self, **changes):
         self.total = self.total.model_copy(update=changes)
-        (whole,) = await self.lookup(tools.TOTAL, **PERIOD)
+        (whole,) = await self.lookup(tools.TOTAL, "Qual o total de 01/12/2026 a 07/12/2026?", **PERIOD)
         return whole
 
     async def test_the_number_comes_with_the_rule_that_made_it(self):

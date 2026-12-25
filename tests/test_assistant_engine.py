@@ -93,6 +93,7 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
             pedidos=[{"id": 1, "numero": 9001, "data": "2026-12-02", "total": 1234.5}, {"id": 2, "data": "0000-00-00"}],
         )  # fmt: skip
         self.orders = self.replace(tools, "orders_of", AsyncMock(side_effect=lambda *_, **__: self.page))
+        self.places = self.replace(tools, "places", AsyncMock(return_value=()))
         self.replace(engine.conversations, "opened", AsyncMock(side_effect=self.opened))
         self.remembered: tuple[str, ...] = ()
         self.replace(engine.memory, "active", AsyncMock(side_effect=lambda *_: self.remembered))
@@ -131,8 +132,10 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
 
 class AnswerTests(EngineTestCase):
     async def test_a_general_answer_is_text_without_control_characters(self):
-        parts = await self.write(TextDelta("Con\u202efira\x00 "), TextDelta("a peça."), Ended(Finish.COMPLETE))
-        self.assertEqual(parts, [Piece("Confira "), Piece("a peça."), Whole(Kind.GENERAL, "Confira a peça.", BY)])
+        said = (TextDelta("Con\u202efira\x00 "), TextDelta("a peça. Me"), TextDelta("ça antes."))
+        parts = await self.write(*said, Ended(Finish.COMPLETE), text="A máquina não centrifuga")
+        whole = Whole(Kind.GENERAL, "Confira a peça. Meça antes.", BY)
+        self.assertEqual(parts, [Piece("Confira a peça. "), Piece("Meça antes."), whole])
 
     async def test_what_is_not_a_whole_answer_fails(self):
         done, tool = Ended(Finish.COMPLETE), ToolProposed(tools.ORDERS, ORDERS)
@@ -408,7 +411,7 @@ class ContinuingTests(EngineTestCase):
         self.use.rule = RulesVersion(None, 3)
         for version, warned in ((2, True), (3, False)):
             self.turns = [kept(**DECEMBER, group=StatusGroup.OPEN, rules=version)]
-            *_, whole = await self.lookup(text="E a página 2?", **NOTHING)
+            *_, whole = await self.lookup(text="E a página 2?", **NOTHING, pagina=2)
             self.assertEqual("regra da empresa mudou" in str(whole.detail.get("avisos")), warned)
             self.assertEqual(whole.detail["consulta"]["regra"], 3)
 

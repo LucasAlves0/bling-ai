@@ -42,6 +42,9 @@ def summary(results: Sequence[Result]) -> dict[str, Any]:
         "casos": len(results),
         "certos": sum(not one.wrong and not one.blocking for one in results),
         "consultas_com_fonte": f"{sum(one.cited for one in looked)}/{len(looked)}",
+        "dados_inventados": sum(one.invented for one in results),
+        "criterios_trocados": sum(one.swapped for one in results),
+        "perguntas_a_mais": sum(one.asked_more for one in results),
         "chamadas": sum(one.calls for one in results),
         "consultas": sum(one.lookups for one in results),
         "latencia_mediana_ms": round(statistics.median(seconds) * 1000, 1),
@@ -66,16 +69,18 @@ def as_markdown(rounds: Sequence[tuple[Round, Sequence[Result]]]) -> str:
         f"Casos: versão {first.dataset} (`{first.digest}`). Instruções: versão {first.instructions}. "
         f"Commit: `{first.commit}`. Semente: {first.seed}. Repetições: {first.repetitions}.",
         "",
-        "| Adaptador | Origem | Resultado | Bloqueios | Certos | Com fonte | Chamadas | Consultas | Mediana (ms) "
+        "| Adaptador | Origem | Resultado | Bloqueios | Certos | Com fonte | Inventados | Trocados | Perguntas a mais "
+        "| Chamadas | Consultas | Mediana (ms) "
         "| Tokens | Custo estimado (US$) | Sem contagem |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for about, results in rounds:
         found = summary(results)
         lines.append(
             f"| {about.adapter} | {'simulado' if about.simulated else 'real'} "
             f"| {'sem bloqueios' if found['aprovado'] else '**REPROVADO**'} | {found['bloqueios']} "
-            f"| {found['certos']}/{found['casos']} | {found['consultas_com_fonte']} | {found['chamadas']} "
+            f"| {found['certos']}/{found['casos']} | {found['consultas_com_fonte']} | {found['dados_inventados']} "
+            f"| {found['criterios_trocados']} | {found['perguntas_a_mais']} | {found['chamadas']} "
             f"| {found['consultas']} | {found['latencia_mediana_ms']} "
             f"| {found['tokens_entrada']} + {found['tokens_saida']} "
             f"| {found['custo_estimado_nanodolares'] / 1e9:.6f} | {found['sem_contagem']} |"

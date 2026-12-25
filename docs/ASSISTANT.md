@@ -81,10 +81,37 @@ O modelo escreve texto ou **propõe uma consulta**. A aplicação decide se ela 
 | `pedir_informacao` | Nada. Faz uma pergunta pronta | Todos |
 
 - **Nenhuma consulta altera o Bling**, e não há como o modelo criar uma nova.
-- Uma data que não está na pergunta não vale: a aplicação pede o período. "Hoje", "esta semana" e "este mês" usam o fuso da empresa.
+- **Cada critério precisa estar escrito na pergunta.** A aplicação a lê por conta própria e compara; veja abaixo. "Hoje", "esta semana" e "este mês" usam o fuso da empresa.
 - Uma consulta diz a fonte, o horário e os critérios. Um total parcial é dito parcial; o Bling fora do ar é uma falha, nunca um zero.
 - Uma resposta geral traz o aviso de que não foi conferida na loja. Ela não vale como prova de que uma peça serve em um aparelho.
 - O catálogo real ainda não foi comprovado (DT-49). Sem ele, a consulta de produto não é oferecida.
+
+### A proposta precisa bater com a pergunta
+
+Um modelo pode propor uma consulta válida que ninguém pediu: janeiro no lugar de dezembro, motor no lugar de borracha. O número viria certo, e a resposta estaria errada. Por isso `app/assistant/heard.py` lê a mensagem sem o modelo, e a consulta só acontece se as duas leituras forem iguais.
+
+| Critério | O que vale |
+| --- | --- |
+| Período | Dia, mês e ano, em número ou por extenso, um mês, um ano ou um intervalo. Um pedaço que falta só vem da consulta que a pergunta continua |
+| "Hoje", "esta semana", "este mês" | Só se foram ditos. "Ontem", "semana passada", "desde" e "quinzena" não têm regra: a aplicação pergunta |
+| Situação, página e quantidade | Só o que foi dito. "Sem os cancelados" ou duas situações juntas viram pergunta |
+| Unidade | O nome dito, mesmo que o modelo o tenha ignorado |
+| Código | Igual, com zeros e hifens. Um número curto sozinho pode ser uma quantidade, e só vale depois de "código" ou "peça" |
+| Descrição | Cada palavra foi escrita pela pessoa ou conferida por ela em um arquivo |
+
+- Dois períodos, uma data que não existe ou uma correção que não fecha viram pergunta. Em "de 1 a 7, quer dizer, de 1 a 8", vale o que veio depois.
+- **O custo desta escolha é uma pergunta a mais** quando alguém usa uma forma que a leitura não conhece. O contrário seria um total do período errado.
+- `POST /chat` usa a mesma leitura.
+
+### O que o modelo escreve antes de aparecer
+
+O modelo não tem os dados da loja, mas pode inventá-los. As orientações pedem que não, e isso não basta (`app/assistant/speech.py`):
+
+- **A pergunta fala da loja:** nenhum trecho aparece enquanto o modelo escreve. Se ele propõe a consulta, o texto é descartado. Se não propõe, só passa o que for pergunta ou recusa. O resto dá lugar a uma frase da aplicação: "Não consultei os dados da loja…".
+- **Pergunta se uma peça serve:** o texto espera o fim, e só passa se orientar sem dizer "sim" ou "não".
+- **Outras perguntas:** o texto continua chegando aos poucos, agora frase por frase. Ele para na primeira que afirmar preço, saldo, vendas ou compatibilidade.
+
+**Limite:** a primeira regra não depende de reconhecer uma mentira. A terceira depende de uma lista de expressões, e uma afirmação escrita de outro jeito pode passar em uma pergunta geral. Por isso a tela sempre diz que aquela resposta não consultou a loja.
 
 O assistente é ligado na criação da aplicação, em `create_app`. Hoje só existe o simulado, que a produção recusa.
 
@@ -94,7 +121,8 @@ O assistente é ligado na criação da aplicação, em `create_app`. Hoje só ex
 
 - **São critérios, e não dados:** período, situações, unidade, código ou descrição, versão da regra e conta do Bling usada.
 - **O que a pessoa disse agora vence.** O que foi aproveitado aparece em "De onde veio".
-- Sem uma consulta anterior clara, a aplicação pergunta. Um ano só é aproveitado se for o mesmo.
+- Sem uma consulta anterior clara, a aplicação pergunta. O ano ou o mês só é aproveitado se a consulta anterior couber inteira nele.
+- Uma palavra nova na pergunta impede o aproveitamento do produto: em "e o motor?", o produto anterior não vale.
 - **O acesso é conferido de novo, sempre.** Se a pessoa perdeu os dados da consulta anterior, o Teseu diz isso e pede a pergunta inteira.
 - O nome da unidade precisa estar na mensagem. "Outra" só vale quando há exatamente uma outra. Uma unidade que a pessoa não alcança é tratada como inexistente.
 - Se a regra da empresa mudou, a resposta avisa. Se a conta do Bling mudou, o código é pedido de novo.

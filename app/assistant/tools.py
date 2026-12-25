@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from functools import partial
-from typing import Annotated, Any, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
@@ -17,10 +17,12 @@ from app.access.capabilities import UNIT_NOT_SEPARATED, refusal
 from app.access.context import Identity
 from app.access.links import deposit_scope
 from app.access.permissions import Access, Permission
-from app.assistant.context import Before, Lookup, Place, pick, places
+from app.assistant import heard
+from app.assistant.context import Before, Lookup, Place, pick, places, which
 from app.assistant.contracts import ToolSpec
 from app.assistant.conversations import Kind, Whole
-from app.assistant.phrases import brl, describe_page, describe_total, period, year_was_informed
+from app.assistant.heard import Status, Time
+from app.assistant.phrases import brl, describe_page, describe_total, period
 from app.assistant.proof import Proof, Witness
 from app.bling_mcp import BlingReading
 from app.business_rules.policy import Relative
@@ -77,6 +79,7 @@ class Asked:
     now: datetime
     before: Before = Before()
     codes: tuple[str, ...] = ()  # conferidos pela pessoa em um arquivo: valem como se ela os tivesse escrito
+    confirmed: tuple[str, ...] = ()  # os outros valores conferidos por ela, para uma descrição
     reused: list[str] = field(default_factory=list)  # o que veio da pergunta anterior, para dizer na resposta
 
     def earlier(self, found: "_Continues") -> Lookup | None:
@@ -92,7 +95,11 @@ _ASK = {
     "produto": "Qual produto? Informe o código ou ao menos três letras da descrição.",
     "unidade": "De qual unidade? Informe o nome dela.",
     "situacao": "Quais situações? Posso separar as que contam no total, as em aberto e as canceladas.",
+    "pagina": "Qual página? Informe o número dela, por exemplo: “página 2”.",
+    "limite": f"Quantos pedidos por página? Informe um número de 1 a {MAX_LIMIT}.",
+    "consulta": "Você quer a lista de pedidos ou o total das vendas? Informe também o período, com o ano.",
 }
+ONE_STATUS = "O total segue a regra da empresa e não separa uma situação. Posso listar os pedidos por situação."
 
 
 LOST = "Você não tem mais acesso aos dados da consulta anterior. Faça a pergunta inteira de novo."
@@ -140,8 +147,11 @@ class _Product(_Continues):
     descricao: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] | None
 
 
+MissingPart = Literal["periodo", "produto", "unidade", "situacao"]
+
+
 class _Missing(_Arguments):
-    falta: Literal["periodo", "produto", "unidade", "situacao"]
+    falta: MissingPart
 
 
 def _schema(**properties: dict[str, Any]) -> dict[str, Any]:
@@ -196,10 +206,14 @@ async def _place(asked: Asked, found: _Continues, permission: Permission, waitin
     """A unidade pedida, entre as que a pessoa alcança agora. A da consulta anterior é conferida de novo."""
     earlier = asked.earlier(found)
     previous = earlier.unit if earlier else None
-    if found.unidade is None and previous is None:
+    if found.unidade is None and heard.everywhere(asked.message):
         return None
     known = await places(asked.use.database, asked.who, permission)
     if found.unidade is None:
+        if heard.names_a_unit(asked.message, [one.name for one in known]):  # dita, e o modelo não a levou
+            return clarify(which(known), waiting) if waiting.tool == PRODUCT else refuse(UNIT_NOT_SEPARATED)
+        if previous is None:
+            return None
         if same := next((one for one in known if one.id == previous), None):
             asked.reused.append("unidade")
             return same
@@ -211,34 +225,33 @@ async def _place(asked: Asked, found: _Continues, permission: Permission, waitin
 async def _dates(asked: Asked, found: _Period) -> tuple[date, date] | Outcome:
     """As datas que a pessoa disse, as da consulta que ela continua ou as que a empresa definiu para um nome.
 
-    Nenhuma suposta: um ano que a mensagem não traz só vale se for o da consulta anterior.
+    A aplicação lê a mensagem por conta própria. O que o modelo propôs só vale se for igual ao que ela leu.
     """
     earlier = asked.earlier(found)
     known = (earlier.start, earlier.end) if earlier and earlier.start and earlier.end else None
+    said, proposed = heard.read_when(asked.message, known), (found.data_inicial, found.data_final)
     if found.periodo is not None:
-        if found.data_inicial or found.data_final:
+        if any(proposed) or said.named is not found.periodo:
             return clarify(_ASK["periodo"])
         named = await periods_of(asked.use, asked.now)
         for one in named.periodos:
             if one.nome is found.periodo:
                 return one.data_inicial, one.data_final
         return clarify("A empresa ainda não definiu o que são hoje, esta semana e este mês. " + _ASK["periodo"])
-    if found.data_inicial is None and found.data_final is None and known:
+    if said.time is Time.NONE and known and proposed in ((None, None), known):
         asked.reused.append("período")
         return known
-    if found.data_inicial is None or found.data_final is None:
+    if said.time is not Time.DATES:
         return clarify(_ASK["periodo"])
-    missing = {day.year for day in (found.data_inicial, found.data_final) if not year_was_informed(day, asked.message)}
-    if missing:
-        if not known or not missing <= {day.year for day in known}:
-            return clarify(_ASK["periodo"])
-        asked.reused.append("ano")
-    if found.data_inicial > found.data_final:
+    if said.start > said.end:
         return clarify(
-            f"A data inicial ({found.data_inicial:%d/%m/%Y}) é posterior à final ({found.data_final:%d/%m/%Y}). "
-            "Qual é o período certo?"
+            f"A data inicial ({said.start:%d/%m/%Y}) é posterior à final ({said.end:%d/%m/%Y}). Qual é o período certo?"
         )
-    return found.data_inicial, found.data_final
+    if proposed != (said.start, said.end):
+        return clarify(_ASK["periodo"])
+    if said.borrowed:
+        asked.reused.append(said.borrowed)
+    return said.start, said.end
 
 
 _GROUPS = {
@@ -297,12 +310,36 @@ def _waiting(outcome: Outcome, waiting: Lookup) -> Outcome:
     return Outcome(replace(outcome.whole, detail={"consulta": waiting.stored()}))
 
 
+def _group(asked: Asked, found: _Orders, earlier: Lookup | None) -> StatusGroup | Outcome | None:
+    """As situações que a pessoa disse, ou as da consulta que ela continua."""
+    said, before = heard.read_status(asked.message), earlier.group if earlier else None
+    if said is Status.UNCLEAR:
+        return clarify(_ASK["situacao"])
+    if isinstance(said, StatusGroup):
+        return said if found.grupo is said else clarify(_ASK["situacao"])
+    if isinstance(found.grupo, StatusGroup) and found.grupo is not before:
+        return clarify(_ASK["situacao"])  # ninguém falou dessa situação
+    if before is None or (found.grupo == "todas" and said is Status.ALL):
+        return None
+    if found.grupo == "todas" or said is Status.ALL:  # um disse todas, e o outro não
+        return clarify(_ASK["situacao"])
+    asked.reused.append("situações")
+    return before
+
+
 async def _orders(asked: Asked, found: _Orders) -> Outcome:
     earlier = asked.earlier(found)
-    group = found.grupo if isinstance(found.grupo, StatusGroup) else None
-    if found.grupo is None and earlier and earlier.group:
-        group = earlier.group
-        asked.reused.append("situações")
+    if not (earlier and earlier.tool in (ORDERS, TOTAL)) and not heard.asks_for_orders(asked.message):
+        return clarify(_ASK["consulta"])
+    group = _group(asked, found, earlier)
+    if isinstance(group, Outcome):
+        return _waiting(group, Lookup(ORDERS, earlier and earlier.start, earlier and earlier.end))
+    for name, agrees in (
+        ("pagina", heard.page_agrees(asked.message, found.pagina)),
+        ("limite", heard.limit_agrees(asked.message, found.limite)),
+    ):
+        if not agrees:
+            return clarify(_ASK[name])
     waiting = Lookup(ORDERS, earlier and earlier.start, earlier and earlier.end, group)
     place = await _place(asked, found, Permission.VIEW_ORDERS, waiting)
     if isinstance(place, Outcome):
@@ -329,6 +366,10 @@ async def _orders(asked: Asked, found: _Orders) -> Outcome:
 
 async def _total(asked: Asked, found: _Total) -> Outcome:
     earlier = asked.earlier(found)
+    if not (earlier and earlier.tool == TOTAL) and not heard.asks_for_a_total(asked.message):
+        return clarify(_ASK["consulta"])
+    if heard.read_status(asked.message) not in (Status.NONE, Status.ALL, StatusGroup.COUNTED):
+        return clarify(ONE_STATUS)
     waiting = Lookup(TOTAL, earlier and earlier.start, earlier and earlier.end)
     place = await _place(asked, found, Permission.VIEW_REVENUE, waiting)
     if isinstance(place, Outcome):
@@ -390,15 +431,14 @@ def _describe_products(found: ProductsResponse, text: str) -> str:
     return f"{name}. Disponível no estoque consultado: {quantity(one.estoque)}."
 
 
-def _named_in(value: str, message: str) -> bool:
-    """O código precisa ter sido escrito pela pessoa, com os mesmos zeros e hifens. O modelo não o corrige."""
-    return re.search(rf"(?<![\w-]){re.escape(value)}(?![\w-])", message, re.IGNORECASE) is not None
-
-
 async def _which_product(asked: Asked, found: _Product) -> tuple[SearchBy, str] | Outcome:
     """O código ou a descrição que a pessoa escreveu, agora ou na consulta que ela continua."""
     earlier = asked.earlier(found)
     if found.codigo is None and found.descricao is None and earlier and earlier.by and earlier.text:
+        known = await places(asked.use.database, asked.who, Permission.VIEW_STOCK)
+        names = [found.unidade or "", *(one.name for one in known)]
+        if not heard.only_the_same_product(asked.message, earlier.text, names):
+            return clarify(_ASK["produto"])  # a mensagem fala de outra coisa, e o modelo não a levou
         if earlier.generation is not None:
             now = await deposit_scope(asked.use.database, asked.who, Permission.VIEW_STOCK)
             if now.generation != earlier.generation:  # em outra conta, o mesmo código pode ser outra peça
@@ -408,9 +448,12 @@ async def _which_product(asked: Asked, found: _Product) -> tuple[SearchBy, str] 
     if (found.codigo is None) == (found.descricao is None):
         return clarify(_ASK["produto"])
     if found.codigo:
-        said = found.codigo in asked.codes or _named_in(found.codigo, asked.message)
+        said = found.codigo in asked.codes or heard.code_was_said(found.codigo, asked.message)
         return (SearchBy.CODE, found.codigo) if said else clarify(_ASK["produto"])
-    if len(found.descricao) < 3:
+    same = earlier and earlier.by is SearchBy.DESCRIPTION and earlier.text == found.descricao
+    if same and heard.only_the_same_product(asked.message, earlier.text):
+        asked.reused.append("produto")
+    elif not heard.description_was_said(found.descricao, asked.message, asked.confirmed):
         return clarify(_ASK["produto"])
     return SearchBy.DESCRIPTION, found.descricao
 
@@ -515,7 +558,7 @@ REGISTRY: Mapping[str, Tool] = {
             ToolSpec(
                 MISSING,
                 "Pergunta à pessoa o que falta para consultar os dados da loja. Use em vez de supor.",
-                _schema(falta={"type": "string", "enum": list(_ASK), "description": "O que falta."}),
+                _schema(falta={"type": "string", "enum": list(get_args(MissingPart)), "description": "O que falta."}),
             ),
             _Missing,
             Permission.USE_CHAT,

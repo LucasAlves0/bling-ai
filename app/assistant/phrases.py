@@ -1,6 +1,5 @@
 """As frases com que a aplicação descreve o que consultou. Usadas pela conversa e pelo `POST /chat`."""
 
-import re
 import unicodedata
 from datetime import date
 from decimal import Decimal
@@ -12,12 +11,6 @@ def fold(text: str) -> str:
     """Sem acentos e em minúsculas, para comparar o que a pessoa escreveu."""
     decomposed = unicodedata.normalize("NFKD", text.lower())
     return "".join(char for char in decomposed if not unicodedata.combining(char))
-
-
-def year_was_informed(day: date, message: str) -> bool:
-    """O modelo não sabe a data atual; um ano ausente da mensagem foi suposto por ele."""
-    short_date = rf"\d[/.-]\d{{1,2}}[/.-]{day.year % 100:02d}(?!\d)"
-    return re.search(rf"(?<!\d){day.year}(?!\d)", message) is not None or re.search(short_date, message) is not None
 
 
 def br(day: date) -> str:

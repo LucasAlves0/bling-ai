@@ -92,11 +92,13 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **`REGISTRY` é a lista do que o modelo pode propor, e só tem leitura.** Uma ferramenta nova leva a permissão, os campos fechados e um teste de quem não pode. Um código de produto só vale se a pessoa o escreveu.
 - **Continuar uma consulta aproveita só critérios**, de `app/assistant/context.py`, e nunca um resultado nem uma autorização. O que foi aproveitado é dito na resposta. Um campo novo em `Lookup` precisa ser lido com tolerância ao que já está guardado.
 
+- **O texto do modelo passa por `Speech` antes de aparecer.** Em uma pergunta sobre a loja, nada dele sai sem uma consulta. Não troque isso por uma orientação no prompt.
+
 ### Como o chat funciona
 
 - O modelo recebe só a mensagem e o esquema de duas ferramentas: listar pedidos e calcular o total. As orientações ficam na descrição das ferramentas; não há prompt de sistema nem data atual, e os pedidos nunca são enviados ao provedor.
 - O modelo propõe datas, página e limite. A aplicação valida com as regras de `GET /pedidos/vendas`, usa o mesmo serviço, `app/sales_service.py`, e escreve a resposta.
-- Um ano que não aparece na mensagem foi suposto pelo modelo: a aplicação descarta a proposta e pede o período. Períodos relativos dependem da definição de fuso em [BUSINESS_RULES.md](BUSINESS_RULES.md).
+- **O que o modelo propõe só vale se for igual ao que a aplicação leu na mensagem**, em `app/assistant/heard.py`. Isso inclui datas, situação, página, unidade e produto, aqui e nas conversas. Um critério novo ganha a própria leitura e um caso em `tests/test_grounding.py`. Na dúvida, pergunte. Períodos relativos dependem da definição de fuso em [BUSINESS_RULES.md](BUSINESS_RULES.md).
 - Cada mensagem é independente; não há histórico de conversa.
 
 ### Experimento do PDV (entrega 2)
