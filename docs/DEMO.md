@@ -72,7 +72,7 @@ Na conversa, use o botão **+**, arraste um arquivo ou cole uma imagem. Use arqu
 
 | Entre como | O que fazer | O que deve acontecer |
 | --- | --- | --- |
-| Fábio | Ligar a memória em Conversas e guardar uma preferência | Ela só vale para Fábio, e pode ser apagada a qualquer momento |
+| Fábio | Ligar a **Memória** nas configurações e, no fim de uma conversa, **Guardar algo na memória** | Ela só vale para Fábio, e pode ser apagada a qualquer momento |
 | Fábio | Abrir uma conversa temporária e perguntar | Ela não entra na lista. Ao sair, não sobra texto |
 | Ana | Em Conversas, trocar o modelo | Só aparecem os que Ana aprovou em Administração, os dois simulados |
 
@@ -82,9 +82,9 @@ Só quem acompanha a loja o vê. Entre como Ana.
 
 | Onde | O que fazer | O que deve acontecer |
 | --- | --- | --- |
-| Visão | Depois de finalizar e cancelar vendas no caixa | Cada número diz se é um fato, uma estimativa ou se falta informação |
+| Indicadores | Depois de finalizar e cancelar vendas no caixa | Cada número diz se é um fato, uma estimativa ou se falta informação |
 | Saúde | Abrir | Cada parte diz se está funcionando, sem movimento ou desligada |
-| Uso | Fazer perguntas e voltar | As chamadas simuladas são contadas, e nenhum valor é uma cobrança |
+| Uso da IA | Fazer perguntas e voltar | As chamadas simuladas são contadas, e nenhum valor é uma cobrança |
 | Alertas | Cancelar uma venda no caixa de Fábio | Em até um minuto aparece "Venda cancelada". Davi não vê nada |
 | Controles | **Desligar** as sugestões, e vender outra bomba | A venda aparece, sem sugestão. Para voltar, use Sugestões |
 | Qualquer uma | Entrar como Bruno | Só a parte da Norte, e sem Controles |
