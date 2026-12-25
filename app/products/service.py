@@ -36,7 +36,14 @@ _CHANGED = "Os depósitos das unidades mudaram durante a consulta. Consulte de n
 _SIMILAR = (
     "Outros códigos parecidos foram encontrados e deixados de fora. Confira a digitação ou procure pela descrição."
 )
-_NOT_A_FAILURE = (AccessDenied, DatabaseError, AuthorizationRequired, AuthorizationInProgress, ConnectionChanged)
+_NOT_A_FAILURE = (
+    AccessDenied,
+    DatabaseError,
+    AuthorizationRequired,
+    AuthorizationInProgress,
+    ConnectionChanged,
+    QueryFailed,
+)
 
 # Texto, para o navegador não arredondar.
 Quantity = Annotated[Decimal, PlainSerializer(lambda value: f"{value.normalize():f}", return_type=str)]
@@ -206,6 +213,10 @@ async def find_products(
     limit: int,
     unit: UUID | None = None,
 ) -> ProductsResponse:
+    async def same_scope() -> None:
+        if await read_scope() != scope:
+            raise QueryFailed(Failure.UNAVAILABLE, _CHANGED)
+
     with bling_errors("A consulta de produtos"):
         scope = await read_scope()
         answer = await source.search(bling, by, text, page, limit)
@@ -217,13 +228,16 @@ async def find_products(
         if exact and len(same := [one for one in products if getattr(one, exact) == text]) < len(products):
             products = same
             notes.append(_SIMILAR)
-        listed = await source.deposits(bling) if products and scope.whole_company else ()
-        shelves = _Shelves(scope, listed, unit)
         balances, found = None, {}
-        if products and shelves.codes:
-            balances, found = await _balances(bling, source, [one.id for one in products], shelves.codes)
-        if products and await read_scope() != scope:
-            raise QueryFailed(Failure.UNAVAILABLE, _CHANGED)
+        # Quem perde uma unidade e mantém outra ainda pode ver estoque, mas não o daquela: o alcance é conferido antes
+        # de cada consulta de depósito ou de saldo, inclusive das repetidas, e de novo com a resposta na mão (D7-02).
+        with bling.only_while(same_scope):
+            listed = await source.deposits(bling) if products and scope.whole_company else ()
+            shelves = _Shelves(scope, listed, unit)
+            if products and shelves.codes:
+                balances, found = await _balances(bling, source, [one.id for one in products], shelves.codes)
+        if products:
+            await same_scope()
     if found is None:
         notes.append(_NO_STOCK)
     return ProductsResponse(

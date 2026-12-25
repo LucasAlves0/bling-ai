@@ -179,6 +179,30 @@ class ChangeTests(ProductTestCase):
         self.scope.side_effect = [self.scoped({"10": CENTRO}), self.scoped({})]
         self.assertIn("mudaram", (await self.search(status=503))["detail"])
 
+    async def test_no_stock_is_asked_with_the_units_of_before(self):
+        """D7-02: a permissão de ver estoque continua, por outra unidade. Só o alcance mudou."""
+        before = self.scoped({"10": CENTRO, "20": NORTE}, whole=False)
+        after = self.scoped({"20": NORTE}, whole=False)
+
+        async def lose_a_unit(what: str) -> None:
+            if what == "balances":  # o alcance foi lido, e a consulta de saldo está saindo
+                self.scope.return_value = after
+
+        self.scope.return_value = before
+        self.source.before = lose_a_unit
+        with self.assertNoLogs("uvicorn.error", "ERROR"):
+            self.assertIn("mudaram", (await self.search(status=503))["detail"])
+        self.assertEqual(self.source.answered, ["search"])
+
+    async def test_neither_is_the_list_of_deposits(self):
+        async def stop_seeing_everything(what: str) -> None:
+            if what == "search":
+                self.scope.return_value = self.scoped({"20": NORTE}, whole=False)
+
+        self.source.before = stop_seeing_everything
+        await self.search(status=503)
+        self.assertEqual(self.source.answered, ["search"])
+
     async def test_a_link_of_another_connection_is_not_used(self):
         self.scope.return_value = self.scoped({"10": CENTRO}, generation=2)
         with self.assertLogs("uvicorn.error", "ERROR"):
