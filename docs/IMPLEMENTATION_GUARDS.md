@@ -92,7 +92,15 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **`REGISTRY` é a lista do que o modelo pode propor, e só tem leitura.** Uma ferramenta nova leva a permissão, os campos fechados e um teste de quem não pode. Um código de produto só vale se a pessoa o escreveu.
 - **Continuar uma consulta aproveita só critérios**, de `app/assistant/context.py`, e nunca um resultado nem uma autorização. O que foi aproveitado é dito na resposta. Um campo novo em `Lookup` precisa ser lido com tolerância ao que já está guardado.
 
-- **O texto do modelo passa por `Speech` antes de aparecer.** Em uma pergunta sobre a loja, nada dele sai sem uma consulta. Não troque isso por uma orientação no prompt.
+- **O texto de um modelo de verdade nunca aparece**, nem é lido (`model.simulated`, em `engine.py`). Só saem consultas conferidas e os textos de `guidance.py`. Não abra o texto livre com uma expressão regular, um prompt ou outro modelo como juiz. `Speech` só vale para o simulado. Um tema novo é texto nosso, sem preço, saldo, prazo ou "serve".
+
+- **O cookie não diz em que empresa a aba está.** Uma rota nova confere o contexto por padrão; `without_context` exige um motivo escrito. Uma operação que espera algo leva a `Identity` com `mark` e abre outra `company_transaction` depois da espera. `settling()` só serve para fechar o que já foi feito. Não aceite a empresa como parâmetro no lugar disso.
+
+- **Um período só é inteiro se `pos_covered_spans` o cobrir**, na conexão atual. "Consultado agora há pouco" não prova o passado. Um número novo do painel recebe `coverage` e diz a lacuna.
+
+- **O sinal do worker não prova trabalho.** Um estado novo de saúde olha a idade do que espera e o que terminou. Só reinicie o que estiver comprovadamente preso, e sempre com o limite do supervisor.
+
+- **Uma tabela nova com algo que a pessoa possa apagar** entra em `erasures`, com um gatilho e um caso em `test_erasures.py`, ou em `TRANSIENT`. Senão, um backup antigo traz de volta.
 
 - **Ver se o assistente está ligado agora não basta.** Um caminho novo que espere o modelo ou o Bling confere a aprovação do começo com `Fence`, antes de cada consulta e antes de entregar. Só o gatilho `count_withdrawals` muda os contadores.
 
