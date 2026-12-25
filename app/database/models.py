@@ -967,6 +967,7 @@ class OfferRule(Base):
     company_id: Mapped[uuid.UUID]
     revision: Mapped[int] = mapped_column(server_default=text("1"))  # muda a cada gravação
     paused_at: Mapped[datetime | None]
+    steady_since: Mapped[datetime | None]  # a última pausa ou retomada: o que foi sugerido antes dela não vale
     archived_at: Mapped[datetime | None]
     created_by: Mapped[uuid.UUID]
     created_at: Mapped[datetime]
@@ -1103,6 +1104,7 @@ class OfferDecision(Base):
     event_at: Mapped[datetime]
     received_at: Mapped[datetime | None]
     created_at: Mapped[datetime]
+    mode_since: Mapped[datetime | None]  # quando começou o modo em que ela nasceu
     claimed_at: Mapped[datetime | None]
     attempts: Mapped[int] = mapped_column(server_default=text("0"))
     finished_at: Mapped[datetime | None]
@@ -1153,6 +1155,8 @@ class Offer(Base):
     sale_revision: Mapped[int]
     seller_ref: Mapped[str | None] = mapped_column(String(64))  # de quem era a venda ao sugerir
     available: Mapped[Decimal] = mapped_column(Numeric(20, 4))
+    deposits: Mapped[list[str] | None] = mapped_column(ARRAY(Text))  # de onde veio a prova do estoque
+    rules_number: Mapped[int | None]  # as regras da empresa que disseram que a venda estava aberta
     created_at: Mapped[datetime]
     expires_at: Mapped[datetime]
     delivered_at: Mapped[datetime | None]  # chegou à página da pessoa

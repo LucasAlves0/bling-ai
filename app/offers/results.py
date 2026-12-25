@@ -140,6 +140,7 @@ class Results:
 # Uma venda com X, sem Y e com uma regra que servia. O que faltou depois disso não muda a oportunidade.
 _MATCHED = frozenset(
     {Outcome.OFFERED, Outcome.SILENT, Outcome.NO_SOURCE, "avisos_desligados", "venda_mudou", "regra_mudou"}
+    | {"modo_mudou", "regras_mudaram", "estoque_mudou", "estoque_antigo"}
     | {"destino_mudou", "pessoa_pausou", *Refusal}
 ) - {Refusal.NO_CONNECTION, Refusal.OLD_CONNECTION}
 _STOCK = frozenset({Reason.STOCK_UNKNOWN, Reason.STOCK_SHORT})

@@ -180,7 +180,7 @@ class PushTests(InboxTestCase):
         await asyncio.gather(*(self.new_pusher().deliver() for _ in range(4)))
         [(address, push, seconds)] = self.transport.sent
         self.assertEqual((address, self.states()), (chrome.endpoint, [("accepted", None)]))
-        self.assertTrue(500 < seconds <= 600)
+        self.assertTrue(200 < seconds <= 300)  # o que resta da prova do estoque
         self.assertEqual(self.query("SELECT delivered_at, seen_at FROM offers"), [(None, None)])
         # Outra pessoa, a mesma em outro lugar, e só então quem devia receber.
         for other in (await self.tab(BRUNO), await self.tab(FABIO)):
