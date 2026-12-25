@@ -4,7 +4,7 @@ from collections.abc import Collection, Mapping
 
 from app.assistant.catalog import Model, Status
 from app.assistant.contracts import Capability
-from app.assistant.settings import Policy
+from app.assistant.settings import Grant, Policy
 from app.assistant.streaming import AnswerFailed, Failure
 
 GONE = "O modelo escolhido não está mais disponível. Escolha outro ou use o modo automático."
@@ -22,14 +22,21 @@ def available(catalog: Mapping[str, Model], providers: Collection[str], policy: 
 
 
 def choose(
-    models: tuple[Model, ...], policy: Policy, needs: Collection[Capability], choice: str | None = None
+    models: tuple[Model, ...],
+    policy: Policy,
+    needs: Collection[Capability],
+    choice: str | None = None,
+    grant: Grant | None = None,
 ) -> tuple[Model, ...]:
     """O modelo que responde e, se a empresa deixou, os que podem substituí-lo.
 
-    Quem escolhe um modelo recebe a resposta dele ou uma explicação, e nunca a de outro.
+    Quem escolhe um modelo recebe a resposta dele ou uma explicação, e nunca a de outro. `grant` é o que valia quando a
+    pergunta começou: o que saiu desde então não volta para ela, mesmo aprovado de novo.
     """
-    if not policy.enabled:
+    grant = grant or policy.grant
+    if not policy.honours(grant):
         raise AnswerFailed(Failure.OFF)
+    models = tuple(one for one in models if policy.honours(grant, one.key))
     if choice is not None:
         chosen = next((one for one in models if one.key == choice), None)
         if chosen is None:

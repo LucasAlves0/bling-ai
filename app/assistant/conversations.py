@@ -20,7 +20,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.access.capabilities import refusal
 from app.access.context import Identity, Operation, company_transaction
 from app.access.permissions import Access, Permission, Reach
+from app.assistant import settings
 from app.assistant.proof import Proof, holds
+from app.assistant.settings import Grant
 from app.database.engine import Database
 from app.database.models import Attachment, ChatAnswer, ChatQuestion, ChatTemporaryRun, Conversation
 
@@ -121,6 +123,7 @@ class Whole:
     units: frozenset[uuid.UUID] | None = None
     uses: frozenset[uuid.UUID] = frozenset()  # os arquivos que entraram na resposta
     proof: Proof | None = None
+    approval: tuple[Grant, str] | None = None  # a do começo da pergunta, e o modelo que respondeu
 
 
 class SourceGone(Exception):
@@ -141,6 +144,11 @@ async def deliverable(operation: Operation, whole: Whole) -> bool:
     units = sorted(whole.units) if whole.units is not None else None
     if not still_sees(operation.access, whole.needs, units):
         return False
+    if whole.approval is not None:
+        grant, model = whole.approval
+        who = Identity(operation.access.user_id, operation.access.company_id)
+        if not (await settings.read_in(operation.session, who)).honours(grant, model):
+            return False
     return whole.proof is None or await holds(operation, whole.proof)
 
 
@@ -351,6 +359,7 @@ class Begun:
     deadline: datetime
     choice: str | None = None  # o modelo que a pessoa escolheu; None é o modo automático
     attachments: tuple[uuid.UUID, ...] = ()
+    grant: Grant | None = None  # o que a empresa aprovava neste instante
     before: tuple[Turn, ...] | None = None  # uma conversa temporária traz as próprias trocas: não há onde lê-las
 
     @property
@@ -425,6 +434,7 @@ async def _start(
         True,
         row.deadline_at,
         attachments=tuple(attached),
+        grant=(await settings.read_in(session, who)).grant,
     )
 
 

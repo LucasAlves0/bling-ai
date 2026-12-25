@@ -11,7 +11,7 @@ from app.assistant.contracts import Capability, Ended, Fault, Finish, ProviderFa
 from app.assistant.conversations import Answer, Begun, Kind, State, Whole
 from app.assistant.engine import ChatAssistant
 from app.assistant.routing import available, choose
-from app.assistant.settings import Policy
+from app.assistant.settings import Grant, Policy
 from app.assistant.streaming import AnswerFailed, Failure, Piece
 
 FIRST, SECOND, BLIND = "simulado", "simulado-reserva", "simulado-sem-imagens"
@@ -137,9 +137,9 @@ class FallbackTests(EngineTestCase):
 
     async def test_the_answer_says_who_wrote_it(self):
         parts = await self.said(TextDelta("Olá."), Ended(Finish.COMPLETE), choice=FIRST)
-        self.assertEqual(
-            parts, [Piece("Olá."), Whole(Kind.GENERAL, "Olá.", {"modelo": {"id": FIRST, "nome": "Simulado"}})]
-        )
+        by = {"modelo": {"id": FIRST, "nome": "Simulado"}}
+        whole = Whole(Kind.GENERAL, "Olá.", by, approval=(Grant(enabled=True), FIRST))
+        self.assertEqual(parts, [Piece("Olá."), whole])
 
 
 if __name__ == "__main__":

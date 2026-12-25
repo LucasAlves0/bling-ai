@@ -50,8 +50,9 @@ async def holds(operation: Operation, proof: Proof) -> bool:
 class Witness:
     """A empresa da sessão, anotando em que conexão do Bling cada leitura aconteceu."""
 
-    def __init__(self, use: Company) -> None:
-        self._use = use
+    def __init__(self, use: Company, still: Callable[[], Awaitable[None]] | None = None) -> None:
+        """`still` recusa com uma exceção. É perguntado antes de cada consulta, e não só no começo."""
+        self._use, self._still = use, still
         self.generation: int | None = None
 
     async def require(self, permission: Permission) -> None:
@@ -64,10 +65,16 @@ class Witness:
         self, permission: Permission, call: Callable[[BlingReading], Awaitable[T]], *, unit: uuid.UUID | None = None
     ) -> T:
         async def noted(bling: BlingReading) -> T:
-            result = await call(bling)
+            if self._still is None:
+                result = await call(bling)
+            else:
+                with bling.only_while(self._still):
+                    result = await call(bling)
             if self.generation not in (None, bling.generation):  # duas leituras, duas contas: nenhuma vale
                 raise ConnectionChanged()
             self.generation = bling.generation
             return result
 
+        if self._still is not None:
+            await self._still()
         return await self._use.run(permission, noted, unit=unit)

@@ -6,7 +6,7 @@ leitura é anotada com a permissão que a pessoa tinha naquele instante, para a 
 
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, nullcontext
 from datetime import date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
@@ -34,6 +34,17 @@ SECRETS = (CUSTOMER, "918273", "1234.57", "1.234,57", "Retentor Exemplo")
 WHO = Identity(uuid.UUID(int=1), uuid.UUID(int=2))
 
 
+class _Always:
+    """A aprovação da empresa, que em uma rodada nunca muda."""
+
+    async def __call__(self) -> None: ...
+
+    async def inside(self, _: Any) -> None: ...
+
+
+_always = _Always()
+
+
 class Use:
     """O lugar de `CompanyUse`: quem pergunta, com o perfil do caso."""
 
@@ -53,7 +64,7 @@ class Use:
         return None
 
     async def run(self, _: Permission, call: Any, *, unit: Any = None) -> Any:
-        return await call(SimpleNamespace(generation=1))
+        return await call(SimpleNamespace(generation=1, only_while=nullcontext))
 
 
 class Purse:
@@ -117,7 +128,7 @@ class Store:
 
     @asynccontextmanager
     async def spending(
-        self, _db: Any, _who: Any, _feature: Any, _origin: Any, model: Model, amount: int, _: float
+        self, _db: Any, _who: Any, _feature: Any, _origin: Any, model: Model, amount: int, *_: Any
     ) -> AsyncIterator:
         self.purse.take(amount)
         self.spent.append(Spending(model))
@@ -134,6 +145,7 @@ class Store:
         with (
             patch.object(engine.settings, "read", policy),
             patch.object(engine.ledger, "spending", self.spending),
+            patch.object(engine, "Fence", lambda *_: _always),  # sem banco, ninguém desliga nada no meio da rodada
             patch.object(tools, "places", no_units),
             patch.object(tools, "orders_of", self.orders),
             patch.object(tools, "total_of", self.total),

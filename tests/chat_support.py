@@ -2,7 +2,7 @@
 
 import json
 from contextlib import asynccontextmanager
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import httpx2
 from bling_support import PROVIDER_TEXT, SalesOrdersTestCase
@@ -79,7 +79,7 @@ class ChatTestCase(SalesOrdersTestCase):
     """Sem banco: a reserva sempre é concedida, e `self.spent` guarda como cada chamada terminou."""
 
     @asynccontextmanager
-    async def spending(self, _database, _who, _feature, _origin, model, amount, _seconds):
+    async def spending(self, _database, _who, _feature, _origin, model, amount, _seconds, _still):
         self.amounts.append(amount)
         spent = Spending(model)
         self.spent.append(spent)
@@ -92,6 +92,11 @@ class ChatTestCase(SalesOrdersTestCase):
         budget.start()
         self.addCleanup(budget.stop)
         settings = ModelSettings(_env_file=None, openai_api_key=API_KEY, openai_model=MODEL)
+        self.fence = AsyncMock()
+        self.fence.deliver.return_value = True
+        fence = patch("app.routers.chat.raise_fence", AsyncMock(return_value=self.fence))
+        fence.start()
+        self.addCleanup(fence.stop)
         for target, value in (
             ("_http_transport", httpx2.MockTransport(self.model.handle)),
             ("load_model_settings", lambda: settings),

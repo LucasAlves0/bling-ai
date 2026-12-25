@@ -1679,6 +1679,9 @@ class AssistantSettings(Base):
     company_month_limit: Mapped[int | None] = mapped_column(BigInteger)
     person_minute_calls: Mapped[int | None] = mapped_column(SmallInteger)
     warn_percent: Mapped[int] = mapped_column(SmallInteger, server_default="80")  # quando o painel diz que está perto
+    # Só um gatilho os muda: quantas vezes foi desligado, e quantas cada modelo foi retirado.
+    switch_epoch: Mapped[int] = mapped_column(server_default="0")
+    model_epochs: Mapped[dict[str, int]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
 
 
 class AiUsage(Base):

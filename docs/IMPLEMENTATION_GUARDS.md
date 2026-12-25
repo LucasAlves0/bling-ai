@@ -94,6 +94,8 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 
 - **O texto do modelo passa por `Speech` antes de aparecer.** Em uma pergunta sobre a loja, nada dele sai sem uma consulta. Não troque isso por uma orientação no prompt.
 
+- **Ver se o assistente está ligado agora não basta.** Um caminho novo que espere o modelo ou o Bling confere a aprovação do começo com `Fence`, antes de cada consulta e antes de entregar. Só o gatilho `count_withdrawals` muda os contadores.
+
 ### Como o chat funciona
 
 - O modelo recebe só a mensagem e o esquema de duas ferramentas: listar pedidos e calcular o total. As orientações ficam na descrição das ferramentas; não há prompt de sistema nem data atual, e os pedidos nunca são enviados ao provedor.

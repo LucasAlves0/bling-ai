@@ -26,7 +26,7 @@ from app.assistant.contracts import (
 from app.assistant.conversations import Answer, Begun, Kind, Opened, State, Summary, Turn, Whole
 from app.assistant.engine import ChatAssistant
 from app.assistant.ledger import Spending
-from app.assistant.settings import Policy
+from app.assistant.settings import Grant, Policy
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown
 from app.attachments.labels import Field
 from app.attachments.store import Source
@@ -101,9 +101,11 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
         self.replace(engine.settings, "read", AsyncMock(side_effect=lambda *_: self.policy))
         self.spent: list[Spending] = []
         self.replace(engine.ledger, "spending", self.spending)
+        # Aqui a aprovação nunca muda; quem a muda no meio é test_off_means_off.py, com o banco.
+        self.replace(engine.Fence, "__call__", AsyncMock())
 
     @asynccontextmanager
-    async def spending(self, _database, _who, _feature, _origin, model, _amount, _seconds):
+    async def spending(self, _database, _who, _feature, _origin, model, _amount, _seconds, _still):
         """Sem banco: a reserva sempre é concedida. O que importa aqui é como cada chamada termina."""
         self.spent.append(Spending(model))
         yield self.spent[-1]
@@ -134,7 +136,7 @@ class AnswerTests(EngineTestCase):
     async def test_a_general_answer_is_text_without_control_characters(self):
         said = (TextDelta("Con\u202efira\x00 "), TextDelta("a peça. Me"), TextDelta("ça antes."))
         parts = await self.write(*said, Ended(Finish.COMPLETE), text="A máquina não centrifuga")
-        whole = Whole(Kind.GENERAL, "Confira a peça. Meça antes.", BY)
+        whole = Whole(Kind.GENERAL, "Confira a peça. Meça antes.", BY, approval=(Grant(enabled=True), "simulado"))
         self.assertEqual(parts, [Piece("Confira a peça. "), Piece("Meça antes."), whole])
 
     async def test_what_is_not_a_whole_answer_fails(self):

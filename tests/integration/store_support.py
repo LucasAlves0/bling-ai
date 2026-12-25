@@ -6,6 +6,7 @@ não foi comprovado (docs/PRODUCTS.md).
 
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from unittest.mock import patch
@@ -70,6 +71,7 @@ class StoreBling(TwoAccounts):
         self.log: list[tuple[float, int, str]] = []  # quando, conta e ferramenta de cada consulta que chegou
         self.limit_at: dict[int, float] = {}  # na consulta de número N, um 429 pedindo tantos segundos
         self.paused_at: float | None = None
+        self.hooks: dict[str, Callable[[], object]] = {}  # o que muda enquanto o Bling atende, uma vez, por ferramenta
         self.begun: list[float] = []  # quando cada consulta começou, antes de chegar à ferramenta
         self.results["listStatusModuleTransitions"] = text_result(
             {"data": [transition(STATUSES[0], status) for status in STATUSES[1:]]}
@@ -87,6 +89,8 @@ class StoreBling(TwoAccounts):
         account = int(request.headers["authorization"].rpartition("-")[2])
         call = httpx2.Response(200, content=request.content).json()["params"]
         self.log.append((time.monotonic(), account, call["name"]))
+        if hook := self.hooks.pop(call["name"], None):
+            hook()
         if (seconds := self.limit_at.pop(len(self.log), None)) is not None:
             self.paused_at = time.monotonic()
             return httpx2.Response(429, headers={"retry-after": str(seconds)})

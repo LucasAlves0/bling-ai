@@ -8,19 +8,22 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, Validation
 from app.access.capabilities import refusal
 from app.access.permissions import Permission
 from app.assistant import heard
+from app.assistant.fence import Fence, raise_fence
 from app.assistant.ledger import Feature, spending
 from app.assistant.phrases import br, describe_page, describe_total
+from app.assistant.proof import Proof, Witness
 from app.assistant.streaming import AnswerFailed
 from app.chat_model import (
     LIST_ORDERS,
     MODEL_TIMEOUT_SECONDS,
     TOTAL_SALES,
     ModelFailure,
+    ToolProposal,
     configured,
     most,
     propose_query,
 )
-from app.routers.guard import AccessRefused, Reason, company_use, only_whole_company
+from app.routers.guard import AccessRefused, CompanyUse, Reason, company_use, only_whole_company
 from app.routers.team import identity_of
 from app.sales_service import (
     DEFAULT_LIMIT,
@@ -43,6 +46,7 @@ ASK_PERIOD = (
 )
 
 
+CHANGED = "O acesso ou a conexão com o Bling mudou durante a consulta. Faça a pergunta de novo."
 ASK_WHAT = "Diga se você quer a lista de pedidos ou o total das vendas, e o período com o ano."
 ASK_PAGE = f"Diga a página e quantos pedidos, de 1 a {MAX_LIMIT}. Por exemplo: “página 2, com 50 pedidos”."
 NO_STATUS = "Aqui eu não separo os pedidos por situação nem por unidade. Use as conversas ou a consulta em Vendas."
@@ -121,16 +125,29 @@ async def chat(question: ChatRequest, request: Request):
     try:
         found = configured()
         amount = most(found.model, question.mensagem, allowed)
+        fence = await raise_fence(use.database, identity_of(request), found.model.key)
         async with spending(
-            use.database, identity_of(request), Feature.QUESTION, uuid4(), found.model, amount, MODEL_TIMEOUT_SECONDS
+            use.database,
+            identity_of(request),
+            Feature.QUESTION,
+            uuid4(),
+            found.model,
+            amount,
+            MODEL_TIMEOUT_SECONDS,
+            fence.inside,
         ) as spent:
             proposed = await propose_query(question.mensagem, allowed, found.settings, spent)
-    except AnswerFailed as failed:  # desligado, ou sem orçamento
+        await fence()  # desligado enquanto o modelo pensava: nem a frase pronta sai
+        return await _answer(question.mensagem, proposed, use, fence)
+    except AnswerFailed as failed:  # desligado, sem orçamento ou sem a aprovação do começo
         raise AccessRefused(409, Reason.CONFLICT, failed.shown) from None
     except ModelFailure as failure:
         logger.error("Interpretação da pergunta falhou: %s", failure.message)
         raise HTTPException(status_code=failure.status_code, detail=failure.shown) from None
 
+
+async def _answer(message: str, proposed: ToolProposal | None, use: CompanyUse, fence: Fence) -> ChatResponse:
+    """Confere a proposta, consulta e responde. A aprovação é conferida antes de cada página e no fim."""
     # null equivale a não informado, e então valem os padrões da consulta.
     proposed_arguments = proposed.arguments if proposed else {}
     arguments = {key: value for key, value in proposed_arguments.items() if value is not None}
@@ -145,7 +162,7 @@ async def chat(question: ChatRequest, request: Request):
         else:
             text = f"Posso trazer de 1 a {MAX_LIMIT} pedidos por página, a partir da página 1. Ajuste a pergunta."
         return ChatResponse(tipo="parametros_invalidos", resposta=text)
-    if refused := _not_said(question.mensagem, query):
+    if refused := _not_said(message, query):
         return refused
     if query.data_inicial > query.data_final:
         return ChatResponse(
@@ -156,8 +173,13 @@ async def chat(question: ChatRequest, request: Request):
             ),
         )
 
+    seen = Witness(use, fence)
     if isinstance(query, _ProposedQuery):
-        page = await orders_of(use, query.data_inicial, query.data_final, query.pagina, query.limite)
-        return ChatResponse(tipo="pedidos", resposta=describe_page(page), consulta=page)
-    total = await total_of(use, query.data_inicial, query.data_final)
-    return ChatResponse(tipo="total", resposta=describe_total(total), total=total)
+        page = await orders_of(seen, query.data_inicial, query.data_final, query.pagina, query.limite)
+        answer = ChatResponse(tipo="pedidos", resposta=describe_page(page), consulta=page)
+    else:
+        total = await total_of(seen, query.data_inicial, query.data_final)
+        answer = ChatResponse(tipo="total", resposta=describe_total(total), total=total)
+    if not await fence.deliver(Proof(_NEEDS[proposed.tool], seen.generation)):
+        raise AccessRefused(503, Reason.UNAVAILABLE, CHANGED)
+    return answer

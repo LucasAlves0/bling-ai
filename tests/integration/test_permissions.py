@@ -267,6 +267,7 @@ class PermissionTests(DatabaseTestCase):
                 ("company_sessions", True, safe_path, api),
                 ("confirm_email_change", True, safe_path, api),
                 ("confirm_recovery_codes", True, safe_path, api),
+                ("count_assistant_withdrawals", True, safe_path, []),
                 ("count_refusal", False, safe_path, []),
                 ("current_rules_number", True, safe_path, []),
                 ("delivery_state", False, safe_path, []),
