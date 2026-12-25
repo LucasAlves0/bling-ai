@@ -246,6 +246,7 @@
             <button id="talk-send" type="submit" class="round" aria-label="Enviar a pergunta" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#send"></use></svg></button>
             <button id="talk-stop" type="button" class="round" aria-label="Parar a resposta" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"></use></svg></button>
           </div>
+          <label id="talk-model-row" class="composer-option" hidden>Modelo <select id="talk-model"></select></label>
           <p id="talk-help" class="help">Só você vê suas conversas. Evite escrever dados de clientes.</p>
         </form>
       </div>
@@ -472,6 +473,7 @@
         <button id="show-computers" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#computer"></use></svg>Computadores</button>
         <button id="show-integrations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sliders"></use></svg>Integrações</button>
         <button id="show-rules" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Regras</button>
+        <button id="show-assistant" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Assistente</button>
         <button id="show-trail" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>Registro</button>
       </nav>
       <p id="team-notice" class="message" role="status"></p>
@@ -618,6 +620,23 @@
           <h3>Versões antigas</h3>
           <p id="rules-empty" class="empty" hidden>Nenhuma ainda.</p>
           <ul id="rules-list" class="rows"></ul>
+        </div>
+      </div>
+
+      <div id="team-assistant" hidden>
+        <p>Quais modelos de IA respondem à equipe. O provedor de um modelo aprovado recebe a pergunta, o começo da conversa e o que a pessoa pediu para lembrar. Os dados do Bling não são enviados.</p>
+        <div id="assistant-results" class="stack" hidden>
+          <p id="assistant-state" class="message"></p>
+          <button id="assistant-off" type="button" class="danger" hidden>Desligar agora</button>
+          <form id="assistant-form" class="stack" method="post" aria-label="Configurar o assistente">
+            <h3 id="assistant-models">Modelos aprovados</h3>
+            <p id="assistant-help" class="hint">No modo automático, responde o primeiro da lista que consegue. Só aparecem para a equipe os marcados.</p>
+            <ol id="assistant-list" class="rows" aria-labelledby="assistant-models" aria-describedby="assistant-help"></ol>
+            <label class="choice"><input id="assistant-fallback" type="checkbox"> Se o primeiro recusar antes de começar, tentar o próximo</label>
+            <label class="choice"><input id="assistant-on" type="checkbox"> Ligar o assistente para a equipe</label>
+            <p id="assistant-form-error" class="warning" role="alert"></p>
+            <div class="actions"><button type="submit">Gravar</button></div>
+          </form>
         </div>
       </div>
 

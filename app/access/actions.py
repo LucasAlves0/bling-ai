@@ -26,6 +26,7 @@ class Resource(StrEnum):
     POS_SETTINGS = "pos_settings"  # como as vendas do caixa são acompanhadas; o registro é o da empresa
     OFFER_RULE = "offer_rule"  # quem leva X pode precisar de Y
     OFFER_SETTINGS = "offer_settings"  # se as vendas são avaliadas; o registro é o da empresa
+    ASSISTANT_SETTINGS = "assistant_settings"  # os modelos aprovados; o registro é o da empresa
     EVENT_SOURCE = "event_source"  # por onde chegam os avisos de venda do Bling
     COMPUTER = "computer"  # onde uma pessoa atua, autorizado por quem administra
 
@@ -76,6 +77,7 @@ class Action(StrEnum):
     OFFER_RULE_RESUMED = "offer_rule.resumed"
     OFFER_RULE_ARCHIVED = "offer_rule.archived"
     OFFER_SETTINGS_CHANGED = "offer_settings.changed"
+    ASSISTANT_SETTINGS_CHANGED = "assistant_settings.changed"
 
     @property
     def resource(self) -> Resource:

@@ -287,6 +287,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 | Subentrega | Situação |
 | --- | --- |
 | 11.1 | Implementada e em revisão, sem nenhuma chamada real. [Provedores de modelo](ASSISTANT.md#provedores-de-modelo) |
+| 11.2 | Implementada e em revisão, só com modelos simulados. [Qual modelo responde](ASSISTANT.md#qual-modelo-responde) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

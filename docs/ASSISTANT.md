@@ -130,6 +130,24 @@ O assistente fala com um contrato (`app/assistant/contracts.py`), e não com uma
 - `charged` diz se a falha pode ter custado: `False` só quando o provedor recusou antes de gerar. Na dúvida, `None`.
 - Uma contagem que o provedor não informou é desconhecida, e nunca zero.
 
+## Qual modelo responde
+
+**Sem uma decisão do proprietário, o assistente está desligado.** Em Administração > Assistente, só ele aprova modelos, escolhe a ordem e liga ou desliga. O catálogo fica no código (`app/assistant/catalog.py`): um modelo novo entra por um PR, com as capacidades conferidas na documentação do provedor.
+
+Um modelo só aparece para a equipe quando três coisas valem: está no catálogo e em uso, a empresa o aprovou, e o servidor tem o provedor dele. A escolha é sempre a mesma para a mesma situação (`app/assistant/routing.py`):
+
+| Modo | Quem responde | Se ele falhar |
+| --- | --- | --- |
+| Automático | O primeiro da ordem do proprietário que consegue o que a pergunta exige | O próximo da lista, se o proprietário deixou e se o primeiro recusou **antes** de gerar |
+| Escolhido pela pessoa | Só o escolhido | Uma explicação. Nunca a resposta de outro |
+
+- **Outro modelo nunca é tentado quando a falha pode já ter custado:** depois do primeiro trecho, de um corte, de um prazo vencido ou de uma proposta de consulta. Aí quem decide é a pessoa, em "Tentar de novo".
+- O substituto recebe a mesma pergunta que o primeiro receberia, e nada a mais.
+- A aprovação é relida antes de cada tentativa e outra vez no fim. A resposta de um modelo retirado no meio não é guardada.
+- Desligar interrompe, na mesma transação, tudo o que estiver sendo escrito na empresa, inclusive nas conversas temporárias. Não pede a senha recente: contém um problema. Aprovar ou ligar pede.
+- Uma pergunta que se sabe que ninguém vai responder é recusada antes de ser guardada, e o texto volta para a caixa.
+- Cada resposta diz qual modelo a escreveu, em `detail`.
+
 ## Limites
 
 | O quê | Limite |

@@ -1,0 +1,146 @@
+"""Que modelo responde: o aprovado, o escolhido, o que consegue, e quando outro pode tomar o lugar."""
+
+import unittest
+import uuid
+from dataclasses import replace
+
+from test_assistant_engine import NOW, WHO, EngineTestCase, ScriptedProvider
+
+from app.assistant.catalog import CATALOG, Status
+from app.assistant.contracts import Capability, Ended, Fault, Finish, ProviderFailed, TextDelta, ToolProposed
+from app.assistant.conversations import Answer, Begun, Kind, State, Whole
+from app.assistant.engine import ChatAssistant
+from app.assistant.routing import available, choose
+from app.assistant.settings import Policy
+from app.assistant.streaming import AnswerFailed, Failure, Piece
+
+FIRST, SECOND, BLIND = "simulado", "simulado-reserva", "simulado-sem-imagens"
+IMAGES = {Capability.IMAGES}
+
+
+def models(policy: Policy, *providers: str):
+    return available(CATALOG, providers or ("simulado", "simulado-b"), policy)
+
+
+class RoutingTests(unittest.TestCase):
+    def pick(self, policy: Policy, needs=(), choice=None) -> list[str]:
+        return [one.key for one in choose(models(policy), policy, needs, choice)]
+
+    def refused(self, policy: Policy, needs=(), choice=None) -> AnswerFailed:
+        with self.assertRaises(AnswerFailed) as raised:
+            self.pick(policy, needs, choice)
+        return raised.exception
+
+    def test_the_owner_s_order_decides(self):
+        self.assertEqual(self.pick(Policy(True, False, (SECOND, FIRST))), [SECOND])
+        self.assertEqual(self.pick(Policy(True, True, (SECOND, FIRST))), [SECOND, FIRST])
+        self.assertEqual(self.pick(Policy(True, True, (BLIND, SECOND)), IMAGES), [SECOND])
+
+    def test_a_choice_is_never_replaced(self):
+        policy = Policy(True, True, (FIRST, SECOND, BLIND))
+        self.assertEqual(self.pick(policy, choice=SECOND), [SECOND])
+        self.assertIn("não consegue ler imagens", self.refused(policy, IMAGES, BLIND).shown)
+        for unknown in ("openai-gpt-6-luna", "nao-existe"):  # conhecido e não aprovado, ou inventado: a mesma resposta
+            self.assertEqual(self.refused(policy, choice=unknown).shown, self.refused(policy, choice="outro").shown)
+
+    def test_who_cannot_answer_is_said(self):
+        self.assertEqual(self.refused(Policy(False, False, (FIRST,))).failure, Failure.OFF)
+        self.assertEqual(self.refused(Policy(True)).failure, Failure.NO_MODEL)
+        self.assertIn("ler imagens", self.refused(Policy(True, True, (BLIND,)), IMAGES).shown)
+
+    def test_what_the_server_cannot_use_is_not_offered(self):
+        policy = Policy(True, True, ("nome-que-saiu", "openai-gpt-6-luna", FIRST))
+        self.assertEqual([one.key for one in models(policy)], [FIRST])
+        self.assertEqual([one.key for one in models(policy, "openai")], ["openai-gpt-6-luna"])
+        retired = CATALOG | {FIRST: replace(CATALOG[FIRST], status=Status.RETIRED)}
+        self.assertEqual(available(retired, ("simulado",), Policy(True, False, (FIRST,))), ())
+
+    def test_the_catalog_is_whole(self):
+        for key, model in CATALOG.items():
+            self.assertEqual(key, model.key)
+            self.assertRegex(key, r"^[a-z0-9.-]{1,60}$")
+            self.assertEqual(model.simulated, model.provider.startswith("simulado"))
+
+
+class FallbackTests(EngineTestCase):
+    def setUp(self):
+        super().setUp()
+        self.policy = Policy(True, True, (FIRST, SECOND), 1)
+        self.second = ScriptedProvider(TextDelta("Da reserva."), Ended(Finish.COMPLETE), name="simulado-b")
+
+    async def said(self, *events, choice: str | None = None) -> list:
+        self.first = ScriptedProvider(*events)
+        assistant = ChatAssistant([self.first, self.second], now=lambda: NOW)
+        running = Answer(uuid.uuid4(), 1, State.RUNNING)
+        begun = Begun(uuid.uuid4(), uuid.uuid4(), "Oi", running, True, NOW, choice)
+        return [part async for part in assistant.write(self.use, WHO, begun)]
+
+    async def test_another_approved_model_answers_when_the_first_refuses_before_generating(self):
+        whole = (await self.said(ProviderFailed(Fault.LIMITED, charged=False)))[-1]
+        self.assertEqual((whole.body, whole.detail["modelo"]["id"]), ("Da reserva.", SECOND))
+        self.assertEqual(self.second.prompts, self.first.prompts)  # a mesma pergunta, sem repetir nada antes
+
+    async def test_what_may_have_been_paid_is_not_asked_again(self):
+        for events in (
+            (ProviderFailed(Fault.TIMEOUT),),  # sem resposta: não se sabe se foi cobrada
+            (ProviderFailed(Fault.LIMITED, charged=True),),
+            (TextDelta("Meia"), ProviderFailed(Fault.UNREACHABLE)),
+            (TextDelta("Meia"),),
+            (ToolProposed("deletar_pedido", {}), Ended(Finish.TOOL)),
+        ):
+            with self.subTest(events=events), self.assertRaises(AnswerFailed):
+                await self.said(*events)
+        self.assertEqual(self.second.prompts, [])
+
+    async def test_no_substitute_without_the_owner_s_word_or_against_the_person_s_choice(self):
+        down = ProviderFailed(Fault.LIMITED, charged=False)
+        with self.assertRaises(AnswerFailed):
+            await self.said(down, choice=FIRST)
+        self.policy = Policy(True, False, (FIRST, SECOND), 1)
+        with self.assertRaises(AnswerFailed):
+            await self.said(down)
+        self.assertEqual(self.second.prompts, [])
+
+    async def test_every_model_refusing_ends_the_answer_once(self):
+        self.second.events = (ProviderFailed(Fault.LIMITED, charged=False),)
+        with self.assertRaises(AnswerFailed) as raised:
+            await self.said(ProviderFailed(Fault.CREDENTIALS, charged=False))
+        self.assertEqual(raised.exception.failure, Failure.LIMITED)
+        self.assertEqual((len(self.first.prompts), len(self.second.prompts)), (1, 1))
+
+    async def test_a_model_withdrawn_while_it_waited_does_not_receive_the_question(self):
+        original = ScriptedProvider.stream
+
+        async def stream(provider, *arguments, **named):
+            self.policy = Policy(True, True, (FIRST,), 2)
+            async for event in original(provider, *arguments, **named):
+                yield event
+
+        self.replace(ScriptedProvider, "stream", stream)
+        with self.assertRaises(AnswerFailed):
+            await self.said(ProviderFailed(Fault.LIMITED, charged=False))
+        self.assertEqual(self.second.prompts, [])
+
+    async def test_turning_it_off_while_it_writes_discards_the_answer(self):
+        original = ScriptedProvider.stream
+
+        async def stream(provider, *arguments, **named):
+            async for event in original(provider, *arguments, **named):
+                yield event
+            self.policy = Policy(False, True, (FIRST, SECOND), 2)
+
+        self.replace(ScriptedProvider, "stream", stream)
+        shown = []
+        with self.assertRaises(AnswerFailed) as raised:
+            shown = await self.said(TextDelta("Olá."), Ended(Finish.COMPLETE))
+        self.assertEqual((raised.exception.failure, shown), (Failure.OFF, []))
+
+    async def test_the_answer_says_who_wrote_it(self):
+        parts = await self.said(TextDelta("Olá."), Ended(Finish.COMPLETE), choice=FIRST)
+        self.assertEqual(
+            parts, [Piece("Olá."), Whole(Kind.GENERAL, "Olá.", {"modelo": {"id": FIRST, "nome": "Simulado"}})]
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

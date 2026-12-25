@@ -122,6 +122,9 @@ body:has(#sign-in:not([hidden])) .fio-login { display: block; width: 6.5rem; hei
   .composer { position: static; }
 }
 .composer-box { display: flex; align-items: flex-end; gap: .5rem; padding: .5rem .5rem .5rem 1.125rem; border: 1px solid var(--field); border-radius: var(--radius-composer); background: var(--paper); }
+.composer-option { display: flex; align-items: center; gap: .5rem; width: fit-content; max-width: 100%; color: var(--muted); font-size: var(--small); font-weight: 400; }
+.composer-option[hidden] { display: none; }
+.composer-option select { width: auto; min-width: 0; }
 .composer-box:focus-within { border-color: var(--accent-text); outline: 2px solid var(--accent-text); outline-offset: 1px; }
 .composer textarea { flex: 1; min-height: 2.4375rem; max-height: min(13.125rem, 27dvh); padding: .5rem 0; border: 0; border-radius: 0; background: none; outline: none; resize: none; field-sizing: content; }
 .composer[aria-busy="true"] textarea { color: var(--muted); }

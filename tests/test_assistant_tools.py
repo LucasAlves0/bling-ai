@@ -2,18 +2,21 @@
 
 import types
 import unittest
+import uuid
 from datetime import date
 from decimal import Decimal
 from unittest.mock import AsyncMock
 
 from product_support import SimulatedProducts
-from test_assistant_engine import NOW, EngineTestCase
+from test_assistant_engine import NOW, EngineTestCase, answered
 
 from app.access.permissions import Permission, Role
 from app.assistant import tools
+from app.assistant.context import Lookup, Place
 from app.assistant.conversations import Kind
 from app.assistant.streaming import AnswerFailed, Failure
 from app.products.service import ProductsResponse, ProductView, StockState, StockView
+from app.products.source import SearchBy
 from app.sales_service import RuleRef, SalesTotalResponse, TotalCriteria
 
 PERIOD = {"data_inicial": "2026-12-01", "data_final": "2026-12-07", "periodo": None}
@@ -77,9 +80,10 @@ class ProductTests(EngineTestCase):
         stock = StockView(estado=state, disponivel=available and Decimal(available), unidades=[])
         return ProductView(id="1", codigo=code, descricao="Retentor", ativo=True, preco=None, estoque=stock)
 
-    async def ask(self, text="Tem o RET-1?", codigo="RET-1", descricao=None, **changes):
+    async def ask(self, text="Tem o RET-1?", codigo="RET-1", descricao=None, unidade=None, continua=False, **changes):
         self.result = self.result.model_copy(update=changes)
-        return await self.lookup(tools.PRODUCT, text, SimulatedProducts(), codigo=codigo, descricao=descricao)
+        asked = {"codigo": codigo, "descricao": descricao, "unidade": unidade, "continua": continua}
+        return await self.lookup(tools.PRODUCT, text, SimulatedProducts(), **asked)
 
     async def test_one_product_is_said_with_what_is_known(self):
         shown, whole = await self.ask(produtos=[self.product()])
@@ -109,6 +113,32 @@ class ProductTests(EngineTestCase):
         self.use.role = Role.SELLER
         _, whole = await self.ask(produtos=[self.product()])
         self.assertEqual(whole.units, frozenset())
+
+    async def test_the_unit_is_one_the_person_reaches(self):
+        north, south = Place(uuid.uuid4(), "Norte"), Place(uuid.uuid4(), "Sul")
+        self.replace(tools, "places", AsyncMock(return_value=(north, south)))
+        _, whole = await self.ask("Tem o RET-1 na Norte?", unidade="Norte", produtos=[self.product()])
+        self.assertEqual(
+            (self.find.await_args.args[-1], str(north.id) in str(whole.detail["consulta"])), (north.id, True)
+        )
+        self.find.reset_mock()
+        (whole,) = await self.ask("Tem o RET-1 na Leste?", unidade="Leste")
+        self.assertEqual(whole.kind, Kind.CLARIFY)
+        self.find.assert_not_awaited()
+
+    async def test_a_unit_that_was_lost_is_not_reused(self):
+        north, south = Place(uuid.uuid4(), "Norte"), Place(uuid.uuid4(), "Sul")
+        before = Lookup(tools.PRODUCT, by=SearchBy.CODE, text="RET-1", unit=north.id, generation=1)
+        self.turns = (answered(1, "Tem o RET-1 na Norte?", Kind.LOOKUP, "4", detail={"consulta": before.stored()}),)
+        reached = self.replace(tools, "places", AsyncMock(return_value=(north, south)))
+        _, whole = await self.ask("E o RET-1?", continua=True, produtos=[self.product()])
+        self.assertIn("unidade", dict(whole.detail["criterios"])["Aproveitado da pergunta anterior"])
+        self.assertEqual(self.find.await_args.args[-1], north.id)
+        self.find.reset_mock()
+        reached.return_value = (south,)
+        (whole,) = await self.ask("E o RET-1?", continua=True)
+        self.assertIn("não está mais entre as suas", whole.body)
+        self.find.assert_not_awaited()
 
     async def test_without_a_source_the_lookup_does_not_exist(self):
         with self.assertRaises(AnswerFailed) as raised:

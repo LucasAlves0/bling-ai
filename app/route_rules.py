@@ -285,6 +285,14 @@ RULES: Mapping[str, Rule] = {
         Permission.VIEW_ORDERS, "As datas de hoje, da semana e do mês, sem falar com o Bling", activity=False
     ),
     "GET /pedidos/vendas/{id_pedido}": _company(Permission.VIEW_ORDERS, "Detalhe de um pedido"),
+    "GET /assistente/modelos": _company(Permission.USE_CHAT, "Os modelos que a pessoa pode escolher", activity=False),
+    "GET /assistente/configuracao": _company(Permission.MANAGE_ASSISTANT, "Os modelos conhecidos e os aprovados"),
+    "POST /assistente/configuracao": _company(
+        Permission.MANAGE_ASSISTANT, "Decide para quem as perguntas da equipe são enviadas", recent_password=True
+    ),
+    "POST /assistente/desligamento": _company(
+        Permission.MANAGE_ASSISTANT, "Desliga na hora. Sem senha recente: contém um problema"
+    ),
     "POST /chat": _company(
         Permission.USE_CHAT, "Perguntar não dá acesso a dados: cada consulta proposta é conferida de novo"
     ),

@@ -22,6 +22,7 @@ const answer = (more = {}) => ({ id: "r1", tentativa: 1, estado: "concluida", ti
 const turn = (numero, resposta = answer()) => ({ id: `p${numero}`, numero, pergunta: `Pergunta ${numero}`, perguntada_em: "2026-12-24T12:00:00Z", resposta });
 const line = (id, more = {}) => ({ id, titulo: `Conversa ${id}`, ultima_em: "2026-12-24T12:00:00Z", fixada: false, arquivada: false, ...more });
 const end = (more = {}, mensagem = null) => ({ kind: "fim", data: { conversa: "c1", pergunta: "p1", resposta: "r1", situacao: answer(more), mensagem } });
+const MODEL = { id: "m1", nome: "Modelo Um", provedor: "um", simulado: true, le_imagens: true };
 const START = { kind: "inicio", data: { conversa: "c1", pergunta: "p1", resposta: "r1", tentativa: 1 } };
 const text = (texto) => ({ kind: "texto", data: { texto } });
 
@@ -32,6 +33,7 @@ beforeEach(async () => {
   [routes, calls, events, copied, agreed, waited] = [new Map(), [], [], [], true, 0];
   routes.set("GET /conversas", { fixadas: [], recentes: [], proximo: null });
   routes.set("POST /conversas", { id: "c1" });
+  routes.set("GET /assistente/modelos", { ligado: true, modelos: [MODEL] });
   const request = async (path, { method = "GET", body } = {}) => {
     calls.push([method, path, body]);
     const found = routes.get(`${method} ${path.split("?")[0]}`);
@@ -51,7 +53,7 @@ beforeEach(async () => {
   }
   let next = 0;
   talks = createTalks({ request, stream, newId: () => `chave-${++next}`, wait: async () => { waited += 1; }, onChange: (state) => view.render(state) });
-  view = view ?? installTalksView({ get state() { return talks.state; }, ...Object.fromEntries(["search", "more", "start", "show", "earlier", "ask", "again", "stop", "rate", "change", "erase"].map((name) => [name, (...given) => talks[name](...given)])) },
+  view = view ?? installTalksView({ get state() { return talks.state; }, ...Object.fromEntries(["search", "more", "start", "show", "earlier", "ask", "again", "stop", "rate", "change", "erase", "choose"].map((name) => [name, (...given) => talks[name](...given)])) },
     { clipboard: { writeText: async (value) => { copied.push(value); } }, confirm: () => agreed });
   view.forget();
   talks.reset();
@@ -319,4 +321,45 @@ test("a memória usada é dita na resposta", async () => {
   await settle();
   assert.match(shown(), /Usou o que está na sua memória/);
   assert.doesNotMatch(shown(), /De onde veio/);
+});
+
+test("escolher um modelo vale para as próximas perguntas, e a resposta diz quem escreveu", async () => {
+  await talks.open();
+  assert.equal($("talk-model-row").hidden, true); // com um só, não há o que escolher
+  const two = { ...MODEL, id: "m2", nome: HOSTILE };
+  routes.set("GET /assistente/modelos", { ligado: true, modelos: [MODEL, two] });
+  talks.reset();
+  await talks.open();
+  assert.equal($("talk-model-row").hidden, false);
+  assert.deepEqual([...$("talk-model").options].map((one) => one.textContent), ["Automático", "Modelo Um", HOSTILE]);
+  events = [START, end({ detalhes: { modelo: { id: "m2", nome: HOSTILE } } })];
+  await talks.ask("Oi");
+  assert.equal("modelo" in calls.find(([method]) => method === "STREAM")[2], false); // automático
+  $("talk-model").value = "m2";
+  $("talk-model").dispatchEvent(new window.Event("change"));
+  await talks.ask("De novo");
+  assert.equal(calls.findLast(([method]) => method === "STREAM")[2].modelo, "m2");
+  assert.ok(shown().includes(`Respondido por ${HOSTILE}.`));
+  assert.equal(document.querySelector("#talks img"), null);
+});
+
+test("um modelo retirado sai da lista depois da recusa, e o assistente desligado não recebe perguntas", async () => {
+  routes.set("GET /assistente/modelos", { ligado: true, modelos: [MODEL, { ...MODEL, id: "m2", nome: "Dois" }] });
+  await talks.open();
+  talks.choose("m2");
+  routes.set("GET /assistente/modelos", { ligado: false, modelos: [] });
+  events = [new RequestFailed(409, "O modelo escolhido não está mais disponível.")];
+  type("Minha pergunta");
+  submit();
+  await settle(30);
+  assert.equal(talks.state.model, null);
+  assert.match($("talk-error").textContent, /não está mais disponível/);
+  assert.equal($("talk-question").value, "Minha pergunta"); // não se perde
+  assert.equal($("talk-send").disabled, true);
+  const before = calls.length;
+  submit();
+  await settle();
+  assert.equal(calls.length, before);
+  talks.start();
+  assert.match($("talk-error").textContent, /desligado/);
 });

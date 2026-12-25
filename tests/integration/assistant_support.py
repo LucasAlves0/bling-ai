@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from access_support import identity
 from app_support import BASE, app
-from session_support import ANA
+from session_support import ANA, A
 from test_conversations import ConversationTestCase
 from test_session_routes import Browser
 
@@ -18,15 +18,31 @@ from app.assistant.streaming import Piece
 from app.http_security import SESSION_COOKIE
 
 
+def approve(case, company=A, *models: str, enabled: bool = True, fallback: bool = False) -> None:
+    """Deixa a empresa como se o proprietário tivesse aprovado `models`. Sem nenhum, o simulado."""
+    case.query(
+        "INSERT INTO assistant_settings (company_id, enabled, fallback, models, version, changed_at)"
+        " VALUES (%s, %s, %s, %s, 1, now()) ON CONFLICT (company_id) DO UPDATE SET enabled = EXCLUDED.enabled,"
+        " fallback = EXCLUDED.fallback, models = EXCLUDED.models, version = assistant_settings.version + 1",
+        company,
+        enabled,
+        fallback,
+        list(models or ("simulado",)),
+    )
+
+
 class ScriptedAssistant:
     """Escreve `script`. Uma função é aguardada, uma exceção é levantada, e o resto é enviado."""
 
     simulated = True
+    providers = frozenset({"simulado"})
 
     def __init__(self) -> None:
         self.script: list = [Piece("Ol"), Piece("á!"), Whole(Kind.GENERAL, "Olá!")]
         self.calls = 0
         self.closed = 0
+
+    async def check(self, use, who, choice) -> None: ...
 
     async def write(self, use, who, begun) -> AsyncIterator:
         self.calls += 1

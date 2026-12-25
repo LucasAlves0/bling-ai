@@ -42,6 +42,8 @@ class Failure(StrEnum):
     FORMAT = "formato"
     TOO_LONG = "longa_demais"
     LOOKUP = "consulta"  # o Bling não respondeu
+    OFF = "desligado"  # o proprietário não ligou, ou desligou no meio
+    NO_MODEL = "sem_modelo"
     INTERNAL = "interna"
 
 
@@ -53,6 +55,8 @@ SHOWN = {
     Failure.FORMAT: "O assistente respondeu de um jeito que não pôde ser usado. Tente de novo.",
     Failure.TOO_LONG: "A resposta ficou longa demais e foi descartada. Faça uma pergunta mais específica.",
     Failure.LOOKUP: "A consulta não pôde ser concluída agora. Tente de novo em instantes.",
+    Failure.OFF: "O assistente está desligado nesta empresa. Quem o liga é o proprietário.",
+    Failure.NO_MODEL: "Nenhum modelo aprovado está disponível agora. Avise o proprietário.",
     Failure.INTERNAL: "A resposta não pôde ser concluída. Tente de novo.",
 }
 _ENDED = {

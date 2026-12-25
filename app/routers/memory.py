@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID, uuid4
@@ -13,7 +14,7 @@ from app.assistant import memory, temporary
 from app.assistant.conversations import Answer, Kind, State, Turn
 from app.assistant.memory import Item, Origin
 from app.assistant.streaming import EventStream
-from app.routers.conversations import KINDS, answer_stream, answer_view, assistant_of, conversation_refusals
+from app.routers.conversations import KINDS, ModelChoice, answer_stream, answer_view, conversation_refusals, ready
 from app.routers.guard import AccessRefused, Reason, database_of
 from app.routers.team import Done, identity_of
 
@@ -131,6 +132,7 @@ class Exchange(BaseModel):
 class PassingQuestion(BaseModel):
     mensagem: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
     anteriores: list[Exchange] = Field([], max_length=MAX_BEFORE)
+    modelo: ModelChoice = None
 
 
 def _turn(number: int, one: Exchange) -> Turn:
@@ -148,11 +150,11 @@ def _passing_view(answer: Answer) -> dict[str, Any]:
 @router.post("/conversa-temporaria", response_class=EventStream)
 async def ask_in_passing(asked: PassingQuestion, request: Request) -> EventStream:
     """Responde sem guardar a pergunta nem a resposta. Os eventos são os de uma conversa comum."""
-    assistant = assistant_of(request)
+    assistant = await ready(request, asked.modelo)
     database, who = database_of(request), identity_of(request)
     before = [_turn(number, one) for number, one in enumerate(asked.anteriores, 1)]
     with conversation_refusals():
-        begun = await temporary.begin(database, who, asked.mensagem, before)
+        begun = replace(await temporary.begin(database, who, asked.mensagem, before), choice=asked.modelo)
     return answer_stream(request, assistant, begun, temporary.Passing(database, who, begun), _passing_view)
 
 

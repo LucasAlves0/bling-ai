@@ -24,6 +24,7 @@ from app.assistant.contracts import (
 )
 from app.assistant.conversations import Answer, Begun, Kind, Opened, State, Summary, Turn, Whole
 from app.assistant.engine import ChatAssistant
+from app.assistant.settings import Policy
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown
 from app.business_rules.versions import RulesVersion
 from app.products.source import SearchBy
@@ -44,11 +45,10 @@ ASKED = "Pedidos de 01/12/2026 a 07/12/2026"
 class ScriptedProvider:
     """Escreve `events`; uma exceção é levantada. Guarda o que recebeu."""
 
-    name = "roteiro"
     simulated = True
 
-    def __init__(self, *events) -> None:
-        self.events, self.prompts = events, []
+    def __init__(self, *events, name: str = "simulado") -> None:
+        self.events, self.prompts, self.name = events, [], name
 
     async def stream(self, model, prompt, *, seconds):
         self.prompts.append(prompt)
@@ -56,6 +56,9 @@ class ScriptedProvider:
             if isinstance(event, Exception):
                 raise event
             yield event
+
+
+BY = {"modelo": {"id": "simulado", "nome": "Simulado"}}
 
 
 class FakeUse:
@@ -89,6 +92,8 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
         self.replace(engine.conversations, "opened", AsyncMock(side_effect=self.opened))
         self.remembered: tuple[str, ...] = ()
         self.replace(engine.memory, "active", AsyncMock(side_effect=lambda *_: self.remembered))
+        self.policy = Policy(True, False, ("simulado",), 1)
+        self.replace(engine.settings, "read", AsyncMock(side_effect=lambda *_: self.policy))
 
     def replace(self, target, name, value):
         changed = patch.object(target, name, value)
@@ -101,7 +106,7 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
 
     async def write(self, *events, text: str = ASKED, products=None) -> list:
         self.provider = ScriptedProvider(*events)
-        assistant = ChatAssistant(self.provider, "modelo", products, now=lambda: NOW)
+        assistant = ChatAssistant([self.provider], products, now=lambda: NOW)
         running = Answer(uuid.uuid4(), 1, State.RUNNING)
         begun = Begun(uuid.uuid4(), uuid.uuid4(), text, running, True, NOW)
         return [part async for part in assistant.write(self.use, WHO, begun)]
@@ -115,7 +120,7 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
 class AnswerTests(EngineTestCase):
     async def test_a_general_answer_is_text_without_control_characters(self):
         parts = await self.write(TextDelta("Con\u202efira\x00 "), TextDelta("a peça."), Ended(Finish.COMPLETE))
-        self.assertEqual(parts, [Piece("Confira "), Piece("a peça."), Whole(Kind.GENERAL, "Confira a peça.")])
+        self.assertEqual(parts, [Piece("Confira "), Piece("a peça."), Whole(Kind.GENERAL, "Confira a peça.", BY)])
 
     async def test_what_is_not_a_whole_answer_fails(self):
         done, tool = Ended(Finish.COMPLETE), ToolProposed(tools.ORDERS, ORDERS)
@@ -269,7 +274,7 @@ class LookupTests(EngineTestCase):
                     use.role = Role.SELLER
 
         self.replace(engine, "aclosing", engine.aclosing)
-        assistant = ChatAssistant(Demoting(ToolProposed(tools.ORDERS, ORDERS), Ended(Finish.TOOL)), "modelo")
+        assistant = ChatAssistant([Demoting(ToolProposed(tools.ORDERS, ORDERS), Ended(Finish.TOOL))])
         begun = Begun(uuid.uuid4(), uuid.uuid4(), ASKED, Answer(uuid.uuid4(), 1, State.RUNNING), True, NOW)
         (whole,) = [part async for part in assistant.write(use, WHO, begun)]
         self.assertEqual(whole.kind, Kind.REFUSED)

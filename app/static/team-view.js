@@ -1,9 +1,10 @@
 // Desenha a administração: a equipe, as unidades, os vínculos, as integrações e o registro do que foi feito.
 
+import { installAssistantView } from "./assistant-view.js";
 import { installRulesView } from "./rules-view.js";
 import { $, ROLES, el, icon, initials, moment, release, spaced, busy as wait } from "./ui.js";
 
-const SECTIONS = ["people", "invitations", "units", "links", "computers", "integrations", "rules", "trail"];
+const SECTIONS = ["people", "invitations", "units", "links", "computers", "integrations", "rules", "assistant", "trail"];
 const NEEDS_UNIT = new Set(["manager", "seller"]);
 const PROTECTED = new Set(["owner", "admin", "manager"]); // perfis que exigem a verificação em duas etapas
 const EXTRAS = { custos: new Set(["admin", "manager"]), curadoria: new Set(["admin", "manager", "seller"]) };
@@ -57,6 +58,7 @@ export const ACTIONS = {
   "offer_rule.resumed": "Regra de sugestão retomada",
   "offer_rule.archived": "Regra de sugestão arquivada",
   "offer_settings.changed": "Avaliação das vendas ligada ou desligada",
+  "assistant_settings.changed": "Assistente ligado, desligado ou com outros modelos",
   "person_link.confirmed": "Vendedor ou operador ligado a uma pessoa",
   "person_link.removed": "Vendedor ou operador desligado",
   "computer.authorized": "Computador autorizado",
@@ -345,8 +347,9 @@ export function installTeamView(team, { connect }) {
   }
 
   const rulesView = installRulesView(team, { button, line, ask });
+  const assistantView = installAssistantView(team, { button, ask });
 
-  const DRAW = { people: drawPeople, invitations: drawInvitations, units: drawUnits, links: drawLinks, computers: drawComputers, integrations: drawIntegrations, rules: rulesView.draw, trail: drawTrail };
+  const DRAW = { people: drawPeople, invitations: drawInvitations, units: drawUnits, links: drawLinks, computers: drawComputers, integrations: drawIntegrations, rules: rulesView.draw, assistant: assistantView.draw, trail: drawTrail };
 
   // Só refaz a lista quando chegam dados novos: redesenhar sempre tiraria o foco de quem usa o teclado.
   function drawSection(state) {
@@ -562,9 +565,11 @@ export function installTeamView(team, { connect }) {
       can = next;
       $("show-integrations").hidden = !can.includes("bling");
       $("show-rules").hidden = !can.includes("faturamento");
+      $("show-assistant").hidden = !can.includes("assistente");
     },
     forget() {
       rulesView.forget();
+      assistantView.forget();
       for (const id of ["people-form", "unit-form", "trail-form", "access-form", "rename-form", "store-link-form", "deposit-link-form", "person-link-form"]) $(id).reset();
       for (const id of ["links-people", "links-deposits", "store-link-unit", "deposit-link-unit", "person-link-person", "authorize-unit"]) $(id).replaceChildren();
       for (const name of SECTIONS) {

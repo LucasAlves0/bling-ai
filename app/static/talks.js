@@ -40,6 +40,8 @@ export function createTalks({
     writing: null, // { turn, text, tables, stopping }: a resposta a caminho
     draftError: null, // a pergunta não foi aceita: o texto volta para a caixa
     note: null,
+    models: null, // { ligado, modelos } | null: ainda não se sabe
+    model: null, // o escolhido; null é o modo automático
   };
   // Cada limpeza ou troca de conversa muda os números: o que foi pedido antes não chega à tela de depois.
   let visit = 0;
@@ -68,6 +70,17 @@ export function createTalks({
       if (mine === visit && asked === listing) updateList({ loading: false, error: error.message });
     }
   }
+
+  // O que falhar aqui não impede perguntar: quem decide é o servidor, e ele explica a recusa.
+  async function loadModels() {
+    const mine = visit;
+    const models = await request("/assistente/modelos").catch(() => null);
+    if (mine !== visit || !models) return;
+    const model = models.modelos.some((one) => one.id === state.model) ? state.model : null;
+    update({ models, model });
+  }
+
+  const choice = () => (state.model ? { modelo: state.model } : {});
 
   const known = (view) => ({ id: view.id, title: view.titulo, pinned: view.fixada, archived: view.arquivada });
 
@@ -173,6 +186,7 @@ export function createTalks({
       if (!began && error.status) {
         // Recusada antes de guardar a pergunta.
         update({ writing: null, draftError: error.message });
+        void loadModels(); // a lista pode ter mudado: um modelo retirado, ou o assistente desligado
         return false;
       }
     }
@@ -205,8 +219,8 @@ export function createTalks({
       }
     }
     const turn = { id: null, numero: (talk.turns.at(-1)?.numero ?? 0) + 1, pergunta: message, resposta: null };
-    if (talk.temporary) return follow(mine, "/conversa-temporaria", { mensagem: message, anteriores: past(talk.turns) }, turn);
-    const accepted = await follow(mine, `/conversas/${talk.id}/perguntas`, { chave: newId(), mensagem: message }, turn);
+    if (talk.temporary) return follow(mine, "/conversa-temporaria", { mensagem: message, anteriores: past(talk.turns), ...choice() }, turn);
+    const accepted = await follow(mine, `/conversas/${talk.id}/perguntas`, { chave: newId(), mensagem: message, ...choice() }, turn);
     if (accepted) {
       await loadList();
       // O título vem da primeira pergunta, e quem o escreve é o servidor.
@@ -225,7 +239,7 @@ export function createTalks({
       return;
     }
     const path = `/conversas/${state.talk.id}/perguntas/${last.id}/tentativa`;
-    await follow(current, path, { tentativa: last.resposta.tentativa }, { ...last, resposta: null });
+    await follow(current, path, { tentativa: last.resposta.tentativa, ...choice() }, { ...last, resposta: null });
   }
 
   // O servidor encerra a transmissão com o que valeu: se a resposta terminou antes, é ela que fica.
@@ -290,17 +304,19 @@ export function createTalks({
       visit += 1;
       state.open = false;
       state.list = LIST;
+      state.models = state.model = null;
       start();
     },
     async open() {
       if (state.open) return;
       state.open = true;
-      await loadList();
+      await Promise.all([loadList(), loadModels()]);
     },
     search({ search = state.list.search, archived = state.list.archived }) {
       state.list = { ...LIST, search, archived };
       return loadList();
     },
+    choose: (model) => update({ model: model || null }),
     more: () => (state.list.loading ? undefined : loadList(true)),
     start,
     show,

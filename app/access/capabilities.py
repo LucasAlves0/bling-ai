@@ -22,6 +22,7 @@ _NAMES = {
     Permission.VIEW_OPERATIONS: "operacoes",
     Permission.USE_CHAT: "chat",
     Permission.MANAGE_RULES: "regras",
+    Permission.MANAGE_ASSISTANT: "assistente",
     Permission.CURATE: "curadoria",
     Permission.RECEIVE_RECOMMENDATIONS: "sugestoes",
     Permission.VIEW_OFFER_RESULTS: "resultados",
