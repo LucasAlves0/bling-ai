@@ -1,6 +1,6 @@
 // Desenha as conversas. O texto do modelo e o das perguntas entram sempre como texto, nunca como HTML.
 
-import { attached } from "./files-view.js";
+import { attached, confirmed } from "./files-view.js";
 import { $, busy, el, icon, moment, release } from "./ui.js";
 
 const KINDS = {
@@ -97,6 +97,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
       note ? el("p", { className: "hint", textContent: note }) : null,
       answer.detalhes?.memoria ? el("p", { className: "hint", textContent: "Usou o que está na sua memória." }) : null,
       answer.detalhes?.modelo ? el("p", { className: "hint", textContent: `Respondido por ${answer.detalhes.modelo.nome}.` }) : null,
+      answer.detalhes?.anexos ? fromFiles(answer.detalhes.anexos) : null,
       sources(answer.detalhes),
       actions(turn, last),
     );
@@ -106,6 +107,17 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
   function sentWith(turn) {
     const found = files.state.kept.filter((one) => one.pergunta === turn.id);
     return found.length ? el("ul", { className: "attachments", ariaLabel: "Arquivos da pergunta" }, ...found.map(attached)) : null;
+  }
+
+  // Quais arquivos a resposta usou, e o que saiu de cada um. Os dados vêm do arquivo: apagado, some tudo.
+  function fromFiles(ids) {
+    const lines = ids.map((id) => {
+      const one = files.state.kept.find((other) => other.id === id);
+      if (!one) return "um arquivo que foi apagado";
+      const used = confirmed(one);
+      return used ? `${one.nome} (versão ${one.versao}): ${used}` : `${one.nome}, sem nenhum dado conferido`;
+    });
+    return el("p", { className: "hint", textContent: `Arquivo considerado: ${lines.join("; ")}.` });
   }
 
   const asked = (text) => el("p", { className: "asked", textContent: text });

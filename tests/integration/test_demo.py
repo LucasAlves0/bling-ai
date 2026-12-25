@@ -10,9 +10,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from uuid import uuid4
 
 import httpx2
-from attachment_samples import png
 from support import ROOT, database_names, eventually
 
 from app.http_security import COMPUTER_COOKIE, SESSION_COOKIE
@@ -87,7 +87,8 @@ class DemoTests(unittest.IsolatedAsyncioTestCase):
             self.assertIn("Retentor da bomba", told.text)
             sent = {"x-anexo-chave": asking["chave"], "x-anexo-nome": "etiqueta.png"}
             path = f"{page}/conversas/{talk}/anexos"
-            file = await http.post(path, headers=who | origin | sent, content=png())
+            label = (await http.get(f"{register}/arquivos/etiqueta.png")).content
+            file = await http.post(path, headers=who | origin | sent, content=label)
             self.assertEqual(file.json()["estado"], "em_analise", file.text)
             for _ in range(60):
                 [kept] = (await http.get(path, headers=who)).json()["anexos"]
@@ -95,6 +96,12 @@ class DemoTests(unittest.IsolatedAsyncioTestCase):
                     break
                 await asyncio.sleep(0.5)
             self.assertEqual(kept["estado"], "pronto")
+            self.assertEqual(kept["dados"][1]["lido"], "RET-1")
+            seen = {one["campo"]: one["lido"] for one in kept["dados"]}
+            await http.post(f"{page}/anexos/{kept['id']}/dados", headers=who | origin, json=seen)
+            asking = {"chave": str(uuid4()), "mensagem": "Tem esta peça?", "anexos": [kept["id"]]}
+            told = await http.post(f"{page}/conversas/{talk}/perguntas", headers=who | origin, json=asking)
+            self.assertIn("Retentor da bomba", told.text)
         process.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
         self.assertEqual(await asyncio.to_thread(process.wait, 60), 0)
         [name] = re.findall(r"apaga o banco (\w+)", self.printed())

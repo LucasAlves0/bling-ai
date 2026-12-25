@@ -136,6 +136,22 @@ export function createFiles({
       }
       await Promise.all(good.map((file) => send(file, talk)));
     },
+    // Devolve se foi guardado: só então o formulário pode fechar.
+    async confirm(id, values) {
+      const mine = visit;
+      update({ error: null });
+      try {
+        const kept = await request(`/anexos/${id}/dados`, { method: "POST", body: values });
+        if (mine === visit) {
+          fresh += 1;
+          update({ kept: state.kept.map((one) => (one.id === id ? kept : one)) });
+        }
+        return true;
+      } catch (error) {
+        if (mine === visit) update({ error: error.message });
+        return false;
+      }
+    },
     async remove(id) {
       const mine = visit;
       const sending = state.sending.find((one) => one.key === id);

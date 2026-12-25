@@ -29,9 +29,9 @@ os.environ["ACCESS_PUBLIC_URL"] = f"http://{HOST}:{PAGE}"
 import uvicorn  # noqa: E402
 from access_support import BRUNO, DAVI  # noqa: E402
 from app_support import app  # noqa: E402
-from attachment_samples import PretendScanner  # noqa: E402
+from attachment_samples import ACTIVE, PretendReader, PretendScanner, label, manual  # noqa: E402
 from fastapi import FastAPI, HTTPException  # noqa: E402
-from fastapi.responses import HTMLResponse, RedirectResponse  # noqa: E402
+from fastapi.responses import HTMLResponse, RedirectResponse, Response  # noqa: E402
 from offer_support import BOMBA, RETENTOR  # noqa: E402
 from session_support import ANA, FABIO, A, B, approve  # noqa: E402
 from store_support import CANCELLED, DONE, OPEN, OTHER, Seller, StoreTestCase, X, Y, order  # noqa: E402
@@ -47,6 +47,12 @@ from app.offers.settings import Mode  # noqa: E402
 
 PRODUCTS = (replace(BOMBA, description="Bomba de drenagem"), replace(RETENTOR, description="Retentor da bomba"))
 NAMES = {X: PRODUCTS[0].description, Y: PRODUCTS[1].description, OTHER: "Filtro de água"}
+MANUAL = ("Manual inventado da bomba", "Código: RET-1\nCódigo: RET-01\nModelo: LX-0012A\nTensão: 127 V")
+FILES = {
+    "etiqueta.png": label,
+    "manual.pdf": lambda: manual(*MANUAL),
+    "com-programa.pdf": lambda: ACTIVE["abre um programa"],
+}
 OPTIONS = {"httponly": True, "secure": True, "samesite": "lax", "path": "/"}
 STYLE = """body{font:16px system-ui;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#1c2b26}
 section{border:1px solid #cdd8d3;border-radius:.75rem;padding:1rem;margin:1rem 0}
@@ -83,7 +89,7 @@ class Demo(StoreTestCase):
     async def prepare(self) -> None:
         app.state.assistant = ChatAssistant([SimulatedProvider(), SimulatedProvider("simulado-b")], self.products)
         app.state.attachments = True
-        self.attachments = Processing(self.open(WorkerDatabase), PretendScanner())
+        self.attachments = Processing(self.open(WorkerDatabase), PretendScanner(), reader=PretendReader())
         for company in (A, B):
             approve(self, company, "simulado", "simulado-reserva", fallback=True)
         self.products.products += PRODUCTS
@@ -174,8 +180,17 @@ class Demo(StoreTestCase):
                 f"<style>{STYLE}</style>"
                 "<h1>Caixa de mentira</h1>"
                 "<p>Faz o papel do Frente de Caixa. Tudo aqui é inventado e some ao encerrar.</p>"
-                f"{''.join(parts)}<section><h2>Quem acompanha</h2>{others}</section></html>"
+                f"{''.join(parts)}<section><h2>Quem acompanha</h2>{others}</section>"
+                "<section><h2>Arquivos inventados</h2><p>Baixe e mande em uma conversa.</p><ul>"
+                + "".join(f'<li><a href="/arquivos/{name}" download>{name}</a></li>' for name in FILES)
+                + "</ul></section></html>"
             )
+
+        @page.get("/arquivos/{name}")
+        async def sample(name: str) -> Response:
+            if name not in FILES:
+                raise HTTPException(404)
+            return Response(FILES[name](), media_type="application/octet-stream")
 
         @page.post("/caixa/{number}/{action}")
         async def act(number: int, action: str) -> RedirectResponse:

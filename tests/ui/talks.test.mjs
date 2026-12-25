@@ -26,11 +26,12 @@ const MODEL = { id: "m1", nome: "Modelo Um", provedor: "um", simulado: true, le_
 const START = { kind: "inicio", data: { conversa: "c1", pergunta: "p1", resposta: "r1", tentativa: 1 } };
 const text = (texto) => ({ kind: "texto", data: { texto } });
 
-let routes; let calls; let events; let talks; let view; let copied; let agreed; let waited;
+let routes; let calls; let events; let talks; let view; let copied; let agreed; let waited; const kept = [];
 const pause = () => { let go; const gate = new Promise((resolve) => { go = resolve; }); return { gate, go }; };
 
 beforeEach(async () => {
   [routes, calls, events, copied, agreed, waited] = [new Map(), [], [], [], true, 0];
+  kept.length = 0;
   routes.set("GET /conversas", { fixadas: [], recentes: [], proximo: null });
   routes.set("POST /conversas", { id: "c1" });
   routes.set("GET /assistente/modelos", { ligado: true, modelos: [MODEL] });
@@ -54,7 +55,7 @@ beforeEach(async () => {
   let next = 0;
   talks = createTalks({ request, stream, newId: () => `chave-${++next}`, wait: async () => { waited += 1; }, onChange: (state) => view.render(state) });
   view = view ?? installTalksView({ get state() { return talks.state; }, ...Object.fromEntries(["search", "more", "start", "show", "earlier", "ask", "again", "stop", "rate", "change", "erase", "choose"].map((name) => [name, (...given) => talks[name](...given)])) },
-    { clipboard: { writeText: async (value) => { copied.push(value); } }, confirm: () => agreed });
+    { clipboard: { writeText: async (value) => { copied.push(value); } }, confirm: () => agreed, files: { state: { kept }, blocked: () => false, ready: () => [], follow: async () => {}, load: async () => {} } });
   view.forget();
   talks.reset();
 });
@@ -63,6 +64,15 @@ const type = (value) => { $("talk-question").value = value; $("talk-question").d
 const submit = () => $("talk-form").dispatchEvent(new window.Event("submit", { cancelable: true }));
 const shown = () => $("talk-turns").textContent;
 const click = (label, root = document) => [...root.querySelectorAll("button")].find((one) => one.textContent.includes(label)).click();
+
+test("a resposta diz de que arquivo e de que dados ela partiu, e o que foi apagado some", async () => {
+  const file = (id, confirmado) => ({ id, nome: `${id} ${HOSTILE}`, versao: "ab12cd34", tamanho: 1, dados: [{ campo: "codigo", confirmado }] });
+  kept.push(file("a1", "000123"), file("a2", null));
+  routes.set("GET /conversas/c1", { ...line("c1"), perguntas: [turn(1, answer({ detalhes: { anexos: ["a1", "a2", "a3"] } }))], anteriores: false });
+  await talks.show("c1");
+  assert.match(shown(), /a1 .*\(versão ab12cd34\): Código 000123; a2 .*, sem nenhum dado conferido; um arquivo que foi apagado\./);
+  assert.equal($("talk-turns").querySelectorAll("img").length, 0);
+});
 
 test("os eventos chegam inteiros, cortados em qualquer lugar", async () => {
   const bytes = new TextEncoder().encode('event: inicio\ndata: {"a":1}\n\n: espera\n\nevent: texto\ndata: {"texto":"São\\n\\nevent: fim"}\n\n');

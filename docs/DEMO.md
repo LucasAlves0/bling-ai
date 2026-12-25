@@ -63,6 +63,9 @@ Na conversa, use o botão **+**, arraste um arquivo ou cole uma imagem. Use arqu
 | --- | --- |
 | Uma foto JPEG ou PNG | Passa por "em análise" e fica "pronto". Depois da pergunta, a miniatura aparece junto dela |
 | Um PDF com senha | É recusado, com o motivo. A pergunta espera até você tirá-lo |
+| `etiqueta.png`, da página do caixa | Mostra os cinco dados como incertos, com "leitura simulada". Confira, toque em **Usar estes dados** e pergunte "Tem esta peça?": a resposta procura o código e cita o arquivo |
+| `manual.pdf`, da mesma página | Os dados vêm com a página. O código aparece de duas formas, e você escolhe |
+| `com-programa.pdf` | É recusado: tem algo que age sozinho |
 | O mesmo arquivo como Fábio, e depois entre como Ana | Ana não vê a conversa nem o arquivo |
 
 ## O que ela não prova

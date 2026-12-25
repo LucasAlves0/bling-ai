@@ -17,6 +17,7 @@ MAX_SIDE = 12_000
 MAX_PAGES = 50
 MAX_OBJECTS = 50_000
 MAX_RESULT = 10 * 1024 * 1024
+MAX_TEXT = 100_000  # caracteres, somando as páginas
 
 # O que faz um PDF agir ao ser aberto ou carregar outra coisa consigo.
 _ACTIONS = {
@@ -108,9 +109,23 @@ def _pdf(content: bytes) -> tuple[dict, bytes]:
     writer.write(out)
     clean = out.getvalue()
     # A cópia é lida de novo: se algo que age sobrou, ela não serve.
-    if any(map(_acts, _everything(PdfReader(io.BytesIO(clean), strict=False)))):
+    copy = PdfReader(io.BytesIO(clean), strict=False)
+    if any(map(_acts, _everything(copy))):
         raise Rejected("conteudo_ativo")
-    return {"pages": len(reader.pages)}, clean
+    return {"pages": len(copy.pages), "texts": _texts(copy)}, clean
+
+
+def _texts(reader) -> list[str]:
+    """O que está escrito em cada página, até o limite. Uma página que não pode ser lida fica vazia, e não some."""
+    texts, room = [], MAX_TEXT
+    for page in reader.pages:
+        try:
+            text = page.extract_text()[:room] if room else ""
+        except Exception:  # noqa: BLE001 (o documento já foi aprovado; só não dá para ler esta página)
+            text = ""
+        room -= len(text)
+        texts.append(text)
+    return texts
 
 
 def inspect(kind: str, content: bytes) -> tuple[dict, bytes]:
@@ -120,14 +135,27 @@ def inspect(kind: str, content: bytes) -> tuple[dict, bytes]:
     return found, clean
 
 
+def _named(entries: dict[str, str]) -> dict:
+    from pypdf.generic import NameObject
+
+    return {NameObject(key): NameObject(value) for key, value in entries.items()}
+
+
 def _rehearse(kind: str) -> None:
     """Trata um arquivo feito aqui mesmo, para carregar tudo o que o leitor importa só quando precisa."""
     out = io.BytesIO()
     if kind == "pdf":
         from pypdf import PdfWriter
+        from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
+        font = {"/Type": "/Font", "/Subtype": "/Type1", "/BaseFont": "/Helvetica", "/Encoding": "/WinAnsiEncoding"}
+        fonts = DictionaryObject({NameObject("/F1"): DictionaryObject(_named(font))})
+        words = DecodedStreamObject()
+        words.set_data(b"BT /F1 9 Tf 1 1 Td (ensaio) Tj ET")
         writer = PdfWriter()
-        writer.add_blank_page(10, 10)
+        page = writer.add_blank_page(10, 10)
+        page[NameObject("/Resources")] = DictionaryObject({NameObject("/Font"): fonts})
+        page[NameObject("/Contents")] = words.flate_encode()
         writer.write(out)
     else:
         import PIL.MpoImagePlugin  # noqa: F401 (o JPEG de muitos celulares)

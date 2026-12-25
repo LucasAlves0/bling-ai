@@ -32,7 +32,7 @@ _BR = re.compile(r"\b(\d{1,2})/(\d{1,2})/(\d{4}|\d{2})\b")
 _WRITTEN = re.compile(
     rf"\b(\d{{1,2}})(?: de ({'|'.join(_MONTHS)}))? (?:a|e|ate) (\d{{1,2}}) de ({'|'.join(_MONTHS)}) de (\d{{4}})\b"
 )
-_CODE = re.compile(r"(?:c[oó]digo|pe[cç]a|refer[eê]ncia)\s+(?=\S*\d)([\w.-]+[\w])", re.IGNORECASE)
+_CODE = re.compile(r"(?:c[oó]digo|pe[cç]a|refer[eê]ncia)\s+“?(?=\S*\d)([\w.-]+[\w])", re.IGNORECASE)
 _ABOUT = re.compile(
     r"(?:estoque|pre[cç]o|produtos?|tem|temos)\s+(?:de |do |da )?"
     r"([a-zà-ú][\wà-ú ]{2,40}?)(?: em estoque)?(?=[^\wà-ú ]|$)",

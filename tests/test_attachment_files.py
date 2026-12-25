@@ -69,7 +69,7 @@ class AgreementTests(unittest.TestCase):
         migration = importlib.import_module(MIGRATION)
         self.assertEqual(migration._MAX_BYTES, files.MAX_BYTES)
         self.assertIn(f">= {files.MAX_PER_QUESTION} THEN outcome := 'many'", migration._ADD)
-        for outcome in store.REFUSALS:
+        for outcome in set(store.REFUSALS) - {"settled"}:  # essa é de uma operação da API
             self.assertIn(f"'{outcome}'", migration._ADD)
 
     def test_the_page_offers_the_same_limits(self):
