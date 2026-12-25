@@ -2,7 +2,7 @@
 
 O Teseu em funcionamento no seu computador, com duas lojas inventadas e um **caixa de mentira** no lugar do Frente de Caixa. Serve para conferir as entregas 6 a 9 sem nenhum dado real.
 
-- **Não lê o `.env`**, não sai do computador, não chama IA e não acessa o Bling.
+- **Não lê o `.env`**, não sai do computador, não chama IA e não acessa o Bling. O assistente segue um roteiro fixo.
 - **Usa o banco dos testes**, na porta 55432. Cria um banco próprio e o apaga ao encerrar.
 - **Os avisos do navegador ficam desligados.** As sugestões aparecem na página.
 - **Pode ficar aberta junto com o Teseu de verdade:** o endereço, as portas e o cookie são outros.
@@ -41,7 +41,18 @@ Para encerrar, use **Ctrl+C** no PowerShell. Fechar a janela deixa o banco da de
 | 8 | Como Ana, em Sugestões, **Pausar** a regra. Vender outra bomba com Fábio | A venda aparece, sem sugestão. Depois, **Retomar** a regra |
 | 9 | Como Fábio, **Pausar sugestões** | Nenhuma nova chega a Fábio. Nina continua recebendo |
 
-Também funcionam Produtos, com um catálogo inventado, e Administração. **O chat não responde aqui**, porque ele depende do modelo de IA.
+Também funcionam Produtos, com um catálogo inventado, e Administração.
+
+### Conversas
+
+Abra **Conversas** e pergunte. As respostas da loja vêm do Bling simulado; as gerais são frases prontas, porque nenhum modelo de IA é chamado.
+
+| Entre como | Pergunte | O que deve acontecer |
+| --- | --- | --- |
+| Fábio | Tem retentor em estoque? | O estoque da unidade dele, com a fonte e o horário |
+| Fábio | Qual o total de vendas hoje? | O Teseu diz que ainda não faz isso por ele |
+| Ana | Qual o total de vendas entre 1 e 7 de dezembro de 2026? | O total da empresa, com os critérios usados |
+| Davi | Abrir Conversas | Nenhuma conversa de Ana ou de Fábio |
 
 ## O que ela não prova
 
