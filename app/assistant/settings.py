@@ -1,9 +1,10 @@
 """O que a empresa decidiu sobre o assistente. Sem uma decisão, ele está desligado."""
 
-from collections.abc import Sequence
-from dataclasses import asdict, dataclass, fields
+from collections.abc import Mapping, Sequence
+from dataclasses import asdict, dataclass, field, fields
 
 from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.actions import Action
 from app.access.context import Identity, company_transaction
@@ -25,19 +26,42 @@ class Limits:
 
 
 @dataclass(frozen=True)
+class Grant:
+    """A aprovação que valia quando uma pergunta começou: quantas vezes o assistente e cada modelo já tinham saído."""
+
+    enabled: bool = False
+    switch: int = 0
+    models: Mapping[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
 class Policy:
     enabled: bool = False
     fallback: bool = False  # se outro modelo aprovado pode responder quando o primeiro recusa
     models: tuple[str, ...] = ()  # na ordem do modo automático
     version: int = 0
     limits: Limits | None = None  # sem eles, o assistente não liga
+    switch_epoch: int = 0
+    model_epochs: Mapping[str, int] = field(default_factory=dict)
+
+    @property
+    def grant(self) -> Grant:
+        return Grant(self.enabled, self.switch_epoch, self.model_epochs)
+
+    def honours(self, grant: Grant, model: str | None = None) -> bool:
+        """Se o que valia no começo nunca foi retirado. Religar ou aprovar de novo não devolve a aprovação antiga."""
+        if not (self.enabled and grant.enabled and self.switch_epoch == grant.switch):
+            return False
+        return model is None or (model in self.models and self.model_epochs.get(model, 0) == grant.models.get(model, 0))
 
 
 async def read(database: Database, who: Identity) -> Policy:
     async with company_transaction(database, who) as operation:
-        found = await operation.session.scalar(
-            select(AssistantSettings).where(AssistantSettings.company_id == who.company_id)
-        )
+        return await read_in(operation.session, who)
+
+
+async def read_in(session: AsyncSession, who: Identity) -> Policy:
+    found = await session.scalar(select(AssistantSettings).where(AssistantSettings.company_id == who.company_id))
     if found is None:
         return Policy()
     limits = found.company_month_limit is not None and Limits(
@@ -47,7 +71,15 @@ async def read(database: Database, who: Identity) -> Policy:
         found.company_month_limit,
         found.person_minute_calls,
     )
-    return Policy(found.enabled, found.fallback, tuple(found.models), found.version, limits or None)
+    return Policy(
+        found.enabled,
+        found.fallback,
+        tuple(found.models),
+        found.version,
+        limits or None,
+        found.switch_epoch,
+        found.model_epochs,
+    )
 
 
 async def save(
@@ -70,7 +102,7 @@ async def save(
                 " :company_day, :company_month, CAST(:person_minute_calls AS smallint))"
             ),
             {"version": version, "enabled": enabled, "fallback": fallback, "models": list(models)}
-            | (asdict(limits) if limits else dict.fromkeys(field.name for field in fields(Limits))),
+            | (asdict(limits) if limits else dict.fromkeys(one.name for one in fields(Limits))),
         )
         if saved is None:
             raise TeamChanged()

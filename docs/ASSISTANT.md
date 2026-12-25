@@ -184,7 +184,9 @@ Um modelo só aparece para a equipe quando três coisas valem: está no catálog
 
 - **Outro modelo nunca é tentado quando a falha pode já ter custado:** depois do primeiro trecho, de um corte, de um prazo vencido ou de uma proposta de consulta. Aí quem decide é a pessoa, em "Tentar de novo".
 - O substituto recebe a mesma pergunta que o primeiro receberia, e nada a mais.
-- A aprovação é relida antes de cada tentativa e outra vez no fim. A resposta de um modelo retirado no meio não é guardada.
+- **Cada pergunta guarda a aprovação que valia quando ela começou** (`app/assistant/fence.py`). O banco conta quantas vezes o assistente foi desligado e cada modelo, retirado. Se um número mudou, a pergunta antiga acabou, **mesmo que tudo tenha sido religado antes de o modelo responder**.
+- A conferência acontece na reserva do gasto, depois do modelo, antes de cada chamada ao Bling e na transação que aceita a resposta. Vale igual para a conversa guardada, a temporária e `POST /chat`.
+- **Limite:** uma chamada que já saiu para o provedor não volta, e o que ela custou continua na conta.
 - Desligar interrompe, na mesma transação, tudo o que estiver sendo escrito na empresa, inclusive nas conversas temporárias. Não pede a senha recente: contém um problema. Aprovar ou ligar pede.
 - Uma pergunta que se sabe que ninguém vai responder é recusada antes de ser guardada, e o texto volta para a caixa.
 - Cada resposta diz qual modelo a escreveu, em `detail`.

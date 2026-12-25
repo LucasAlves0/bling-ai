@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, func, select, update
 
 from app.access.context import Identity, company_transaction
+from app.assistant import settings
 from app.assistant.conversations import (
     ANSWER_SECONDS,
     Answer,
@@ -37,7 +38,8 @@ async def begin(
         operation.session.add(run)
         await operation.session.flush()
         answer = Answer(run.id, 1, State.RUNNING)
-        return Begun(run.id, run.id, text, answer, True, run.deadline_at, before=tuple(before))
+        grant = (await settings.read_in(operation.session, who)).grant
+        return Begun(run.id, run.id, text, answer, True, run.deadline_at, grant=grant, before=tuple(before))
 
 
 async def stop(database: Database, who: Identity, run: uuid.UUID) -> None:

@@ -5,7 +5,7 @@ A reserva é pelo pior caso, e quem a concede é o banco, com as outras chamadas
 """
 
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -13,7 +13,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import text
 
-from app.access.context import Identity, company_transaction
+from app.access.context import Identity, Operation, company_transaction
 from app.access.permissions import AccessDenied
 from app.assistant.catalog import Model
 from app.assistant.contracts import Usage
@@ -70,9 +70,19 @@ class Spending:
 
 @asynccontextmanager
 async def spending(
-    database: Database, who: Identity, feature: Feature, origin: UUID, model: Model, amount: int, seconds: float
+    database: Database,
+    who: Identity,
+    feature: Feature,
+    origin: UUID,
+    model: Model,
+    amount: int,
+    seconds: float,
+    still: Callable[[Operation], Awaitable[None]] | None = None,
 ) -> AsyncIterator[Spending]:
-    """Só entra se couber nos limites. Ao sair, por qualquer caminho, acerta o que se sabe."""
+    """Só entra se couber nos limites. Ao sair, por qualquer caminho, acerta o que se sabe.
+
+    `still` confere a aprovação com a linha da empresa já travada pela reserva, e a desfaz se levantar uma exceção.
+    """
     reservation = uuid4()
     async with company_transaction(database, who) as operation:
         refused = await operation.session.scalar(
@@ -92,6 +102,8 @@ async def spending(
                 "seconds": int(seconds) + SLACK_SECONDS,
             },
         )
+        if still is not None and not refused:
+            await still(operation)
     if refused == "off":
         raise AnswerFailed(Failure.OFF)
     if refused:

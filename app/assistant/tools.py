@@ -80,6 +80,7 @@ class Asked:
     before: Before = Before()
     codes: tuple[str, ...] = ()  # conferidos pela pessoa em um arquivo: valem como se ela os tivesse escrito
     confirmed: tuple[str, ...] = ()  # os outros valores conferidos por ela, para uma descrição
+    still: Callable[[], Awaitable[None]] | None = None  # se o assistente e o modelo continuam aprovados
     reused: list[str] = field(default_factory=list)  # o que veio da pergunta anterior, para dizer na resposta
 
     def earlier(self, found: "_Continues") -> Lookup | None:
@@ -350,7 +351,7 @@ async def _orders(asked: Asked, found: _Orders) -> Outcome:
     if isinstance(dates, Outcome):
         return _waiting(dates, Lookup(ORDERS, group=group))
     rules: RulesVersion | None = await asked.use.rules() if group else None
-    seen = Witness(asked.use)
+    seen = Witness(asked.use, asked.still)
     page = await orders_of(seen, *dates, found.pagina or 1, found.limite or SHOWN_ORDERS, grupo=group)
     criteria = [("Período", period(*dates)), ("Data", "Data do pedido"), ("Lojas", "Todas as lojas somadas")]
     if group:
@@ -379,7 +380,7 @@ async def _total(asked: Asked, found: _Total) -> Outcome:
     dates = await _dates(asked, found)
     if isinstance(dates, Outcome):
         return _waiting(dates, Lookup(TOTAL))
-    seen = Witness(asked.use)
+    seen = Witness(asked.use, asked.still)
     total: SalesTotalResponse = await total_of(seen, *dates)
     criteria = [
         ("Período", period(*dates)),
@@ -474,7 +475,7 @@ async def _product(asked: Asked, found: _Product) -> Outcome:
     async def search(bling: BlingReading) -> Found:
         return await find_products(bling, source, scope, by, text, 1, SHOWN_PRODUCTS, unit)
 
-    seen = Witness(asked.use)
+    seen = Witness(asked.use, asked.still)
     found_now = await seen.run(Permission.VIEW_STOCK, search)
     result = found_now.response
     criteria = [("Código" if by is SearchBy.CODE else "Descrição", text), ("Depósitos", result.escopo)]

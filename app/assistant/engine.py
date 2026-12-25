@@ -30,6 +30,7 @@ from app.assistant.contracts import (
 )
 from app.assistant.conversations import Begun, Kind, State, Turn, Whole
 from app.assistant.cooldown import Cooldown
+from app.assistant.fence import Fence
 from app.assistant.routing import available, choose
 from app.assistant.speech import Speech, subject
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown, Written
@@ -157,16 +158,23 @@ class ChatAssistant:
         return frozenset(name for name in self._providers if self._cooldown.resting(name))
 
     async def _choose(
-        self, use: tools.Use, who: Identity, needs: Collection[Capability], choice: str | None
+        self,
+        use: tools.Use,
+        who: Identity,
+        needs: Collection[Capability],
+        choice: str | None,
+        grant: settings.Grant | None = None,
     ) -> tuple[Model, ...]:
         policy = await settings.read(use.database, who)
-        return choose(available(self._catalog, self._providers, policy), policy, needs, choice)
+        return choose(available(self._catalog, self._providers, policy), policy, needs, choice, grant)
 
     async def check(self, use: tools.Use, who: Identity, choice: str | None) -> None:
         """Antes de guardar a pergunta: se já se sabe que ninguém vai respondê-la, ela volta para a caixa."""
         await self._choose(use, who, (), choice)
 
     async def write(self, use: tools.Use, who: Identity, begun: Begun) -> AsyncIterator[Written]:
+        if begun.grant is None:
+            begun = replace(begun, grant=(await settings.read(use.database, who)).grant)
         access = await use.access()
         offered = tools.offered(access, self._products)
         remembered: tuple[str, ...] = ()
@@ -192,6 +200,7 @@ class ChatAssistant:
                     model, said = part
                 elif passed := speech.hear(part.text):
                     yield Piece(passed)
+        approval = (begun.grant, model.key)
         by: dict[str, object] = {"modelo": {"id": model.key, "nome": model.label}}
         uses = frozenset(one.id for one in sources)
         if sources:  # só os identificadores: apagar o arquivo leva embora o que saiu dele
@@ -199,7 +208,7 @@ class ChatAssistant:
         if said.ended.finish is Finish.LENGTH:
             raise AnswerFailed(Failure.TOO_LONG)
         if said.ended.finish is Finish.REFUSED:
-            yield Whole(Kind.REFUSED, "O assistente não pode ajudar com este pedido.", by, uses=uses)
+            yield Whole(Kind.REFUSED, "O assistente não pode ajudar com este pedido.", by, uses=uses, approval=approval)
             return
         if said.proposed is None:
             if not said.text.strip():
@@ -209,21 +218,22 @@ class ChatAssistant:
             text, by_the_model = speech.said(said.text, {spec.name for spec in offered})
             if not by_the_model:  # afirmou um dado da loja sem consulta: quem termina a resposta é a aplicação
                 logger.warning("Assistente: o texto do modelo %s foi retido por falta de consulta.", model.key)
-                yield Whole(Kind.CLARIFY, text, by, uses=uses)
+                yield Whole(Kind.CLARIFY, text, by, uses=uses, approval=approval)
                 return
             used = {"memoria": len(remembered)} if remembered else {}
-            yield Whole(Kind.GENERAL, text, used | by, uses=uses)
+            yield Whole(Kind.GENERAL, text, used | by, uses=uses, approval=approval)
             return
+        fence = Fence(use.database, who, model.key, begun.grant)
         codes = tuple(one.values[Field.CODE] for one in sources if Field.CODE in one.values)
         confirmed = tuple(value for one in sources for value in one.values.values())
-        asked = tools.Asked(use, who, begun.text, self._products, self._now(), earlier, codes, confirmed)
+        asked = tools.Asked(use, who, begun.text, self._products, self._now(), earlier, codes, confirmed, fence)
         try:
             outcome = await tools.run(said.proposed.name, said.proposed.arguments, asked)
         except QueryFailed as exc:  # a frase é da aplicação, nunca do Bling
             raise AnswerFailed(Failure.LOOKUP, exc.shown) from None
         if outcome.table:
             yield Shown(outcome.table)
-        yield replace(outcome.whole, detail=(outcome.whole.detail or {}) | by, uses=uses)
+        yield replace(outcome.whole, detail=(outcome.whole.detail or {}) | by, uses=uses, approval=approval)
 
     async def _answered(
         self, use: tools.Use, who: Identity, prompt: Prompt, begun: Begun
@@ -236,18 +246,19 @@ class ChatAssistant:
         tried: set[str] = set()
         while True:
             # De novo a cada tentativa: a aprovação pode ter mudado enquanto a anterior esperava.
-            chosen = await self._choose(use, who, prompt.needs, begun.choice)
+            chosen = await self._choose(use, who, prompt.needs, begun.choice, begun.grant)
             models = [one for one in chosen if one.key not in tried and not self._cooldown.resting(one.provider)]
             if not models:
                 raise AnswerFailed(Failure.LIMITED, RESTING) if chosen else AnswerFailed(Failure.NO_MODEL)
             model = models[0]
             tried.add(model.key)
+            fence = Fence(use.database, who, model.key, begun.grant)
             feature = ledger.Feature.TEMPORARY if begun.temporary else ledger.Feature.CONVERSATION
             most = ledger.ceiling(model, prompt.bytes, prompt.max_output_tokens)
             said = None
             try:
                 async with ledger.spending(
-                    use.database, who, feature, begun.answer.id, model, most, PROVIDER_SECONDS
+                    use.database, who, feature, begun.answer.id, model, most, PROVIDER_SECONDS, fence.inside
                 ) as spent:
                     try:
                         async with aclosing(self._attempt(model, prompt)) as parts:
@@ -267,7 +278,8 @@ class ChatAssistant:
                 raise AnswerFailed(FAILURES[exc.fault]) from None
             self._cooldown.worked(model.provider)
             break
-        await self._choose(use, who, prompt.needs, model.key)  # retirado enquanto escrevia: a resposta não vale
+        # Retirado enquanto escrevia: a resposta não vale, mesmo que ele já tenha voltado.
+        await self._choose(use, who, prompt.needs, model.key, begun.grant)
         yield model, said
 
     async def _attempt(self, model: Model, prompt: Prompt) -> AsyncIterator[Piece | Said]:
