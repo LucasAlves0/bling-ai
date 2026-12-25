@@ -1,15 +1,19 @@
 """O que o modelo escreve, antes de aparecer.
 
 Um dado da loja só pode vir de uma consulta. O modelo não tem nenhum, mas pode inventar: um saldo antes de propor a
-consulta, ou no lugar dela. Dizer nas orientações que ele não deve não impede.
+consulta, ou no lugar dela. Dizer nas orientações que ele não deve não impede, e nenhuma leitura de frases reconhece
+todas as formas de afirmar. Por isso o **texto livre de um modelo de verdade nunca aparece** (`engine.py`): ele escolhe
+uma consulta ou uma orientação pronta, e quem escreve é a aplicação.
 
-- Se a pergunta fala da loja, nada do texto aparece enquanto o modelo escreve. Com uma consulta, o texto é descartado.
+O que está aqui vale para o modelo da demonstração, cujos textos são nossos:
+
+- Se a pergunta fala da loja, nada aparece enquanto o modelo escreve. Com uma consulta, o texto é descartado.
   Sem ela, só passa o que é pergunta ou recusa; o resto dá lugar a uma frase da aplicação.
 - Se pergunta se uma peça serve, o texto espera o fim, e só passa se orientar sem afirmar.
 - Nas outras perguntas, o texto sai frase por frase, e para na primeira que afirmar um dado da loja.
 
-A primeira parte é a que segura: ela não depende de reconhecer uma mentira. A segunda reduz o que sobra, e não é uma
-prova de que um texto geral esteja certo. A tela sempre diz que ele não consultou a loja.
+Isto reduz o que sobra, e não prova que um texto geral esteja certo. Não abra o texto livre para um modelo de verdade
+confiando nestas listas.
 """
 
 import re
@@ -31,16 +35,26 @@ _HAVE = re.compile(
 _CONTINUING = re.compile(r"^\W*(?:e|agora|so|somente|entao|continue|continua|mais|outr[ao]|na|no|nas|nos|a|o)\b")
 
 _SENTENCE = re.compile(r"(?<=[^\d\s][.!?…])(?=\s|$)\s*|(?<=\d[.!?…])\s+|\n+")
-_FIGURES = re.compile(
-    r"r\$|\b\d+(?:[.,]\d+)? ?reais\b|"
-    r"\b(?:\d+|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|varios|varias|muitos|muitas|nenhum|nenhuma) "
-    r"(?:pedidos?|vendas?|unidades?|pecas?) (?:em|no|na|disponive|vendid|registrad|atendid|cancelad)|"
-    r"\bpedido (?:n\S* )?\d|\btotal (?:de|das) vendas? (?:foi|e|esta|ficou|soma|:)|\b(?:foram|foi) vendid|\bvendemos\b"
+_NUMBER = (
+    r"(?:\d+(?:[.,]\d+)*|dois|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|"
+    r"quinze|dezesseis|dezessete|dezoito|dezenove|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa|"
+    r"cem|cento|duzent[oa]s|trezent[oa]s|quinhent[oa]s|mil|meia duzia|duzias?|dezenas?|centenas?|"
+    r"alguns|algumas|varios|varias|muitos|muitas|poucos|poucas|bastante|nenhum|nenhuma)"
 )
-_AVAILABILITY = re.compile(
-    r"\b(?:temos|nao temos|tenho|acabou|acabaram|esgotad\w+|sobr(?:ou|aram)|restam?)\b|"
-    r"\b(?:em|no|do|de|o|nosso|seu) estoque\b|\bdisponive(?:l|is) (?:na|nas|no|em|para)\b|\b(?:custa|custam|sai por)\b"
+# Só uma consulta sabe isto. Nenhuma cautela na mesma frase, nem uma interrogação no fim, torna aceitável.
+_FACTS = re.compile(
+    r"r\$|%|\b(?:reais|centavos|por cento|desconto|promocao|frete|garantia|garantid[oa]s?|a vista|parcel\w+)\b|"
+    r"(?<![\d.,])\d+[.,]\d{2}(?![\d.,])|"
+    rf"\b{_NUMBER} (?:\w+ )?(?:pedidos?|vendas?|unidades?|pecas?|itens|item|dess[ea]s?|dest[ea]s?|del[ea]s)\b|"
+    r"\bpedido (?:n\S* )?\d|\btotal (?:de|das) vendas? (?:foi|e|esta|ficou|soma|:)|\b(?:foram|foi) vendid|"
+    r"\b(?:temos|tenho|possuimos|vendemos|entregamos|cobramos|recebemos|trabalhamos com|fazemos por)\b|"
+    r"\b(?:acabou|acabaram|esgotad\w+|sobr(?:ou|aram)|restam?|cheg(?:ou|aram|ando)|disponive(?:l|is))\b|"
+    r"\b(?:pode (?:vender|levar|separar)|separe|na prateleira|no balcao|a loja (?:da|tem|vende|faz)|nosso|nossa)\b|"
+    r"\b(?:custa|custam|sai por|sai a|fica (?:em|por) \d)\b"
 )
+_LIMITS = re.compile(r"\bnao (?:tenho|temos) (?:acesso|como|certeza|ess[ea]s? (?:dados?|informac\w+)|uma consulta)\b")
+_AVAILABILITY = re.compile(r"\b(?:em|no|do|de|o|seu) estoque\b")
+_CLAUSE = re.compile(r"[,;:]|\b(?:mas|porem|pois|porque|e|ja que)\b")
 _FITS = re.compile(r"\b(?:serve[m]?|encaixam?|compative(?:l|is)|funciona[m]? (?:n[oa]s?|com|em))\b")
 _CAREFUL = re.compile(
     r"\b(?:confira|confirme|verifique|compare|veja|procure|consulte|pergunte|informe|depende|talvez|pode|podem|podera|"
@@ -53,7 +67,7 @@ _ASKS = re.compile(
 
 _VERDICT = re.compile(r"^\W*(?:sim|nao\b(?! (?:posso|consigo|tenho|sei|da para))|claro|com certeza|serve|pode)\b")
 
-_NOT_LOOKED = "Não consultei os dados da loja para responder, então não posso afirmar nada sobre eles."
+NOT_LOOKED = "Não consultei os dados da loja para responder, então não posso afirmar nada sobre eles."
 _HELD_BACK = "Parei aqui: para falar dos dados da loja, eu preciso consultá-los."
 _HINTS = (
     ("procurar_produto", "Para um produto, informe o código ou parte da descrição."),
@@ -79,17 +93,20 @@ def subject(message: str, before: Before) -> Subject:
 
 def claims_store_data(sentence: str) -> bool:
     """A frase afirma preço, quantidade, estoque, venda ou compatibilidade."""
-    said = fold(sentence)
-    if _FIGURES.search(said):
+    said = _LIMITS.sub("", fold(sentence))
+    if _FACTS.search(said):
         return True
-    if said.rstrip().endswith("?") or _CAREFUL.search(said):
+    if said.rstrip().endswith("?"):
         return False
-    return _AVAILABILITY.search(said) is not None or _FITS.search(said) is not None
+    # A cautela só vale para a parte da frase em que está: "verifique a etiqueta, mas ela serve" afirma.
+    return any(
+        (_AVAILABILITY.search(part) or _FITS.search(part)) and not _CAREFUL.search(part) for part in _CLAUSE.split(said)
+    )
 
 
 def instead(offered: Collection[str]) -> str:
     """O que a aplicação diz no lugar de um texto sem fonte, com o que esta pessoa pode consultar."""
-    return " ".join([_NOT_LOOKED, *(hint for tool, hint in _HINTS if tool in offered)])
+    return " ".join([NOT_LOOKED, *(hint for tool, hint in _HINTS if tool in offered)])
 
 
 def only_asks(text: str) -> bool:
