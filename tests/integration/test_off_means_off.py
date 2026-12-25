@@ -179,7 +179,9 @@ class ConversationsTests(Changes):
                     yield event
 
         provider = Changing()
-        self.replace(app.state, "assistant", ChatAssistant([provider], self.products))
+        changed = patch.object(app.state, "assistant", ChatAssistant([provider], self.products))
+        changed.start()
+        self.addCleanup(changed.stop)
         return provider
 
     async def test_an_old_question_never_finishes(self):
