@@ -24,6 +24,8 @@ from app.web import STATIC_DIR
 
 class RouteAccess(StrEnum):
     PUBLIC = "public"
+    # Outro sistema, e não uma pessoa. Quem confere a assinatura da mensagem é a própria rota.
+    SIGNED = "signed"
     # Sair. Não lê a sessão antes: um código que outra aba acabou de trocar não passaria, e a função de
     # encerrar o aceita. Quem confere o código é ela, no banco. Só POST, com a origem comprovada.
     LEAVING = "leaving"
@@ -33,7 +35,7 @@ class RouteAccess(StrEnum):
     DEVELOPMENT = "development"  # não existe em produção
 
 
-_WITHOUT_SESSION = frozenset({RouteAccess.PUBLIC, RouteAccess.DEVELOPMENT})
+_WITHOUT_SESSION = frozenset({RouteAccess.PUBLIC, RouteAccess.SIGNED, RouteAccess.DEVELOPMENT})
 
 
 @dataclass(frozen=True)
@@ -88,6 +90,7 @@ RULES: Mapping[str, Rule] = {
     "POST /convites/consulta": _public("O código do link é a credencial"),
     "POST /convites/aceite": _public("O código do link é a credencial"),
     "GET /auth/bling/callback": _public("Volta do Bling, protegida pelo state de uso único"),
+    "POST /eventos/bling/{origem}": Rule(RouteAccess.SIGNED, "Avisos do Bling, conferidos pela assinatura"),
     "POST /sessao": _public("Ainda não há sessão; as tentativas são limitadas por conta"),
     "POST /senha/recuperacao": _public("A resposta é a mesma para qualquer endereço"),
     "POST /senha/consulta": _public("O código do link é a credencial"),

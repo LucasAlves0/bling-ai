@@ -25,6 +25,7 @@ class Kind(StrEnum):
     CLIENT = "client"
     URL = "url"
     ANSWER = "answer"
+    WEBHOOK = "webhook"  # confere quem enviou um aviso; não dá acesso a nada
 
 
 @dataclass(frozen=True)

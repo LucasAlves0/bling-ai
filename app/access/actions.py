@@ -23,6 +23,7 @@ class Resource(StrEnum):
     DEPOSIT_LINK = "deposit_link"  # um depósito do Bling e uma unidade
     PERSON_LINK = "person_link"  # um vendedor ou operador do Bling e uma pessoa
     BUSINESS_RULES = "business_rules"  # uma versão das regras de negócio
+    EVENT_SOURCE = "event_source"  # por onde chegam os avisos de venda do Bling
     COMPUTER = "computer"  # onde uma pessoa atua, autorizado por quem administra
 
 
@@ -63,6 +64,8 @@ class Action(StrEnum):
     RULES_SAVED = "business_rules.saved"  # o rascunho
     RULES_PUBLISHED = "business_rules.published"
     RULES_DISCARDED = "business_rules.discarded"
+    EVENT_SOURCE_REGISTERED = "event_source.registered"
+    EVENT_SOURCE_REMOVED = "event_source.removed"
 
     @property
     def resource(self) -> Resource:

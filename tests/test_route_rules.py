@@ -162,9 +162,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (90, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (91, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 90 + 4)
+        self.assertEqual(len(check_routes(app)), 91 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         address = "https://loja.example"
@@ -184,6 +184,7 @@ class TableTests(unittest.TestCase):
             found,
             {
                 RouteAccess.PUBLIC: PUBLIC,
+                RouteAccess.SIGNED: {"POST /eventos/bling/{origem}"},
                 RouteAccess.COMPANY: set(COMPANY),
                 RouteAccess.DEVELOPMENT: DEVELOPMENT,
                 RouteAccess.LEAVING: LEAVING,

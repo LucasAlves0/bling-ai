@@ -31,6 +31,9 @@ ORDER BY k.key_version, k.company_id, k.connector
 """
 
 
+_SOURCES = "SELECT company_id, connector, id, key_version, secret FROM bling_event_sources WHERE ended_at IS NULL"
+
+
 def _open(keys: ConnectionKeys, row: tuple) -> tuple[Owner, dict[Kind, str]]:
     company, connector, account, version, *sealed = row
     owner = Owner(company, Connector(connector), account or "")
@@ -38,13 +41,21 @@ def _open(keys: ConnectionKeys, row: tuple) -> tuple[Owner, dict[Kind, str]]:
     return owner, {kind: keys.open(owner, kind, version, value) for kind, value in values if value is not None}
 
 
+def _open_source(keys: ConnectionKeys, row: tuple) -> tuple[Owner, str]:
+    """O segredo que confere os avisos de venda. A chave é a mesma, então as duas trocas andam juntas."""
+    company, connector, source, version, secret = row
+    owner = Owner(company, Connector(connector), str(source))
+    return owner, keys.open(owner, Kind.WEBHOOK, version, secret)
+
+
 def check(connection: psycopg.Connection, keys: ConnectionKeys) -> dict[int, tuple[int, int]]:
-    """Por versão da chave: quantas conexões existem e quantas ela abriu."""
+    """Por versão da chave: quantos segredos existem e quantos ela abriu."""
     found: dict[int, tuple[int, int]] = {}
-    for row in connection.execute(_SEALED):
+    sealed = [(_open, row) for row in connection.execute(_SEALED)]
+    for read, row in [*sealed, *((_open_source, row) for row in connection.execute(_SOURCES))]:
         total, opened = found.get(row[3], (0, 0))
         try:
-            _open(keys, row)
+            read(keys, row)
             opened += 1
         except SecretsUnavailable:
             pass  # contada como não aberta
@@ -65,6 +76,15 @@ def rekey(connection: psycopg.Connection, keys: ConnectionKeys) -> int:
                 "UPDATE bling_credentials SET key_version = %s, access = %s, refresh = %s, client = %s "
                 "WHERE company_id = %s AND connector = %s",
                 [newest, *(sealed.get(kind) for kind in _KINDS), owner.company_id, owner.connector.value],
+            )
+            changed += 1
+        for row in connection.execute(f"{_SOURCES} FOR UPDATE").fetchall():
+            if row[3] == newest:
+                continue
+            owner, secret = _open_source(keys, row)
+            connection.execute(
+                "UPDATE bling_event_sources SET key_version = %s, secret = %s WHERE id = %s",
+                [newest, keys.seal(owner, Kind.WEBHOOK, secret), row[2]],
             )
             changed += 1
     return changed
@@ -98,15 +118,15 @@ def main(arguments: list[str] | None = None) -> None:
         error = translate(exc)
         raise SystemExit(f"{error} [{error.diagnosis}]") from None
     if options.command == "rekey":
-        print(f"{changed} conexões passaram para a chave da versão {keys.newest}.")
+        print(f"{changed} segredos passaram para a chave da versão {keys.newest}.")
     for version, (total, opened) in found.items():
-        print(f"Versão {version}: {opened} de {total} conexões abertas.")
+        print(f"Versão {version}: {opened} de {total} segredos abertos.")
     if any(total != opened for total, opened in found.values()):
         raise SystemExit(
             "Falta uma chave, ou a que está configurada não é a que cifrou. "
             "Se ela se perdeu, conecte de novo pela página."
         )
-    print("Todas as conexões abrem com as chaves configuradas." if found else "Nenhuma empresa está conectada.")
+    print("Todos os segredos abrem com as chaves configuradas." if found else "Nenhuma empresa está conectada.")
 
 
 if __name__ == "__main__":

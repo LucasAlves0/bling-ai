@@ -49,6 +49,8 @@ TRANSIENT = frozenset(
         "public.bling_credentials",  # um acesso ao Bling já desligado voltaria com a cópia
         "public.bling_attempts",
         "public.bling_turns",
+        "public.bling_event_sources",  # o segredo dos avisos; quem conectar de novo cadastra outra vez
+        "public.bling_events",
         "public.computers",  # a restauração não sabe quais computadores foram retirados depois da cópia
     }
 )

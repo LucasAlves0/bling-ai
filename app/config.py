@@ -153,6 +153,33 @@ def load_access_settings(env_file: str | Path | None = ".env") -> AccessSettings
     raise AccessConfigurationError(f"configuração inválida ({', '.join(names)}).")
 
 
+class PosConfigurationError(Exception):
+    """Diz qual variável está errada."""
+
+
+class PosSettings(BaseSettings):
+    """O que está ligado do Frente de Caixa. Tudo começa desligado."""
+
+    # A entrada dos avisos de venda. Só com o Bling simulado, até a validação real (entrega 8.5).
+    events: bool = False
+
+    model_config = SettingsConfigDict(
+        env_prefix="PDV_", env_file=".env", env_file_encoding="utf-8", extra="ignore", env_ignore_empty=True
+    )
+
+    def check(self, access: AccessSettings) -> None:
+        if self.events and access.environment == "production":
+            raise PosConfigurationError("PDV_EVENTS ainda não pode ser ligada em produção: falta a validação real.")
+
+
+def load_pos_settings(env_file: str | Path | None = ".env") -> PosSettings:
+    try:
+        return PosSettings(_env_file=env_file)
+    except ValidationError as exc:
+        names = sorted({f"PDV_{str(error['loc'][0]).upper()}" for error in exc.errors(include_input=False)})
+    raise PosConfigurationError(f"configuração inválida ({', '.join(names)}).")
+
+
 class MailConfigurationError(Exception):
     """Diz o que está errado na configuração do envio, nunca o valor lido."""
 

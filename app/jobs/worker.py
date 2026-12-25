@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -79,9 +79,20 @@ async def _unreported(session: AsyncSession, queue: App) -> Sequence[Row]:
     return (await session.execute(_UNREPORTED, {"names": names, "seconds": seconds})).all()
 
 
+@dataclass(frozen=True)
+class Chore:
+    """Algo que o worker faz de tempos em tempos. Outro worker pode fazer o mesmo ao mesmo tempo: precisa ser seguro."""
+
+    name: str
+    every_seconds: float
+    do: Callable[[Database], Awaitable[None]]
+
+
 class Worker:
-    def __init__(self, database: Database, queue: App, options: WorkerOptions | None = None) -> None:
-        self._database, self._queue = database, queue
+    def __init__(
+        self, database: Database, queue: App, options: WorkerOptions | None = None, chores: Sequence[Chore] = ()
+    ) -> None:
+        self._database, self._queue, self._chores = database, queue, chores
         self._options = options or WorkerOptions()
         self._stopping = asyncio.Event()
 
@@ -137,16 +148,28 @@ class Worker:
             )
             recovery = asyncio.create_task(self._recover_forever())
             stopping = asyncio.create_task(self._stopping.wait())
+            chores = [asyncio.create_task(self._repeat(chore)) for chore in self._chores]
             logger.info("Worker pronto: até %d tarefas ao mesmo tempo.", options.concurrency)
             try:
                 await asyncio.wait({jobs, recovery, stopping}, return_when=asyncio.FIRST_COMPLETED)
             finally:
-                for task in (jobs, recovery, stopping):
+                for task in (jobs, recovery, stopping, *chores):
                     task.cancel()  # para `jobs`, cancelar é pedir o encerramento gracioso
+                await asyncio.gather(*chores, return_exceptions=True)
                 results = await asyncio.gather(jobs, recovery, stopping, return_exceptions=True)
         for error in results:
             if isinstance(error, Exception):
                 raise error
+
+    async def _repeat(self, chore: Chore) -> None:
+        """Uma falha aqui não derruba o worker: as tarefas da fila continuam, e a próxima vez tenta de novo."""
+        while True:
+            try:
+                await chore.do(self._database)
+            except Exception as exc:
+                reason = exc.diagnosis if isinstance(exc, DatabaseError) else type(exc).__name__
+                logger.warning("Rotina adiada: %s erro=%s", chore.name, reason)
+            await asyncio.sleep(chore.every_seconds)
 
     async def _recover_forever(self) -> None:
         while True:

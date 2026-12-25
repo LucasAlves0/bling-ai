@@ -39,6 +39,8 @@ JOBS_SEQUENCE = "fila.procrastinate_jobs_id_seq"
 TEMPORARY = (
     "bling_attempts",
     "bling_credentials",
+    "bling_event_sources",
+    "bling_events",
     "bling_turns",
     "computers",
     "origin_attempts",

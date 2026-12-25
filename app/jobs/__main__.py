@@ -27,9 +27,10 @@ from app.database.errors import DatabaseError, DatabaseFailure
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.mail import register_mail_tasks
 from app.jobs.queue import create_queue, enqueue
-from app.jobs.worker import Worker, WorkerOptions
+from app.jobs.worker import Chore, Worker, WorkerOptions
 from app.log_safety import install_sdk_log_redaction
 from app.mail import SmtpMailer
+from app.pos.worker import housekeeping, register_pos_tasks
 from app.runtime import run
 
 _SIGNALS = [signal.SIGINT, signal.SIGTERM, *([signal.SIGBREAK] if sys.platform == "win32" else [])]
@@ -53,7 +54,8 @@ def _queue(settings: DatabaseSettings, *registrars: Callable[[App], None], conne
 async def work(settings: DatabaseSettings, database: Database, options: WorkerOptions) -> None:
     # Antes de pegar qualquer tarefa: sem um envio válido, o worker não inicia, em vez de perder convites.
     mail = register_mail_tasks(database, SmtpMailer(load_mail_settings()), load_access_settings().public_url)
-    worker = Worker(database, _queue(settings, mail, connections=options.concurrency + 3), options)
+    queue = _queue(settings, mail, register_pos_tasks(database), connections=options.concurrency + 3)
+    worker = Worker(database, queue, options, [Chore("limpeza", 3600, housekeeping)])
     stopped = False
 
     def stop(*_: object) -> None:

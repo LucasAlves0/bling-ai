@@ -692,7 +692,7 @@ class RenewalProcessTests(ProcessTestCase, StorageTestCase):
         self.assertIn("1 de 1", shown[-1])
         self.environment["BLING_TOKEN_KEYS"] = f"1:{KEY},2:{NEXT_KEY}"
         shown.append(self.run_command(*command, "rekey"))
-        self.assertIn("1 conexões passaram para a chave da versão 2", shown[-1])
+        self.assertIn("1 segredos passaram para a chave da versão 2", shown[-1])
         for keys in ("", f"1:{KEY}", f"2:{KEY}", "2:invalida"):
             self.environment["BLING_TOKEN_KEYS"] = keys
             for name in ("check", "rekey"):
