@@ -37,7 +37,7 @@ async def begin(
         operation.session.add(run)
         await operation.session.flush()
         answer = Answer(run.id, 1, State.RUNNING)
-        return Begun(run.id, run.id, text, answer, True, run.deadline_at, tuple(before))
+        return Begun(run.id, run.id, text, answer, True, run.deadline_at, before=tuple(before))
 
 
 async def stop(database: Database, who: Identity, run: uuid.UUID) -> None:

@@ -6,7 +6,7 @@ import uuid
 
 from access_support import BRUNO, DAVI, HUGO, identity
 from app_support import app
-from assistant_support import AssistantTestCase, Reading
+from assistant_support import AssistantTestCase, Reading, approve
 from session_support import ANA, FABIO, A, B
 from test_conversations import ConversationTestCase
 
@@ -45,7 +45,9 @@ class MemoryTestCase(AssistantTestCase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
         self.provider = Listening()
-        self.replace(app.state, "assistant", ChatAssistant(self.provider, "simulado"))
+        self.replace(app.state, "assistant", ChatAssistant([self.provider]))
+        for company in (A, B):
+            approve(self, company)
 
     async def remember(self, text: str, tab=None, status: int = 201, **more) -> dict:
         answer = await (tab or self.ana).post("/memoria/itens", texto=text, **more)
@@ -72,14 +74,14 @@ class MemoryTests(MemoryTestCase):
         await self.on()
         await self.remember(LIKES)
         _, _, (_, end) = await self.ask(await self.new()).rest()
-        self.assertEqual(end["situacao"]["detalhes"], {"memoria": 1})
+        self.assertEqual(end["situacao"]["detalhes"]["memoria"], 1)
         sent = self.provider.prompts[-1].instructions
         self.assertTrue(sent.startswith(INSTRUCTIONS))  # as regras vêm antes, inteiras
         self.assertIn(LIKES, sent)
         await self.on(active=False)
         _, _, (_, end) = await self.ask(await self.new()).rest()
         self.assertNotIn(LIKES, str(self.provider.prompts[-1]))
-        self.assertIsNone(end["situacao"]["detalhes"])
+        self.assertNotIn("memoria", end["situacao"]["detalhes"])
         self.assertEqual(len((await self.shown())["itens"]), 1)  # desligar não apaga
 
     async def test_a_change_ends_the_answer_that_may_have_used_it(self):

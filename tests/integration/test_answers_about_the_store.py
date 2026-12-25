@@ -8,7 +8,7 @@ import uuid
 
 from access_support import DAVI
 from app_support import app
-from assistant_support import Reading
+from assistant_support import Reading, approve
 from session_support import ANA, FABIO, A, B
 from store_support import StoreTestCase
 from test_links import DEPOSITO, NORTE, SUL
@@ -26,9 +26,11 @@ class AnswerTestCase(StoreTestCase):
     async def asyncSetUp(self) -> None:
         await super().asyncSetUp()
         before = app.state.assistant
-        app.state.assistant = ChatAssistant(SimulatedProvider(), "simulado", self.products)
+        app.state.assistant = ChatAssistant([SimulatedProvider()], self.products)
         self.addCleanup(setattr, app.state, "assistant", before)
         self.addAsyncCleanup(streaming.settled)
+        for company in (A, B):
+            approve(self, company)
         for deposit, unit in (("10", DEPOSITO), ("20", NORTE)):
             await self.store(deposit, unit, kind=PlaceKind.DEPOSIT)
         await self.store("10", SUL, DAVI, B, kind=PlaceKind.DEPOSIT)
@@ -150,7 +152,7 @@ class ContinuingTests(AnswerTestCase):
         _, rows = await self.ask(tab, talk, "Tem estoque do código 0012-A na Norte?")
         self.assertEqual(rows[0][2], "6")
         # O assistente é outro objeto: o que a conversa sabe está no banco, e não na memória do processo.
-        app.state.assistant = ChatAssistant(SimulatedProvider(), "simulado", self.products)
+        app.state.assistant = ChatAssistant([SimulatedProvider()], self.products)
         answer, rows = await self.ask(tab, talk, "E na outra unidade?")
         self.assertEqual((rows[0][0], rows[0][2]), ("0012-A", "4"))
         self.assertIn(["Aproveitado da pergunta anterior", "produto"], answer["detalhes"]["criterios"])
@@ -179,7 +181,7 @@ class ContinuingTests(AnswerTestCase):
     async def test_a_question_of_the_application_waits_for_the_rest(self):
         tab, talk = await self.begin(ANA)
         answer, _ = await self.ask(tab, talk, "Qual o total de vendas?")
-        self.assertEqual((answer["tipo"], answer["detalhes"]), ("esclarecimento", None))
+        self.assertEqual((answer["tipo"], set(answer["detalhes"])), ("esclarecimento", {"modelo"}))
         answer, _ = await self.ask(tab, talk, "Entre 1 e 7 de dezembro de 2026")
         self.assertIn("somando", answer["texto"])
         answer, rows = await self.ask(tab, talk, "E os pedidos?")

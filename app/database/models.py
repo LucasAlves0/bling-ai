@@ -1539,6 +1539,27 @@ class ChatMemoryItem(Base):
     changed_at: Mapped[datetime | None]
 
 
+class AssistantSettings(Base):
+    """O que a empresa decidiu sobre o assistente. Sem uma linha, ele está desligado."""
+
+    __tablename__ = "assistant_settings"
+    __table_args__ = (
+        CheckConstraint(
+            "cardinality(models) <= 10 AND array_position(models, NULL) IS NULL"
+            " AND array_to_string(models, ' ') ~ '^([a-z0-9.-]{1,60}( [a-z0-9.-]{1,60})*)?$'",
+            name="models_are_names",
+        ),
+        CheckConstraint("version > 0", name="version_positive"),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
+    enabled: Mapped[bool]
+    fallback: Mapped[bool]
+    models: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    version: Mapped[int]
+    changed_at: Mapped[datetime]
+
+
 class ChatTemporaryRun(Base):
     """Uma resposta de conversa temporária, só enquanto é escrita. Nenhum texto, e a linha some no fim."""
 

@@ -334,6 +334,7 @@ class Begun:
     answer: Answer
     mine: bool  # False: outra requisição já a gerou ou está gerando
     deadline: datetime
+    choice: str | None = None  # o modelo que a pessoa escolheu; None é o modo automático
     before: tuple[Turn, ...] | None = None  # uma conversa temporária traz as próprias trocas: não há onde lê-las
 
     @property

@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import aclosing, contextmanager
+from dataclasses import replace
 from datetime import datetime
 from typing import Annotated, Any, Literal, Protocol
 from uuid import UUID
@@ -36,6 +37,12 @@ KINDS = {
     Kind.LOOKUP: "consulta",
     Kind.REFUSED: "recusa",
 }
+
+
+ModelChoice = Annotated[
+    Annotated[str, StringConstraints(pattern=r"^[a-z0-9.-]{1,60}$")] | None,
+    Field(description="Um dos `GET /assistente/modelos`. null é o modo automático."),
+]
 
 
 class ConversationLine(BaseModel):
@@ -209,6 +216,11 @@ class Assistant(Protocol):
     """Quem escreve as respostas. Sem um, as conversas ficam desligadas."""
 
     simulated: bool
+    providers: frozenset[str]
+
+    async def check(self, use: CompanyUse, who: Identity, choice: str | None) -> None:
+        """Levanta `AnswerFailed` se já se sabe que nenhum modelo pode responder."""
+        ...
 
     def write(self, use: CompanyUse, who: Identity, begun: Begun) -> AsyncIterator[Written]: ...
 
@@ -216,10 +228,12 @@ class Assistant(Protocol):
 class NewQuestion(BaseModel):
     chave: UUID = Field(description="Escolhida pela página. O mesmo pedido nunca vira duas perguntas.")
     mensagem: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
+    modelo: ModelChoice = None
 
 
 class NewAttempt(BaseModel):
     tentativa: Annotated[int, Field(ge=1, le=1000)] = Field(description="A que falhou. A nova é a seguinte.")
+    modelo: ModelChoice = None
 
 
 class Rating(BaseModel):
@@ -230,6 +244,16 @@ def assistant_of(request: Request) -> Assistant:
     assistant: Assistant | None = request.app.state.assistant
     if assistant is None:
         raise AccessRefused(503, Reason.UNAVAILABLE, "O assistente com conversas ainda não está ativado.")
+    return assistant
+
+
+async def ready(request: Request, choice: str | None) -> Assistant:
+    """O assistente, se ele puder responder agora. Conferido antes de guardar qualquer coisa."""
+    assistant = assistant_of(request)
+    try:
+        await assistant.check(company_use(request), identity_of(request), choice)
+    except AnswerFailed as failed:
+        raise AccessRefused(409, Reason.CONFLICT, failed.shown) from None
     return assistant
 
 
@@ -278,21 +302,21 @@ async def ask(id_conversa: UUID, asked: NewQuestion, request: Request) -> EventS
 
     Se a transmissão cair antes do `fim`, releia a conversa: ela diz o que ficou guardado. Nada é gerado de novo.
     """
-    assistant = assistant_of(request)
+    assistant = await ready(request, asked.modelo)
     with conversation_refusals():
         begun = await store.ask(database_of(request), identity_of(request), id_conversa, asked.chave, asked.mensagem)
-    return answer_stream(request, assistant, begun)
+    return answer_stream(request, assistant, replace(begun, choice=asked.modelo))
 
 
 @router.post("/{id_conversa}/perguntas/{id_pergunta}/tentativa", response_class=EventStream)
 async def try_again(id_conversa: UUID, id_pergunta: UUID, wanted: NewAttempt, request: Request) -> EventStream:
     """Outra tentativa da última pergunta, só depois de ela falhar, ser parada ou interrompida."""
-    assistant = assistant_of(request)
+    assistant = await ready(request, wanted.modelo)
     with conversation_refusals():
         begun = await store.retry(
             database_of(request), identity_of(request), id_conversa, id_pergunta, wanted.tentativa
         )
-    return answer_stream(request, assistant, begun)
+    return answer_stream(request, assistant, replace(begun, choice=wanted.modelo))
 
 
 @router.post("/respostas/{id_resposta}/parada")

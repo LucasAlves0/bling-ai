@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 109
+PRIVATE_ROUTES = 113
 SOMEONE = str(uuid.uuid4())
 
 
@@ -329,14 +329,15 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         curating = {path for _, path in business if path.startswith("/sugestoes/regras")}
         self.assertEqual(len(curating), 6)
         # Qualquer um sabe se a avaliação está ligada. Ligar é só do proprietário, e os números, de quem administra.
-        settings = {"/operacoes/inatividade", "/sugestoes/modo"}
+        settings = {"/operacoes/inatividade", "/sugestoes/modo", "/assistente/desligamento"}
+        assistant = {"/assistente/configuracao"}
         numbers = {"/sugestoes/avaliacao"}
         # A caixa é da própria pessoa: o perfil não muda o que ela alcança, e a sessão diz qual é o computador.
         inbox = {f"/sugestoes{path}" for path in ("", "/vistas", "/pausa", "/navegador", "/navegador/desligamento")}
         inbox |= {f"/sugestoes/navegador/{SOMEONE}/recebimento", f"/sugestoes/{SOMEONE}/resposta"}
         results = {"/sugestoes/resultados"}
         # As conversas também são só da própria pessoa, em qualquer perfil. Quem garante é o banco.
-        talks = {path for _, path in business if path.startswith(("/conversa", "/memoria"))}
+        talks = {path for _, path in business if path.startswith(("/conversa", "/memoria"))} | {"/assistente/modelos"}
         self.assertEqual(
             {path for _, path in business},
             bling
@@ -347,6 +348,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
             | sales
             | curating
             | settings
+            | assistant
             | numbers
             | inbox
             | results
@@ -360,7 +362,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         changing = [route for route in business if route[0] == "POST" and route[1] in rules]
         self.assertEqual(len(changing), 5)
         changing += [["POST", path] for path in sorted(settings)]
-        changing += [route for route in business if route[1] in curating]
+        changing += [route for route in business if route[1] in curating | assistant]
         await self.refused(business, 403, "escolher_empresa")
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)
@@ -373,10 +375,23 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
             reading.return_value = session(role=role)
             for method, path in business:
                 # Os outros fazem algo, e têm testes próprios.
-                if path not in team | rules | sales | curating | settings | numbers | inbox | results | talks | {
-                    "/auth/bling/connect",
-                    "/chat",
-                }:
+                if (
+                    path
+                    not in team
+                    | rules
+                    | sales
+                    | curating
+                    | settings
+                    | assistant
+                    | numbers
+                    | inbox
+                    | results
+                    | talks
+                    | {
+                        "/auth/bling/connect",
+                        "/chat",
+                    }
+                ):
                     answer = await self.http.request(method, path)
                     self.assertNotIn(answer.status_code, (401, 403), path)
 

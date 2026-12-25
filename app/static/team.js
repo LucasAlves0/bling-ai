@@ -10,7 +10,7 @@ const UNSURE = "Não sabemos se a mudança foi feita, porque a resposta não che
 const FILTER = { busca: "", perfil: "", situacao: "active", unidade: "" };
 const TRAIL = { de: "", ate: "", acao: "", resultado: "" };
 const EMPTY = {
-  section: "people", // people | invitations | units | links | computers | integrations | rules | trail
+  section: "people", // people | invitations | units | links | computers | integrations | rules | assistant | trail
   people: null, // a resposta do servidor: pessoas, página e o que esta pessoa concede
   filter: FILTER,
   page: 1,
@@ -21,6 +21,7 @@ const EMPTY = {
   integrations: null, // a situação de cada conector
   rules: null, // a regra em vigor, o rascunho, as antigas e as situações da conta
   simulation: null,
+  assistant: null, // os modelos conhecidos, os aprovados e se está ligado
   trail: null, // { registros, continua }
   trailFilter: TRAIL,
   dialog: null, // { kind: "access" | "invite" | "rename" | "authorize" | "confirm", … }
@@ -80,6 +81,7 @@ export function createTeam({ request, askProof, onChange = () => {}, onDisconnec
       ]);
       return { rules: { ...rules, situacoes: catalog?.situacoes ?? null }, simulation: null };
     },
+    assistant: async () => ({ assistant: await request("/assistente/configuracao", { seconds: SECONDS }) }),
     trail: async () => ({ trail: await readTrail() }),
   };
 
@@ -217,6 +219,8 @@ export function createTeam({ request, askProof, onChange = () => {}, onDisconnec
     discardRules: () => act("confirming", "/regras/rascunho/descarte", draft(), done("Rascunho descartado.")),
     publishRules: () => act("confirming", "/regras/rascunho/publicacao", { ...draft(), ativa: state.rules.ativa.id }, done("Regra publicada. Ela vale para as próximas consultas.")),
     restoreRules: ({ id, numero }) => act("confirming", `/regras/${id}/restauracao`, { versao: state.rules.rascunho?.versao ?? null }, done(`Versão ${numero} copiada para o rascunho.`)),
+    saveAssistant: (wanted) => act("saving", "/assistente/configuracao", wanted, done("Configuração do assistente gravada.")),
+    turnAssistantOff: () => act("confirming", "/assistente/desligamento", undefined, done("Assistente desligado.")),
     disconnect: () => act("confirming", "/auth/bling/disconnect", undefined, () => {
       onDisconnect(); // os pedidos na tela eram da conexão que acabou
       return "A empresa foi desconectada do Bling.";

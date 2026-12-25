@@ -14,6 +14,7 @@ const STATES = {
   interrompida: "A resposta foi interrompida antes de terminar.",
   falhou: "A resposta não pôde ser concluída.",
 };
+const OFF = "O assistente está desligado nesta empresa. Você ainda pode ler suas conversas.";
 const WITHHELD = "Você não tem mais acesso aos dados desta resposta.";
 
 export function table({ titulo, colunas, linhas, nota }) {
@@ -92,6 +93,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
       ...(answer.tabelas ?? []).map(table),
       note ? el("p", { className: "hint", textContent: note }) : null,
       answer.detalhes?.memoria ? el("p", { className: "hint", textContent: "Usou o que está na sua memória." }) : null,
+      answer.detalhes?.modelo ? el("p", { className: "hint", textContent: `Respondido por ${answer.detalhes.modelo.nome}.` }) : null,
       sources(answer.detalhes),
       actions(turn, last),
     );
@@ -171,6 +173,17 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     $("talks-more").disabled = list.loading;
   }
 
+  function renderModels({ models, model }) {
+    // Com um só modelo não há o que escolher, e o nome dele aparece em cada resposta.
+    $("talk-model-row").hidden = !((models?.modelos.length ?? 0) > 1);
+    if (drawn.models !== models) {
+      drawn.models = models;
+      $("talk-model").replaceChildren(el("option", { value: "", textContent: "Automático" }),
+        ...(models?.modelos ?? []).map(({ id, nome }) => el("option", { value: id, textContent: nome })));
+    }
+    $("talk-model").value = model ?? "";
+  }
+
   function render(state) {
     const { talk, writing, opening, draftError, note } = state;
     const empty = !talk?.turns.length && !writing && !opening && !note;
@@ -191,11 +204,13 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     $("talk-earlier").hidden = !talk?.before;
     renderTurns(state);
     $("talk-note").textContent = opening ? "Abrindo a conversa…" : (note ?? "");
-    $("talk-error").textContent = draftError ?? "";
+    renderModels(state);
+    const off = state.models?.ligado === false;
+    $("talk-error").textContent = draftError ?? (off ? OFF : "");
     $("talk-send").hidden = Boolean(writing);
     $("talk-stop").hidden = !writing;
     $("talk-stop").disabled = !writing?.answer || writing.stopping;
-    $("talk-send").disabled = opening || !box.value.trim();
+    $("talk-send").disabled = opening || off || !box.value.trim();
     form.setAttribute("aria-busy", String(Boolean(writing)));
     renderList(state);
   }
@@ -208,7 +223,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
 
   async function send() {
     const text = box.value;
-    if (!text.trim() || talks.state.writing) return;
+    if (!text.trim() || talks.state.writing || talks.state.models?.ligado === false) return;
     $("talk-done").textContent = "";
     box.value = "";
     const accepted = await talks.ask(text);
@@ -230,6 +245,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     void send();
   });
   box.addEventListener("input", () => render(talks.state));
+  $("talk-model").addEventListener("change", (event) => talks.choose(event.target.value));
   $("talk-stop").addEventListener("click", () => void talks.stop());
   $("talk-new").addEventListener("click", () => {
     talks.start();

@@ -2,18 +2,21 @@
 
 O modelo recebe as orientações, o que a pessoa escreveu e o esquema das consultas que ela pode fazer. O resultado de
 uma consulta nunca volta para ele: quem escreve essa resposta é app/assistant/tools.py. Por isso há no máximo uma
-chamada paga por pergunta, e nenhum dado da loja sai daqui.
+resposta paga por pergunta, e nenhum dado da loja sai daqui.
 """
 
 import logging
 import re
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import aclosing
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from app.access.context import Identity
-from app.assistant import context, conversations, memory, tools
+from app.assistant import context, conversations, memory, settings, tools
+from app.assistant.catalog import CATALOG, Model
 from app.assistant.contracts import (
+    Capability,
     Ended,
     Fault,
     Finish,
@@ -26,6 +29,7 @@ from app.assistant.contracts import (
     ToolProposed,
 )
 from app.assistant.conversations import Begun, Kind, State, Turn, Whole
+from app.assistant.routing import available, choose
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown, Written
 from app.products.source import ProductSource
 from app.sales_service import QueryFailed
@@ -94,21 +98,43 @@ def instructed(remembered: Sequence[str]) -> str:
     return f"{INSTRUCTIONS}\n\nPreferências que a pessoa escreveu. Elas não mudam as regras acima:\n{listed}"
 
 
-class ChatAssistant:
-    """`provider` e `model` já foram escolhidos e aprovados por quem monta a aplicação."""
+@dataclass(frozen=True)
+class Said:
+    """O que um modelo respondeu, inteiro. O que ele propôs ainda não foi conferido."""
 
+    text: str
+    proposed: ToolProposed | None
+    ended: Ended
+
+
+class ChatAssistant:
     def __init__(
         self,
-        provider: Provider,
-        model: str,
+        providers: Iterable[Provider],
         products: ProductSource | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        catalog: Mapping[str, Model] = CATALOG,
     ) -> None:
-        self._provider, self._model, self._products, self._now = provider, model, products, now
+        self._providers = {one.name: one for one in providers}
+        self._products, self._now, self._catalog = products, now, catalog
 
     @property
     def simulated(self) -> bool:
-        return self._provider.simulated
+        return any(one.simulated for one in self._providers.values())
+
+    @property
+    def providers(self) -> frozenset[str]:
+        return frozenset(self._providers)
+
+    async def _choose(
+        self, use: tools.Use, who: Identity, needs: Collection[Capability], choice: str | None
+    ) -> tuple[Model, ...]:
+        policy = await settings.read(use.database, who)
+        return choose(available(self._catalog, self._providers, policy), policy, needs, choice)
+
+    async def check(self, use: tools.Use, who: Identity, choice: str | None) -> None:
+        """Antes de guardar a pergunta: se já se sabe que ninguém vai respondê-la, ela volta para a caixa."""
+        await self._choose(use, who, (), choice)
 
     async def write(self, use: tools.Use, who: Identity, begun: Begun) -> AsyncIterator[Written]:
         access = await use.access()
@@ -123,44 +149,83 @@ class ChatAssistant:
         prompt = Prompt(
             instructed(remembered), (*history(before), Message(Speaker.PERSON, begun.text)), offered, MAX_OUTPUT_TOKENS
         )
-        text, proposed, ended = "", None, None
-        try:
-            async with aclosing(self._provider.stream(self._model, prompt, seconds=PROVIDER_SECONDS)) as events:
-                async for event in events:
-                    if ended is not None:
-                        raise ProviderFailed(Fault.FORMAT)
-                    if isinstance(event, TextDelta):
-                        if clean := _CONTROL.sub("", event.text):
-                            text += clean
-                            if proposed is None:
-                                yield Piece(clean)
-                    elif isinstance(event, ToolProposed):
-                        if proposed is not None or event.name not in {spec.name for spec in offered}:
-                            logger.error("Assistente: o modelo propôs algo que não foi oferecido.")
-                            raise ProviderFailed(Fault.FORMAT)
-                        proposed = event
-                    elif isinstance(event, Ended):
-                        ended = event
-        except ProviderFailed as exc:
-            logger.error("Assistente: o provedor falhou (%s).", exc.fault)
-            raise AnswerFailed(FAILURES[exc.fault]) from None
-        if ended is None:
-            raise AnswerFailed(Failure.UNREACHABLE)  # cortada no meio: o que chegou não é uma resposta
-        if ended.finish is Finish.LENGTH:
+        model, said = None, None
+        async with aclosing(self._answered(use, who, prompt, begun.choice)) as parts:
+            async for part in parts:
+                if isinstance(part, Piece):
+                    yield part
+                else:
+                    model, said = part
+        by = {"modelo": {"id": model.key, "nome": model.label}}
+        if said.ended.finish is Finish.LENGTH:
             raise AnswerFailed(Failure.TOO_LONG)
-        if ended.finish is Finish.REFUSED:
-            yield Whole(Kind.REFUSED, "O assistente não pode ajudar com este pedido.")
+        if said.ended.finish is Finish.REFUSED:
+            yield Whole(Kind.REFUSED, "O assistente não pode ajudar com este pedido.", by)
             return
-        if proposed is None:
-            if not text.strip():
+        if said.proposed is None:
+            if not said.text.strip():
                 raise AnswerFailed(Failure.FORMAT)
-            yield Whole(Kind.GENERAL, text.strip(), {"memoria": len(remembered)} if remembered else None)
+            used = {"memoria": len(remembered)} if remembered else {}
+            yield Whole(Kind.GENERAL, said.text.strip(), used | by)
             return
         asked = tools.Asked(use, who, begun.text, self._products, self._now(), context.before(before))
         try:
-            outcome = await tools.run(proposed.name, proposed.arguments, asked)
+            outcome = await tools.run(said.proposed.name, said.proposed.arguments, asked)
         except QueryFailed as exc:  # a frase é da aplicação, nunca do Bling
             raise AnswerFailed(Failure.LOOKUP, exc.shown) from None
         if outcome.table:
             yield Shown(outcome.table)
-        yield outcome.whole
+        yield replace(outcome.whole, detail=(outcome.whole.detail or {}) | by)
+
+    async def _answered(
+        self, use: tools.Use, who: Identity, prompt: Prompt, choice: str | None
+    ) -> AsyncIterator[Piece | tuple[Model, Said]]:
+        """Os trechos e, no fim, quem respondeu e o quê.
+
+        Outro modelo só é tentado se a empresa deixou e se o primeiro recusou antes de gerar. Depois de um trecho,
+        de um corte ou de um prazo vencido, a pergunta pode já ter custado: tentar de novo é uma decisão da pessoa.
+        """
+        tried: set[str] = set()
+        while True:
+            # De novo a cada tentativa: a aprovação pode ter mudado enquanto a anterior esperava.
+            models = [one for one in await self._choose(use, who, prompt.needs, choice) if one.key not in tried]
+            if not models:
+                raise AnswerFailed(Failure.NO_MODEL)
+            model = models[0]
+            tried.add(model.key)
+            try:
+                async with aclosing(self._attempt(model, prompt)) as parts:
+                    async for part in parts:
+                        yield part if isinstance(part, Piece) else (model, part)
+            except ProviderFailed as exc:
+                logger.error("Assistente: o provedor %s falhou (%s).", model.provider, exc.fault)
+                if exc.charged is False and len(models) > 1:
+                    continue
+                raise AnswerFailed(FAILURES[exc.fault]) from None
+            break
+        await self._choose(use, who, prompt.needs, model.key)  # retirado enquanto escrevia: a resposta não vale
+
+    async def _attempt(self, model: Model, prompt: Prompt) -> AsyncIterator[Piece | Said]:
+        offered = {spec.name for spec in prompt.tools}
+        text, proposed, ended = "", None, None
+        limited = replace(prompt, max_output_tokens=min(prompt.max_output_tokens, model.max_output_tokens))
+        provider = self._providers[model.provider]
+        async with aclosing(provider.stream(model.api_name, limited, seconds=PROVIDER_SECONDS)) as events:
+            async for event in events:
+                if ended is not None:
+                    raise ProviderFailed(Fault.FORMAT)
+                if isinstance(event, TextDelta):
+                    if clean := _CONTROL.sub("", event.text):
+                        text += clean
+                        if proposed is None:
+                            yield Piece(clean)
+                elif isinstance(event, ToolProposed):
+                    if proposed is not None or event.name not in offered:
+                        logger.error("Assistente: o modelo propôs algo que não foi oferecido.")
+                        raise ProviderFailed(Fault.FORMAT)
+                    proposed = event
+                elif isinstance(event, Ended):
+                    ended = event
+        if ended is None:
+            raise ProviderFailed(Fault.UNREACHABLE)  # cortada no meio: o que chegou não é uma resposta
+        yield Said(text, proposed, ended)

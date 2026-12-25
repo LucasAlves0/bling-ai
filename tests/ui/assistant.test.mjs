@@ -1,0 +1,136 @@
+// A seção do assistente na administração, na página real, com a API simulada e sem rede.
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { after, beforeEach, describe, test } from "node:test";
+
+import { JSDOM } from "jsdom";
+
+const HOSTILE = "<img src=x onerror=alert(1)>";
+const model = (id, nome, more = {}) => ({ id, nome, provedor: "um", simulado: false, le_imagens: true, aprovado: false, instalado: true, ...more });
+const settings = (more = {}) => ({
+  versao: 3, ligado: true, reserva: false,
+  modelos: [model("um", "Modelo Um", { aprovado: true }), model("dois", HOSTILE), model("tres", "Modelo Três", { instalado: false })], ...more,
+});
+const A = { id: "a", nome: "Loja A", perfil: "owner" };
+const view = (more = {}) => ({
+  etapa: "pronta", nome: "Ana", email: "ana@demo.example", empresa: A, empresas: [A], impedimento: null,
+  pode: ["bling", "pedidos", "faturamento", "chat", "pessoas", "unidades", "auditoria", "regras", "assistente"], recorte: { empresa_toda: true, unidades: [] }, ...more,
+});
+const refused = (httpStatus, motivo, detail = motivo) => ({ httpStatus, motivo, detail });
+
+const html = await readFile(new URL("../../app/static/index.html", import.meta.url), "utf8");
+const { window } = new JSDOM(html, { url: "http://bling-ai.localhost:8000/", pretendToBeVisual: true });
+const { document } = window;
+after(() => window.close());
+window.HTMLDialogElement.prototype.showModal ??= function showModal() { this.open = true; };
+window.HTMLDialogElement.prototype.close ??= function close() {
+  this.open = false;
+  this.dispatchEvent(new window.Event("close"));
+};
+const routes = new Map();
+const calls = [];
+window.fetch = async (path, { method = "GET", body } = {}) => {
+  const route = `${method} ${path.split("?")[0]}`;
+  calls.push({ route, body: body && JSON.parse(body) });
+  const reply = await routes.get(route);
+  if (reply === undefined) throw new TypeError(`sem resposta: ${route}`);
+  const { httpStatus = 200, ...data } = reply;
+  return { ok: httpStatus < 400, status: httpStatus, json: async () => (Array.isArray(reply) ? reply : data) };
+};
+function defaults() {
+  routes.clear();
+  routes.set("GET /sessao", view());
+  routes.set("POST /sessao/computador", { situacao: "unknown", nome: null, conferencia: null, unidade: null, vale_ate: null });
+  routes.set("GET /auth/bling/status", { status: "succeeded", error: null });
+  routes.set("GET /pedidos/vendas/situacoes", { situacoes: [] });
+  routes.set("POST /equipe/pessoas/consulta", { pessoas: [], total: 0, pagina: 1, paginas: 1, concede: { perfis: [], custos: false, curadoria: false } });
+  routes.set("GET /equipe/unidades", []);
+  routes.set("GET /sessao/abertas", []);
+  routes.set("GET /assistente/configuracao", settings());
+}
+defaults();
+Object.assign(globalThis, { window, document });
+const every = globalThis.setInterval;
+globalThis.setInterval = (...options) => every(...options).unref();
+await import("../../app/static/app.js");
+
+const $ = (id) => document.getElementById(id);
+const settle = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+const sent = (route) => calls.filter((call) => call.route === route).map(({ body }) => body);
+async function click(target) {
+  (typeof target === "string" ? $(target) : target).click();
+  await settle();
+}
+async function submit(id) {
+  $(id).dispatchEvent(new window.Event("submit", { cancelable: true, bubbles: true }));
+  await settle();
+}
+const recheck = async (reply) => {
+  routes.set("GET /sessao", reply);
+  document.dispatchEvent(new window.Event("visibilitychange"));
+  await settle();
+};
+const names = () => [...document.querySelectorAll("#assistant-list label")].map((one) => one.textContent.trim());
+const row = (index) => $("assistant-list").children[index];
+const inRow = (index, label) => [...row(index).querySelectorAll("button")].find((one) => one.textContent === label);
+
+async function openAssistant() {
+  await click("area-team");
+  await click("show-assistant");
+}
+
+describe("configuração do assistente", { concurrency: false }, () => {
+  beforeEach(async () => {
+    for (const dialog of document.querySelectorAll("dialog")) if (dialog.open) dialog.close();
+    await recheck(refused(401, "sem_sessao"));
+    defaults();
+    calls.length = 0;
+    routes.set("POST /sessao", { etapa: "pronta" });
+    $("email").value = "ana@demo.example";
+    $("password").value = "uma frase de teste";
+    await submit("sign-in");
+  });
+
+  test("a ordem da tela é a que é gravada, e só os marcados vão", async () => {
+    await openAssistant();
+    assert.deepEqual(names(), ["Modelo Um", HOSTILE, "Modelo Três"]);
+    assert.equal(document.querySelector("#team-assistant img"), null);
+    assert.match(row(2).textContent, /Falta a chave deste provedor/);
+    assert.equal(inRow(0, "Subir").disabled, true);
+    await click(inRow(1, "Subir"));
+    assert.deepEqual(names().slice(0, 2), [HOSTILE, "Modelo Um"]);
+    assert.ok(row(0).contains(document.activeElement)); // chegou ao topo: o foco continua na mesma linha
+    row(0).querySelector("input").click();
+    routes.set("POST /assistente/configuracao", { resultado: "feito" });
+    await submit("assistant-form");
+    assert.deepEqual(sent("POST /assistente/configuracao"), [{ versao: 3, ligado: true, reserva: false, modelos: ["dois", "um"] }]);
+    assert.match($("team-notice").textContent, /gravada/);
+  });
+
+  test("não liga sem um modelo aprovado", async () => {
+    routes.set("GET /assistente/configuracao", settings({ ligado: false, modelos: [model("um", "Modelo Um")] }));
+    await openAssistant();
+    assert.equal($("assistant-off").hidden, true);
+    $("assistant-on").checked = true;
+    await submit("assistant-form");
+    assert.match($("assistant-form-error").textContent, /Aprove ao menos um/);
+    assert.deepEqual(sent("POST /assistente/configuracao"), []);
+  });
+
+  test("desligar agora pede uma confirmação, e não a versão da tela", async () => {
+    await openAssistant();
+    routes.set("POST /assistente/desligamento", { resultado: "feito" });
+    await click("assistant-off");
+    assert.deepEqual(sent("POST /assistente/desligamento"), []);
+    routes.set("GET /assistente/configuracao", settings({ ligado: false, versao: 4 }));
+    await click("team-confirm-send");
+    assert.equal(sent("POST /assistente/desligamento").length, 1);
+    assert.match($("assistant-state").textContent, /desligado/);
+  });
+
+  test("quem não é proprietário não vê a seção", async () => {
+    await recheck(view({ pode: ["chat", "pessoas", "auditoria"] }));
+    await click("area-team");
+    assert.equal($("show-assistant").hidden, true);
+  });
+});

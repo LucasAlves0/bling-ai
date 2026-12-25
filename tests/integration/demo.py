@@ -29,6 +29,7 @@ os.environ["ACCESS_PUBLIC_URL"] = f"http://{HOST}:{PAGE}"
 import uvicorn  # noqa: E402
 from access_support import BRUNO, DAVI  # noqa: E402
 from app_support import app  # noqa: E402
+from assistant_support import approve  # noqa: E402
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.responses import HTMLResponse, RedirectResponse  # noqa: E402
 from offer_support import BOMBA, RETENTOR  # noqa: E402
@@ -78,7 +79,9 @@ class Demo(StoreTestCase):
         return session, code, found
 
     async def prepare(self) -> None:
-        app.state.assistant = ChatAssistant(SimulatedProvider(), "simulado", self.products)
+        app.state.assistant = ChatAssistant([SimulatedProvider(), SimulatedProvider("simulado-b")], self.products)
+        for company in (A, B):
+            approve(self, company, "simulado", "simulado-reserva", fallback=True)
         self.products.products += PRODUCTS
         self.products.listed = [
             replace(one, name=name) for one, name in zip(self.products.listed, ("Depósito", "Norte"), strict=True)

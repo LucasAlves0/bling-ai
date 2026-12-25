@@ -89,6 +89,7 @@ class MatrixTests(unittest.TestCase):
                 "unidades",
                 "auditoria",
                 "regras",
+                "assistente",
                 "curadoria",
                 "resultados",
             },

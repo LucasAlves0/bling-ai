@@ -14,6 +14,7 @@ from app.http_security import install_http_security
 from app.integrations.storage import DatabaseConnections
 from app.products.source import ProductSource
 from app.route_rules import RULES, RouteAccess, check_routes
+from app.routers import assistant as assistant_routes
 from app.routers import (
     bling_auth,
     business_rules,
@@ -109,6 +110,7 @@ def create_app(
         chat,
         conversations,
         memory,
+        assistant_routes,
         invitations,
         events,
     ):

@@ -45,6 +45,7 @@ GRANTED = {
         "public.chat_memory": {"SELECT", "INSERT", "DELETE"},
         "public.chat_memories": {"SELECT", "INSERT", "DELETE"},
         "public.chat_temporary_runs": {"SELECT", "INSERT", "DELETE"},
+        "public.assistant_settings": {"SELECT"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -158,7 +159,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 52)
+        self.assertEqual(len(tables), 53)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -356,6 +357,7 @@ class PermissionTests(DatabaseTestCase):
                 ("rotate_session", False, safe_path, []),
                 ("sale_has_item", False, safe_path, []),
                 ("sale_waits", True, safe_path, []),
+                ("save_assistant_settings", True, safe_path, api),
                 ("save_bling_authorization", True, safe_path, api),
                 ("save_business_rules", True, safe_path, api),
                 ("save_offer_draft", True, safe_path, api),
