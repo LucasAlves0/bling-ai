@@ -77,6 +77,7 @@ class Reading:
             ],
         }
         self.task = asyncio.create_task(app(self.scope, self._receive, self._send))
+        self.task.add_done_callback(lambda _: self.received.put_nowait({"type": "acabou"}))
 
     async def _receive(self) -> dict:
         if not self.sent:
@@ -99,6 +100,9 @@ class Reading:
                     kind, data = block.decode().split("\n")
                     return kind.removeprefix("event: "), json.loads(data.removeprefix("data: "))
             message = await asyncio.wait_for(self.received.get(), 60)
+            if message["type"] == "acabou":  # sem isto, um erro da rota viraria um minuto de espera sem motivo
+                self.task.result()
+                return None
             if message["type"] == "http.response.start":
                 self.status = message["status"]
             elif not message.get("body") and not message.get("more_body"):
