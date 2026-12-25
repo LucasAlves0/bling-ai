@@ -289,6 +289,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 | 11.1 | Implementada e em revisão, sem nenhuma chamada real. [Provedores de modelo](ASSISTANT.md#provedores-de-modelo) |
 | 11.2 | Implementada e em revisão, só com modelos simulados. [Qual modelo responde](ASSISTANT.md#qual-modelo-responde) |
 | 11.3 | Implementada e em revisão, só com preços e modelos simulados nos testes. Os valores do [orçamento](ASSISTANT.md#orçamento) são uma decisão pendente |
+| 11.4 | Implementada e em revisão, só com modelos simulados. Nenhum modelo real foi avaliado nem escolhido. [Avaliação](EVALUATION.md) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

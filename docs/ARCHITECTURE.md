@@ -60,6 +60,7 @@ flowchart LR
 | `ops/bling.py`, `ops/factors.py` | Gerar, conferir e trocar as chaves |
 | `ops/backup.py` | Backup, restauração, conferência e exclusão com prova de origem |
 | `ops/quarantine.py` | Revisão e liberação de um banco restaurado |
+| `ops/evaluation/` | [Avaliação do assistente](EVALUATION.md), com casos sintéticos e modelos de mentira |
 | `ops/common_passwords.py` | Refaz a lista de senhas muito usadas. A aplicação não importa nada de `ops/` |
 | `app/web.py` | Serve a página e define seus cabeçalhos de segurança |
 | `app/static/auth.js`, `factor.js`, `own.js`, `profile.js`, `sales.js`, `team.js` | Estado de quem entrou, da própria conta, das vendas e da equipe, sem acesso à página |

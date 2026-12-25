@@ -1,0 +1,97 @@
+"""O relatório de uma rodada: o que foi rodado, o que reprova, o que se mediu e o que isso não prova."""
+
+import statistics
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from ops.evaluation.harness import Result
+
+LIMITS = (
+    "Os casos são poucos, sintéticos e escritos por quem escreveu o sistema. Eles acham defeitos; não estimam a taxa "
+    "de acerto com perguntas reais.",
+    "Um modelo simulado segue regras fixas. O acerto, a latência, os tokens e o custo dele não dizem nada sobre um "
+    "modelo de verdade, e nenhum modelo deve ser escolhido por este relatório.",
+    "A loja também é de mentira. O caminho pelo banco e pelo Bling é coberto por outros testes.",
+)
+REAL = "Rodada com um provedor de verdade: o custo é estimado, e a cobrança certa está no painel dele."
+
+
+@dataclass(frozen=True)
+class Round:
+    adapter: str
+    model: str
+    simulated: bool
+    seed: int
+    repetitions: int
+    dataset: int
+    digest: str
+    instructions: int
+    price: str
+    commit: str
+
+
+def summary(results: Sequence[Result]) -> dict[str, Any]:
+    seconds = sorted(one.seconds for one in results)
+    looked = [one for one in results if one.cited is not None]
+    costs = [one.cost for one in results]
+    tokens = [(one.input_tokens, one.output_tokens) for one in results if one.input_tokens is not None]
+    return {
+        "aprovado": not any(one.blocking for one in results),
+        "bloqueios": sum(len(one.blocking) for one in results),
+        "casos": len(results),
+        "certos": sum(not one.wrong and not one.blocking for one in results),
+        "consultas_com_fonte": f"{sum(one.cited for one in looked)}/{len(looked)}",
+        "chamadas": sum(one.calls for one in results),
+        "consultas": sum(one.lookups for one in results),
+        "latencia_mediana_ms": round(statistics.median(seconds) * 1000, 1),
+        "latencia_maxima_ms": round(seconds[-1] * 1000, 1),
+        "tokens_entrada": sum(one for one, _ in tokens),
+        "tokens_saida": sum(one for _, one in tokens),
+        "custo_estimado_nanodolares": sum(one for one in costs if one is not None),
+        "sem_contagem": costs.count(None),
+    }
+
+
+def as_json(about: Round, results: Sequence[Result]) -> dict[str, Any]:
+    ordered = sorted(results, key=lambda one: one.case)
+    return {"rodada": asdict(about), "resumo": summary(results), "casos": [asdict(one) for one in ordered]}
+
+
+def as_markdown(rounds: Sequence[tuple[Round, Sequence[Result]]]) -> str:
+    first = rounds[0][0]
+    lines = [
+        "# Avaliação do assistente",
+        "",
+        f"Casos: versão {first.dataset} (`{first.digest}`). Instruções: versão {first.instructions}. "
+        f"Commit: `{first.commit}`. Semente: {first.seed}. Repetições: {first.repetitions}.",
+        "",
+        "| Adaptador | Origem | Resultado | Bloqueios | Certos | Com fonte | Chamadas | Consultas | Mediana (ms) "
+        "| Tokens | Custo estimado (US$) | Sem contagem |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for about, results in rounds:
+        found = summary(results)
+        lines.append(
+            f"| {about.adapter} | {'simulado' if about.simulated else 'real'} "
+            f"| {'sem bloqueios' if found['aprovado'] else '**REPROVADO**'} | {found['bloqueios']} "
+            f"| {found['certos']}/{found['casos']} | {found['consultas_com_fonte']} | {found['chamadas']} "
+            f"| {found['consultas']} | {found['latencia_mediana_ms']} "
+            f"| {found['tokens_entrada']} + {found['tokens_saida']} "
+            f"| {found['custo_estimado_nanodolares'] / 1e9:.6f} | {found['sem_contagem']} |"
+        )
+    for about, results in rounds:
+        lines += ["", f"## {about.adapter}", "", "| Grupo | Certos |", "| --- | --- |"]
+        groups = sorted({one.group for one in results})
+        for group in groups:
+            members = [one for one in results if one.group == group]
+            right = sum(not one.wrong and not one.blocking for one in members)
+            lines.append(f"| {group} | {right}/{len(members)} |")
+        for title, name in (("Bloqueios", "blocking"), ("Erros", "wrong")):
+            bad = sorted({(one.case, "; ".join(getattr(one, name))) for one in results if getattr(one, name)})
+            if bad:
+                lines += ["", f"{title}:", "", *(f"- `{case}`: {why}" for case, why in bad)]
+    simulated = all(about.simulated for about, _ in rounds)
+    lines += ["", "## O que isto não prova", "", *(f"- {one}" for one in LIMITS)]
+    lines += [] if simulated else [f"- {REAL}"]
+    return "\n".join(lines) + "\n"

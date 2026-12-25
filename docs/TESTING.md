@@ -27,6 +27,8 @@ npm run lint
 npm run test:coverage
 ```
 
+Para comparar modelos do assistente com perguntas de resposta conhecida, veja [EVALUATION.md](EVALUATION.md).
+
 Esses testes não precisam do Docker. O que depende do banco é medido com a integração, abaixo.
 
 ### Integração com o PostgreSQL
