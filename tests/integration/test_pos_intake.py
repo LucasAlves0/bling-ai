@@ -5,6 +5,7 @@ import unittest
 import uuid
 from unittest.mock import patch
 
+import psycopg
 from access_support import DAVI, HUGO, identity
 from pos_support import ACCOUNT, SECRET, message
 from sale_support import IntakeTestCase
@@ -14,7 +15,7 @@ from support import eventually
 from test_bling_storage import KEY, NEXT_KEY, settings
 
 from app.access.permissions import AccessDenied
-from app.config import MigrationDatabase
+from app.config import AdminDatabase, MigrationDatabase
 from app.database.errors import DatabaseError, DatabaseUnavailable
 from app.integrations.codes import Connector
 from app.jobs.worker import Chore
@@ -87,6 +88,27 @@ class IntakeTests(IntakeTestCase):
         for name, ago in (("atrasado", 3 * day), ("adiantado", -300)):
             self.assertEqual(await self.send(message(event_id=name, ago=ago)), 204)
         self.assertEqual(sorted(row[0] for row in self.events()), ["adiantado", "atrasado"])
+
+
+class SaturationTests(IntakeTestCase):
+    pool_seconds = 0.3
+
+    async def test_too_many_at_once_are_refused_and_nothing_is_lost(self):
+        """Sem conexão livre no prazo, a resposta é 503, e o Bling envia de novo. Nunca um 204 sem guardar."""
+        names = [f"ev-{number}" for number in range(8)]
+        with psycopg.connect(**self.settings(AdminDatabase).connection("trava")) as holding:
+            holding.execute("SELECT FROM bling_connections FOR UPDATE")  # as cinco conexões da API esperam por isto
+            sending = {name: asyncio.create_task(self.send(message(500, name))) for name in names}
+            with self.assertLogs("uvicorn.error", "ERROR"):
+                await eventually(lambda: sum(task.done() for task in sending.values()) == 3)
+            self.assertEqual({task.result() for task in sending.values() if task.done()}, {503})
+            holding.commit()
+        answers = {name: await task for name, task in sending.items()}
+        self.assertEqual(sorted(answers.values()), [204] * 5 + [503] * 3)
+        for name, answer in answers.items():
+            if answer == 503:
+                self.assertEqual(await self.send(message(500, name)), 204)
+        self.assertEqual((sorted(row[0] for row in self.events()), self.jobs()), (names, 8))
 
 
 class ConnectionTests(IntakeTestCase):

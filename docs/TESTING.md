@@ -188,6 +188,20 @@ A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de
 - Cada teste recria o estado global da conexão no `asyncSetUp`. A suíte deve passar em qualquer ordem.
 - Não há teste automático contra o Bling ou a OpenAI reais. Se um dia houver, deve ficar fora de `tests/`, exigir uma variável de ambiente explícita e nunca rodar no CI. Até lá, a validação real é manual, feita por quem tem acesso à conta.
 
+### Quando a máquina está ocupada
+
+Um teste não pode falhar porque o computador estava lento. Três falhas que só apareciam com vários processos ao mesmo tempo foram reproduzidas à vontade, prendendo só o processo do teste por alguns milissegundos em cada transação, com o banco livre:
+
+| O que falhava | Causa | O que mudou |
+| --- | --- | --- |
+| A fila do Bling nunca enchia, ou a reserva parecia menor | O teste comparava o horário reservado com o relógio do fim, e não com o do começo | O horário é medido a partir do começo, pelo relógio do banco. A fila cheia é posta direto |
+| 503 em vez de 204 na carga | O pool desiste depois de 5 s. Em uso, é uma proteção; no teste, media a máquina | A espera é de 60 s nos testes. `SaturationTests` e `test_pool_has_a_firm_limit` conferem o prazo curto de propósito |
+| O banco do teste não era apagado | Um `gather` que falhava deixava tarefas vivas, com transações abertas | Elas são encerradas antes de fechar as conexões |
+
+- Meça o tempo pelo banco, de um instante guardado antes. Nunca suponha que duas chamadas seguidas levaram zero.
+- Espere uma condição com `eventually`, e não um tempo fixo.
+- Um teste sobre um prazo o escolhe: `pool_seconds`, por exemplo.
+
 ## Criar um teste
 
 1. Escolha a classe base: `SalesOrdersTestCase` para o Bling, `ChatTestCase` para o chat e `TotalTestCase` para totais. Todas simulam os serviços externos.

@@ -54,8 +54,8 @@ class ConnectionTests(DatabaseTestCase):
         self.assertTrue(await database.is_available())
 
     async def test_pool_has_a_firm_limit(self):
-        with patch.object(engine, "POOL_TIMEOUT_SECONDS", 0.2):
-            database = self.open(pool_size=2)
+        self.pool_seconds = 0.2
+        database = self.open(pool_size=2)
 
         async def hold(release: asyncio.Event) -> None:
             async with database.transaction() as session:

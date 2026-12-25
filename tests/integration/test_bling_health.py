@@ -95,26 +95,32 @@ class TurnTests(StorageTestCase):
     async def test_the_queue_has_an_end(self):
         await self.connect()
         many = await self.take(self.store, self.other, times=30)
-        accepted = [turn for turn in many if turn.granted]
-        self.assertLess(len(accepted), 60)
-        self.assertLessEqual(max(turn.seconds for turn in accepted), PATIENCE_SECONDS)
-        reserved = self.queued()["company common"]
-        refused = await self.take(self.store, times=5)
-        self.assertTrue(
-            all(not turn.granted and turn.seconds > PATIENCE_SECONDS - 5 for turn in refused if not turn.granted)
+        self.assertTrue(all(turn.seconds <= PATIENCE_SECONDS for turn in many if turn.granted))
+        # Encher com consultas dependeria de a máquina ser mais rápida do que a fila anda. O horário é posto direto.
+        full = self.value(
+            "UPDATE bling_turns SET next_at = clock_timestamp() + %s * interval '1 second' RETURNING next_at",
+            PATIENCE_SECONDS + 60,
         )
-        self.assertLessEqual(self.queued()["company common"], max(reserved, PATIENCE_SECONDS + SPACE))
+        refused = await self.take(self.store, self.other, times=5)
+        self.assertEqual({turn.granted for turn in refused}, {False})
+        self.assertTrue(all(turn.seconds > PATIENCE_SECONDS for turn in refused))
+        self.assertEqual(self.value("SELECT next_at FROM bling_turns"), full)  # uma recusa não ocupa um lugar
 
     async def test_urgent_calls_can_have_a_part_of_the_pace(self):
         """Desligado hoje. Com a reserva, nem as consultas atrasam os avisos, nem os avisos param as consultas."""
         await self.connect()
         with patch("app.integrations.storage.interval", lambda lane: interval(lane, 1)):
+            started = self.value("SELECT clock_timestamp()")
             await self.take(self.store, times=10)
             (first, *_) = sorted(await self.take(self.other, times=3, lane=Lane.URGENT), key=lambda turn: turn.seconds)
             self.assertEqual(first.seconds, 0)
-            queued = self.queued()
-            self.assertAlmostEqual(queued["company common"], 10 / (PER_SECOND - 1), delta=1.5)
-            self.assertAlmostEqual(queued["company urgent"], 3, delta=1.5)
+            # Pelo relógio do banco, a partir do começo: a fila nunca anda antes, e só atrasa o que o teste demorou.
+            ends = dict(self.query("SELECT lane, max(next_at) FROM bling_turns GROUP BY lane"))
+            late = (self.value("SELECT clock_timestamp()") - started).total_seconds()
+            for lane, expected in ((Lane.COMMON, 10 / (PER_SECOND - 1)), (Lane.URGENT, 3)):
+                reserved = (ends[lane] - started).total_seconds()
+                self.assertGreaterEqual(reserved, expected - 0.01)
+                self.assertLessEqual(reserved, expected + late)
 
     async def test_a_pause_holds_every_process_and_lane_for_a_while(self):
         await self.connect()
