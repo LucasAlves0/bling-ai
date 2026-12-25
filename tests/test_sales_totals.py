@@ -11,7 +11,7 @@ from bling_support import CUSTOMER, PERIOD, PROVIDER_TEXT, module, order, text_r
 from chat_support import ChatTestCase, function_call
 
 from app import chat_model
-from app.routers import sales_orders as router
+from app import sales_service as router
 from app.sales_totals import InvalidOrder, TotalAccumulator
 
 # IDs fictícios: o cálculo precisa achar a situação pelo nome no catálogo.
@@ -96,6 +96,12 @@ class SalesTotalTests(TotalTestCase):
         self.fake.pages = [page([sale(1)], None), page([], None)]
         self.assertEqual(((await self.total())["completo"], self.pages_read()), (True, [1, 2]))
 
+    async def test_an_empty_page_that_promises_more_is_not_a_complete_total(self):
+        self.fake.pages = [page([sale(1)], True), page([], True)]
+        with self.assertLogs("uvicorn.error", "WARNING"):
+            body = await self.total()
+        self.assertEqual((body["completo"], body["quantidade"]), (False, 1))
+
     async def test_order_repeated_between_pages_counts_once(self):
         self.fake.pages = [page([sale(1), sale(2)], True), page([sale(2), sale(3)])]
         body = await self.total()
@@ -112,9 +118,9 @@ class SalesTotalTests(TotalTestCase):
         self.fake.pages = [page([sale(1)], True), page([sale(2)])]
         original = router.list_sales_orders
 
-        async def revoke_on_second(bling, start, end, number, limit):
+        async def revoke_on_second(bling, start, end, number, limit, statuses):
             self.fake.revoke_before_call = number == 2
-            return await original(bling, start, end, number, limit)
+            return await original(bling, start, end, number, limit, statuses)
 
         with (
             patch.object(router, "list_sales_orders", revoke_on_second),

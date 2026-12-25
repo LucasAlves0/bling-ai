@@ -12,7 +12,7 @@ from app.integrations.catalog import CAPABILITIES
 from app.integrations.codes import Connector
 from app.integrations.contracts import AccessState, ConnectionState, RemoteRevocation
 from app.routers.guard import company_use
-from app.routers.sales_orders import bling_errors
+from app.sales_service import bling_errors
 
 router = APIRouter()
 

@@ -88,7 +88,7 @@ function renderPage(sales, place, { catalog, canTotal }, page, busy) {
   const count = page.quantidade === 1 ? "1 pedido" : `${page.quantidade} pedidos`;
   const heading = el("div", { className: "heading" },
     el("h3", { id: `${PREFIX[place]}page-title`, tabIndex: -1, textContent: `Pedidos de ${formatPeriod(page)}` }),
-    el("p", { textContent: `Página ${page.pagina} · ${count} nesta página` }),
+    el("p", { textContent: `Página ${page.pagina} · ${count} nesta página${page.situacoes?.length ? ` · Só ${page.situacoes.map((id) => statusLabel(catalog, { id })).join(", ")}` : ""}` }),
     canTotal
       ? el("button", { type: "button", className: "secondary", disabled: busy, textContent: "Calcular total do período", onclick: () => act(place, () => sales.calculateTotal(place), "total") })
       : null);
@@ -108,7 +108,7 @@ function renderPage(sales, place, { catalog, canTotal }, page, busy) {
           }),
         },
       ]))
-    : el("p", { className: "empty", textContent: page.pagina === 1 ? "Não encontrei pedidos nesse período. Confira as datas ou tente um intervalo maior." : "Esta página não tem pedidos." });
+    : el("p", { className: "empty", textContent: page.aviso ? page.aviso : page.pagina === 1 ? "Não encontrei pedidos nesse período. Confira as datas ou tente um intervalo maior." : "Esta página não tem pedidos." });
   const navigation = el("nav", { className: "pages", ariaLabel: "Páginas de pedidos" },
     el("button", { type: "button", className: "secondary", disabled: busy || page.pagina <= 1, textContent: "Página anterior", onclick: () => act(place, () => sales.previousPage(place), "page") }),
     el("button", { type: "button", className: "secondary", disabled: busy || !page.proxima_pagina, textContent: "Próxima página", onclick: () => act(place, () => sales.nextPage(place), "page") }),
@@ -150,6 +150,17 @@ function renderPlace(sales, place, state) {
   $(`${prefix}results`).replaceChildren(
     ...(total ? [renderTotal(sales, place, state, total, busy)] : []),
     ...(page ? [renderPage(sales, place, state, page, busy)] : []));
+}
+
+// As situações vêm do catálogo da conta. Uma que o Bling não listou não tem como ser escolhida (DT-09).
+function renderStatuses({ catalog }) {
+  const select = $("period-status");
+  const names = [...catalog.names.values()];
+  const wanted = [["", "Todas"], ["incluidas", "As que entram no total"], ["abertas", "Pedidos em aberto"], ...[...catalog.names].map(([id, name]) => [String(id), names.indexOf(name) === names.lastIndexOf(name) ? name : `${name} (ID ${id})`])];
+  if ([...select.options].map(({ value, text }) => value + text).join() === wanted.map(([id, name]) => id + name).join()) return;
+  const chosen = select.value;
+  select.replaceChildren(...wanted.map(([value, textContent]) => el("option", { value, textContent })));
+  select.value = wanted.some(([value]) => value === chosen) ? chosen : "";
 }
 
 // A escolha só existe se o servidor oferecer unidades. Sem isso, a página diz o que está mostrando.
@@ -284,10 +295,16 @@ function installPeriod(sales) {
   [start.value, end.value] = lastDays(7).map(fieldDate);
   const check = () => end.setCustomValidity(start.value && end.value && start.value > end.value ? "A data final precisa ser igual ou posterior à inicial." : "");
   for (const field of [start, end]) field.addEventListener("input", check);
+  // Um número é uma situação da conta; uma palavra, um grupo das regras da empresa.
+  const status = () => {
+    const { value } = $("period-status");
+    if (!value) return {};
+    return /^\d+$/.test(value) ? { situacoes: [value] } : { grupo: value };
+  };
   const period = () => ({ data_inicial: start.value, data_final: end.value });
   $("period-form").addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!$("list-orders").disabled) void act("listing", () => sales.listOrders(period()), "page");
+    if (!$("list-orders").disabled) void act("listing", () => sales.listOrders({ ...period(), ...status() }), "page");
   });
   $("period-total").addEventListener("click", () => {
     if ($("period-form").reportValidity()) void act("listing", () => sales.calculateTotal("listing", period()), "total");
@@ -318,6 +335,7 @@ export function installSalesView(sales, { openChat, enterSends }) {
   return (state) => {
     renderConnection(state.connection);
     renderScope(state);
+    renderStatuses(state);
     renderControls(state);
     // Refazer a tabela só quando ela muda: abrir um detalhe não pode apagar o botão que receberá o foco de volta.
     const next = [state.results, state.listing, state.catalog, state.canTotal];

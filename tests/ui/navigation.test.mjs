@@ -221,6 +221,21 @@ test.describe("navegação", () => {
     assert.deepEqual([$("results").textContent, asked("POST /chat").length], ["", 0]);
   });
 
+  test("a situação escolhida vai na consulta direta, e continua escolhida depois", async () => {
+    await click("area-sales");
+    const options = [...$("period-status").options].map(({ value }) => value);
+    assert.deepEqual(options.slice(0, 3), ["", "incluidas", "abertas"]);
+    routes.set("GET /pedidos/vendas", { ...PAGE, pedidos: [], quantidade: 0, situacoes: [77], proxima_pagina: null, aviso: "Pode estar incompleta." });
+    $("period-status").value = options[3];
+    await click("list-orders");
+    assert.match(asked("GET /pedidos/vendas").at(-1).path, new RegExp(`&situacoes=${options[3]}$`));
+    assert.match($("listing-results").textContent, /Só Nome indisponível \(ID 77\).*Pode estar incompleta\./);
+    assert.equal($("period-status").value, options[3]);
+    $("period-status").value = "abertas";
+    await click("list-orders");
+    assert.match(asked("GET /pedidos/vendas").at(-1).path, /&grupo=abertas$/);
+  });
+
   test("o total de outro período não aparece junto dos pedidos do anterior", async () => {
     await click("area-sales");
     $("period-start").value = "2026-12-01";

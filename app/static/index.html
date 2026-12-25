@@ -233,6 +233,7 @@
       <form id="period-form" class="filters period" method="post" aria-label="Consultar um período">
         <label>De <input id="period-start" name="de" type="date" min="2000-01-01" max="2099-12-31" required></label>
         <label>Até <input id="period-end" name="ate" type="date" min="2000-01-01" max="2099-12-31" required></label>
+        <label>Situação <select id="period-status" name="situacao"><option value="">Todas</option></select></label>
         <button id="list-orders" type="submit" disabled>Ver pedidos</button>
         <button id="period-total" type="button" class="secondary" disabled>Calcular total</button>
       </form>

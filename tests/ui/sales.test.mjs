@@ -448,3 +448,14 @@ test("o acompanhamento da conexão para quando a pessoa sai", async () => {
     assert.deepEqual([answers.length, sales.state.connection.status], [before, "checking"]);
   }
 });
+
+test("o filtro por situação segue nas próximas páginas com os mesmos IDs", async () => {
+  const filtered = { ...PAGE, situacoes: [9, 6] };
+  const { sales, paths } = await connected({ "GET /pedidos/vendas": [filtered, LAST_PAGE] });
+  await sales.listOrders({ data_inicial: "2026-12-01", data_final: "2026-12-07", grupo: "abertas" });
+  await sales.nextPage("listing");
+  assert.deepEqual(paths("/pedidos/vendas?"), [
+    "/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-07&grupo=abertas",
+    "/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-07&pagina=2&limite=2&situacoes=9&situacoes=6",
+  ]);
+});

@@ -53,10 +53,17 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - O que o proprietário não decidiu fica vazio em `Policy` e aparece como não definido. Não ponha um valor padrão "provisório".
 - Uma opção nova em `valor`, `data` ou `agrupamento` exige um contrato do Bling que a sustente.
 
+### Consultas de vendas
+
+- **A consulta está em `app/sales_service.py`**, para as rotas, o chat e o que vier. Ela não conhece HTTP: uma falha é `QueryFailed`, traduzida em um lugar só, `app/routers/failures.py`.
+- **Um filtro nunca observado é conferido na resposta.** Se vier um pedido de outra situação, a consulta falha: esconder os a mais daria uma lista que parece certa.
+- **Página vazia com continuação não é o fim.** A lista avisa e o total fica incompleto.
+- `0000-00-00` é uma data ausente (`null`), desde o leitor.
+
 ### Como o chat funciona
 
 - O modelo recebe só a mensagem e o esquema de duas ferramentas: listar pedidos e calcular o total. As orientações ficam na descrição das ferramentas; não há prompt de sistema nem data atual, e os pedidos nunca são enviados ao provedor.
-- O modelo propõe datas, página e limite. A aplicação valida com as regras de `GET /pedidos/vendas`, usa a mesma função `fetch_orders_page` e escreve a resposta.
+- O modelo propõe datas, página e limite. A aplicação valida com as regras de `GET /pedidos/vendas`, usa o mesmo serviço, `app/sales_service.py`, e escreve a resposta.
 - Um ano que não aparece na mensagem foi suposto pelo modelo: a aplicação descarta a proposta e pede o período. Períodos relativos dependem da definição de fuso em [BUSINESS_RULES.md](BUSINESS_RULES.md).
 - Cada mensagem é independente; não há histórico de conversa.
 

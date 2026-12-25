@@ -14,7 +14,7 @@ import httpx2
 import openai
 
 from app.config import load_model_settings
-from app.routers.sales_orders import DEFAULT_LIMIT, MAX_LIMIT
+from app.sales_service import DEFAULT_LIMIT, MAX_LIMIT
 
 MODEL_TIMEOUT_SECONDS = 30
 LIST_ORDERS = "consultar_pedidos_de_venda"
