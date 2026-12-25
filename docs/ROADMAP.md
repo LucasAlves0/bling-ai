@@ -306,7 +306,8 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 
 | Subentrega | Situação |
 | --- | --- |
-| 12.1 | Implementada e em revisão, com arquivos inventados. Desligada até existir a análise da 12.2. [Anexos](ATTACHMENTS.md) |
+| 12.1 | Implementada e em revisão, com arquivos inventados. [Anexos](ATTACHMENTS.md) |
+| 12.2 | Implementada e em revisão, com arquivos inventados. Falta um analisador de ameaças de verdade, e sem ele os anexos ficam desligados. [Análise](ATTACHMENTS.md#como-o-arquivo-é-analisado) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

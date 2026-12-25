@@ -55,6 +55,16 @@ Abra **Conversas** e pergunte. As respostas da loja vêm do Bling simulado; as g
 | Fábio | Depois da primeira: E agora? | O mesmo produto, com "Aproveitado da pergunta anterior" em **De onde veio** |
 | Davi | Abrir Conversas | Nenhuma conversa de Ana ou de Fábio |
 
+### Fotos e documentos
+
+Na conversa, use o botão **+**, arraste um arquivo ou cole uma imagem. Use arquivos inventados: a demonstração não tem um analisador de ameaças de verdade.
+
+| Envie | O que deve acontecer |
+| --- | --- |
+| Uma foto JPEG ou PNG | Passa por "em análise" e fica "pronto". Depois da pergunta, a miniatura aparece junto dela |
+| Um PDF com senha | É recusado, com o motivo. A pergunta espera até você tirá-lo |
+| O mesmo arquivo como Fábio, e depois entre como Ana | Ana não vê a conversa nem o arquivo |
+
 ## O que ela não prova
 
 O Bling, o estoque e o caixa são simulados. O comportamento com o Bling real, o tempo na loja e os avisos com o caixa em tela cheia são das validações 8.5 e 9.6, que ainda não foram feitas.
