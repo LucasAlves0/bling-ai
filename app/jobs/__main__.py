@@ -11,10 +11,12 @@ from collections.abc import Callable
 from procrastinate import App
 from sqlalchemy import text
 
+from app.assistant.retention import retention_chores
 from app.config import (
     AccessConfigurationError,
     ApiDatabase,
     BlingConfigurationError,
+    ChatConfigurationError,
     DatabaseConfigurationError,
     DatabaseSettings,
     MailConfigurationError,
@@ -22,6 +24,7 @@ from app.config import (
     WorkerDatabase,
     load_access_settings,
     load_bling_settings,
+    load_chat_settings,
     load_mail_settings,
     load_pos_settings,
     require_database_settings,
@@ -61,6 +64,7 @@ async def work(settings: DatabaseSettings, database: Database, options: WorkerOp
     access, bling, pos = load_access_settings(), load_bling_settings(), load_pos_settings()
     bling.check(access)
     pos.check(access)
+    chat = load_chat_settings()
     mail = register_mail_tasks(database, SmtpMailer(load_mail_settings()), access.public_url)
     connections = service_connections(database, access, bling)
     # Nenhuma fonte de produtos foi comprovada no Bling real: sem ela, a avaliação registra que não consultou.
@@ -68,7 +72,8 @@ async def work(settings: DatabaseSettings, database: Database, options: WorkerOp
     offers = offer_evaluator(database, access, connections, live=pos.offers, pusher=pusher)
     projection = pos_projection(database, connections, offers)
     queue = _queue(settings, mail, register_pos_tasks(projection), connections=options.concurrency + 3)
-    worker = Worker(database, queue, options, pos_chores(projection, offers, pusher))
+    chores = (*pos_chores(projection, offers, pusher), *retention_chores(chat.retention_days))
+    worker = Worker(database, queue, options, chores)
     stopped = False
 
     def stop(*_: object) -> None:
@@ -186,6 +191,7 @@ def main(arguments: list[str] | None = None) -> None:
     except (
         AccessConfigurationError,
         BlingConfigurationError,
+        ChatConfigurationError,
         MailConfigurationError,
         PosConfigurationError,
     ) as exc:

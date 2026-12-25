@@ -90,6 +90,32 @@ class Writer(Protocol):
     def __call__(self) -> AsyncIterator[Written]: ...
 
 
+class Place(Protocol):
+    """Onde a resposta vive enquanto é escrita: no banco, com a conversa, ou de passagem, em uma temporária."""
+
+    async def state(self) -> State | None: ...
+
+    async def finish(self, whole: Whole) -> Answer | None: ...
+
+    async def close(self, state: State, failure: str | None = None) -> bool: ...
+
+
+@dataclass(frozen=True)
+class Kept:
+    database: Database
+    who: Identity
+    begun: Begun
+
+    async def state(self) -> State | None:
+        return await conversations.still_running(self.database, self.who, self.begun.answer.id)
+
+    async def finish(self, whole: Whole) -> Answer | None:
+        return await conversations.finish(self.database, self.who, self.begun.answer.id, whole)
+
+    async def close(self, state: State, failure: str | None = None) -> bool:
+        return await conversations.close(self.database, self.who, self.begun.answer.id, state, failure)
+
+
 class _Over(Exception):
     def __init__(self, state: State) -> None:
         self.state = state
@@ -116,9 +142,7 @@ _closing: set[asyncio.Task[None]] = set()
 async def _abandon(
     step: asyncio.Task[Written] | None,
     source: AsyncIterator[Written],
-    database: Database,
-    who: Identity,
-    begun: Begun | None,
+    place: Place | None,
 ) -> None:
     """Cancela o que o modelo ainda faria e diz que a resposta não terminou. Nada parcial é guardado.
 
@@ -130,14 +154,13 @@ async def _abandon(
             await step
     with suppress(Exception):
         await source.aclose()  # type: ignore[attr-defined]
-    if begun is not None:
+    if place is not None:
         with suppress(AccessDenied, DatabaseError):
-            await conversations.close(database, who, begun.answer.id, State.INTERRUPTED)
+            await place.close(State.INTERRUPTED)
 
 
 async def answer_events(
-    database: Database,
-    who: Identity,
+    place: Place,
     begun: Begun,
     write: Writer,
     allowed: Callable[[], Awaitable[object]],
@@ -153,7 +176,7 @@ async def answer_events(
     async def check() -> None:
         try:
             await allowed()
-            state = await conversations.still_running(database, who, begun.answer.id)
+            state = await place.state()
         except DatabaseError:
             raise
         except Exception:  # sessão encerrada, empresa trocada, vínculo ou perfil retirado
@@ -186,11 +209,9 @@ async def answer_events(
                 step = None
                 if isinstance(found, Whole):
                     await check()
-                    kept = await conversations.finish(database, who, begun.answer.id, found)
+                    kept = await place.finish(found)
                     if kept is None:
-                        raise _Over(
-                            await conversations.still_running(database, who, begun.answer.id) or State.INTERRUPTED
-                        )
+                        raise _Over(await place.state() or State.INTERRUPTED)
                     settled = True
                     ended = {"situacao": view(kept), "mensagem": None}
                     break
@@ -215,13 +236,13 @@ async def answer_events(
             if failed is not exc:  # só o tipo: o texto de uma exceção pode trazer a pergunta
                 logger.error("Assistente: falha inesperada ao responder (%s).", type(exc).__name__)
             with suppress(AccessDenied, DatabaseError):
-                settled = await conversations.close(database, who, begun.answer.id, State.FAILED, failed.failure)
+                settled = await place.close(State.FAILED, failed.failure)
             failure = Answer(begun.answer.id, begun.answer.attempt, State.FAILED, failure=failed.failure)
             ended = {"situacao": view(failure), "mensagem": failed.shown}
         yield Event("fim", {**ids, **ended}).encode()
     finally:
         # Também quando a página fechou. À parte: esta tarefa pode estar sendo cancelada, e cada espera dela também.
-        task = asyncio.get_running_loop().create_task(_abandon(step, source, database, who, None if settled else begun))
+        task = asyncio.get_running_loop().create_task(_abandon(step, source, None if settled else place))
         _closing.add(task)
         task.add_done_callback(_closing.discard)
 

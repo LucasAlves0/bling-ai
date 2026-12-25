@@ -23,6 +23,7 @@ from app.routers import (
     integrations,
     invitations,
     links,
+    memory,
     offer_rules,
     offers,
     operations,
@@ -107,6 +108,7 @@ def create_app(
         offers,
         chat,
         conversations,
+        memory,
         invitations,
         events,
     ):

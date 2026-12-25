@@ -81,6 +81,14 @@ COMPANY = {
     "POST /conversas/{id_conversa}/perguntas/{id_pergunta}/tentativa": Permission.USE_CHAT,
     "POST /conversas/respostas/{id_resposta}/parada": Permission.USE_CHAT,
     "POST /conversas/respostas/{id_resposta}/avaliacao": Permission.USE_CHAT,
+    "GET /memoria": Permission.USE_CHAT,
+    "POST /memoria/situacao": Permission.USE_CHAT,
+    "POST /memoria/itens": Permission.USE_CHAT,
+    "POST /memoria/itens/{id_item}": Permission.USE_CHAT,
+    "POST /memoria/itens/{id_item}/exclusao": Permission.USE_CHAT,
+    "POST /memoria/exclusao": Permission.USE_CHAT,
+    "POST /conversa-temporaria": Permission.USE_CHAT,
+    "POST /conversa-temporaria/{id_resposta}/parada": Permission.USE_CHAT,
     "POST /chat": Permission.USE_CHAT,
     "POST /equipe/pessoas/consulta": Permission.MANAGE_PEOPLE,
     "GET /equipe/pessoas/{id_pessoa}": Permission.MANAGE_PEOPLE,
@@ -194,9 +202,9 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (122, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (130, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 122 + 4)
+        self.assertEqual(len(check_routes(app)), 130 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
         address = "https://loja.example"

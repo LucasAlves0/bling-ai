@@ -4,9 +4,26 @@ import { unreachable } from "./http.js";
 
 const LIST = { pinned: [], recent: [], next: null, loading: false, error: null, search: "", archived: false };
 const CUT = "A transmissão caiu antes do fim. Veja abaixo o que ficou guardado.";
+const LOST = "A transmissão caiu. Esta conversa não é guardada: pergunte de novo.";
 const RELOAD = "Não foi possível conferir o que ficou guardado. Atualize a conversa.";
 const WAIT_MS = 1500;
 const WAITS = 45;
+const MAX_BEFORE = 6; // o mesmo limite do servidor
+const MAX_CHARS = 6000;
+
+// As últimas trocas de uma conversa temporária, que só esta página tem. O resultado de uma consulta não vai.
+function past(turns) {
+  const chosen = [];
+  let room = MAX_CHARS;
+  for (const { pergunta, resposta } of turns.slice(-MAX_BEFORE).reverse()) {
+    if (resposta?.estado !== "concluida") continue;
+    const said = resposta.tipo === "consulta" ? "" : resposta.texto.slice(0, 4000);
+    room -= pergunta.length + said.length;
+    if (room < 0) break;
+    chosen.unshift({ pergunta, tipo: resposta.tipo, resposta: said, ...(resposta.consulta ? { consulta: resposta.consulta } : {}) });
+  }
+  return chosen;
+}
 
 export function createTalks({
   request,
@@ -61,9 +78,10 @@ export function createTalks({
     controller = null;
   }
 
-  function start() {
+  function start({ temporary = false } = {}) {
     leave();
-    update({ talk: null, opening: false, writing: null, draftError: null, note: null });
+    const talk = temporary ? { id: null, title: "Conversa temporária", temporary, turns: [], before: null } : null;
+    update({ talk, opening: false, writing: null, draftError: null, note: null });
   }
 
   async function show(id) {
@@ -159,7 +177,12 @@ export function createTalks({
       }
     }
     if (mine !== current) return false;
-    if (!ended) await reconcile(mine, began ? CUT : unreachable());
+    if (ended) return true;
+    if (state.talk.temporary) {
+      update({ writing: null, draftError: LOST });
+      return false; // o texto volta para a caixa: não há onde relê-lo
+    }
+    await reconcile(mine, began ? CUT : unreachable());
     return true;
   }
 
@@ -182,14 +205,25 @@ export function createTalks({
       }
     }
     const turn = { id: null, numero: (talk.turns.at(-1)?.numero ?? 0) + 1, pergunta: message, resposta: null };
+    if (talk.temporary) return follow(mine, "/conversa-temporaria", { mensagem: message, anteriores: past(talk.turns) }, turn);
     const accepted = await follow(mine, `/conversas/${talk.id}/perguntas`, { chave: newId(), mensagem: message }, turn);
-    if (accepted) void loadList();
+    if (accepted) {
+      await loadList();
+      // O título vem da primeira pergunta, e quem o escreve é o servidor.
+      const title = [...state.list.pinned, ...state.list.recent].find((one) => one.id === talk.id)?.titulo;
+      if (mine === current && title && !state.talk.title) update({ talk: { ...state.talk, title } });
+    }
     return accepted;
   }
 
   async function again() {
     const last = state.talk?.turns.at(-1);
     if (!last?.resposta || state.writing) return;
+    if (state.talk.temporary) {
+      update({ talk: { ...state.talk, turns: state.talk.turns.slice(0, -1) } });
+      await ask(last.pergunta);
+      return;
+    }
     const path = `/conversas/${state.talk.id}/perguntas/${last.id}/tentativa`;
     await follow(current, path, { tentativa: last.resposta.tentativa }, { ...last, resposta: null });
   }
@@ -200,7 +234,8 @@ export function createTalks({
     if (!writing?.answer || writing.stopping) return;
     update({ writing: { ...writing, stopping: true } });
     try {
-      await request(`/conversas/respostas/${writing.answer}/parada`, { method: "POST" });
+      const place = state.talk.temporary ? "/conversa-temporaria" : "/conversas/respostas";
+      await request(`${place}/${writing.answer}/parada`, { method: "POST" });
     } catch (error) {
       if (state.writing) update({ writing: { ...state.writing, stopping: false }, note: error.message });
     }

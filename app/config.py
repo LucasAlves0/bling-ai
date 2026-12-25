@@ -206,6 +206,34 @@ def load_pos_settings(env_file: str | Path | None = ".env") -> PosSettings:
     raise PosConfigurationError(f"configuração inválida ({', '.join(names)}).")
 
 
+class ChatConfigurationError(Exception):
+    """Mensagem sem valores."""
+
+
+class ChatSettings(BaseSettings):
+    """As conversas com o assistente. O que falta decidir fica sem valor, e nada é presumido."""
+
+    # Dias sem uso até uma conversa ser apagada. Vazio: fica até a pessoa apagar. Decisão pendente do proprietário.
+    retention_days: int | None = Field(None, ge=30, le=3650)
+
+    model_config = SettingsConfigDict(
+        env_prefix="CHAT_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
+    )
+
+
+def load_chat_settings(env_file: str | Path | None = ".env") -> ChatSettings:
+    try:
+        return ChatSettings(_env_file=env_file)
+    except ValidationError as exc:
+        names = sorted({f"CHAT_{str(error['loc'][0]).upper()}" for error in exc.errors(include_input=False)})
+    raise ChatConfigurationError(f"configuração inválida ({', '.join(names)}).")
+
+
 class MailConfigurationError(Exception):
     """Diz o que está errado na configuração do envio, nunca o valor lido."""
 

@@ -378,7 +378,7 @@ def _describe_products(found: ProductsResponse, text: str) -> str:
     name = f"{one.descricao} (código {one.codigo})" if one.codigo else one.descricao
     if one.estoque.disponivel is None:
         return f"{name}. Estoque: {_STATES[one.estoque.estado][0].lower()}{_STATES[one.estoque.estado][1:]}."
-    return f"{name}: {quantity(one.estoque)} disponível no estoque consultado."
+    return f"{name}. Disponível no estoque consultado: {quantity(one.estoque)}."
 
 
 def _named_in(value: str, message: str) -> bool:

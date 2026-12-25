@@ -42,6 +42,7 @@ TEMPORARY = (
     "bling_event_sources",
     "bling_events",
     "bling_turns",
+    "chat_temporary_runs",
     "computers",
     "origin_attempts",
     "outgoing_emails",
