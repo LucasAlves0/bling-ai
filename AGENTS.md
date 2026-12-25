@@ -25,6 +25,7 @@ Instruções comuns a todas as IAs que colaboram neste repositório público. Lo
 | Vendas acompanhadas na tela | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
 | Sugestões de venda e as regras delas | [docs/OFFERS.md](docs/OFFERS.md) |
 | Conversas com o assistente, privadas de cada pessoa | [docs/ASSISTANT.md](docs/ASSISTANT.md) |
+| Perguntas com resposta conhecida para comparar modelos | [docs/EVALUATION.md](docs/EVALUATION.md) |
 | Demonstração local e validação na loja | [docs/DEMO.md](docs/DEMO.md), [docs/REAL_VALIDATION.md](docs/REAL_VALIDATION.md) |
 | Regras confirmadas e pendentes, e as versões delas | [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md), [docs/RULES.md](docs/RULES.md) |
 | Arquitetura e componentes | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
