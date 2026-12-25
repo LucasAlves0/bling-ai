@@ -18,7 +18,7 @@ jobs:
   api:
     name: API (lint, testes e cobertura)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45  # a suíte com banco leva de 15 a 25 min, conforme a máquina do GitHub
     steps:
       - uses: actions/checkout@v7
         with:
@@ -37,7 +37,7 @@ jobs:
         run: coverage run -m unittest discover -s tests -v
       # Os testes com banco não podem esconder uma queda na cobertura do que já existia.
       - name: Piso sem banco
-        run: coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/computers.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/links.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/assistant/context.py,app/assistant/conversations.py,app/assistant/ledger.py,app/assistant/memory.py,app/assistant/retention.py,app/assistant/settings.py,app/assistant/streaming.py,app/assistant/temporary.py,app/assistant/usage.py,app/attachments/processing.py,app/attachments/store.py,app/attachments/windows_job.py,app/business_rules/versions.py,app/database/*,app/integrations/destination.py,app/integrations/storage.py,app/jobs/*,app/offers/evaluation.py,app/offers/inbox.py,app/offers/metrics.py,app/offers/rules.py,app/offers/settings.py,app/pos/intake.py,app/pos/operations.py,app/pos/projection.py,app/pos/worker.py,app/routers/assistant.py,app/routers/attachments.py,app/routers/conversations.py,app/routers/invitations.py,app/routers/links.py,app/routers/memory.py,app/routers/offer_rules.py,app/routers/operations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,ops/*"
+        run: coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/computers.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/links.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/assistant/context.py,app/assistant/conversations.py,app/assistant/ledger.py,app/assistant/memory.py,app/assistant/retention.py,app/assistant/settings.py,app/assistant/streaming.py,app/assistant/temporary.py,app/assistant/usage.py,app/attachments/cleaning.py,app/attachments/processing.py,app/attachments/store.py,app/attachments/windows_job.py,app/business_rules/versions.py,app/database/*,app/integrations/destination.py,app/integrations/storage.py,app/jobs/*,app/offers/evaluation.py,app/offers/inbox.py,app/offers/metrics.py,app/offers/rules.py,app/offers/settings.py,app/pos/intake.py,app/pos/operations.py,app/pos/projection.py,app/pos/worker.py,app/routers/assistant.py,app/routers/attachments.py,app/routers/conversations.py,app/routers/invitations.py,app/routers/links.py,app/routers/memory.py,app/routers/offer_rules.py,app/routers/operations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,ops/*"
       # O compose.yaml do projeto, e não um serviço do Actions: as mesmas imagens e os mesmos healthchecks
       # do uso local, com a senha fictícia dos testes.
       - name: PostgreSQL e simulador de e-mail

@@ -309,6 +309,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 | 12.1 | Implementada e em revisão, com arquivos inventados. [Anexos](ATTACHMENTS.md) |
 | 12.2 | Implementada e em revisão, com arquivos inventados. Falta um analisador de ameaças de verdade, e sem ele os anexos ficam desligados. [Análise](ATTACHMENTS.md#como-o-arquivo-é-analisado) |
 | 12.3 | Implementada e em revisão, com arquivos inventados. PDFs são lidos por regras; falta um leitor de imagens de verdade. [Leitura](ATTACHMENTS.md#o-que-é-lido-do-arquivo) |
+| 12.4 | Implementada e em revisão, com arquivos inventados. O prazo dos arquivos usados é uma decisão pendente. [Fim de um arquivo](ATTACHMENTS.md#como-um-arquivo-termina) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

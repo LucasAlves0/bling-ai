@@ -108,6 +108,7 @@ export function installFilesView(files, talks, { confirm = (text) => window.conf
       ...state.sending.map((one) => draft(one, { name: one.name, id: one.key, label: "Cancelar o envio de", sending: true, text: `${size(one.size)} · enviando ${Math.round(one.progress * 100)}%` })),
     ];
     $("talk-drafts").hidden = !on || !rows.length;
+    $("talk-files-note").hidden = $("talk-drafts").hidden;
     for (const id of drawn.keys()) if (!state.kept.some((one) => one.id === id)) drawn.delete(id);
     // Trocar um campo de lugar tiraria o foco dele: só mexe se a lista for outra.
     const current = [...$("talk-drafts").children];

@@ -247,6 +247,7 @@ class PermissionTests(DatabaseTestCase):
                 ("claim_offer_push", True, safe_path, worker),
                 ("claim_pos_listing", True, safe_path, worker),
                 ("claim_pos_order", True, safe_path, worker),
+                ("clear_attachments", True, safe_path, worker),
                 ("clear_attempts", False, safe_path, []),
                 ("clear_password_refusals", False, safe_path, []),
                 ("close_all_sessions", True, safe_path, api),
