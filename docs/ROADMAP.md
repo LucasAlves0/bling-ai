@@ -284,6 +284,10 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **11.3 · Orçamento e otimização** — Limitar tokens, tempo e chamadas por tarefa, usuário e empresa. Resumir histórico, selecionar contexto relevante, reutilizar resultados válidos e paginar dados extensos.
 - [ ] **11.4 · Comparativo de qualidade** — Rodar casos fictícios iguais por modelo e comparar acerto, fontes, latência, tokens e custo estimado por tarefa resolvida. Registrar a justificativa do padrão escolhido.
 
+| Subentrega | Situação |
+| --- | --- |
+| 11.1 | Implementada e em revisão, sem nenhuma chamada real. [Provedores de modelo](ASSISTANT.md#provedores-de-modelo) |
+
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
 ## 12. Fotos e documentos no chat

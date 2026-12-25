@@ -120,6 +120,16 @@ Uma conversa fica até a pessoa apagar. Com `CHAT_RETENTION_DAYS` (30 a 3650), o
 
 O worker faz isso por uma função que só apaga: ele continua sem ler conversas. A memória não tem prazo.
 
+## Provedores de modelo
+
+O assistente fala com um contrato (`app/assistant/contracts.py`), e não com uma empresa. Há adaptadores para a OpenAI e a Anthropic, em `app/assistant/providers/`, e um provedor simulado. **Nenhum dos dois reais está ligado nem foi usado.** Motivos em [decisions/0002](decisions/0002-provedores-de-modelo.md).
+
+- Cada chamada tem um prazo só, desde a conexão, e nunca é repetida pelo adaptador.
+- Uma proposta de consulta só vale se a resposta terminou inteira.
+- Uma recusa vira um código de `Fault`. O texto do provedor não é lido, porque pode repetir a pergunta.
+- `charged` diz se a falha pode ter custado: `False` só quando o provedor recusou antes de gerar. Na dúvida, `None`.
+- Uma contagem que o provedor não informou é desconhecida, e nunca zero.
+
 ## Limites
 
 | O quê | Limite |
