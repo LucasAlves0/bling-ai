@@ -4,6 +4,8 @@ import { installAuthView } from "./auth-view.js";
 import { createAuth } from "./auth.js";
 import { createRequest } from "./http.js";
 import { installMenus } from "./menu.js";
+import { installProductsView } from "./products-view.js";
+import { createProducts } from "./products.js";
 import { installSalesView } from "./sales-view.js";
 import { createSales } from "./sales.js";
 import { installTeamView } from "./team-view.js";
@@ -18,10 +20,12 @@ const fetch = window.fetch.bind(window);
 
 let owner = null;
 let manager = null;
+let shopper = null;
 let seated = null;
 let bling = null;
 let renderAuth = () => {};
 let renderSales = () => {};
+let productsView = { render() {}, forget() {} };
 let teamView = { render() {}, allow() {}, forget() {} };
 
 const auth = createAuth({
@@ -49,6 +53,11 @@ const team = createTeam({
   },
 });
 
+const products = createProducts({
+  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  onChange: (state) => productsView.render(state),
+});
+
 // O link do e-mail traz um código depois do "#". Ele sai do endereço antes de qualquer outra coisa.
 function takeLink() {
   const { pathname, hash } = window.location;
@@ -71,6 +80,7 @@ function follow(state) {
     $("question").value = "";
   }
   const managing = followTeam(state);
+  followProducts(state);
   const here = step === "ready" ? `${person.email} ${company.id}` : null;
   if (here !== seated) {
     seated = here;
@@ -88,6 +98,19 @@ function followBling(status) {
   if (status !== "checking" && team.state.open && team.state.section === "integrations") void team.load();
 }
 
+// O estoque depende das unidades da pessoa: se elas mudarem, o que está na tela não vale mais.
+function followProducts({ step, person, company, can, units, obstacle, area }) {
+  const next = step === "ready" && can.includes("estoque") ? [person.email, company.id, company.perfil, ...units].join(" ") : null;
+  if (next !== shopper) {
+    shopper = next;
+    products.reset();
+    productsView.forget();
+  }
+  $("products-note").textContent = obstacle ?? "";
+  $("products-note").hidden = !obstacle;
+  if (next && (area === "products" || !can.includes("pedidos"))) void products.start();
+}
+
 // A lista de pessoas segue a mesma regra das vendas. Ela só é pedida quando a área é aberta.
 function followTeam({ step, person, company, can, area }) {
   const next = step === "ready" && can.includes("pessoas") ? [person.email, company.id, company.perfil, ...can].join(" ") : null;
@@ -97,7 +120,7 @@ function followTeam({ step, person, company, can, area }) {
     team.reset();
     teamView.forget();
   }
-  return next && !team.state.open && (area === "team" || !can.includes("pedidos"));
+  return next && !team.state.open && (area === "team" || !(can.includes("pedidos") || can.includes("estoque")));
 }
 
 installThemeControl();
@@ -105,7 +128,9 @@ installMenus();
 installSidebar();
 renderSales = installSalesView(sales, { openChat: () => auth.openArea("chat"), enterSends: () => auth.state.preferences?.enter_envia ?? true });
 renderAuth = installAuthView(auth);
+productsView = installProductsView(products);
 teamView = installTeamView(team, { connect: () => void sales.connect() });
 renderSales(sales.state);
+productsView.render(products.state);
 renderAuth(auth.state);
 void auth.start(...takeLink());

@@ -1,4 +1,4 @@
-"""Qual loja do Bling é qual unidade, e qual vendedor ou operador é qual pessoa.
+"""Qual loja e qual depósito do Bling são de qual unidade, e qual vendedor ou operador é qual pessoa.
 
 Quem administra informa e confirma cada par. O Teseu não os deduz de nome ou e-mail, nem confere o código no Bling:
 o MCP não oferece essa consulta. Um vínculo vale para a conexão em que foi confirmado. Regras em docs/LINKS.md.
@@ -15,15 +15,36 @@ from sqlalchemy import Row, func, select, text
 from app.access.actions import Action
 from app.access.audit import Subject
 from app.access.context import Identity, Operation, company_transaction
-from app.access.permissions import AccessDenied, Permission, Role
+from app.access.permissions import AccessDenied, Permission, Reach, Role
 from app.access.team import TeamChanged, TeamRefused, UnitRef, administering
 from app.database.engine import Database
-from app.database.models import BlingConnection, BlingPersonLink, BlingStoreLink, CompanyMembership, Unit, User
+from app.database.models import (
+    BlingConnection,
+    BlingDepositLink,
+    BlingPersonLink,
+    BlingStoreLink,
+    CompanyMembership,
+    Unit,
+    User,
+)
 from app.integrations import codes
 from app.integrations.codes import Connector
 
 # Opaco: letras, números e sinais, sem espaço. O Bling usa números, mas nada aqui depende disso.
 _EXTERNAL = re.compile(r"[!-~]{1,64}")
+
+
+class PlaceKind(StrEnum):
+    """O que, no Bling, pertence a uma unidade. A loja vende; o depósito guarda."""
+
+    STORE = "store"
+    DEPOSIT = "deposit"
+
+
+_PLACES = {
+    PlaceKind.STORE: (BlingStoreLink, Action.STORE_LINK_CONFIRMED, Action.STORE_LINK_REMOVED),
+    PlaceKind.DEPOSIT: (BlingDepositLink, Action.DEPOSIT_LINK_CONFIRMED, Action.DEPOSIT_LINK_REMOVED),
+}
 
 
 class PersonKind(StrEnum):
@@ -39,7 +60,7 @@ class ConnectionInUse:
 
 
 @dataclass(frozen=True)
-class StoreLink:
+class PlaceLink:
     id: uuid.UUID
     external_id: str
     unit: UnitRef
@@ -62,14 +83,15 @@ class PersonLink:
 @dataclass(frozen=True)
 class Links:
     connection: ConnectionInUse
-    stores: list[StoreLink]
+    stores: list[PlaceLink]
+    deposits: list[PlaceLink]
     people: list[PersonLink]
     may_link_stores: bool
     units: tuple[UnitRef, ...]  # as ativas, para escolher
     candidates: tuple[tuple[uuid.UUID, str], ...]  # quem esta pessoa pode ligar
 
 
-def _holds(link: Row | BlingStoreLink | BlingPersonLink, connection: BlingConnection | None) -> bool:
+def _holds(link: Row | BlingStoreLink | BlingDepositLink | BlingPersonLink, connection: BlingConnection | None) -> bool:
     """A mesma regra de `bling_link_holds`, no banco."""
     if connection is None or connection.status != "active":
         return False
@@ -84,20 +106,72 @@ async def _connection(operation: Operation, connector: Connector) -> BlingConnec
     return await operation.session.scalar(known)
 
 
+async def _places(
+    operation: Operation, kind: PlaceKind, connector: Connector, connection: BlingConnection | None
+) -> list[PlaceLink]:
+    """Sem filtro pela pessoa: o banco só devolve a ela os vínculos das unidades que alcança."""
+    link = _PLACES[kind][0]
+    rows = await operation.session.execute(
+        select(link, Unit.name)
+        .join(Unit, Unit.id == link.unit_id)
+        .where(
+            link.company_id == operation.access.company_id,
+            link.connector == connector.value,
+            link.ended_at.is_(None),
+            Unit.deactivated_at.is_(None),
+        )
+        .order_by(func.lower(Unit.name), link.external_id)
+    )
+    return [
+        PlaceLink(
+            found.id, found.external_id, UnitRef(found.unit_id, name), _holds(found, connection), found.confirmed_at
+        )
+        for found, name in rows
+    ]
+
+
+@dataclass(frozen=True)
+class DepositScope:
+    """Os depósitos que valem agora para esta pessoa, e a conexão em que valem."""
+
+    generation: int
+    whole_company: bool
+    units: dict[str, UnitRef]  # pelo código do depósito
+
+
+async def deposit_scope(
+    database: Database,
+    identity: Identity,
+    permission: Permission,
+    connector: Connector = Connector.BLING_MCP,
+    unit: uuid.UUID | None = None,
+) -> DepositScope:
+    async with company_transaction(database, identity) as operation:
+        reach = operation.access.reach(permission)
+        if reach is None:
+            raise AccessDenied()
+        if unit is not None:
+            here = Unit.id == unit, Unit.company_id == identity.company_id, Unit.deactivated_at.is_(None)
+            if not await operation.session.scalar(select(Unit.id).where(*here)):
+                raise AccessDenied()  # de outra empresa, desativada ou inexistente: a mesma resposta
+            operation.access.require(permission, unit)
+        connection = await _connection(operation, connector)
+        found = await _places(operation, PlaceKind.DEPOSIT, connector, connection)
+        return DepositScope(
+            connection.generation if connection else 0,
+            reach is Reach.COMPANY,
+            {link.external_id: link.unit for link in found if link.holds},
+        )
+
+
 async def list_links(database: Database, identity: Identity, connector: Connector = Connector.BLING_MCP) -> Links:
-    store, person, member = BlingStoreLink, BlingPersonLink, CompanyMembership
+    person, member = BlingPersonLink, CompanyMembership
     async with company_transaction(database, identity) as operation:
         access, session = operation.access, operation.session
         access.require(Permission.MANAGE_PEOPLE)
         connection = await _connection(operation, connector)
-        stores = await session.execute(
-            select(store, Unit.name)
-            .join(Unit, Unit.id == store.unit_id)
-            .where(
-                store.company_id == identity.company_id, store.connector == connector.value, store.ended_at.is_(None)
-            )
-            .order_by(func.lower(Unit.name), store.external_id)
-        )
+        stores = await _places(operation, PlaceKind.STORE, connector, connection)
+        deposits = await _places(operation, PlaceKind.DEPOSIT, connector, connection)
         people = await session.execute(
             select(person, User.name, member.role)
             .join(User, User.id == person.user_id)
@@ -126,16 +200,8 @@ async def list_links(database: Database, identity: Identity, connector: Connecto
                 connection.generation if connection else 0,
                 connection is not None and connection.account_id is not None,
             ),
-            [
-                StoreLink(
-                    link.id,
-                    link.external_id,
-                    UnitRef(link.unit_id, name),
-                    _holds(link, connection),
-                    link.confirmed_at,
-                )
-                for link, name in stores
-            ],
+            stores,
+            deposits,
             [
                 PersonLink(
                     link.id,
@@ -164,23 +230,10 @@ async def selectable_units(
     """
     if connector not in codes.SEPARATES_UNITS:
         return []
-    store = BlingStoreLink
     async with company_transaction(database, identity) as operation:
         connection = await _connection(operation, connector)
-        # Sem filtro pela pessoa: o banco só devolve a ela os vínculos das unidades que alcança.
-        rows = await operation.session.execute(
-            select(store, Unit.name)
-            .join(Unit, Unit.id == store.unit_id)
-            .where(
-                store.company_id == identity.company_id,
-                store.connector == connector.value,
-                store.ended_at.is_(None),
-                Unit.deactivated_at.is_(None),
-            )
-            .order_by(func.lower(Unit.name))
-        )
-        found = {link.unit_id: UnitRef(link.unit_id, name) for link, name in rows if _holds(link, connection)}
-    return list(found.values())
+        stores = await _places(operation, PlaceKind.STORE, connector, connection)
+    return list({link.unit.id: link.unit for link in stores if link.holds}.values())
 
 
 _REFUSALS = {
@@ -206,24 +259,23 @@ async def _confirm(operation: Operation, link: Subject, call: str, **values: obj
     return link.id
 
 
-async def link_store(
+async def link_place(
     database: Database,
     identity: Identity,
+    kind: PlaceKind,
     generation: int,
     external: str,
     unit: uuid.UUID,
     connector: Connector = Connector.BLING_MCP,
 ) -> uuid.UUID:
-    """Liga, ou confirma de novo o que já estava ligado. Uma loja pertence a uma unidade só."""
+    """Liga, ou confirma de novo o que já estava ligado. Uma loja, ou um depósito, pertence a uma unidade só."""
     external = _check(external)
     link = Subject()
-    async with administering(
-        database, identity, Action.STORE_LINK_CONFIRMED, link, Permission.MANAGE_UNITS
-    ) as operation:
+    async with administering(database, identity, _PLACES[kind][1], link, Permission.MANAGE_UNITS) as operation:
         return await _confirm(
             operation,
             link,
-            "link_bling_store(:connector, :generation, :external, :unit)",
+            f"link_bling_{kind.value}(:connector, :generation, :external, :unit)",
             connector=connector.value,
             generation=generation,
             external=external,
@@ -259,9 +311,9 @@ async def link_person(
         )
 
 
-async def unlink_store(database: Database, identity: Identity, link: uuid.UUID) -> None:
-    async with administering(database, identity, Action.STORE_LINK_REMOVED, link, Permission.MANAGE_UNITS) as operation:
-        if not await operation.session.scalar(select(func.unlink_bling_store(link))):
+async def unlink_place(database: Database, identity: Identity, kind: PlaceKind, link: uuid.UUID) -> None:
+    async with administering(database, identity, _PLACES[kind][2], link, Permission.MANAGE_UNITS) as operation:
+        if not await operation.session.scalar(select(getattr(func, f"unlink_bling_{kind.value}")(link))):
             raise AccessDenied()
 
 

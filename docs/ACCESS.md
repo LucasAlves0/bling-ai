@@ -312,7 +312,7 @@ A API perdeu a permissão de inserir em `company_memberships` e não alcança ma
 ### Limites desta proteção
 
 - **Não protege contra uma API invadida.** Quem executa SQL como `bling_ai_api` pode informar outra pessoa e outra empresa. A proteção é contra defeitos, como um filtro esquecido.
-- **O banco separa unidades só onde há uma regra para isso**, hoje em `bling_store_links`. No resto, quem decide é `Access`: uma consulta futura por unidade precisa aplicar o filtro.
+- **O banco separa unidades só onde há uma regra para isso**, hoje em `bling_store_links` e `bling_deposit_links`. No resto, quem decide é `Access`: uma consulta futura por unidade precisa aplicar o filtro.
 - **Qualquer pessoa da empresa enxerga, no banco, os colegas e seus perfis.** Cada rota deve devolver só o necessário.
 - **Quem controla a caixa de e-mail controla o convite.** É o que a comprovação prova, e nada além disso. Também vale para quem administra o servidor de e-mail da pessoa.
 - **O histórico do navegador pode guardar o link.** A página troca o endereço assim que lê o código, mas não foi verificado se o Chrome guarda o endereço inicial. Depois de usado ou vencido, ele não serve para nada.

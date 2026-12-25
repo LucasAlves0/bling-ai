@@ -60,6 +60,9 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **Página vazia com continuação não é o fim.** A lista avisa e o total fica incompleto.
 - **Um total parcial nunca vira número final:** sem valor médio, sem diferença e sem percentual. Funcionamento em [SALES.md](SALES.md).
 - **A sessão do MCP dura uma operação**, dentro de `CompanyUse.run`. Nunca a guarde entre perguntas ou empresas.
+- **Um saldo ausente nunca vira zero**, e o disponível nunca sai do físico. Um código de produto é texto. Regras em [PRODUCTS.md](PRODUCTS.md).
+- **Só o depósito ao alcance da pessoa é pedido ao Bling.** Não busque os outros para esconder depois.
+- **Nenhuma ferramenta de produto entra em `READ_TOOLS` por suposição.** O contrato precisa ter sido lido em uma conta real (DT-49).
 - `0000-00-00` é uma data ausente (`null`), desde o leitor.
 
 ### Como o chat funciona

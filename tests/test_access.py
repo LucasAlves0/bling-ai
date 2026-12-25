@@ -70,10 +70,10 @@ class MatrixTests(unittest.TestCase):
     def test_what_the_page_offers_follows_the_matrix(self):
         """Escrito por extenso: o Bling serve só à empresa ligada, e só a quem alcança a empresa toda."""
         local = {
-            Role.OWNER: {"chat", "pessoas", "unidades", "auditoria", "regras"},
-            Role.ADMIN: {"chat", "pessoas", "auditoria"},
-            Role.MANAGER: {"chat"},
-            Role.SELLER: {"chat"},
+            Role.OWNER: {"chat", "estoque", "pessoas", "unidades", "auditoria", "regras"},
+            Role.ADMIN: {"chat", "estoque", "pessoas", "auditoria"},
+            Role.MANAGER: {"chat", "estoque"},
+            Role.SELLER: {"chat", "estoque"},
         }
         bling = {"bling", "pedidos", "faturamento"}
         for role, expected in local.items():

@@ -15,6 +15,7 @@ const LINKS = {
     { id: "l1", codigo: "101", unidade: NORTE, vale: true, confirmado_em: WHEN },
     { id: "l2", codigo: "102", unidade: SUL, vale: false, confirmado_em: WHEN },
   ],
+  depositos: [{ id: "d1", codigo: "10", unidade: NORTE, vale: false, confirmado_em: WHEN }],
   pessoas: [
     { id: "p1", tipo: "seller", codigo: "7", id_pessoa: "fabio", pessoa: HOSTILE, vale: true, confirmado_em: WHEN, pode_alterar: true },
     { id: "p2", tipo: "operator", codigo: "8", id_pessoa: "ana", pessoa: "Ana", vale: false, confirmado_em: WHEN, pode_alterar: false },
@@ -139,6 +140,21 @@ describe("vínculos e computadores", { concurrency: false }, () => {
     await click(labelled("Confirmar de novo: a loja 102"));
     assert.deepEqual(sent("POST /equipe/vinculos/lojas")[0].body, { codigo: "102", id_unidade: "s", geracao: 4 });
     assert.equal($("team-notice").textContent, "Loja 102 ligada a Sul.");
+  });
+
+  test("um depósito tem o próprio vínculo, mesmo com o código de uma loja", async () => {
+    await administer("links");
+    assert.match(lines("links-deposits")[0], /^Depósito 10: NorteConfirme de novo/);
+    routes.set("POST /equipe/vinculos/depositos", { resultado: "feito" });
+    $("deposit-link-form").elements.codigo.value = "101";
+    $("deposit-link-unit").value = "s";
+    await submit("deposit-link-form");
+    assert.deepEqual(sent("POST /equipe/vinculos/depositos")[0].body, { codigo: "101", id_unidade: "s", geracao: 4 });
+    assert.equal(sent("POST /equipe/vinculos/lojas").length, 0);
+    routes.set("POST /equipe/vinculos/depositos/d1/remocao", { resultado: "feito" });
+    await click(labelled("Desligar: o depósito 10"));
+    await click("team-confirm-send");
+    assert.equal(sent("POST /equipe/vinculos/depositos/d1/remocao").length, 1);
   });
 
   test("ligar leva a conexão que estava na tela, e uma recusa não apaga o que foi digitado", async () => {

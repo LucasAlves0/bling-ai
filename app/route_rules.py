@@ -174,6 +174,14 @@ RULES: Mapping[str, Rule] = {
     "POST /equipe/vinculos/lojas/{id_vinculo}/remocao": _company(
         Permission.MANAGE_UNITS, "Desfaz a ligação de uma loja", recent_password=True
     ),
+    "POST /equipe/vinculos/depositos": _company(
+        Permission.MANAGE_UNITS, "Diz de qual unidade é um depósito do Bling", recent_password=True
+    ),
+    "POST /equipe/vinculos/depositos/{id_vinculo}/remocao": _company(
+        Permission.MANAGE_UNITS, "Desfaz a ligação de um depósito", recent_password=True
+    ),
+    "GET /produtos": _company(Permission.VIEW_STOCK, "Procura produtos e o estoque ao alcance da pessoa"),
+    "GET /produtos/situacao": _company(Permission.VIEW_STOCK, "Diz se produtos e estoque podem ser consultados"),
     "POST /equipe/vinculos/pessoas": _company(
         Permission.MANAGE_PEOPLE, "Liga um vendedor ou operador do Bling a uma pessoa", recent_password=True
     ),

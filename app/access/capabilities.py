@@ -18,6 +18,7 @@ _NAMES = {
     Permission.MANAGE_BLING: "bling",
     Permission.VIEW_ORDERS: "pedidos",
     Permission.VIEW_REVENUE: "faturamento",
+    Permission.VIEW_STOCK: "estoque",
     Permission.USE_CHAT: "chat",
     Permission.MANAGE_RULES: "regras",
     Permission.MANAGE_PEOPLE: "pessoas",

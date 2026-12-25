@@ -46,6 +46,8 @@ export const ACTIONS = {
   "connection.revoked": "Empresa desconectada do Bling",
   "store_link.confirmed": "Loja do Bling ligada a uma unidade",
   "store_link.removed": "Loja do Bling desligada",
+  "deposit_link.confirmed": "Depósito do Bling ligado a uma unidade",
+  "deposit_link.removed": "Depósito do Bling desligado",
   "person_link.confirmed": "Vendedor ou operador ligado a uma pessoa",
   "person_link.removed": "Vendedor ou operador desligado",
   "computer.authorized": "Computador autorizado",
@@ -221,18 +223,21 @@ export function installTeamView(team, { connect }) {
   }
 
   function drawLinks({ links }) {
-    const { conexao, lojas, pessoas, unidades, candidatos, pode_ligar_lojas: mine } = links;
+    const { conexao, lojas, depositos, pessoas, unidades, candidatos, pode_ligar_lojas: mine } = links;
     $("links-state").hidden = conexao.ativa;
     $("links-state").textContent = conexao.ativa ? "" : "A empresa não está conectada ao Bling. Conecte antes de ligar ou confirmar um código.";
-    $("store-link-form").hidden = !mine;
+    $("store-link-form").hidden = $("deposit-link-form").hidden = !mine;
     $("links-only-owner").hidden = mine;
-    $("store-link-unit").replaceChildren(...options(unidades, "Escolha"));
+    for (const id of ["store-link-unit", "deposit-link-unit"]) $(id).replaceChildren(...options(unidades, "Escolha"));
     $("person-link-person").replaceChildren(...options(candidatos, "Escolha"));
-    for (const form of ["store-link-form", "person-link-form"]) $(form).querySelector("button").disabled = !conexao.ativa;
+    for (const form of ["store-link-form", "deposit-link-form", "person-link-form"]) $(form).querySelector("button").disabled = !conexao.ativa;
     const state = (link) => (link.vale ? `Confirmado em ${moment(link.confirmado_em)}` : conexao.ativa ? OUTDATED : "Sem efeito enquanto a empresa não estiver conectada.");
     $("stores-empty").hidden = lojas.length > 0;
     $("links-list").replaceChildren(...lojas.map((link) => line(`Loja ${link.codigo}: ${link.unidade.nome}`, [state(link)],
       ...linkActions("lojas", link, `a loja ${link.codigo}`, () => team.linkStore(link.codigo, link.unidade), mine))));
+    $("deposits-empty").hidden = depositos.length > 0;
+    $("links-deposits").replaceChildren(...depositos.map((link) => line(`Depósito ${link.codigo}: ${link.unidade.nome}`, [state(link)],
+      ...linkActions("depositos", link, `o depósito ${link.codigo}`, () => team.linkDeposit(link.codigo, link.unidade), mine))));
     $("sellers-empty").hidden = pessoas.length > 0;
     $("links-people").replaceChildren(...pessoas.map((link) => line(`${KINDS[link.tipo]} ${link.codigo}: ${link.pessoa}`, [state(link)],
       ...linkActions("pessoas", link, `${KINDS[link.tipo].toLowerCase()} ${link.codigo}`,
@@ -515,8 +520,9 @@ export function installTeamView(team, { connect }) {
     await action(form.elements);
     if (team.state.notice) form.reset();
   });
-  link("store-link-form", ({ codigo, unidade }) =>
-    team.linkStore(codigo.value.trim(), team.state.links.unidades.find(({ id }) => id === unidade.value)));
+  const chosen = (unidade) => team.state.links.unidades.find(({ id }) => id === unidade.value);
+  link("store-link-form", ({ codigo, unidade }) => team.linkStore(codigo.value.trim(), chosen(unidade)));
+  link("deposit-link-form", ({ codigo, unidade }) => team.linkDeposit(codigo.value.trim(), chosen(unidade)));
   link("person-link-form", ({ tipo, codigo, pessoa }) =>
     team.linkPerson(tipo.value, codigo.value.trim(), team.state.links.candidatos.find(({ id }) => id === pessoa.value)));
   submit("authorize-form", () => team.authorize(team.state.dialog.computer, $("authorize-unit").value));
@@ -550,8 +556,8 @@ export function installTeamView(team, { connect }) {
     },
     forget() {
       rulesView.forget();
-      for (const id of ["people-form", "unit-form", "trail-form", "access-form", "rename-form", "store-link-form", "person-link-form"]) $(id).reset();
-      for (const id of ["links-people", "store-link-unit", "person-link-person", "authorize-unit"]) $(id).replaceChildren();
+      for (const id of ["people-form", "unit-form", "trail-form", "access-form", "rename-form", "store-link-form", "deposit-link-form", "person-link-form"]) $(id).reset();
+      for (const id of ["links-people", "links-deposits", "store-link-unit", "deposit-link-unit", "person-link-person", "authorize-unit"]) $(id).replaceChildren();
       for (const name of SECTIONS) {
         $(`${name}-list`).replaceChildren();
         drawn[name] = null;
