@@ -1,10 +1,15 @@
 """Revisão só de teste: coluna nova, preenchida a partir dos dados que já existem."""
 
+from pathlib import Path
+
 import sqlalchemy as sa
 from alembic import op
 
+REAL = Path(__file__).parents[3] / "app/database/migrations/versions"
+
 revision = "t001"
-down_revision = "0024"
+# Sempre depois da última de verdade: com um número fixo aqui, uma migração nova criaria duas pontas.
+down_revision = max(path.name[:4] for path in REAL.glob("0*.py"))
 branch_labels = None
 depends_on = None
 
