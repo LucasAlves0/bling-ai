@@ -189,7 +189,7 @@ def is_stale(claim: Claim, sale: SaleSnapshot) -> bool:
     return any(said is not None and read is not None and said != read for said, read in pairs)
 
 
-def _content(sale: SaleSnapshot, stage: Stage, rules: RulesVersion) -> str:
+def _content(sale: SaleSnapshot, stage: Stage, name: str | None, rules: RulesVersion) -> str:
     plain = lambda value: None if value is None else format(value, "f")  # noqa: E731
     return json.dumps(
         {
@@ -197,6 +197,7 @@ def _content(sale: SaleSnapshot, stage: Stage, rules: RulesVersion) -> str:
             "loja": sale.store,
             "vendedor": sale.seller,
             "situacao": sale.status,
+            "situacao_nome": name,
             "etapa": stage,
             "total": plain(sale.total),
             "regras": rules.number,
@@ -284,7 +285,7 @@ class Projection:
             # As regras, antes: se mudarem durante a consulta, a próxima leitura usa as novas.
             rules = await current_rules(self._database, Identity(SERVICE, claim.place.company), service_transaction)
             sale = await self._source.read(claim.place, claim.order)
-            stage = stage_of(sale.status, rules.policy, await self._source.statuses(claim.place))
+            statuses = await self._source.statuses(claim.place)
         except ResourceNotFound:
             # Pode ter sido excluída, e o aviso ainda não chegou. Só ele encerra a venda.
             await self._settle(claim, finish=True, doubt=Doubt.MISSING)
@@ -294,9 +295,11 @@ class Projection:
         except Exception:
             await self._settle(claim, finish=False, doubt=Doubt.NO_ANSWER)
             raise
+        stage = stage_of(sale.status, rules.policy, statuses)
+        name = next((status["nome"][:80] for status in statuses if str(status["id"]) == sale.status), None)
         stale = is_stale(claim, sale)
         await self._settle(
-            claim, finish=not stale, doubt=Doubt.STALE if stale else None, content=_content(sale, stage, rules)
+            claim, finish=not stale, doubt=Doubt.STALE if stale else None, content=_content(sale, stage, name, rules)
         )
         if stale:
             raise StaleDetail()

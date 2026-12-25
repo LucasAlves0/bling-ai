@@ -20,6 +20,7 @@ HTML, CSS e JavaScript sem framework e sem etapa de compilação. As telas não 
 | Nome e preferências | `profile.js` | `settings-view.js`, que também abre a janela de configurações |
 | Próprias sessões e e-mail | `own.js` | `own-view.js` |
 | Pedidos, total e chat | `sales.js` | `sales-view.js` |
+| Vendas do caixa | `operations.js` | `operations-view.js` |
 | Equipe | `team.js` | `team-view.js` |
 | Convite e recuperação | `link.js`, em comum | `invitation.js`, `password.js` |
 | Base | `http.js`, `app.js` | `ui.js`, `menu.js`, `sidebar.js`, `theme.js`, `theme-control.js` |
