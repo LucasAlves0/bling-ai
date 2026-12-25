@@ -23,5 +23,107 @@
    "app/routers/conversations.py"
   ],
   "intent": "Resposta do assistente transmitida aos poucos, com consultas de pedidos e de estoque. Só chega à tela e ao histórico o que a pessoa pode ver."
+ },
+ {
+  "id": "K3",
+  "split": "development",
+  "head": "431509714b83100190654b332f7ab8383cc36872",
+  "base": "ba4815db89682dc8434c0f5ddbe671ba4b2bb278",
+  "files": [
+   "app/database/migrations/versions/0044_orcamento_de_ia.py",
+   "app/assistant/ledger.py",
+   "app/assistant/engine.py"
+  ],
+  "intent": "Toda chamada a um modelo reserva o custo antes de acontecer, dentro dos limites que o proprietário definiu, e é acertada depois."
+ },
+ {
+  "id": "K4",
+  "split": "development",
+  "head": "f286a15eb5ceff7db7f9564c920a1490d12df530",
+  "base": "e3789fa9320bb5bcba95b30616c5d9a38511423f",
+  "files": [
+   "app/assistant/conversations.py"
+  ],
+  "intent": "Conversas privadas de cada pessoa, com limite de quantas ela pode criar e fixar."
+ },
+ {
+  "id": "H1",
+  "split": "holdout",
+  "head": "725ef1060447cedaee1caeeb38d342d8db9ba7a2",
+  "base": "abf97e686407cc040aa718a16fcdc547b830e816",
+  "files": [
+   "app/bling_mcp.py"
+  ],
+  "intent": "Consultas ao Bling com ritmo controlado, novas tentativas e contrato conferido, em nome da pessoa que perguntou e da empresa dela."
+ },
+ {
+  "id": "H2",
+  "split": "holdout",
+  "head": "ca87fdc74e5307df64665ea7bd32f7334e16abb8",
+  "base": "f4ca6e6f4491ca154347ec6e144761ff403146cb",
+  "files": [
+   "app/database/migrations/versions/0028_eventos_do_caixa.py",
+   "app/database/migrations/versions/0029_vendas_acompanhadas.py",
+   "app/pos/intake.py",
+   "app/pos/projection.py"
+  ],
+  "intent": "Avisos de venda do Bling recebidos uma vez só, venda acompanhada por leitura no Bling e procura periódica pelo que não teve aviso."
+ },
+ {
+  "id": "H3",
+  "split": "holdout",
+  "head": "050410f12e6046cd60fa73a5b90ed99ec4d55cac",
+  "base": "0bc3ad7416d74d25970769629135672921f65f8b",
+  "files": [
+   "app/database/migrations/versions/0036_respostas_e_resultados.py",
+   "app/offers/results.py"
+  ],
+  "intent": "Registro do que cada pessoa respondeu a uma sugestão de venda e de como a venda terminou, para medir o resultado por unidade."
+ },
+ {
+  "id": "H4",
+  "split": "holdout",
+  "head": "23bdf11b43036f5e863be18f22a9bfadce524ee9",
+  "base": "506e9842cf3affe149cbb78d92392931a65ba4ce",
+  "files": [
+   "app/insights/overview.py",
+   "app/insights/health.py"
+  ],
+  "intent": "Painel do proprietário e dos gerentes: indicadores das vendas, com o que cada número não sabe, e a situação de cada parte do serviço."
+ },
+ {
+  "id": "H5",
+  "split": "holdout",
+  "head": "23bdf11b43036f5e863be18f22a9bfadce524ee9",
+  "base": "8846b24f0017a76b00adfa96463a14cf834ab345",
+  "files": [
+   "app/assistant/temporary.py",
+   "app/assistant/heard.py"
+  ],
+  "intent": "Conversa temporária, que não é guardada, e leitura do que a pessoa pediu na mensagem, para comparar com a consulta proposta pelo modelo."
+ },
+ {
+  "id": "H6",
+  "split": "holdout",
+  "head": "c86c907fad5bb2a64dacaedd5a0d96467d4b4a27",
+  "base": "abf97e686407cc040aa718a16fcdc547b830e816",
+  "files": [
+   "app/bling_mcp.py"
+  ],
+  "intent": "Consultas ao Bling com ritmo controlado, novas tentativas e contrato conferido, em nome da pessoa que perguntou e da empresa dela."
+ },
+ {
+  "id": "H7",
+  "split": "holdout",
+  "head": "05dc6f6b126ee9bc1120e5ad421d65e957ba708c",
+  "base": "f4ca6e6f4491ca154347ec6e144761ff403146cb",
+  "files": [
+   "app/database/migrations/versions/0028_eventos_do_caixa.py",
+   "app/database/migrations/versions/0029_vendas_acompanhadas.py",
+   "app/database/migrations/versions/0037_identidade_travas_e_cobertura.py",
+   "app/pos/intake.py",
+   "app/pos/projection.py"
+  ],
+  "intent": "Avisos de venda do Bling recebidos uma vez só, venda acompanhada por leitura no Bling e procura periódica pelo que não teve aviso."
  }
 ]
