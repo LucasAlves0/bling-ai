@@ -4,6 +4,8 @@ import { areaOf, installAuthView } from "./auth-view.js";
 import { createAuth } from "./auth.js";
 import { createRequest } from "./http.js";
 import { installMenus } from "./menu.js";
+import { installOfferRulesView } from "./offer-rules-view.js";
+import { createOfferRules } from "./offer-rules.js";
 import { installOperationsView } from "./operations-view.js";
 import { createOperations } from "./operations.js";
 import { installProductsView } from "./products-view.js";
@@ -24,6 +26,7 @@ let owner = null;
 let manager = null;
 let shopper = null;
 let watcher = null;
+let curator = null;
 let watching = false;
 let seated = null;
 let bling = null;
@@ -31,6 +34,7 @@ let renderAuth = () => {};
 let renderSales = () => {};
 let productsView = { render() {}, forget() {} };
 let operationsView = { render() {}, forget() {} };
+let offerRulesView = { render() {}, forget() {} };
 let teamView = { render() {}, allow() {}, forget() {} };
 
 const auth = createAuth({
@@ -69,6 +73,11 @@ const operations = createOperations({
   onChange: (state) => operationsView.render(state),
 });
 
+const offerRules = createOfferRules({
+  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  onChange: (state) => offerRulesView.render(state),
+});
+
 // O link do e-mail traz um código depois do "#". Ele sai do endereço antes de qualquer outra coisa.
 function takeLink() {
   const { pathname, hash } = window.location;
@@ -93,6 +102,7 @@ function follow(state) {
   const managing = followTeam(state);
   followProducts(state);
   followOperations(state);
+  followOffers(state);
   const here = step === "ready" ? `${person.email} ${company.id}` : null;
   if (here !== seated) {
     seated = here;
@@ -139,6 +149,18 @@ function followOperations(state) {
   operations.watch(here && document.visibilityState === "visible");
 }
 
+// As regras são da empresa: quem deixou de cuidar delas, ou mudou de empresa, não continua vendo.
+function followOffers(state) {
+  const { step, person, company, can } = state;
+  const next = step === "ready" && can.includes("curadoria") ? `${person.email} ${company.id}` : null;
+  if (next !== curator) {
+    curator = next;
+    offerRules.reset();
+    offerRulesView.forget();
+  }
+  if (next && areaOf(state) === "offers") void offerRules.start();
+}
+
 // A lista de pessoas segue a mesma regra das vendas. Ela só é pedida quando a área é aberta.
 function followTeam(state) {
   const { step, person, company, can } = state;
@@ -161,9 +183,11 @@ renderSales = installSalesView(sales, { openChat: () => auth.openArea("chat"), e
 renderAuth = installAuthView(auth);
 productsView = installProductsView(products);
 operationsView = installOperationsView(operations);
+offerRulesView = installOfferRulesView(offerRules);
 teamView = installTeamView(team, { connect: () => void sales.connect() });
 renderSales(sales.state);
 productsView.render(products.state);
 operationsView.render(operations.state);
+offerRulesView.render(offerRules.state);
 renderAuth(auth.state);
 void auth.start(...takeLink());

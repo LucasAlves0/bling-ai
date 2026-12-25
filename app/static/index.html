@@ -27,6 +27,7 @@
       <button id="area-sales" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Vendas</button>
       <button id="area-operations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#pulse"></use></svg>Operações</button>
       <button id="area-products" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Produtos</button>
+      <button id="area-offers" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Sugestões</button>
       <button id="area-team" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Administração</button>
     </nav>
     <div id="sidebar-account"></div>
@@ -287,6 +288,61 @@
       </form>
     </section>
 
+    <section id="offers" class="stack" aria-labelledby="offers-title" hidden>
+      <div class="title">
+        <h2 id="offers-title" tabindex="-1">Sugestões</h2>
+        <p class="hint">Peças que a equipe sabe que costumam faltar em uma venda. Quem escreve as regras é a equipe, e não a IA.</p>
+      </div>
+      <section id="offers-rules" class="stack" aria-labelledby="offers-rules-title">
+        <div class="heading">
+          <h3 id="offers-rules-title" tabindex="-1">Regras</h3>
+          <button id="offer-new" type="button" hidden>Nova regra</button>
+        </div>
+        <p id="offer-rules-unavailable" class="message" hidden></p>
+        <p id="offer-rules-loading" class="loading" role="status"></p>
+        <p id="offer-rules-error" class="message warning" role="alert"></p>
+        <form id="offer-form" class="card" method="post" aria-labelledby="offer-form-title" hidden>
+          <h4 id="offer-form-title">Nova regra</h4>
+          <p class="hint">O ID de cada produto aparece na área Produtos. O Teseu confere os dois no Bling antes de gravar.</p>
+          <div class="filters">
+            <label>Nome da regra <input name="titulo" type="text" maxlength="80" autocomplete="off" required></label>
+            <label>Quem leva (ID do produto) <input name="produto_x" type="text" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+            <label>Pode precisar de (ID) <input name="produto_y" type="text" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+          </div>
+          <div class="filters">
+            <label>Compatibilidade <select name="compatibilidade"><option value="unknown">Ainda não confirmada</option><option value="confirmed">Confirmada</option><option value="incompatible">Incompatível</option></select></label>
+            <label>Como foi confirmada <input name="evidencia" type="text" maxlength="500" autocomplete="off" placeholder="Obrigatório para publicar"></label>
+          </div>
+          <div class="filters">
+            <label>Unidade <select id="offer-unit" name="unidade"></select></label>
+            <label>Estoque mínimo <input name="estoque_minimo" type="number" min="0.0001" max="1000000" step="any" value="1" required></label>
+            <label>Prioridade (1 vem primeiro) <input name="prioridade" type="number" min="1" max="100" step="1" value="50" required></label>
+          </div>
+          <div class="filters">
+            <label>Vale a partir de <input name="inicio" type="datetime-local"></label>
+            <label>Vale até <input name="fim" type="datetime-local"></label>
+            <label>Observação <input name="observacao" type="text" maxlength="500" autocomplete="off"></label>
+          </div>
+          <div class="actions">
+            <button id="offer-save" type="submit">Gravar rascunho</button>
+            <button id="offer-cancel" type="button" class="secondary">Cancelar</button>
+          </div>
+        </form>
+        <div id="offer-rules-list"></div>
+        <form id="offer-simulation-form" class="card" method="post" aria-labelledby="offer-simulation-title" hidden>
+          <h4 id="offer-simulation-title">Simular uma venda</h4>
+          <p class="hint">A venda e o estoque são inventados aqui. Nada é consultado no Bling, e ninguém é avisado.</p>
+          <div class="filters">
+            <label>Produtos na venda (IDs) <input name="produtos" type="text" maxlength="400" autocomplete="off" spellcheck="false" placeholder="Separados por espaço" required></label>
+            <label>Unidade <select id="offer-trial-unit" name="unidade"></select></label>
+            <label>Estoque do sugerido <input name="estoque" type="number" step="any" placeholder="Vazio: desconhecido"></label>
+          </div>
+          <label class="choice"><input name="aberta" type="checkbox" checked> A venda está aberta</label>
+          <div class="actions"><button type="submit" class="secondary">Simular</button></div>
+          <div id="offer-simulation" role="status"></div>
+        </form>
+      </section>
+    </section>
     <section id="products" class="stack" aria-labelledby="products-title" hidden>
       <div class="title">
         <h2 id="products-title" tabindex="-1">Produtos</h2>

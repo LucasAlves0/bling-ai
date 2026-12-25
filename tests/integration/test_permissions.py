@@ -34,6 +34,8 @@ GRANTED = {
         "public.bling_deposit_links": {"SELECT"},
         "public.pos_orders": {"SELECT"},
         "public.pos_companies": {"SELECT"},
+        "public.offer_rules": {"SELECT"},
+        "public.offer_rule_versions": {"SELECT"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -43,6 +45,8 @@ GRANTED = {
         "public.bling_connections": {"SELECT"},
         "public.bling_credentials": {"SELECT"},
         "public.business_rules": {"SELECT"},
+        "public.offer_rules": {"SELECT"},
+        "public.offer_rule_versions": {"SELECT"},
     },
 }
 # O que vale só para algumas colunas não aparece na lista acima: (papel, tabela, permissão) → colunas.
@@ -129,7 +133,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 37)
+        self.assertEqual(len(tables), 39)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -170,6 +174,7 @@ class PermissionTests(DatabaseTestCase):
                 ("accept_invitation", True, safe_path, api),
                 ("activate_factor", True, safe_path, api),
                 ("actor_company", True, safe_path, both),
+                ("actor_curates", True, safe_path, api),
                 ("actor_generations", True, safe_path, api),
                 ("actor_manages", True, safe_path, api),
                 ("actor_reaches_unit", True, safe_path, api),
@@ -178,6 +183,7 @@ class PermissionTests(DatabaseTestCase):
                 ("actor_sale_stores", True, safe_path, api),
                 ("already_participates", True, safe_path, api),
                 ("answer_bling_attempt", True, safe_path, api),
+                ("archive_offer_rule", True, safe_path, api),
                 ("authorize_computer", True, safe_path, api),
                 ("begin_acceptance", True, safe_path, api),
                 ("begin_bling_renewal", True, safe_path, both),
@@ -235,6 +241,7 @@ class PermissionTests(DatabaseTestCase):
                 ("invitation_state", False, safe_path, []),
                 ("keep_a_unit", True, safe_path, []),
                 ("keep_an_owner", True, safe_path, []),
+                ("keep_offer_versions", False, safe_path, []),
                 ("keep_published_rules", False, safe_path, []),
                 ("label_session", True, safe_path, api),
                 ("limit_factor", False, safe_path, []),
@@ -251,6 +258,7 @@ class PermissionTests(DatabaseTestCase):
                 ("open_session", True, safe_path, api),
                 ("own_preferences", True, safe_path, api),
                 ("own_sessions", True, safe_path, api),
+                ("pause_offer_rule", True, safe_path, api),
                 ("pending_email_change", True, safe_path, api),
                 ("pending_factor", True, safe_path, api),
                 ("pending_states", True, safe_path, api),
@@ -264,6 +272,7 @@ class PermissionTests(DatabaseTestCase):
                 ("proof_is_recent", False, safe_path, []),
                 ("prove_email", True, safe_path, api),
                 ("publish_business_rules", True, safe_path, api),
+                ("publish_offer_rule", True, safe_path, api),
                 ("queue_email", False, safe_path, []),
                 ("queue_notice", False, safe_path, []),
                 ("read_session", True, safe_path, api),
@@ -298,6 +307,7 @@ class PermissionTests(DatabaseTestCase):
                 ("rotate_session", False, safe_path, []),
                 ("save_bling_authorization", True, safe_path, api),
                 ("save_business_rules", True, safe_path, api),
+                ("save_offer_draft", True, safe_path, api),
                 ("save_preferences", True, safe_path, api),
                 ("session_access", True, safe_path, api),
                 ("session_is_idle", False, safe_path, []),
@@ -314,6 +324,7 @@ class PermissionTests(DatabaseTestCase):
                 ("store_password", False, safe_path, []),
                 ("suspend_password", False, safe_path, []),
                 ("take_bling_turn", True, safe_path, both),
+                ("take_offer_rule", True, safe_path, []),
                 ("unlink_bling_deposit", True, safe_path, api),
                 ("unlink_bling_person", True, safe_path, api),
                 ("unlink_bling_store", True, safe_path, api),

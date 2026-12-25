@@ -185,6 +185,13 @@ RULES: Mapping[str, Rule] = {
     ),
     "GET /produtos": _company(Permission.VIEW_STOCK, "Procura produtos e o estoque ao alcance da pessoa"),
     "GET /produtos/situacao": _company(Permission.VIEW_STOCK, "Diz se produtos e estoque podem ser consultados"),
+    "GET /sugestoes/regras": _company(Permission.CURATE, "As regras de sugestão de venda da empresa"),
+    "GET /sugestoes/regras/{id_regra}/versoes": _company(Permission.CURATE, "O histórico de uma regra"),
+    "POST /sugestoes/regras": _company(Permission.CURATE, "Grava o rascunho de uma regra"),
+    "POST /sugestoes/regras/simulacao": _company(Permission.CURATE, "Mostra o que as regras fariam, sem avisar"),
+    "POST /sugestoes/regras/{id_regra}/publicacao": _company(Permission.CURATE, "Põe uma regra em vigor"),
+    "POST /sugestoes/regras/{id_regra}/pausa": _company(Permission.CURATE, "Pausa ou retoma uma regra"),
+    "POST /sugestoes/regras/{id_regra}/arquivamento": _company(Permission.CURATE, "Tira uma regra de vigor"),
     "GET /operacoes": _company(Permission.VIEW_OPERATIONS, "As vendas acompanhadas ao alcance da pessoa"),
     "GET /operacoes/atualizacoes": _company(
         Permission.VIEW_OPERATIONS, "As mudanças nas vendas acompanhadas", activity=False

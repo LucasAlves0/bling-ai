@@ -322,7 +322,7 @@ test.describe("navegação", () => {
   });
 
   test("nenhum destino que ainda não existe aparece na navegação", () => {
-    assert.doesNotMatch($("sidebar").textContent, /biblioteca|alerta|histórico|fixad|recente|anexo|sugest|estoque|conversas/i);
+    assert.doesNotMatch($("sidebar").textContent, /biblioteca|alerta|histórico|fixad|recente|anexo|estoque|conversas/i);
   });
 
   // Por último: daqui em diante não há mais ninguém dentro.

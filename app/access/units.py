@@ -12,7 +12,7 @@ from app.access.actions import Action
 from app.access.context import Identity, Operation, company_transaction
 from app.access.invitations import NEEDS_UNIT
 from app.access.permissions import AccessDenied, Permission, Role
-from app.access.team import TeamChanged, TeamRefused, administering
+from app.access.team import TeamChanged, TeamRefused, UnitRef, administering
 from app.database.engine import Database
 from app.database.errors import DatabaseFailure
 from app.database.models import CompanyMembership, Unit, UnitMembership, User
@@ -55,6 +55,14 @@ async def list_units(database: Database, identity: Identity) -> list[UnitView]:
     async with company_transaction(database, identity) as operation:
         operation.access.require(Permission.MANAGE_PEOPLE)
         return await _units(operation)
+
+
+async def open_units(database: Database, identity: Identity) -> list[UnitRef]:
+    """As unidades ativas da empresa, para quem escreve uma regra que pode valer em qualquer uma."""
+    async with company_transaction(database, identity) as operation:
+        operation.access.require(Permission.CURATE)
+        found = select(Unit.id, Unit.name).where(Unit.company_id == identity.company_id, Unit.deactivated_at.is_(None))
+        return [UnitRef(*row) for row in await operation.session.execute(found.order_by(func.lower(Unit.name)))]
 
 
 async def own_units(database: Database, identity: Identity) -> list[str]:

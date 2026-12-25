@@ -377,6 +377,7 @@ Cada regra está em um lugar só:
 | Lista, detalhe e situações dos pedidos | `VIEW_ORDERS` | Empresa ligada ao Bling, toda |
 | Total de vendas | `VIEW_REVENUE` | O mesmo |
 | [Regras de negócio](RULES.md): ver; mudar e publicar | `VIEW_REVENUE`; `MANAGE_RULES`, só do proprietário | Empresa toda |
+| [Regras de sugestão](OFFERS.md): ver, escrever, simular, publicar e pausar | `CURATE` | Empresa toda, em qualquer perfil que a recebeu |
 | Conectar o Bling, situação e ferramentas | `MANAGE_BLING` | O mesmo |
 | Pessoas e convites | `MANAGE_PEOPLE` | Qualquer empresa. O perfil de cada pessoa é conferido na operação |
 | Ver unidades; criar, renomear e desativar | `MANAGE_PEOPLE`; `MANAGE_UNITS` | Qualquer empresa |

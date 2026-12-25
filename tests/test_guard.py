@@ -262,7 +262,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 74
+PRIVATE_ROUTES = 81
 SOMEONE = str(uuid.uuid4())
 
 
@@ -325,9 +325,12 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(rules), 6)
         # As vendas acompanhadas, também: a regra está na leitura da tabela. Todas dependem do banco.
         sales = {"/operacoes", "/operacoes/atualizacoes", f"/operacoes/{SOMEONE}/conferencia"}
+        # Só com a curadoria, que ninguém além do proprietário tem pelo perfil.
+        curating = {path for _, path in business if path.startswith("/sugestoes/regras")}
+        self.assertEqual(len(curating), 6)
         self.assertEqual(
             {path for _, path in business},
-            bling | orders | team | rules | products | sales | {"/chat", "/operacoes/inatividade"},
+            bling | orders | team | rules | products | sales | curating | {"/chat", "/operacoes/inatividade"},
         )
         self.assertEqual(len([path for _, path in business if path in team]), 24)
         only_owner = "/equipe/unidades", "/equipe/vinculos/lojas", "/equipe/vinculos/depositos"
@@ -336,6 +339,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         changing = [route for route in business if route[0] == "POST" and route[1] in rules]
         self.assertEqual(len(changing), 5)
         changing.append(["POST", "/operacoes/inatividade"])
+        changing += [route for route in business if route[1] in curating]
         await self.refused(business, 403, "escolher_empresa")
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)
@@ -347,7 +351,11 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
             reading.return_value = session(role=role)
             for method, path in business:
                 # Os outros fazem algo, e têm testes próprios.
-                if path not in team | rules | sales | {"/operacoes/inatividade", "/auth/bling/connect", "/chat"}:
+                if path not in team | rules | sales | curating | {
+                    "/operacoes/inatividade",
+                    "/auth/bling/connect",
+                    "/chat",
+                }:
                     answer = await self.http.request(method, path)
                     self.assertNotIn(answer.status_code, (401, 403), path)
 
