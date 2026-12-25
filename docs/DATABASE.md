@@ -84,6 +84,7 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `bling_connections`, `bling_credentials` (cifrada) | ler; **grava só por funções** | — | ler | dona |
 | `bling_attempts` | — | — | ler | dona |
 | `bling_store_links` | ler, só as unidades que a pessoa alcança; **grava só por funções** | — | ler | dona |
+| `bling_deposit_links` | ler, só as unidades que a pessoa alcança; **grava só por funções** | — | — | dona |
 | `bling_person_links` | ler; **grava só por funções** | — | ler | dona |
 | `bling_health` | ler, só quem administra a empresa; **grava só por funções** | — | ler | dona |
 | `business_rules` | ler as publicadas; o rascunho, só quem administra; **grava só por funções** | — | ler | dona |

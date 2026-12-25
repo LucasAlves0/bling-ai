@@ -31,6 +31,7 @@ GRANTED = {
         "fila.procrastinate_jobs": {"INSERT"},
         "fila.procrastinate_events": {"INSERT"},
         "public.business_rules": {"SELECT"},
+        "public.bling_deposit_links": {"SELECT"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -123,7 +124,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 32)
+        self.assertEqual(len(tables), 33)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -222,6 +223,7 @@ class PermissionTests(DatabaseTestCase):
                 ("keep_published_rules", False, safe_path, []),
                 ("label_session", True, safe_path, api),
                 ("limit_factor", False, safe_path, []),
+                ("link_bling_deposit", True, safe_path, api),
                 ("link_bling_person", True, safe_path, api),
                 ("link_bling_store", True, safe_path, api),
                 ("lock_for_change", True, safe_path, api),
@@ -285,6 +287,7 @@ class PermissionTests(DatabaseTestCase):
                 ("store_password", False, safe_path, []),
                 ("suspend_password", False, safe_path, []),
                 ("take_bling_turn", True, safe_path, api),
+                ("unlink_bling_deposit", True, safe_path, api),
                 ("unlink_bling_person", True, safe_path, api),
                 ("unlink_bling_store", True, safe_path, api),
                 ("use_factor", False, safe_path, []),

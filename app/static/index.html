@@ -25,6 +25,7 @@
     <nav id="areas" aria-label="Áreas">
       <button id="area-chat" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Chat</button>
       <button id="area-sales" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Vendas</button>
+      <button id="area-products" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Produtos</button>
       <button id="area-team" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Administração</button>
     </nav>
     <div id="sidebar-account"></div>
@@ -258,6 +259,26 @@
       <div id="listing-results" class="results"></div>
     </section>
 
+    <section id="products" class="stack" aria-labelledby="products-title" hidden>
+      <div class="title">
+        <h2 id="products-title" tabindex="-1">Produtos</h2>
+        <p class="hint">Preço e estoque como o Bling os informa, sem passar pela IA.</p>
+        <p id="products-note" class="hint" hidden></p>
+      </div>
+      <p id="products-unavailable" class="message" hidden></p>
+      <form id="products-form" class="filters" method="post" role="search" aria-label="Procurar produtos" hidden>
+        <label>Procurar por
+          <select name="por"><option value="descricao">Descrição</option><option value="codigo">Código exato (SKU)</option><option value="id">ID no Bling</option></select>
+        </label>
+        <label>Texto <input name="busca" type="search" maxlength="100" autocomplete="off" spellcheck="false" required></label>
+        <label>Unidade <select id="products-unit" name="unidade"></select></label>
+        <button type="submit">Procurar</button>
+      </form>
+      <p id="products-loading" class="loading" role="status"></p>
+      <p id="products-error" class="message warning" role="alert"></p>
+      <div id="products-list" class="stack"></div>
+    </section>
+
     <section id="team" aria-labelledby="team-title" hidden>
       <h2 id="team-title" tabindex="-1">Administração</h2>
       <nav class="tabs" aria-label="Partes da administração">
@@ -336,9 +357,18 @@
             <label>Unidade <select id="store-link-unit" name="unidade" required></select></label>
             <button type="submit">Ligar loja</button>
           </form>
-          <p id="links-only-owner" class="hint" hidden>Só o proprietário liga lojas a unidades.</p>
+          <p id="links-only-owner" class="hint" hidden>Só o proprietário liga lojas e depósitos a unidades.</p>
           <p id="stores-empty" class="empty" hidden>Nenhuma loja ligada.</p>
           <ul id="links-list" class="rows"></ul>
+          <h3>Depósitos</h3>
+          <p class="hint">Sem o depósito, o saldo dele não aparece para quem atua na unidade.</p>
+          <form id="deposit-link-form" class="filters" method="post" aria-label="Ligar um depósito a uma unidade" hidden>
+            <label>Código do depósito no Bling <input name="codigo" type="text" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+            <label>Unidade <select id="deposit-link-unit" name="unidade" required></select></label>
+            <button type="submit">Ligar depósito</button>
+          </form>
+          <p id="deposits-empty" class="empty" hidden>Nenhum depósito ligado.</p>
+          <ul id="links-deposits" class="rows"></ul>
           <h3>Vendedores e operadores</h3>
           <form id="person-link-form" class="filters" method="post" aria-label="Ligar um vendedor ou operador a uma pessoa">
             <label>No Bling, é <select name="tipo"><option value="seller">Vendedor</option><option value="operator">Operador</option></select></label>

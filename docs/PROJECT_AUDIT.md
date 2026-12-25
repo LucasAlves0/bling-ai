@@ -26,6 +26,7 @@ A arquitetura é adequada para continuar. O monólito tem responsabilidades sepa
 | Situações | `GET /pedidos/vendas/situacoes` | os mesmos | Auto, Navegador, Real | Implementado e validado | Situação sem transição não aparece (DT-09) |
 | Totais por período | `GET /pedidos/vendas/total` | `sales_totals.py`, `sales_service.py` | Auto, Navegador, Real | Implementado e validado | Valor médio e cobertura (7.3) só com o Bling simulado. Períodos longos não medidos (DT-05) |
 | Comparação de períodos e datas relativas | `/pedidos/vendas/comparacao`, `/pedidos/vendas/periodos` | `sales_service.py` | Auto | Implementado, em revisão (7.3) | As datas relativas esperam a definição do proprietário |
+| Produtos, preço e estoque por unidade | `/produtos`, `/equipe/vinculos/depositos` | `app/products/`, migração `0027` | Auto, com fonte simulada | Implementado, em revisão (7.4); **sem ligação com o Bling** | Nenhum contrato real lido (DT-49) |
 | Chat: listar pedidos | `POST /chat` | `chat_model.py`, `routers/chat.py` | Auto, Navegador, Real (poucas perguntas) | Implementado e parcialmente validado | Sem histórico nem períodos relativos |
 | Chat: total do período | `POST /chat` | os mesmos | Auto, Navegador, Real (uma pergunta) | Implementado e parcialmente validado | Falta um conjunto variado de perguntas (DT-11) |
 | Interface do navegador | `GET /` | `web.py`, `static/` | Auto, Navegador, Real | Implementado e validado | Uma pessoa, uso local |

@@ -331,7 +331,7 @@ class ReleaseTests(QuarantineTestCase):
             ANA,
         )
         owner = identity(ANA)
-        await links.link_store(self.database, owner, 1, "101", unit(AURORA, "Norte"))
+        await links.link_place(self.database, owner, links.PlaceKind.STORE, 1, "101", unit(AURORA, "Norte"))
         await links.link_person(self.database, owner, 1, links.PersonKind.SELLER, "7", ANA)
         await computers.request_computer(self.database, SETTINGS, await self.enter(ANA), "Caixa 1")
         path = self.back_up()

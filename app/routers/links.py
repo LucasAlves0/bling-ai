@@ -26,7 +26,7 @@ class ConnectionView(BaseModel):
     conta_comprovada: bool
 
 
-class StoreView(BaseModel):
+class PlaceView(BaseModel):
     id: UUID
     codigo: str
     unidade: UnitName
@@ -52,14 +52,15 @@ class Candidate(BaseModel):
 
 class LinksView(BaseModel):
     conexao: ConnectionView
-    lojas: list[StoreView]
+    lojas: list[PlaceView]
+    depositos: list[PlaceView]
     pessoas: list[PersonView]
     pode_ligar_lojas: bool
     unidades: list[UnitName]
     candidatos: list[Candidate] = Field(description="As pessoas ativas que quem pergunta pode ligar.")
 
 
-class NewStoreLink(BaseModel):
+class NewPlaceLink(BaseModel):
     codigo: Code
     id_unidade: UUID
     geracao: int
@@ -113,6 +114,16 @@ def _unit(unit) -> UnitName:
     return UnitName(id=unit.id, nome=unit.name)
 
 
+def _place(link: links.PlaceLink) -> PlaceView:
+    return PlaceView(
+        id=link.id,
+        codigo=link.external_id,
+        unidade=_unit(link.unit),
+        vale=link.holds,
+        confirmado_em=link.confirmed_at,
+    )
+
+
 @router.get("/equipe/vinculos")
 async def read_links(request: Request) -> LinksView:
     with team_refusals():
@@ -122,16 +133,8 @@ async def read_links(request: Request) -> LinksView:
         conexao=ConnectionView(
             ativa=connection.active, geracao=connection.generation, conta_comprovada=connection.account_proven
         ),
-        lojas=[
-            StoreView(
-                id=link.id,
-                codigo=link.external_id,
-                unidade=_unit(link.unit),
-                vale=link.holds,
-                confirmado_em=link.confirmed_at,
-            )
-            for link in found.stores
-        ],
+        lojas=[_place(link) for link in found.stores],
+        depositos=[_place(link) for link in found.deposits],
         pessoas=[
             PersonView(
                 id=link.id,
@@ -152,19 +155,38 @@ async def read_links(request: Request) -> LinksView:
 
 
 @router.post("/equipe/vinculos/lojas")
-async def confirm_store(wanted: NewStoreLink, request: Request) -> Done:
+async def confirm_store(wanted: NewPlaceLink, request: Request) -> Done:
     """Liga uma loja do Bling a uma unidade, ou confirma de novo depois de uma nova conexão."""
+    return await _confirm_place(request, links.PlaceKind.STORE, wanted)
+
+
+@router.post("/equipe/vinculos/depositos")
+async def confirm_deposit(wanted: NewPlaceLink, request: Request) -> Done:
+    """Diz de qual unidade é o estoque de um depósito do Bling, ou confirma de novo."""
+    return await _confirm_place(request, links.PlaceKind.DEPOSIT, wanted)
+
+
+async def _confirm_place(request: Request, kind: links.PlaceKind, wanted: NewPlaceLink) -> Done:
     with team_refusals():
-        await links.link_store(
-            database_of(request), identity_of(request), wanted.geracao, wanted.codigo, wanted.id_unidade
+        await links.link_place(
+            database_of(request), identity_of(request), kind, wanted.geracao, wanted.codigo, wanted.id_unidade
         )
     return Done()
 
 
 @router.post("/equipe/vinculos/lojas/{id_vinculo}/remocao")
 async def remove_store(id_vinculo: UUID, request: Request) -> Done:
+    return await _remove_place(request, links.PlaceKind.STORE, id_vinculo)
+
+
+@router.post("/equipe/vinculos/depositos/{id_vinculo}/remocao")
+async def remove_deposit(id_vinculo: UUID, request: Request) -> Done:
+    return await _remove_place(request, links.PlaceKind.DEPOSIT, id_vinculo)
+
+
+async def _remove_place(request: Request, kind: links.PlaceKind, link: UUID) -> Done:
     with team_refusals():
-        await links.unlink_store(database_of(request), identity_of(request), id_vinculo)
+        await links.unlink_place(database_of(request), identity_of(request), kind, link)
     return Done()
 
 

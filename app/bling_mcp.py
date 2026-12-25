@@ -778,6 +778,11 @@ class BlingReading:
             raise ConnectionChanged()
         return result
 
+    @property
+    def generation(self) -> int | None:
+        """A da primeira chamada; nenhuma outra é aceita depois. None antes dela."""
+        return self._generation
+
     async def _current(self) -> Authorization:
         authorization = await self._connection.usable()
         if self._generation not in (None, authorization.generation):

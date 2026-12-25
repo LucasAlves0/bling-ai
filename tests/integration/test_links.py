@@ -16,7 +16,7 @@ from test_session_routes import SessionRouteTestCase
 
 from app.access import computers, links, team, units
 from app.access.computers import Situation
-from app.access.links import PersonKind
+from app.access.links import PersonKind, PlaceKind
 from app.access.permissions import AccessDenied, Role
 from app.access.sessions import SessionIncomplete
 from app.access.team import Desired, TeamChanged, TeamRefused
@@ -52,8 +52,10 @@ class LinkTestCase(SessionTestCase):
             A,
         )
 
-    async def store(self, external="101", place=DEPOSITO, actor=ANA, company=A, generation=1) -> uuid.UUID:
-        return await links.link_store(self.database, identity(actor, company), generation, external, place)
+    async def store(
+        self, external="101", place=DEPOSITO, actor=ANA, company=A, generation=1, kind=PlaceKind.STORE
+    ) -> uuid.UUID:
+        return await links.link_place(self.database, identity(actor, company), kind, generation, external, place)
 
     async def person(self, who=FABIO, external="7", kind=SELLER, actor=ANA, company=A, generation=1) -> uuid.UUID:
         return await links.link_person(self.database, identity(actor, company), generation, kind, external, who)
@@ -117,7 +119,7 @@ class LinkingTests(LinkTestCase):
         self.assertEqual(len((await self.read(HUGO)).people), 1)
         self.assertFalse((await self.read(HUGO)).may_link_stores)
         other = await self.store(place=SUL, actor=DAVI, company=B)
-        await self.refused(links.unlink_store(self.database, identity(ANA), other))
+        await self.refused(links.unlink_place(self.database, identity(ANA), PlaceKind.STORE, other))
         self.assertEqual(len((await self.read(DAVI, B)).stores), 1)
 
     async def test_two_confirmations_at_once_speak_of_the_same_link(self):

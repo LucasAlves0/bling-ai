@@ -236,6 +236,8 @@ export function createTeam({ request, askProof, onChange = () => {}, onDisconnec
     closeUnit: ({ id, nome, versao }) => act("confirming", `/equipe/unidades/${id}/desativacao`, { versao }, done(`Unidade ${nome} desativada.`)),
     linkStore: (codigo, unidade) =>
       act("linking", "/equipe/vinculos/lojas", seen({ codigo, id_unidade: unidade.id }), done(`Loja ${codigo} ligada a ${unidade.nome}.`)),
+    linkDeposit: (codigo, unidade) =>
+      act("linking", "/equipe/vinculos/depositos", seen({ codigo, id_unidade: unidade.id }), done(`Depósito ${codigo} ligado a ${unidade.nome}.`)),
     linkPerson: (tipo, codigo, person) =>
       act("linking", "/equipe/vinculos/pessoas", seen({ tipo, codigo, id_pessoa: person.id }), done(`Código ${codigo} ligado a ${person.nome}.`)),
     unlink: (kind, { id, codigo }) =>

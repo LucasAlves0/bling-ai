@@ -85,7 +85,7 @@ Para ligar isso, é preciso um conector com filtro de loja comprovado: inclua-o 
 
 ## No banco
 
-A migração `0023` cria `bling_store_links`, `bling_person_links` e `computers`.
+A migração `0023` cria `bling_store_links`, `bling_person_links` e `computers`. A `0027` cria `bling_deposit_links`, com as regras das lojas ([PRODUCTS.md](PRODUCTS.md)).
 
 - **A API lê e não grava.** As mudanças passam por funções que conferem o perfil e a geração com as linhas travadas. Um índice único impede dois donos para o mesmo código, mesmo com dois pedidos ao mesmo tempo.
 - **A unidade também é conferida pelo banco** (DT-32). Um gerente só lê o vínculo de loja das unidades dele, mesmo que o código esqueça o filtro.

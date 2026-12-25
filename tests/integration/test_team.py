@@ -575,7 +575,7 @@ class TeamRouteTests(SessionRouteTestCase):
         owner = await self.signed_in(DAVI)
         view = (await owner.get("/sessao")).json()
         # "bling" também: é quem administra a empresa que a conecta pela primeira vez.
-        may = {"pessoas", "unidades", "auditoria", "bling", "pedidos", "faturamento", "regras"}
+        may = {"pessoas", "unidades", "auditoria", "bling", "pedidos", "faturamento", "regras", "estoque"}
         self.assertEqual(set(view["pode"]) - {"chat"}, may)
         self.assertEqual((await owner.post("/equipe/pessoas/consulta")).json()["total"], 4)
         orders = await owner.get("/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-02")

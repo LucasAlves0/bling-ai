@@ -11,6 +11,7 @@ from app.config import AccessSettings, BlingSettings
 from app.database.engine import database_lifespan, install_database
 from app.http_security import install_http_security
 from app.integrations.storage import DatabaseConnections
+from app.products.source import ProductSource
 from app.route_rules import RULES, RouteAccess, check_routes
 from app.routers import (
     bling_auth,
@@ -21,6 +22,7 @@ from app.routers import (
     links,
     own_account,
     passwords,
+    products,
     sales_orders,
     sessions,
     team,
@@ -46,9 +48,11 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
             await app.state.bling.close()
 
 
-def create_app(settings: AccessSettings, bling: BlingSettings) -> FastAPI:
+def create_app(settings: AccessSettings, bling: BlingSettings, product_source: ProductSource | None = None) -> FastAPI:
     bling.check(settings)
     production = settings.environment == "production"
+    if production and product_source is not None and product_source.simulated:
+        raise RuntimeError("Uma fonte simulada de produtos não pode ser usada em produção.")
     app = FastAPI(
         title="Teseu API",
         lifespan=_lifespan,
@@ -57,6 +61,7 @@ def create_app(settings: AccessSettings, bling: BlingSettings) -> FastAPI:
         **({"docs_url": None, "redoc_url": None, "openapi_url": None} if production else {}),
     )
     app.state.access = settings
+    app.state.product_source = product_source
     # O banco só existe depois de iniciar; por isso a função, e não o valor.
     connections = DatabaseConnections(lambda: app.state.database, settings, bling.keys())
     app.state.bling = BlingConnections(bling, connections)
@@ -75,6 +80,7 @@ def create_app(settings: AccessSettings, bling: BlingSettings) -> FastAPI:
         integrations,
         business_rules,
         sales_orders,
+        products,
         chat,
         invitations,
     ):

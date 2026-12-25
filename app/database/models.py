@@ -760,17 +760,14 @@ class _BlingLink:
     end_reason: Mapped[str | None] = mapped_column(String(20))
 
 
-class BlingStoreLink(_BlingLink, Base):
-    """Qual loja do Bling é qual unidade. Uma loja pertence a uma unidade só; a unidade pode reunir várias."""
-
-    __tablename__ = "bling_store_links"
-    __table_args__ = (
+def _place_rules(table: str) -> tuple[ForeignKeyConstraint | CheckConstraint | Index, ...]:
+    return (
         *_link_rules(),
-        _member("confirmed_by", "fk_bling_store_links_confirmed_by"),
+        _member("confirmed_by", f"fk_{table}_confirmed_by"),
         ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
         _reasons("removed", "unit_closed"),
         Index(
-            "uq_bling_store_links_open",
+            f"uq_{table}_open",
             "company_id",
             "connector",
             "external_id",
@@ -778,6 +775,23 @@ class BlingStoreLink(_BlingLink, Base):
             postgresql_where=text("ended_at IS NULL"),
         ),
     )
+
+
+class BlingStoreLink(_BlingLink, Base):
+    """Qual loja do Bling é qual unidade. Uma loja pertence a uma unidade só; a unidade pode reunir várias."""
+
+    __tablename__ = "bling_store_links"
+    __table_args__ = _place_rules("bling_store_links")
+
+    id: Mapped[uuid.UUID] = _new_id()
+    unit_id: Mapped[uuid.UUID]
+
+
+class BlingDepositLink(_BlingLink, Base):
+    """Qual depósito do Bling guarda o estoque de qual unidade. Um depósito nunca conta em duas."""
+
+    __tablename__ = "bling_deposit_links"
+    __table_args__ = _place_rules("bling_deposit_links")
 
     id: Mapped[uuid.UUID] = _new_id()
     unit_id: Mapped[uuid.UUID]

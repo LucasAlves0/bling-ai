@@ -20,6 +20,7 @@ class Resource(StrEnum):
     ACCOUNT = "account"
     CONNECTION = "connection"  # com um sistema de fora, como o Bling
     STORE_LINK = "store_link"  # uma loja do Bling e uma unidade
+    DEPOSIT_LINK = "deposit_link"  # um depósito do Bling e uma unidade
     PERSON_LINK = "person_link"  # um vendedor ou operador do Bling e uma pessoa
     BUSINESS_RULES = "business_rules"  # uma versão das regras de negócio
     COMPUTER = "computer"  # onde uma pessoa atua, autorizado por quem administra
@@ -53,6 +54,8 @@ class Action(StrEnum):
     CONNECTION_REVOKED = "connection.revoked"
     STORE_LINK_CONFIRMED = "store_link.confirmed"
     STORE_LINK_REMOVED = "store_link.removed"
+    DEPOSIT_LINK_CONFIRMED = "deposit_link.confirmed"
+    DEPOSIT_LINK_REMOVED = "deposit_link.removed"
     PERSON_LINK_CONFIRMED = "person_link.confirmed"
     PERSON_LINK_REMOVED = "person_link.removed"
     COMPUTER_AUTHORIZED = "computer.authorized"
