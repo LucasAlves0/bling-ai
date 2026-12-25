@@ -167,6 +167,7 @@ Três coisas diferentes, que nunca se misturam:
 - **O texto não é guardado:** nem a pergunta, nem a resposta, nem no log. Um teste procura em todas as tabelas. Ela existe só na página, e some ao sair, atualizar ou abrir outra.
 - Não usa a memória e não aparece no histórico.
 - O banco guarda só um número de controle enquanto a resposta é escrita, para parar, conferir o acesso e contar no limite de respostas ao mesmo tempo. Ele some no fim.
+- **Prazo e parada valem até a entrega.** A instrução que entrega a resposta é a mesma que confere os dois, como na conversa guardada. Uma resposta que vence ou é parada no último instante não aparece.
 - **O provedor do modelo recebe o texto**, como em qualquer conversa. O que ele guarda depende do contrato com ele.
 - A página devolve as trocas anteriores a cada pergunta, até seis. Por isso elas são tratadas como texto da pessoa: servem de contexto e não provam nada.
 

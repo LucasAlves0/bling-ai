@@ -8,10 +8,12 @@ from access_support import BRUNO, DAVI, HUGO, identity
 from app_support import app
 from assistant_support import AssistantTestCase, Reading
 from session_support import ANA, FABIO, A, B, approve
+from sqlalchemy import select
 from test_conversations import ConversationTestCase
 
+from app.access.context import company_transaction
 from app.assistant import conversations as store
-from app.assistant import memory, temporary
+from app.assistant import memory, streaming, temporary
 from app.assistant.contracts import Ended, Finish, TextDelta
 from app.assistant.conversations import Conflict, Kind, State, Whole
 from app.assistant.engine import INSTRUCTIONS, ChatAssistant
@@ -20,6 +22,7 @@ from app.assistant.retention import expire
 from app.assistant.simulated import SimulatedProvider
 from app.config import WorkerDatabase
 from app.database.errors import DatabaseFailure
+from app.database.models import ChatTemporaryRun
 
 LIKES = "Prefiro respostas curtas"
 SECRET = "Segredoirrepetivel"
@@ -208,6 +211,55 @@ class TemporaryTests(MemoryTestCase):
         reading = self.passing("Oi")
         await reading.event()
         await reading.leave()
+        self.assertEqual(self.value("SELECT count(*) FROM chat_temporary_runs"), 0)
+
+    async def test_an_answer_after_the_deadline_or_a_stop_is_never_delivered(self):
+        """AUD-02-05: vencida, ela ainda era aceita. As duas conferências são da mesma instrução que entrega."""
+        whole = Whole(Kind.GENERAL, "Tarde demais")
+        for change, state in (
+            ("deadline_at = clock_timestamp()", None),
+            ("stopped = true", State.STOPPED),
+        ):
+            with self.subTest(change=change):
+                begun = await temporary.begin(self.database, self.who, "Oi", ())
+                place = temporary.Passing(self.database, self.who, begun)
+                self.assertIs(await place.state(), State.RUNNING)  # a última conferência ainda passou
+                self.query(f"UPDATE chat_temporary_runs SET {change}")  # noqa: S608 (só constantes daqui)
+                self.assertIsNone(await place.finish(whole))
+                self.assertIs(await place.state(), state)
+                await place.close(State.INTERRUPTED)
+                self.assertEqual(self.value("SELECT count(*) FROM chat_temporary_runs"), 0)
+
+    async def test_the_deadline_that_ends_while_the_delivery_waits(self):
+        begun = await temporary.begin(self.database, self.who, "Oi", (), seconds=1.5)
+        place = temporary.Passing(self.database, self.who, begun)
+        async with company_transaction(self.database, self.who) as operation:
+            await operation.session.execute(select(ChatTemporaryRun).with_for_update())
+            late = asyncio.create_task(place.finish(Whole(Kind.GENERAL, "Tarde demais")))
+            await asyncio.sleep(2)
+            self.assertFalse(late.done())
+        self.assertIsNone(await late)
+
+    async def test_a_stop_at_the_same_time_has_only_one_outcome(self):
+        for _ in range(5):
+            begun = await temporary.begin(self.database, self.who, "Oi", ())
+            place = temporary.Passing(self.database, self.who, begun)
+            answer, _ = await asyncio.gather(
+                place.finish(Whole(Kind.GENERAL, "Certo.")), temporary.stop(self.database, self.who, begun.answer.id)
+            )
+            left = self.query("SELECT stopped FROM chat_temporary_runs")
+            self.assertEqual(left, [] if answer else [(True,)])
+            await place.close(State.STOPPED)
+
+    async def test_a_late_answer_reaches_nobody_through_the_stream(self):
+        async def expires() -> None:
+            self.query("UPDATE chat_temporary_runs SET deadline_at = clock_timestamp()")
+
+        self.provider.during = expires
+        ((_, _), *rest) = await self.passing("Oi").rest()
+        kind, end = rest[-1]
+        self.assertEqual((kind, end["situacao"]["estado"], end["situacao"]["texto"]), ("fim", "interrompida", None))
+        await streaming.settled()
         self.assertEqual(self.value("SELECT count(*) FROM chat_temporary_runs"), 0)
 
     async def test_it_counts_in_the_same_limit(self):
