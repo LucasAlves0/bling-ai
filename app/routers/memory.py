@@ -133,6 +133,7 @@ class PassingQuestion(BaseModel):
     mensagem: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
     anteriores: list[Exchange] = Field([], max_length=MAX_BEFORE)
     modelo: ModelChoice = None
+    chave: UUID | None = Field(None, description="A mesma ao tentar de novo: as tentativas somam em um limite só.")
 
 
 def _turn(number: int, one: Exchange) -> Turn:
@@ -154,7 +155,8 @@ async def ask_in_passing(asked: PassingQuestion, request: Request) -> EventStrea
     database, who = database_of(request), identity_of(request)
     before = [_turn(number, one) for number, one in enumerate(asked.anteriores, 1)]
     with conversation_refusals():
-        begun = replace(await temporary.begin(database, who, asked.mensagem, before), choice=asked.modelo)
+        begun = await temporary.begin(database, who, asked.mensagem, before)
+    begun = replace(begun, choice=asked.modelo, key=asked.chave)
     return answer_stream(request, assistant, begun, temporary.Passing(database, who, begun), _passing_view)
 
 

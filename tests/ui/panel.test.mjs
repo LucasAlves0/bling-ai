@@ -53,7 +53,7 @@ test("cada número diz o que é, e a falta de um não vira zero", async () => {
   assert.match(report(), /não mostra.*Metas.*Nenhuma política/);
 });
 
-const spent = (nome, more = {}) => ({ nome, chamadas: 3, recusadas: 0, sem_contagem: 1, estimado: "0.0012", reservado: "0.01", tokens_entrada: 1000, tokens_saida: 200, natureza: "incompleto", ...more });
+const spent = (nome, more = {}) => ({ nome, chamadas: 3, recusadas: 0, sem_contagem: 1, contagem_invalida: 0, acima_da_reserva: 0, estimado: "0.0012", reservado: "0.01", tokens_entrada: 1000, tokens_saida: 200, natureza: "incompleto", ...more });
 const used = (more = {}) => ({
   dias: 30, moeda: "USD", total: spent("Total"), por_provedor: [spent("simulado")], por_modelo: [spent("Simulado")], por_recurso: [spent("Conversas")], por_pessoa: [spent(HOSTILE)],
   limites: [{ nome: "Últimas 24 horas", limite: "1", usado: "0.9", resta: "0.1", situacao: "perto" }, { nome: "Últimos 30 dias", limite: null, usado: "0.9", resta: null, situacao: "sem_limite" }],

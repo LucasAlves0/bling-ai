@@ -294,15 +294,16 @@ test("uma conversa temporária não pede nem guarda nada além da resposta", asy
   await settle();
   const sent = calls.filter(([method]) => method !== "GET");
   assert.deepEqual(sent, [
-    ["STREAM", "/conversa-temporaria", { mensagem: "Pedidos?", anteriores: [] }],
+    ["STREAM", "/conversa-temporaria", { chave: "chave-1", mensagem: "Pedidos?", anteriores: [] }],
     // O resultado da consulta não volta: só o que foi perguntado e com quais critérios.
-    ["STREAM", "/conversa-temporaria", { mensagem: "E agora?", anteriores: [{ pergunta: "Pedidos?", tipo: "consulta", resposta: "", consulta: criteria }] }],
+    ["STREAM", "/conversa-temporaria", { chave: "chave-2", mensagem: "E agora?", anteriores: [{ pergunta: "Pedidos?", tipo: "consulta", resposta: "", consulta: criteria }] }],
   ]);
   assert.deepEqual([$("talk-menu").hidden, shown().includes("Ajudou")], [true, false]);
   events = [later(START), later(end())];
   click("Tentar de novo");
   await settle();
   assert.equal(talks.state.talk.turns.length, 2);
+  assert.equal(calls.at(-1)[2].chave, "chave-2"); // tentar de novo é a mesma pergunta, com o mesmo limite
   assert.equal(calls.some(([, path]) => path.startsWith("/conversas/")), false);
   $("talk-new").click();
   assert.deepEqual([$("talk-passing").hidden, shown()], [true, ""]);

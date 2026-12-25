@@ -15,6 +15,8 @@ count(*) FILTER (WHERE u.state <> 'released') AS calls,
 count(*) FILTER (WHERE u.state = 'released') AS refused,
 count(*) FILTER (WHERE u.state = 'unknown') AS unknown,
 count(*) FILTER (WHERE u.state = 'settled') AS settled,
+count(*) FILTER (WHERE u.mismatch = 'over_reserve') AS over,
+count(*) FILTER (WHERE u.mismatch = 'inconsistent') AS inconsistent,
 coalesce(sum(u.cost), 0)::bigint AS estimated,
 coalesce(sum(u.reserved) FILTER (WHERE u.state IN ('reserved', 'unknown')), 0)::bigint AS held,
 coalesce(sum(u.input_tokens), 0)::bigint AS input_tokens,
@@ -44,6 +46,8 @@ class Total:
     refused: int  # recusadas pelo provedor antes de gerar
     unknown: int  # sem fim conhecido: valem a reserva
     settled: int  # com o uso informado pelo provedor
+    over: int  # das acertadas, as que gastaram mais do que o reservado
+    inconsistent: int  # das sem fim conhecido, as que vieram com uma contagem impossível
     estimated: int
     held: int
     input_tokens: int

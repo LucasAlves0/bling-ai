@@ -7,12 +7,14 @@ const dollars = (value) => `US$ ${Number(value).toLocaleString("pt-BR", { minimu
 const count = (number, one, many) => `${number.toLocaleString("pt-BR")} ${number === 1 ? one : many}`;
 
 // O que se estima e o que só está reservado nunca viram um número só sem dizer.
-export function spent({ chamadas, recusadas, sem_contagem, estimado, reservado, tokens_entrada, tokens_saida }) {
+export function spent({ chamadas, recusadas, sem_contagem, contagem_invalida, acima_da_reserva, estimado, reservado, tokens_entrada, tokens_saida }) {
   if (!chamadas && !recusadas) return "Nenhum uso.";
   return [
     `${dollars(estimado)} estimados em ${count(chamadas, "chamada", "chamadas")}`,
     Number(reservado) ? `até ${dollars(reservado)} reservados, em andamento ou sem contagem` : null,
     sem_contagem ? `${count(sem_contagem, "chamada sem contagem", "chamadas sem contagem")}, valendo o máximo` : null,
+    contagem_invalida ? `${count(contagem_invalida, "delas veio", "delas vieram")} com números que não fecham` : null,
+    acima_da_reserva ? `${count(acima_da_reserva, "chamada passou", "chamadas passaram")} da reserva, contando inteiras` : null,
     recusadas ? `${count(recusadas, "recusada", "recusadas")} pelo provedor, sem custo` : null,
     `tokens contados: ${tokens_entrada.toLocaleString("pt-BR")} de entrada e ${tokens_saida.toLocaleString("pt-BR")} de saída`,
   ].filter(Boolean).join(" · ");

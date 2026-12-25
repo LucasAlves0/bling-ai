@@ -217,7 +217,7 @@ export function createTalks({
   }
 
   // Devolve se a pergunta foi aceita: só então a caixa de texto pode ser limpa.
-  async function ask(text, attachments = []) {
+  async function ask(text, attachments = [], key = newId()) {
     const message = text.trim();
     if (!message || state.writing || state.opening) return false;
     const mine = current;
@@ -227,9 +227,9 @@ export function createTalks({
       if (!(await ensure()) || mine !== current) return false;
       ({ talk } = state);
     }
-    const turn = { id: null, numero: (talk.turns.at(-1)?.numero ?? 0) + 1, pergunta: message, resposta: null };
-    if (talk.temporary) return follow(mine, "/conversa-temporaria", { mensagem: message, anteriores: past(talk.turns), ...choice() }, turn);
-    const accepted = await follow(mine, `/conversas/${talk.id}/perguntas`, { chave: newId(), mensagem: message, ...choice(), ...(attachments.length ? { anexos: attachments } : {}) }, turn);
+    const turn = { id: null, chave: key, numero: (talk.turns.at(-1)?.numero ?? 0) + 1, pergunta: message, resposta: null };
+    if (talk.temporary) return follow(mine, "/conversa-temporaria", { chave: key, mensagem: message, anteriores: past(talk.turns), ...choice() }, turn);
+    const accepted = await follow(mine, `/conversas/${talk.id}/perguntas`, { chave: key, mensagem: message, ...choice(), ...(attachments.length ? { anexos: attachments } : {}) }, turn);
     if (accepted) {
       await loadList();
       // O título vem da primeira pergunta, e quem o escreve é o servidor.
@@ -244,7 +244,7 @@ export function createTalks({
     if (!last?.resposta || state.writing) return;
     if (state.talk.temporary) {
       update({ talk: { ...state.talk, turns: state.talk.turns.slice(0, -1) } });
-      await ask(last.pergunta);
+      await ask(last.pergunta, [], last.chave); // a mesma chave: as tentativas somam no mesmo limite
       return;
     }
     const path = `/conversas/${state.talk.id}/perguntas/${last.id}/tentativa`;

@@ -258,11 +258,12 @@ class ChatAssistant:
             said = None
             try:
                 async with ledger.spending(
-                    use.database, who, feature, begun.answer.id, model, most, PROVIDER_SECONDS, fence.inside
+                    use.database, who, feature, begun.task, model, most, PROVIDER_SECONDS, fence.inside, begun.answer.id
                 ) as spent:
                     try:
                         async with aclosing(self._attempt(model, prompt)) as parts:
                             async for part in parts:
+                                spent.wrote = spent.wrote or isinstance(part, Piece) or part.proposed is not None
                                 if isinstance(part, Piece):
                                     yield part
                                 else:

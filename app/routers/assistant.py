@@ -100,6 +100,8 @@ class Spent(BaseModel):
     chamadas: int
     recusadas: int = Field(description="O provedor recusou antes de gerar. Não contam.")
     sem_contagem: int = Field(description="Sem fim conhecido. Valem o máximo reservado.")
+    contagem_invalida: int = Field(description="Das sem contagem, as que vieram com números que não fecham.")
+    acima_da_reserva: int = Field(description="Gastaram mais do que o reservado. Contam inteiras.")
     estimado: Decimal = Field(description="Em dólares, pela tabela de preços. Não é a cobrança do provedor.")
     reservado: Decimal = Field(description="O máximo do que está em andamento ou ficou sem contagem.")
     tokens_entrada: int
@@ -189,6 +191,8 @@ def _spent(total: Total, name: str | None = None) -> Spent:
         chamadas=total.calls,
         recusadas=total.refused,
         sem_contagem=total.unknown,
+        contagem_invalida=total.inconsistent,
+        acima_da_reserva=total.over,
         estimado=dollars(total.estimated),
         reservado=dollars(total.held),
         tokens_entrada=total.input_tokens,

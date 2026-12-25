@@ -105,7 +105,7 @@ class EngineTestCase(unittest.IsolatedAsyncioTestCase):
         self.replace(engine.Fence, "__call__", AsyncMock())
 
     @asynccontextmanager
-    async def spending(self, _database, _who, _feature, _origin, model, _amount, _seconds, _still):
+    async def spending(self, _database, _who, _feature, _origin, model, _amount, _seconds, _still, _attempt):
         """Sem banco: a reserva sempre é concedida. O que importa aqui é como cada chamada termina."""
         self.spent.append(Spending(model))
         yield self.spent[-1]

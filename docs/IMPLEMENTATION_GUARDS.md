@@ -96,6 +96,8 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 
 - **Ver se o assistente está ligado agora não basta.** Um caminho novo que espere o modelo ou o Bling confere a aprovação do começo com `Fence`, antes de cada consulta e antes de entregar. Só o gatilho `count_withdrawals` muda os contadores.
 
+- **O custo de uma pergunta é somado por `Begun.task`**, e não pela resposta. Um recurso novo que tente de novo ou troque de modelo usa a mesma tarefa. Uma contagem em dúvida deixa a reserva inteira: nunca a troque por zero.
+
 ### Como o chat funciona
 
 - O modelo recebe só a mensagem e o esquema de duas ferramentas: listar pedidos e calcular o total. As orientações ficam na descrição das ferramentas; não há prompt de sistema nem data atual, e os pedidos nunca são enviados ao provedor.
