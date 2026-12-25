@@ -1154,6 +1154,7 @@ class Offer(Base):
     mode: Mapped[str] = mapped_column(String(20))
     sale_revision: Mapped[int]
     seller_ref: Mapped[str | None] = mapped_column(String(64))  # de quem era a venda ao sugerir
+    store_ref: Mapped[str | None] = mapped_column(String(64))  # e de que loja
     available: Mapped[Decimal] = mapped_column(Numeric(20, 4))
     deposits: Mapped[list[str] | None] = mapped_column(ARRAY(Text))  # de onde veio a prova do estoque
     rules_number: Mapped[int | None]  # as regras da empresa que disseram que a venda estava aberta

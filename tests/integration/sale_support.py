@@ -32,7 +32,7 @@ STATUSES = [{"id": 6, "nome": "Em aberto"}, {"id": 9, "nome": "Atendido"}, {"id"
 RULES = {
     "incluidas": [{"nome": "Atendido"}],
     "abertas": [{"nome": "Em aberto"}],
-    "excluidas": [{"nome": "Cancelado"}],
+    "canceladas": [{"nome": "Cancelado"}],
 }
 PUMP = SaleItem("31", "BOMBA-1", "Bomba de drenagem", Decimal(1), Decimal("150.5"))
 SEAL = SaleItem("32", "RET-1", "Retentor", Decimal(1), Decimal("20"))

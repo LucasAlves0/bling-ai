@@ -185,7 +185,7 @@ def stage_of(status: str | None, policy: Policy, statuses: list[dict[str, Any]])
     found = resolve(policy, statuses)
     for stage, codes in (
         (Stage.FINISHED, found.included),
-        (Stage.CANCELLED, found.excluded),
+        (Stage.CANCELLED, found.cancelled),
         (Stage.OPEN, found.open),
     ):
         if status is not None and status in map(str, codes):

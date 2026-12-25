@@ -12,6 +12,7 @@ export const ENDINGS = {
   outro_vendedor: "finalizada por outra pessoa",
   em_andamento: "ainda aberta",
   cancelada: "cancelada ou excluída",
+  mudou_de_unidade: "passou para outra unidade, que responde por ela",
   inconclusiva: "sem confirmação do Bling",
 };
 export const ANSWERS = { ja_ofereci: "Já ofereci", dispensada: "Dispensada", incompativel: "Incompatível" };
@@ -54,6 +55,7 @@ function drawTotals({ totais: totals, oportunidades: chances, em_silencio: silen
       ...Object.entries(ANSWERS).map(([key, text]) => [totals.respostas[key], text.toLowerCase()]),
       [totals.sem_resposta, "sem resposta"],
     ]),
+    ...counts("Fora das contas de venda", [[totals.respondidas_sem_ver, "respondidas depois de a venda andar, sem ninguém ter visto antes"]]),
     ...counts(`Como as vendas terminaram, ${seen}`, Object.entries(ENDINGS).map(([key, text]) => [totals.vendas[key], text])),
   ];
 }

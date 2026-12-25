@@ -3,11 +3,11 @@
 import { formatDate, formatMoney } from "./sales.js";
 import { $, el, moment } from "./ui.js";
 
-const USES = { nenhum: "Não definida (fica fora)", incluidas: "Entra no total", excluidas: "Fora do total", abertas: "Pedido em aberto" };
-const GROUPS = ["incluidas", "excluidas", "abertas"];
+const USES = { nenhum: "Não definida (fica fora)", incluidas: "Entra no total", excluidas: "Fora do total", canceladas: "Venda cancelada (fora do total)", abertas: "Pedido em aberto" };
+const GROUPS = ["incluidas", "excluidas", "canceladas", "abertas"];
 const WEEKS = { segunda: "na segunda-feira", domingo: "no domingo" };
 const ENDS = { hoje: "até hoje", fim: "até o último dia" };
-const APPLIED = { entra: "Entra no total", fora: "Fora do total", aberta: "Pedido em aberto, fora do total", nao_citada: "Não definida, fora do total" };
+const APPLIED = { entra: "Entra no total", fora: "Fora do total", cancelada: "Venda cancelada, fora do total", aberta: "Pedido em aberto, fora do total", nao_citada: "Não definida, fora do total" };
 const PROBLEMS = { ausente: "não existe na conta do Bling", ambigua: "aparece mais de uma vez na conta; escolha qual" };
 const PENDING = "Ainda não definido";
 
@@ -20,6 +20,7 @@ export function describeRule(rule) {
   return [
     ["Entram no total", names(rule.incluidas)],
     ["Ficam fora", rule.excluidas.length ? `${names(rule.excluidas)} e todas as outras` : "Todas as outras, inclusive canceladas e em devolução"],
+    ["Vendas canceladas", rule.canceladas.length ? names(rule.canceladas) : PENDING],
     ["Pedidos em aberto", rule.abertas.length ? names(rule.abertas) : PENDING],
     ["Valor", "Campo total do pedido, sem recalcular desconto ou frete"],
     ["Data", "Data do pedido, com o primeiro e o último dia"],
@@ -70,7 +71,7 @@ export function installRulesView(team, { button, line, ask }) {
     const chosen = rows.map((row, index) => ({ row, use: $(`rules-status-${index}`).value }));
     const group = (name) => chosen.filter(({ use }) => use === name).map(({ row }) => ({ nome: row.nome, id: row.twin ? row.id : null }));
     return {
-      incluidas: group("incluidas"), excluidas: group("excluidas"), abertas: group("abertas"),
+      incluidas: group("incluidas"), excluidas: group("excluidas"), canceladas: group("canceladas"), abertas: group("abertas"),
       periodos: $("rules-relative").checked
         ? { fuso: $("rules-zone").value.trim(), semana_comeca_em: $("rules-week").value, vai_ate: $("rules-end").value } : null,
     };

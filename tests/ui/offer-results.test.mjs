@@ -16,7 +16,7 @@ after(() => dom.window.close());
 const text = () => document.getElementById("offer-results-report").textContent;
 const none = (keys) => Object.fromEntries(Object.keys(keys).map((key) => [key, 0]));
 const totals = (more = {}) => ({
-  emitidas: 5, entregues: 4, recebidas_pelo_navegador: 0, vistas: 3, sem_resposta: 1, incluidas_depois: 1, comparaveis: 2,
+  emitidas: 5, entregues: 4, recebidas_pelo_navegador: 0, vistas: 3, sem_resposta: 1, respondidas_sem_ver: 0, incluidas_depois: 1, comparaveis: 2,
   respostas: { ...none(ANSWERS), ja_ofereci: 2 }, vendas: { ...none(ENDINGS), incluida_depois: 1, nao_incluida: 1, cancelada: 1 }, ...more,
 });
 const found = (more = {}) => ({ dias: 30, oportunidades: 9, em_silencio: 0, incompleto: false, totais: totals(), regras: [], historico: [], ...more });

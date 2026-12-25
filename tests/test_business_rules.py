@@ -14,6 +14,7 @@ from app.access.permissions import Role
 from app.business_rules import versions
 from app.business_rules.policy import INITIAL, Policy, Problem, Relative, RelativePeriods, relative_period, resolve
 from app.business_rules.versions import Draft, RulesUnreadable, RulesVersion
+from app.pos.projection import Stage, stage_of
 
 block_external_access()
 
@@ -59,12 +60,32 @@ class PolicyTests(unittest.TestCase):
         found = resolve(policy("Atendido", abertas=[{"nome": "Pendente"}]), ACCOUNT)
         self.assertEqual((len(found.problems), found.blocking), (1, ()))
 
+    def test_out_of_the_total_is_not_the_same_as_cancelled(self):
+        """D9-07: uma devolução fica fora da conta, e mesmo assim a venda aconteceu."""
+        rules = policy("Atendido", excluidas=[{"nome": "Em devolução"}], canceladas=[{"nome": "Cancelado"}])
+        rules = rules.model_copy(update={"abertas": policy("Em aberto").incluidas})
+        stages = {status["nome"]: stage_of(str(status["id"]), rules, ACCOUNT) for status in ACCOUNT}
+        self.assertEqual(
+            stages,
+            {
+                "Atendido": Stage.FINISHED,
+                "Em aberto": Stage.OPEN,
+                "Cancelado": Stage.CANCELLED,
+                "Em devolução": Stage.UNKNOWN,
+            },
+        )
+        # Uma regra publicada antes desta separação continua válida, e não chama nada de cancelado.
+        before = policy("Atendido", excluidas=[{"nome": "Cancelado"}])
+        self.assertEqual((before.canceladas, stage_of("12", before, ACCOUNT)), ((), Stage.UNKNOWN))
+        self.assertEqual(stage_of(None, rules, ACCOUNT), Stage.UNKNOWN)
+
     def test_invalid_rules_are_refused(self):
         for broken in (
             {"incluidas": []},
             {"incluidas": [{"nome": " "}]},
             {"incluidas": [{"nome": "Atendido"}, {"nome": "atendido"}]},
             {"incluidas": [{"nome": "Atendido"}], "excluidas": [{"nome": "ATENDIDO"}]},
+            {"incluidas": [{"nome": "Atendido"}], "excluidas": [{"nome": "X"}], "canceladas": [{"nome": "x"}]},
             {"incluidas": [{"nome": "Atendido", "id": 9}], "abertas": [{"nome": "Atendido"}]},
             {"incluidas": [{"nome": "Atendido", "id": 0}]},
             {"incluidas": [{"nome": "Atendido"}], "valor": "totalProdutos"},  # sem contrato que o comprove

@@ -47,7 +47,7 @@ O aviso só diz que algo mudou. Quem diz como a venda está é o Bling, lido dep
 
 **Com uma dúvida, nada é recomendado.**
 
-**A etapa vem das [regras da empresa](RULES.md):** situações somadas são venda finalizada; as excluídas, cancelada; as "em aberto", aberta. Uma situação que a regra não cita fica **desconhecida**. Ficar parada não termina uma venda. Enquanto o proprietário não disser quais são os pedidos em aberto, nenhuma venda aparece como aberta.
+**A etapa vem das [regras da empresa](RULES.md):** situações somadas são venda finalizada; as canceladas, cancelada; as "em aberto", aberta. Uma situação que a regra não cita fica **desconhecida**. Ficar parada não termina uma venda. Enquanto o proprietário não disser quais são os pedidos em aberto, nenhuma venda aparece como aberta.
 
 **Do cliente, nada é guardado.** Dos itens, só produto, código, descrição, quantidade e valor. As vendas saem depois de 90 dias sem mudança.
 

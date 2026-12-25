@@ -113,7 +113,7 @@ Em cada sugestão há três respostas: **Já ofereci**, **Dispensar** e **Incomp
 
 - **Uma vez só.** Repetir o clique não muda nada. "Já ofereci" pode ser completada por uma das outras; as outras são finais.
 - **Responder retira a sugestão**, e nenhum aviso que ainda esperava sai depois.
-- **Por 4 horas**, em Recentes, mesmo que a venda já tenha andado. Só quem recebeu, no computador autorizado e enquanto atuar naquela unidade.
+- **Por 4 horas**, em Recentes, mesmo que a venda já tenha andado. Só quem recebeu, no mesmo computador e enquanto atuar naquela unidade. É a leitura mais restrita do que foi combinado: se a pessoa deve poder responder de outro computador dela, o proprietário decide.
 - **Incompatível é um recado para rever a regra.** Ela não muda sozinha: quem cuida das regras decide.
 
 ## Como os resultados são contados
@@ -128,8 +128,8 @@ Proprietário, administrador e gerente veem os Resultados na área Sugestões. O
 | Criada | A sugestão nasceu, no modo que avisa. As decididas em silêncio são contadas à parte | `offers` |
 | Chegou à página | A página da pessoa a recebeu | `delivered_at` |
 | Chegou como aviso | O navegador recebeu | `offer_pushes.received_at` |
-| Vista | Ficou à vista, ou foi respondida. **É a base das contas abaixo** | `seen_at` |
-| Respondida | O que a pessoa disse | `offer_answers` |
+| Vista | Ficou à vista enquanto valia, ou foi respondida com a venda ainda aberta e sem a peça. **É a base das contas abaixo** | `seen_at` |
+| Respondida | O que a pessoa disse. Se a venda já tinha andado e ninguém a tinha visto, é contada à parte | `offer_answers` |
 
 Cada sugestão vista está em exatamente um destes fins, lido da venda como ela está agora:
 
@@ -139,10 +139,12 @@ Cada sugestão vista está em exatamente um destes fins, lido da venda como ela 
 | Finalizada sem a peça, ou a peça entrou e saiu | Sim, só no denominador |
 | A peça já estava antes de a pessoa ver | Não |
 | Finalizada com a peça, sem saber quando ela entrou | Não |
+| Finalizada sem a peça, mas com um item sem código no Bling | Não: aquele item pode ser ela |
 | Finalizada por outro vendedor | Não |
+| A venda foi para outra unidade | Não. O gerente da primeira vê só que ela mudou, e não como está |
 | Ainda aberta, cancelada, excluída ou sem confirmação do Bling | Não |
 
-- **O momento da inclusão vem dos avisos do Bling**, e não de quando o Teseu leu. Se uma conferência achou a peça sem um aviso, ou se os avisos lidos juntos são dos dois lados, o momento é desconhecido.
+- **O momento da inclusão vem dos avisos do Bling**, e não de quando o Teseu leu. Antes de a sugestão chegar à página, a peça "já estava". Entre chegar e ser vista, o momento é desconhecido, assim como quando uma conferência achou a peça sem um aviso ou quando os avisos lidos juntos são dos dois lados.
 - **A conta acompanha a venda.** Uma finalizada que é cancelada depois sai dela.
 - **Percentual só a partir de 20 vendas** no denominador. Antes, a tela mostra "3 de 8".
 - **Período de até 30 dias.** As vendas acompanhadas são apagadas após 90 dias sem mudança, e as sugestões delas vão junto.
@@ -187,6 +189,7 @@ Sem a variável, rodam só 1 e 5 vendas. `OFFER_LOAD_WORKERS` muda a quantidade 
 | Tempos | Migração `0034` e `app/offers/metrics.py` |
 | Caixa, pausa, inscrições e avisos | Migração `0035` e `app/offers/inbox.py` |
 | Respostas e momento da inclusão | Migração `0036` e `app/offers/results.py` |
+| Prova da sugestão, um aviso por vez e escopo dos resultados | Migrações `0038`, `0039` e `0040` |
 | Envio ao navegador | `app/offers/push.py`, com `http-ece` e `py-vapid`, e `app/static/push-worker.js` |
 | Condições e escolha | `app/offers/engine.py` |
 | Avaliação, no worker | `app/offers/evaluation.py` |
