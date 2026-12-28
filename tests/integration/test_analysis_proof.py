@@ -492,6 +492,16 @@ class OneAccountTests(AnalysisCase):
                     said = await talk.say(f"E {asked[0].lower()}{asked[1:]}")
                     self.assertEqual(said["tipo"], "consulta", said)
                     await self.back_to_the_start()
+            with self.subTest(asked, left_out=True):  # o modelo só diz que continua
+                left = {"continua": True, "unidade": None, "codigo": None, "descricao": None}
+                talk = Talk(self.tab)
+                await talk.say(asked)
+                await self.reconnected()
+                self.products.answered.clear()
+                with patch("app.assistant.simulated.propose", lambda *_: ToolProposed("procurar_produto", left)):
+                    said = await talk.say(f"E {asked[0].lower()}{asked[1:]}")
+                self.assertEqual((said["tipo"], self.products.answered[0]), ("consulta", "search"), said)
+                await self.back_to_the_start()
 
     async def test_a_code_looked_up_before_in_the_same_account(self):
         talk = Talk(self.tab)

@@ -706,8 +706,9 @@ async def _analysed(asked: Asked, found: _Analysis) -> Outcome:
         )
     except Ask as ask:
         text = f"{ask.text} A regra da empresa mudou desde a pergunta anterior." if changed else ask.text
-        by_name = any(one and one.time is Time.NAMED for one in (read.when, read.base))
-        if by_name and ask.known and ask.known.rules is None:
+        # As datas guardadas são as que a regra deu, agora ou na resposta anterior. Só as escritas não têm versão.
+        times = {one.time for one in (read.when, read.base) if one}
+        if ask.known and ask.known.start and (Time.NAMED in times or Time.DATES not in times):
             raise Ask(text, replace(ask.known, rules=rules.number)) from None
         raise Ask(text, ask.known) from None
     access, needs = await asked.use.access(), _needed(plan)
