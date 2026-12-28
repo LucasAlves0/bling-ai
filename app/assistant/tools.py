@@ -655,7 +655,9 @@ async def _analysed(asked: Asked, found: _Analysis) -> Outcome:
         if reason := refusal(await asked.use.access(), Permission.VIEW_REVENUE):
             return refuse(reason)
     elif does and read.when.time is not Time.NONE:
-        return clarify("O estoque e as orientações não têm período: são os de agora. Se quer as vendas, diga o que devo mostrar.")
+        return clarify(
+            "O estoque e as orientações são os de agora, sem período. Se quer as vendas, diga o que mostrar."
+        )
     rules = await asked.use.rules()
     ranking = rules.policy.mais_vendidos_por
     where = found.unidade is not None or heard.names_a_unit(asked.message, units)
