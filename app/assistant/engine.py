@@ -93,8 +93,8 @@ FAILURES = {
 def history(turns: Sequence[Turn]) -> list[Message]:
     """As últimas trocas, das mais antigas para as mais novas, até um limite de texto.
 
-    Uma consulta vira um aviso: o que ela trouxe não sai daqui. Só a última leva os critérios, porque é a única que a
-    próxima pergunta pode continuar (`context.before`).
+    Uma consulta vira um aviso: o que ela trouxe não sai daqui. Só a última que a pessoa ainda pode ver leva os
+    critérios. Se uma retida veio depois dela, o modelo ainda propõe continuar, e a aplicação diz que o acesso acabou.
     """
     told = False
     chosen: list[Message] = []
@@ -106,7 +106,7 @@ def history(turns: Sequence[Turn]) -> list[Message]:
         said = answer.body or ""
         if answer.kind is Kind.LOOKUP or answer.withheld:
             made = None if answer.withheld or told else context.read((answer.detail or {}).get("consulta"))
-            told = True
+            told = told or not answer.withheld
             said = _LOOKED_UP_WITH.format(made.summary()) if made else _LOOKED_UP
         room -= len(turn.question) + len(said)
         if room < 0:
