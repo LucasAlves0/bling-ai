@@ -262,6 +262,12 @@ def is_an_analysis(message: str) -> bool:
     return bool(found - _ALREADY) or (of_a_product and Operation.SOLD in found)
 
 
+def as_horizon(message: str) -> str:
+    """“5 dias”, ou só “5”, quando a aplicação acabou de perguntar para quantos dias. Fora disso, é ambíguo."""
+    said = re.fullmatch(rf"\W*{_N}(?:\s+(dias?|semanas?))?\W*", fold(message))
+    return f"para {said[1]} {said[2] or 'dias'}" if said else message
+
+
 def without_units(message: str, names: Sequence[str]) -> str:
     """A frase sem a unidade que ela diz: quem confere a unidade é outra leitura, e aqui ela sobraria sem sentido."""
     text = heard.without_everywhere(fold(message))

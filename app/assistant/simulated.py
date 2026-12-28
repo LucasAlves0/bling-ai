@@ -98,8 +98,10 @@ def _analyse(message: str, names: Sequence[str], before: Sequence[Message], last
     text = meaning.without_units(message, [place] if place and not where[1] else [])
     made = next((one.text for one in reversed(before) if _MADE.match(one.text)), "")
     dates = [date.fromisoformat("-".join(one)) for one in _ISO.findall(made)[:2]]
-    read = meaning.read(text, tuple(dates) if len(dates) == 2 else None)
     asked_back = len(before) > 1 and not _MADE.match(before[-1].text)
+    if asked_back and before[-1].text.startswith("Para quantos dias"):
+        text = meaning.as_horizon(text)
+    read = meaning.read(text, tuple(dates) if len(dates) == 2 else None)
     waiting = propose(before[-2].text, names, before[:-2]) if asked_back else None
     follows = last == ANALYSIS or (isinstance(waiting, ToolProposed) and waiting.name == ANALYSIS)
     said = read.when.time is not Time.NONE or read.metric or read.top or read.codes or read.refers or read.horizon

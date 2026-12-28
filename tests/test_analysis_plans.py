@@ -167,6 +167,16 @@ class JourneyTests(Talk):
         )
         self.assertEqual(self.kept(whole).focus, KIT)
 
+    async def test_the_days_alone_answer_the_question_about_them(self):
+        for said in ("5 dias", "5", "cinco dias"):
+            self.turns = ()
+            await self.looked("Mais vendidos na semana passada")
+            await self.questioned("O estoque do primeiro é suficiente no ritmo da semana passada?", "quantos dias")
+            whole = await self.looked(said, "não dura 5 dias")
+            self.assertEqual(self.kept(whole).horizon, 5)
+        self.turns = ()
+        self.assertNotEqual((await self.ask("5 dias")).kind, Kind.LOOKUP)  # sem a pergunta, não quer dizer nada
+
     async def test_nothing_from_the_store_reaches_the_model(self):
         prompts = []
 

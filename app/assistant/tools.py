@@ -603,6 +603,8 @@ async def _understood(asked: Asked, found: _Analysis, names: list[str]) -> Meani
     earlier = asked.earlier(found)
     known = (earlier.start, earlier.end) if earlier and earlier.start and earlier.end else None
     text, proposed = meaning.without_units(asked.message, names), _proposed(found)
+    if earlier and earlier.waits == Waits.HORIZON:
+        text = meaning.as_horizon(text)
     agreed = earlier is not None and earlier.waits == Waits.AVERAGE and _YES.fullmatch(fold(asked.message))
     read = meaning.read("pela média por dia" if agreed else text, known)
     if not read.confirmed:
