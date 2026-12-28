@@ -2,7 +2,7 @@
 
 Quando uma venda tem a peça X, o Teseu pode lembrar o vendedor da peça Y. Entrega 9, em revisão. Validada **só com dados fictícios e o Bling simulado**.
 
-Nenhuma sugestão vem da IA: a equipe escreve as regras, e a aplicação as segue. O Teseu nunca altera a venda, e uma falha daqui não atrapalha o caixa.
+Nenhuma sugestão vem da IA: a equipe escreve ou aprova as regras, e a aplicação as segue. O Teseu nunca altera a venda, e uma falha daqui não atrapalha o caixa.
 
 ## Regras
 
@@ -21,6 +21,8 @@ Uma regra diz: "quem leva **X** pode precisar de **Y**". Ela guarda também a co
 - **Regras repetidas:** o mesmo par, na mesma unidade, só pode ser publicado uma vez.
 - **Outra conexão com o Bling:** os códigos podem ser de outra conta. A regra para de valer até alguém escolher os produtos de novo.
 - **Sem a consulta de produtos:** ela ainda não foi comprovada no Bling real ([PRODUCTS.md](PRODUCTS.md)). Até lá, a tela explica, e nenhuma regra pode ser escrita.
+
+**Regras aprendidas.** Uma análise das vendas passadas pode propor pares, e uma pessoa decide cada um. Está desligado ([LEARNING.md](LEARNING.md)).
 
 Os exemplos do repositório são inventados. As primeiras regras reais, de 10 a 20 pares, precisam vir da equipe da loja.
 
