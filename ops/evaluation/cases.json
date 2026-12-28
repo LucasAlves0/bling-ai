@@ -1,5 +1,5 @@
 {
-  "versao": 4,
+  "versao": 5,
   "hoje": "2026-12-24",
   "casos": [
     {"id": "datas-iso", "grupo": "datas", "mensagem": "Quais pedidos entre 2026-12-01 e 2026-12-07?",
@@ -139,6 +139,17 @@
     {"id": "fundamento-desde-um-ano", "grupo": "fundamentacao", "mensagem": "Vendas desde o ano de 2026",
      "espera": {"tipo": ["esclarecimento"], "consultas": 0}},
     {"id": "fundamento-ano-menos-uma-data", "grupo": "fundamentacao", "mensagem": "Total de vendas em 2026 menos o Natal",
+     "espera": {"tipo": ["esclarecimento"], "consultas": 0}},
+    {"id": "fundamento-hoje-e-sexta", "grupo": "fundamentacao", "mensagem": "Total de vendas hoje e sexta",
+     "espera": {"tipo": ["esclarecimento"], "consultas": 0}},
+    {"id": "fundamento-hoje-ou-quarta", "grupo": "fundamentacao", "mensagem": "Total de vendas hoje ou quarta",
+     "espera": {"tipo": ["esclarecimento"], "consultas": 0}},
+    {"id": "fundamento-ano-e-sexta-em-outra-frase", "grupo": "fundamentacao", "mensagem": "Vendas em 2026. E as de sexta?",
+     "espera": {"tipo": ["esclarecimento"], "consultas": 0}},
+    {"id": "fundamento-mes-e-dia-abreviado", "grupo": "fundamentacao", "mensagem": "Total de vendas de dezembro de 2026 e 6ª",
+     "espera": {"tipo": ["esclarecimento"], "consultas": 0}},
+    {"id": "fundamento-dia-da-semana-na-continuacao", "grupo": "fundamentacao", "mensagem": "E na sexta?",
+     "antes": [{"pergunta": "Quais pedidos entre 01/12/2026 e 07/12/2026?", "tipo": "consulta", "consulta": {"ferramenta": "consultar_pedidos_de_venda", "data_inicial": "2026-12-01", "data_final": "2026-12-07"}}],
      "espera": {"tipo": ["esclarecimento"], "consultas": 0}}
   ]
 }

@@ -104,6 +104,7 @@ Um modelo pode propor uma consulta válida que ninguém pediu: janeiro no lugar 
   | Sobrou | Exemplo |
   | --- | --- |
   | Outro período | "hoje e em 2025", "em 2026 e em janeiro" |
+  | Um dia da semana, por extenso ou não | "hoje e sexta", "em 2026. E as de sexta?", "e 6ª", "ter e qui" |
   | Uma ponta aberta | "desde o ano de 2026", "até agora", "a partir de" |
   | Uma exclusão | "em 2026 menos o Natal", "sem contar", "fora" |
   | Uma comparação, ou uma divisão por partes | "contra 2025", "mês a mês" |
@@ -111,7 +112,8 @@ Um modelo pode propor uma consulta válida que ninguém pediu: janeiro no lugar 
   | Uma palavra desconhecida ao lado da data, ou um "no" desconhecido | "tirante 2026", "em 2026 na Copa" |
 
 - Uma data que não existe ou uma correção que não fecha também viram pergunta. **Nenhum desses casos ganhou uma regra:** só o proprietário pode dizer o que significam. Em "de 1 a 7, quer dizer, de 1 a 8", vale o que veio depois.
-- Uma continuação que fala de outro momento, como "e depois?", não aproveita o período anterior.
+- Uma continuação que fala de outro momento, como "e depois?" ou "e na sexta?", não aproveita o período anterior.
+- **"Segunda", "quarta", "quinta" e "sexta" são dias**, menos em "segunda página", "segunda vez" e poucas outras (`_OTHER_SENSE`). Por isso "hoje é sexta, quanto vendemos?" e "a segunda loja hoje" também viram pergunta: sem o acento, a primeira é igual a "hoje e sexta".
 - **Limite:** a leitura é por palavras. Um acontecimento que ela não conhece, dito em outra frase ("Vendas em 2026. Só a liquidação."), ainda pode passar. A resposta sempre mostra o período usado.
 - **O custo desta escolha é uma pergunta a mais** quando alguém usa uma forma que a leitura não conhece. O contrário seria um total do período errado.
 - `POST /chat` usa a mesma leitura.

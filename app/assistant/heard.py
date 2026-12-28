@@ -70,11 +70,19 @@ _UNDEFINED = re.compile(
     r"semestres?|feriad(?:os?|ao)|natal|natalin[oa]s?|reveillon|vesperas?|carnaval|pascoa|finados|corpus christi|"
     r"black ?friday|cyber monday|ferias|recesso|temporadas?|verao|outono|inverno|primavera|recentes?|recentemente|"
     r"sempre|antigamente|ultim[oa]s? (?:\d+ )?(?:dias?|horas?)|manha|tarde|noite|madrugada|cedo|horas?|horarios?|"
-    r"expediente|dois mil|mil novecentos|(?:segunda|terca|quarta|quinta|sexta)(?:-feira| feira)|sabados?|domingos?)\b|"
+    r"expediente|dois mil|mil novecentos)\b|"
     rf"\b\d{{1,2}}(?:h(?:\d\d)?|:\d\d)\b|\b(?:{_ANY})\s?[/.' -]\s?'?\d{{2}}(?!\d)"
 )
-# Só ao lado de uma data escrita. Sozinhas, "segunda" e "quarta" também são páginas.
-_WEEKDAY = re.compile(r"\b(?:segunda|terca|quarta|quinta|sexta)\b(?! pagina)")
+# Um dia da semana é tempo, por extenso ou não, sozinho ou junto de outro período: a consulta não separa os dias.
+# "Ter" também é um verbo, e "dom", um nome. Esses dois só contam onde um dia caberia.
+_WEEKDAY = re.compile(
+    r"\b(?:(?:segunda|terca|quarta|quinta|sexta)s?(?:feiras?)?|segundonas?|sext(?:ona|inha|ou)|sabad(?:os?|ao|inho)|"
+    r"doming(?:os?|ao)|seg|qua|qui|sex|sab|fds|(?:ter|dom)[ -]feira)\b|"
+    r"(?<![\w./-])[2-6]\.?(?:af?\b|[ -]?feira\b)|"
+    r"(?:\b(?:e|ou|ate|na|no|nesta|nessa|neste|nesse|so|toda|todo|cada)\s+|[,;/+&(]\s*)(?:ter|dom)\b"
+    r"(?!\s+(?:os?|as?|uma?|que|sido|mais|certeza)\b)|"
+    r"\b(?:ter|dom)\.?\s*(?:[,;/+&]|(?:e|ou|ate)\b)|\bde (?:ter|dom)(?=\s*(?:$|[.:?!)-]))"
+)
 # Uma parte de um mês ou de um ano: "a primeira quinzena de dezembro" não é dezembro.
 _PART = re.compile(
     r"\b(?:semanas?|quinzenas?|metade|inicio|comeco|comecinho|meados?|fim|fins|final|finalzinho|dezena|bimestre|trimestre|semestre|"
@@ -107,8 +115,11 @@ _EXCLUDED = re.compile(
     rf"excet\w+|excecao|exclu\w+|fora|afora|tirante|tir(?:ando|ar|e|a)(?! (?:uma?|a|minha) duvida)|retir\w+|remov\w+|"
     rf"sem|alem|salvo|ressalv\w+|desconsider\w+|descontando|ignor\w+|pul(?:ando|ar|e|a)|subtra\w+)\b(?!\s+{_NOT_TIME})"
 )
-# "Bom dia" não é um dia, a página anterior não é um período, e "nesses dias" é o que já foi dito.
+# "Bom dia" não é um dia, a página anterior não é um período, e "nesses dias" é o que já foi dito. "Segunda" e "sexta"
+# são ordinais só com estas palavras: em "hoje e sexta página 2", é o dia.
 _OTHER_SENSE = re.compile(
+    r"\b(?:segunda|quarta|quinta|sexta|[2-6]a) "
+    r"(?:pagina(?!\s*(?:n\w*\W*)?\d)|vez|via|mao|pergunta|tentativa|parcela|opcao)\b|"
     r"\b(?:bom dia|boa tarde|boa noite)\b|\b(?:proxima|anterior|seguinte|ultima|primeira) pagina\b|"
     r"\b(?:pagina|pergunta|consulta|resposta) (?:anterior|seguinte)\b|"
     r"\b[nd]?(?:ess[ea]s?|est[ea]s|aquel[ea]s?)(?: mesm[oa]s?)? (?:dias?|datas?)\b|"
@@ -178,7 +189,7 @@ _FOUR_DIGITS = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
 
 def _more_about_time(rest: str) -> bool:
     """A frase, já sem o período, fala de tempo: outro momento, uma ponta aberta, uma exclusão, uma comparação."""
-    return any(shape.search(rest) for shape in (_UNDEFINED, _OPEN, _COMPARED, _EXCLUDED))
+    return any(shape.search(rest) for shape in (_UNDEFINED, _WEEKDAY, _OPEN, _COMPARED, _EXCLUDED))
 
 
 def _alone(rest: str, dated: bool) -> bool:
@@ -322,7 +333,7 @@ def read_when(message: str, known: tuple[date, date] | None = None) -> When:
         rest = _YEAR_APART.sub(" ", rest)
     # "Na semana de 07/12/2026" é a semana daquele dia, e não o dia.
     one_day = not in_spans and all(part.day for part in parts)
-    if (one_day and _AROUND_A_DAY.search(rest)) or _WEEKDAY.search(rest):
+    if one_day and _AROUND_A_DAY.search(rest):
         return When(Time.UNCLEAR)
     return found.pop() if _alone(_INTRODUCES.sub("", rest), dated=True) else When(Time.UNCLEAR)
 

@@ -1,7 +1,7 @@
 """Um período por pergunta. O que a pessoa disse a mais sobre tempo nunca some: vira uma pergunta, sem consulta.
 
-As três primeiras frases são da auditoria; as outras, jeitos comuns de dizer o mesmo. O relógio é fixo, e o modelo,
-simulado.
+As frases de `AUDITED` e `WEEKDAYS` são das auditorias; as outras, jeitos comuns de dizer o mesmo. O relógio é fixo, e o
+modelo, simulado.
 """
 
 import unittest
@@ -23,7 +23,34 @@ AUDITED = (
     "Vendas desde o ano de 2026",
     "Total de vendas em 2026 menos o Natal",
 )
+WEEKDAYS = (
+    "Total de vendas hoje e sexta",
+    "Total de vendas hoje e segunda",
+    "Total de vendas hoje ou quarta",
+    "Vendas em 2026 e sexta",
+    "Vendas em 2026. E as de sexta?",
+)
 UNCLEAR = {
+    "um dia da semana": (
+        "Vendas de sexta",
+        "Vendas de hoje e sextas",
+        "Vendas de hoje, ter e qui",
+        "Vendas de hoje e 6ª",
+        "Vendas de dezembro de 2026 e 3ª-feira",
+        "Vendas desta semana, só terça",
+        "Vendas deste mês. Quero as de quinta",
+        "Total de hoje! E sábado?",
+        "Na segunda e hoje, quanto vendemos?",
+        "Vendas de 01/12/2026 ou dom",
+        "Vendas de hoje e do fds",
+        "Pedidos de hoje e sexta página 2",
+        "Pedidos de hoje. Os de sexta página 2",
+        "Hoje e sexta, vendas",
+        "Vendas em 2026 nas segundas",
+        "Vendas de segunda a sexta",
+        "Vendas de hoje e sextafeira",
+        "Vendas de hoje e 6af",
+    ),
     "uma comparação": (
         "Vendas de hoje contra 2025",
         "Evolução das vendas em 2026",
@@ -162,7 +189,7 @@ UNCLEAR = {
         "Vendas de dezembro de 2026 quando choveu",
     ),
 }
-EVERY = (*AUDITED, *(text for group in UNCLEAR.values() for text in group))
+EVERY = (*AUDITED, *WEEKDAYS, *(text for group in UNCLEAR.values() for text in group))
 # Continuam uma consulta, mas falam de outro momento: o período anterior não serve.
 ANOTHER_MOMENT = (
     "E depois?",
@@ -177,6 +204,11 @@ ANOTHER_MOMENT = (
     "E comparado?",
     "E nas férias?",
     "E no dia das mães?",
+    "E na sexta?",
+    "E as de sexta?",
+    "E de segunda a sexta?",
+    "E 6ª?",
+    "E no sáb?",
 )
 SAME_MOMENT = (
     "E o total?",
@@ -184,6 +216,8 @@ SAME_MOMENT = (
     "E no mesmo período?",
     "E desses dias?",
     "E a página 2?",
+    "E a segunda página?",
+    "E a 2ª página?",
     "E na loja toda?",
     "Quais foram cancelados?",
     "E sem separar por situação?",
@@ -257,7 +291,44 @@ CLEAR = {
     "Boa noite. Quantos pedidos tivemos em 05/12/2026?": ("2026-12-05", "2026-12-05"),
     "Quantos pedidos cancelados tivemos em dezembro de 2026?": ("2026-12-01", "2026-12-31"),
     "Oi, dezembro de 2026": ("2026-12-01", "2026-12-31"),
+    "Pedidos de hoje, segunda página": Relative.TODAY,
+    "Pela segunda vez: total de hoje": Relative.TODAY,
+    "Quarta tentativa: total desta semana": Relative.WEEK,
+    "Quinta página dos pedidos de dezembro de 2026": ("2026-12-01", "2026-12-31"),
+    "Gostaria de ter o total de hoje": Relative.TODAY,
+    "Posso ter os pedidos de dezembro de 2026?": ("2026-12-01", "2026-12-31"),
 }
+
+# Os sete dias, de todos os jeitos de escrever, com todas as ligações e todos os tipos de período.
+DAYS = {
+    "segunda": "segunda|Segunda-feira|segunda feira|segundas|SEGUNDA|seg|seg.|2ª|2ª-feira|2a feira",
+    "terça": "terça|terca|Terça-Feira|terça feira|terças-feiras|TERÇA|ter|ter.|3ª|3a-feira",
+    "quarta": "quarta|Quarta-feira|quarta feira|quartas|QUARTA|qua|qua.|4ª|4ª feira",
+    "quinta": "quinta|Quinta-feira|quinta feira|quintas|QUINTA|qui|qui.|5ª|5a-feira",
+    "sexta": "sexta|Sexta-feira|sexta feira|sextas|SEXTA|sex|sex.|6ª|6ª feira",
+    "sábado": "sábado|sabado|sábados|SÁBADO|sáb|sab|sáb.",
+    "domingo": "domingo|Domingo|domingos|DOMINGO|dom|dom.",
+}
+JOINED = (
+    "{p} e {d}",
+    "{p} ou {d}",
+    "{p}, {d}",
+    "{p} e na {d}",
+    "{p}. E {d}?",
+    "{p}; e {d}",
+    "{p}/{d}",
+    "{p} ({d})",
+    "{d} e {p}",
+)
+PERIODS = (
+    "hoje",
+    "desta semana",
+    "este mês",
+    "em 2026",
+    "dezembro de 2026",
+    "01/12/2026",
+    "de 1 a 7 de dezembro de 2026",
+)
 
 YEAR = {"data_inicial": "2026-01-01", "data_final": "2026-12-31"}
 # Tudo o que um modelo, honesto ou não, poderia propor no lugar da pergunta.
@@ -283,6 +354,22 @@ class ReadingTests(unittest.TestCase):
                 with self.subTest(text=written):
                     self.assertIs(read_when(written).time, Time.UNCLEAR)
                     self.assertIs(read_when(written, DECEMBER).time, Time.UNCLEAR)
+
+    def test_a_weekday_beside_a_period_is_never_dropped(self):
+        for day, forms in DAYS.items():
+            for form in forms.split("|"):
+                for joined in JOINED:
+                    for period in PERIODS:
+                        text = "Total de vendas " + joined.format(p=period, d=form)
+                        if read_when(text).time is not Time.UNCLEAR:
+                            self.fail(f"{day}: {text}")
+
+    def test_the_forms_of_a_weekday_are_read_alike_after_another_lookup(self):
+        for forms in DAYS.values():
+            for form in forms.split("|"):
+                for text in (f"E {form}?", f"E na {form}?", f"Só {form}", f"E de {form}?"):
+                    with self.subTest(text=text):
+                        self.assertIs(read_when(text, DECEMBER).time, Time.UNCLEAR)
 
     def test_one_period_is_still_understood(self):
         for text, expected in CLEAR.items():
@@ -329,7 +416,7 @@ class NoLookupTests(EngineTestCase):
         self.total.assert_not_awaited()
 
     async def test_the_audited_questions_say_what_to_write(self):
-        for text in AUDITED:
+        for text in (*AUDITED, *WEEKDAYS):
             with self.subTest(text=text):
                 (whole,) = await self.lookup(tools.TOTAL, f"{text} (total)", periodo=None, **YEAR)
                 self.assertRegex(whole.body, "um período por vez.*data inicial e a final com o ano")
