@@ -706,10 +706,12 @@ async def _analysed(asked: Asked, found: _Analysis) -> Outcome:
         )
     except Ask as ask:
         text = f"{ask.text} A regra da empresa mudou desde a pergunta anterior." if changed else ask.text
-        # As datas guardadas são as que a regra deu, agora ou na resposta anterior. Só as escritas não têm versão.
-        times = {one.time for one in (read.when, read.base) if one}
-        if ask.known and ask.known.start and (Time.NAMED in times or Time.DATES not in times):
-            raise Ask(text, replace(ask.known, rules=rules.number)) from None
+        # Só datas escritas agora não dependem da regra. As outras guardadas vieram dela, nesta mensagem ou em outra.
+        written = {
+            span for one, span in zip((read.when, read.base), spans, strict=True) if one and one.time is Time.DATES
+        }
+        if (known := ask.known) and known.start and {(known.start, known.end), known.base} - {None} - written:
+            raise Ask(text, replace(known, rules=rules.number)) from None
         raise Ask(text, ask.known) from None
     access, needs = await asked.use.access(), _needed(plan)
     if plan.sales and refusal(access, Permission.VIEW_REVENUE):

@@ -358,6 +358,17 @@ class DoubtTests(Talk):
         await self.questioned("5 dias", "A regra da empresa mudou", "período")
         await self.looked("Da semana passada", "5 dias")
 
+    async def test_a_written_date_compared_with_the_last_answer_keeps_its_rule(self):
+        await self.looked("Os 2 mais vendidos da semana passada")
+        await self.questioned("Compare novembro de 2026", "média")
+        self.use.rule = replace(RULES, id=uuid.UUID(int=5), number=5)
+        await self.questioned("Sim", "A regra da empresa mudou", "períodos")
+
+    async def test_dates_that_were_all_written_do_not_depend_on_the_rule(self):
+        await self.questioned("Maior queda entre 14/12/2026 a 20/12/2026 e 23/12/2026", "média")
+        self.use.rule = replace(RULES, id=uuid.UUID(int=5), number=5)
+        await self.looked("Sim")
+
     async def test_a_question_that_stopped_before_the_dates_keeps_no_rule(self):
         """Ela parou no produto, e nada foi calculado: as datas de depois são da regra de depois."""
         await self.looked("Os 2 mais vendidos da semana passada")
