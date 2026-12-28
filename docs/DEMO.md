@@ -55,9 +55,10 @@ Abra **Conversas** e pergunte. As respostas da loja vêm do Bling simulado; as g
 | Fábio | Depois da primeira: E agora? | O mesmo produto, com "Aproveitado da pergunta anterior" em **De onde veio** |
 | Ana | Quais foram os mais vendidos ontem? | A lista por quantidade. Depois, na mesma conversa: |
 | | E na semana passada? | A mesma lista, refeita para a semana do calendário |
-| | Qual teve a maior queda? | O produto que mais caiu, ou uma pergunta se os períodos têm durações diferentes. Responda "Sim" |
+| | Qual teve a maior queda? | O produto que mais caiu, ou uma pergunta se os períodos têm durações diferentes. Responda "Sim". **Às segundas**, ontem faz parte da semana passada, e o Teseu pede dois períodos que não se cruzem: diga as datas |
 | | O estoque dele dura 5 dias no ritmo da semana passada? | O saldo e a conta |
 | | Para que serve essa peça? | Uma orientação pronta, que não diz em que aparelho serve |
+| | Tocar em **Gerar outra resposta** e depois em **Anterior** | As duas versões ficam guardadas, e a escolhida é a que vale |
 | Davi | Abrir Conversas | Nenhuma conversa de Ana ou de Fábio |
 
 ### Fotos e documentos

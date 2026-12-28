@@ -111,16 +111,17 @@ class Demo(StoreTestCase):
         self.attachments = Processing(self.worker, PretendScanner(), reader=PretendReader())
         for company in (A, B):
             approve(self, company, "simulado", "simulado-reserva", fallback=True)
-        self.products.products += PRODUCTS
+        self.products.products += (*PRODUCTS, replace(BOMBA, id=OTHER, code="FIL-1", description=NAMES[OTHER]))
         self.products.listed = [
             replace(one, name=name) for one, name in zip(self.products.listed, ("Depósito", "Norte"), strict=True)
         ]
-        for company in (A, B):
-            self.publish_rules(company, rules=RULES)
+        for company, person in ((A, ANA), (B, DAVI)):
+            self.publish_rules(company, person, RULES)
         for store, deposit, unit in (("101", "10", DEPOSITO), ("102", "20", NORTE)):
             await self.store(store, unit)
             await self.store(deposit, unit, kind=PlaceKind.DEPOSIT)
-            self.stocked(deposit)
+            for product in (X, Y, OTHER):
+                self.stocked(deposit, product=product)
         await self.store("101", SUL, DAVI, B)
         await self.store("10", SUL, DAVI, B, kind=PlaceKind.DEPOSIT)
         self.query("DELETE FROM unit_memberships WHERE user_id = %s AND unit_id <> %s", BRUNO, NORTE)
