@@ -4,7 +4,8 @@ import hashlib
 import re
 from pathlib import Path
 
-from tools.teseu.shell import SHA, Unavailable, commit, file_at, gh_json, git, grep
+from tools.teseu import chain
+from tools.teseu.shell import SHA, Unavailable, commit, file_at, files_at, gh_json, git
 
 # Os quatro trabalhos de .github/workflows/tests.yml. `config` confere se os nomes ainda existem lá.
 REQUIRED_JOBS = (
@@ -45,40 +46,26 @@ def ci(repo: Path, sha: str, required=REQUIRED_JOBS) -> dict:
 
 def migrations(repo: Path, base: str, head: str) -> dict:
     """Uma cadeia só, sem buracos, e nenhuma migração publicada editada (AGENTS.md, seção 3)."""
-    problems, revisions = [], {}
-    names = [n for n in git(repo, "ls-tree", "-z", "--name-only", head, f"{MIGRATIONS}/").split("\0") if n]
-    lines: dict[str, str] = {}
-    for name, line in grep(repo, head, "^(down_)?revision[ :=]", f"{MIGRATIONS}/"):
-        lines[name] = lines.get(name, "") + line + "\n"
-    for name in names:
-        if not name.endswith(".py") or name.endswith("__init__.py"):
-            continue
-        revision = re.search(r"^revision\s*(?::[^=]+)?=\s*[\"'](\w+)[\"']", lines.get(name, ""), re.MULTILINE)
-        previous = re.search(
-            r"^down_revision\s*(?::[^=]+)?=\s*(None|[\"'](\w+)[\"'])", lines.get(name, ""), re.MULTILINE
-        )
-        if not revision or not previous:
-            problems.append(f"{name}: revisão ou anterior não reconhecida")
-        elif revision[1] in revisions:
-            problems.append(f"{name}: a revisão {revision[1]} se repete")
-        else:
-            revisions[revision[1]] = previous[2]
-    parents = [parent for parent in revisions.values() if parent]
-    problems += [f"a revisão anterior {parent} não existe" for parent in parents if parent not in revisions]
-    problems += [
-        f"duas migrações partem da {parent}" for parent in sorted({p for p in parents if parents.count(p) > 1})
-    ]
-    tips = sorted(set(revisions) - set(parents))
-    if revisions and len(tips) != 1:
-        problems.append(f"a cadeia tem {len(tips)} pontas: {', '.join(tips)}")
+    listed = [n for n in git(repo, "ls-tree", "-r", "-z", "--name-only", head, f"{MIGRATIONS}/").split("\0") if n]
+    texts, problems = {}, []
+    for name, content in (files_at(repo, head, f"{MIGRATIONS}/") if listed else {}).items():
+        try:
+            texts[name] = content.decode("utf-8")
+        except UnicodeDecodeError:
+            problems.append(f"{name}: não está em UTF-8")
+    # O Git pode deixar um arquivo de fora da cópia (`export-ignore`). O que não foi lido não está certo.
+    said = {text.split(": ")[0] for text in problems}
+    problems += [f"{name}: não foi possível ler" for name in listed if name not in texts and name not in said]
+    broken, tip = chain.problems(texts, MIGRATIONS)
+    problems += broken
     added = []
-    for line in git(repo, "diff", "--name-status", "--no-renames", base, head, "--", f"{MIGRATIONS}/").splitlines():
-        status, name = line.split("\t", 1)
+    changes = git(repo, "diff", "-z", "--name-status", "--no-renames", base, head, "--", f"{MIGRATIONS}/").split("\0")
+    for status, name in zip(changes[::2], changes[1::2], strict=False):
         if status == "A":
             added.append(name)
         else:
             problems.append(f"{name}: migração publicada {'apagada' if status == 'D' else 'editada'}")
-    return {"ok": not problems, "tip": tips[0] if len(tips) == 1 else None, "added": added, "problems": problems}
+    return {"ok": not problems, "tip": None if problems else tip, "added": added, "problems": problems}
 
 
 def debts(repo: Path, sha: str, wanted: list[str]) -> dict[str, dict]:

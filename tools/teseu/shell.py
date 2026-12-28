@@ -3,6 +3,8 @@
 import json
 import re
 import subprocess
+import tarfile
+import tempfile
 from pathlib import Path
 
 SHA = re.compile(r"[0-9a-f]{40}")
@@ -65,6 +67,22 @@ def file_at(repo: Path, sha: str, path: str) -> str | None:
     if path not in git(repo, "ls-tree", "-z", "--name-only", sha, "--", path).split("\0"):
         return None
     return git(repo, "show", f"{sha}:{path}")
+
+
+def files_at(repo: Path, sha: str, *paths: str) -> dict[str, bytes]:
+    """O conteúdo de várias pastas em um commit, em um processo só. Um atalho é recusado, e não seguido."""
+    with tempfile.TemporaryDirectory() as folder:
+        archive = Path(folder) / "files.tar"
+        # Sem converter o fim de linha: a configuração de uma máquina mudaria o conteúdo.
+        run(["git", "-c", "core.autocrlf=false", "archive", f"--output={archive}", sha, "--", *paths], repo)
+        found = {}
+        with tarfile.open(archive) as packed:
+            for item in packed:
+                if item.isfile():
+                    found[item.name] = packed.extractfile(item).read()
+                elif not item.isdir():
+                    raise Unavailable(f"{item.name} não é um arquivo comum")
+    return found
 
 
 def grep(repo: Path, sha: str, pattern: str, *paths: str) -> list[tuple[str, str]]:
