@@ -333,10 +333,11 @@ class ChatAssistant:
         # Retirado enquanto escrevia: a resposta não vale, mesmo que ele já tenha voltado.
         await self._choose(use, who, prompt.needs, model.key, begun.grant)
         ahead = {key: why for key, why in takewhile(lambda one: one[0] != model.key, over.items()) if why}
-        logger.info(
-            "Assistente: %s respondeu em %.1f s, com %d bytes enviados e %d modelos pulados.",
-            model.key, time.monotonic() - started, prompt.bytes, len(ahead),
-        )  # fmt: skip
+        if not begun.temporary:  # de uma conversa temporária não sobra nada, nem que ela existiu
+            logger.info(
+                "Assistente: %s respondeu em %.1f s, com %d bytes enviados e %d modelos pulados.",
+                model.key, time.monotonic() - started, prompt.bytes, len(ahead),
+            )  # fmt: skip
         yield model, said, ahead
 
     async def _attempt(
