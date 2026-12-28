@@ -24,6 +24,7 @@ PRs de uma pilha vão da base para o topo. O resultado traz `checks` e `ceiling`
 - `fail`: bloqueia. Diga o que resolve.
 - `unknown`: a ferramenta não respondeu ou falta algo. **Não é aprovado.** CI pendente, ausente ou inacessível entra aqui.
 - `human`: só uma pessoa resolve.
+- Em `review`, `evidence` separa os casos: `absent`, sem relatório; `invalid`, o relatório não passa no validador ou é de outro commit, base ou PR; `insufficient`, a revisão não concluiu; `valid`. Um relatório inválido bloqueia: ele precisa ser refeito, e não explicado.
 - Saída 2 sem `checks`: o escopo não foi provado. Pare e peça o que falta.
 
 ## 2. O que exige leitura
@@ -44,7 +45,7 @@ DT-27 (backup externo), DT-52 (anexos), DT-54 (muitas perguntas juntas) e DT-55 
 
 ## 4. Parecer
 
-Use o [formato](../teseu-review/references/report-format.md) com `mode: "release-gate"`; os achados do gate usam `GATE-01`, `GATE-02`… Valide com `python -m tools.teseu report -`. Na resposta, nesta ordem:
+Use o [formato](../teseu-review/references/report-format.md) com `mode: "release-gate"` e, em `coverage`, `specialists: []` e o que você leu; os achados do gate usam `GATE-01`, `GATE-02`… Valide com `python -m tools.teseu report -`. Na resposta, nesta ordem:
 
 1. O parecer, o SHA e os PRs.
 2. O que bloqueia ou falta provar, com o que resolve cada item.

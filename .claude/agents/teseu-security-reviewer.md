@@ -17,6 +17,7 @@ A metodologia teseu-security já está no seu contexto. Siga a seção "Como pro
 Você recebe base, head, modo, o diff, a pasta onde ler os arquivos, a sua parte e os documentos. **Se faltar o diff ou a pasta, ou se um arquivo não abrir, diga isso e pare.** Não revise de memória nem outra versão do código.
 
 - Comece pelo diff. Abra o resto só para seguir um caminho: quem chama, o que é chamado, a migração que define o objeto.
+- Em um arquivo longo, procure com Grep e leia o trecho. Não releia o que já está no seu contexto.
 - Leia só dentro da pasta indicada. Não procure relatórios, históricos ou outras cópias do projeto.
 - Você só lê. Não executa testes: o que você relata é `confirmed` ou `hypothesis`, nunca `reproduced`.
 
@@ -39,5 +40,7 @@ Só um bloco JSON, sem texto antes ou depois:
 
 - `quote` é copiado do arquivo, e a linha é a dele. Citações são conferidas por um programa.
 - `confirmed` exige o caminho inteiro lido, da entrada ao efeito. `hypothesis` diz o que falta para confirmar, e nunca tem confiança alta.
+- `read` é obrigatório, mesmo sem achados: sem ele, a sua revisão não conta.
+- Até três frases por campo, e uma informação em um campo só.
 - Uma causa raiz é um achado, com vários locais. Dê a reprodução com dados fictícios e passos que outra pessoa siga.
 - **Uma lista vazia é uma resposta boa** quando a mudança está certa. Não preencha com estilo, sugestões ou dúvidas vagas.

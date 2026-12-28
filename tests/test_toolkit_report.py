@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 from tests.toolkit_support import Repository, finding, frozen, review, specialist
 from tools.teseu import __main__ as cli
@@ -332,6 +333,24 @@ class Merge(unittest.TestCase):
         before = copy.deepcopy([self.READ, self.WRITE])
         self.merge(self.READ, self.WRITE, decisions=[self.decision()])
         self.assertEqual([self.READ, self.WRITE], before)
+
+    def test_the_command_reads_everything_from_the_standard_input(self):
+        """A revisão não pode gravar arquivos: é assim que ela junta o que os especialistas devolveram."""
+        whole = {"sources": {"security": {"findings": [self.READ]}, "quality": [self.WRITE]}}
+        for given, code, count in (
+            (whole, 0, 2),
+            ({**whole, "decisions": [self.decision()]}, 0, 1),
+            ({**whole, "decisions": [self.decision(reason="")]}, 1, 0),
+            ([self.READ], 2, 0),
+            ({"sources": {"security": "nada"}}, 2, 0),
+        ):
+            out = io.StringIO()
+            entry = mock.Mock(buffer=io.BytesIO(json.dumps(given).encode()))
+            with self.subTest(code=code, count=count), redirect_stdout(out), mock.patch("sys.stdin", entry):
+                self.assertEqual(cli.main(["merge", "-"]), code)
+            found = json.loads(out.getvalue()).get("findings", [])
+            self.assertEqual(len(found), count)
+            self.assertLessEqual({one["origin"]["source"] for one in found}, {"security", "quality"})
 
     def test_the_command_reads_the_decisions(self):
         with tempfile.TemporaryDirectory() as folder:

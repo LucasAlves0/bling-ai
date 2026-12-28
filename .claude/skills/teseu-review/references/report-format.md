@@ -6,7 +6,15 @@ JSON em UTF-8. As chaves são em inglês; os textos, em português. `python -m t
 {
   "identification": {
     "repository": "dono/repositorio", "base_sha": "40 caracteres", "head_sha": "40 caracteres",
-    "prs": [], "issues": [], "mode": "quick | standard | deep | release-gate", "specialists": []
+    "prs": [], "issues": [], "mode": "quick | standard | deep | release-gate"
+  },
+  "coverage": {
+    "specialists": [{
+      "name": "security | ai | quality", "required": true,
+      "state": "completed | failed | timeout | unavailable | no_evidence | not_run",
+      "read": ["app/x.py"], "detail": "obrigatório se não for completed"
+    }],
+    "read": ["o que a própria sessão leu"], "not_read": ["o que ninguém leu"]
   },
   "findings": [{
     "id": "SEC-01",
@@ -23,7 +31,9 @@ JSON em UTF-8. As chaves são em inglês; os textos, em português. `python -m t
     "fix": "A menor correção que ataca a causa",
     "regression_test": "O teste que falharia hoje",
     "regression": false,
-    "reported_by": ["security"]
+    "reported_by": ["security"],
+    "origin": {"source": "security", "id": "SEC-01"},
+    "consolidated": [{"finding": {"…": "o achado junto, inteiro"}, "reason": "a causa comum", "confirmed_by": "revisão"}]
   }],
   "validation": {
     "ci": "aprovado em <sha> | não consultado | …",
@@ -32,6 +42,14 @@ JSON em UTF-8. As chaves são em inglês; os textos, em português. `python -m t
   "verdict": {"state": "favorable | favorable_with_reservations | blocked | insufficient_evidence", "reason": "…"}
 }
 ```
+
+`origin` e `consolidated` vêm de `merge` e são opcionais. Um achado consolidado continua valendo para o parecer.
+
+## Cobertura
+
+- `specialists` traz todos os de `required`, também no modo `quick`, em que o estado é `not_run`. O validador refaz a lista a partir do diff.
+- Todo arquivo do diff aparece em `read` ou `not_read`. Uma pasta inteira pode ser dita com barra no fim: `docs/`.
+- `no_evidence` é quem respondeu sem dizer o que leu. Uma lista de achados vazia **com** `read` é `completed`.
 
 ## Severidade
 
@@ -45,8 +63,8 @@ JSON em UTF-8. As chaves são em inglês; os textos, em português. `python -m t
 ## Parecer
 
 - `blocked`: há um achado crítico ou alto confirmado ou reproduzido.
-- `favorable_with_reservations`: há um achado médio, uma hipótese grave, um risco residual ou um teste que não rodou.
-- `insufficient_evidence`: o escopo, o código ou um especialista necessário não pôde ser lido.
+- `insufficient_evidence`: um especialista obrigatório não concluiu, ou o escopo ou o código não pôde ser lido.
+- `favorable_with_reservations`: há um achado médio, uma hipótese grave, um risco residual, um teste que não rodou, um arquivo não lido, um opcional que falhou ou um modo menor que o recomendado. É o melhor parecer de `release-gate`.
 - `favorable`: nada disso. Continua dependendo de uma pessoa.
 
 Pode ser mais cauteloso que os achados. Nunca mais favorável.
