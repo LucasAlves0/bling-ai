@@ -32,7 +32,7 @@ export function createLearning({ request, onChange = () => {}, onPublished = () 
       const changes = await work();
       if (mine !== visit) return false;
       update({ ...changes, loading: false });
-      return true;
+      return !changes.error;
     } catch (error) {
       if (mine === visit) update({ loading: false, error: error.message });
       return false;
@@ -42,10 +42,20 @@ export function createLearning({ request, onChange = () => {}, onPublished = () 
   const post = (path, body) => request(PATH + path, { method: "POST", body });
   const pairs = (id) => request(`${PATH}/analises/${id}`);
   // Depois de qualquer mudança, a tela mostra o que ficou gravado.
-  const read = async (id = state.details?.analise.id) => ({ view: await request(PATH), details: id ? await pairs(id) : null });
+  async function read() {
+    const id = state.details?.analise.id;
+    const [view, details] = [await request(PATH), id ? await pairs(id) : null];
+    // O par no formulário também se renova: a decisão seguinte precisa partir da que vale agora.
+    return { view, details, deciding: details?.pares.find((one) => one.id === state.deciding?.id) ?? null };
+  }
   const change = (path, body) =>
     run(async () => {
-      await post(path, body);
+      try {
+        await post(path, body);
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        return { ...(await read()), error: error.message }; // alguém mudou antes: a tela mostra o que há agora
+      }
       return read();
     });
   async function publishing(path, body) {

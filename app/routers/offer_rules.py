@@ -61,6 +61,7 @@ class RuleView(BaseModel):
     revisao: int
     pausada: bool
     aprendida: bool = Field(description="Nasceu de uma análise das vendas: só muda por uma publicação de lá.")
+    ignorada: bool = Field(description="Aprendida, com o recurso desligado neste servidor: não sugere nada.")
     publicada: VersionView | None
     rascunho: VersionView | None
 
@@ -198,6 +199,7 @@ async def read(request: Request) -> RulesList:
                 revisao=one.revision,
                 pausada=one.paused_at is not None,
                 aprendida=one.learned,
+                ignorada=one.learned and not request.app.state.pos.learned,
                 publicada=_view(one.current),
                 rascunho=_view(one.draft),
             )

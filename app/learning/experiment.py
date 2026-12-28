@@ -144,6 +144,11 @@ class Shop:
     undone: float = 0.05  # cancelamentos e devoluções
     margin: Decimal | None = None
 
+    @property
+    def truth(self) -> float:
+        """A diferença que a conta deve achar: o efeito só alcança quem viu o aviso, e parte das compras é desfeita."""
+        return self.effect * self.seen * (1 - self.undone)
+
 
 def simulate(shop: Shop, salt: str, seed: int) -> list[Opportunity]:
     chance = random.Random(seed)  # noqa: S311 (uma loja inventada, e não um segredo)

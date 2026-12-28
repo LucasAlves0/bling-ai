@@ -41,7 +41,7 @@ const RUN = {
   id: "a1", estado: "done", motivo: null, unidade: null, inicio: "2026-06-30", fim: "2026-12-26", fonte: "vendas inventadas", simulada: true,
   pedida_por: "Ana", pedida_em: "2026-12-28T12:00:00Z", terminou_em: "2026-12-28T12:01:00Z", regra: 1, conexao_atual: true,
   criterios: { dias: 180, cestas_minimas: 200, juntos_minimo: 10, confianca_minima: 0.1, lift_minimo: 1.5, semanas_minimas: 4 },
-  resumo: { pedidos: 1360, cestas: 270, cestas_depois: 90, descoberta_ate: "2026-11-11", fora: { nao_conta: 12, outra: 1 } },
+  resumo: { pedidos: 1360, cestas: 270, cestas_depois: 90, descoberta_ate: "2026-11-11", fora: { nao_conta: 12, outra: 1 }, pares: 1 },
 };
 const counts = (more) => ({ cestas: 270, com_x: 90, com_y: 45, juntos: 45, suporte: 0.1667, confianca: 0.5, popularidade: 0.1667, lift: 3, ...more });
 const pair = (more = {}) => ({
@@ -49,7 +49,7 @@ const pair = (more = {}) => ({
   descoberta: counts(), depois: counts({ cestas: 90, com_x: 0, juntos: 0, confianca: null, lift: null }), semanas: 20, regra_manual: false, decisao: null, ...more,
 });
 const ACCEPTED = { id: "d1", numero: 1, aceito: true, titulo: "Bomba com retentor", compatibilidade: "confirmed", evidencia: "Catálogo", motivo: null, estoque_minimo: "2", prioridade: 5, por: null, em: "2026-12-28T13:00:00Z" };
-const PUBLICATION = { id: "u1", numero: 1, analise: "a1", regras: 1, restaura: null, publicada_por: "Ana", publicada_em: "2026-12-28T14:00:00Z", terminou_em: null };
+const PUBLICATION = { id: "u1", numero: 1, analise: "a1", regras: 1, valendo: 1, restaura: null, publicada_por: "Ana", publicada_em: "2026-12-28T14:00:00Z", terminou_em: null };
 const status = (more = {}) => ({ ligado: true, motivo: null, unidades: [{ id: "n", nome: "Norte" }], regra_atual: 1, em_vigor: null, analises: [RUN], publicacoes: [], ...more });
 
 routes.set("GET /sessao", view());
@@ -125,7 +125,8 @@ test("os pares mostram as contagens, o que ficou de fora e o que não se sabe", 
   const text = $("learning-details").textContent;
   assert.match(text, /1\.360 pedidos lidos.*270 vendas, até 11\/11\/2026.*12 não contam como venda; 1 outra/);
   assert.match(text, /As regras de negócio mudaram depois/);
-  assert.match(text, /Quem leva Bomba <b>fictícia<\/b> \(código BOMBA-1\) costuma levar Retentor fictício \(ID 32\)/);
+  assert.match(text, /Bomba <b>fictícia<\/b> \(código BOMBA-1\) → Retentor fictício \(ID 32\)Em 45 das 90 vendas com o primeiro, o segundo também saiu: 3× o acaso\./);
+  assert.doesNotMatch(text, /costuma|Passaram dos mínimos/);
   assert.match(text, /escrita à mão.*Margem: desconhecida.*Ninguém decidiu/);
   const [found, later] = [...$("learning-details").querySelectorAll("tbody tr")].map((row) => [...row.cells].map(({ textContent }) => textContent));
   assert.deepEqual(found, ["Descoberta", "270", "90", "45", "45", "50%", "16,7%", "3×"]);
@@ -149,20 +150,26 @@ test("aceitar e rejeitar levam a decisão mostrada, e o foco segue a pessoa", as
   elements.compatibilidade.value = "confirmed";
   elements.evidencia.value = " Catálogo ";
   routes.set(`POST ${LEARNING}/pares/p1/decisao`, { httpStatus: 409, detail: "As decisões mudaram." });
+  // Outra pessoa rejeitou antes: a tela mostra isso, guarda o que foi escrito, e a decisão seguinte parte da dela.
+  pairs(pair({ decisao: { ...ACCEPTED, aceito: false, motivo: "Já rejeitado" } }));
   await submit(form);
   assert.deepEqual([$("learning-error").textContent, form.hidden, elements.evidencia.value], ["As decisões mudaram.", false, " Catálogo "]);
+  assert.match($("learning-form-now").textContent, /Agora: Rejeitado: Já rejeitado/);
+  assert.match($("learning-details").textContent, /Rejeitado: Já rejeitado/);
   routes.set(`POST ${LEARNING}/pares/p1/decisao`, DONE);
   pairs(pair({ decisao: ACCEPTED }));
   await submit(form);
-  assert.deepEqual(sent("/pares/p1/decisao")[1], { aceito: true, titulo: "Bomba com retentor", compatibilidade: "confirmed", evidencia: "Catálogo", estoque_minimo: "1", prioridade: 50, vista: 0 });
+  assert.deepEqual(sent("/pares/p1/decisao")[1], { aceito: true, titulo: "Bomba com retentor", compatibilidade: "confirmed", evidencia: "Catálogo", estoque_minimo: "1", prioridade: 50, vista: 1 });
   assert.deepEqual([form.hidden, document.activeElement.id], [true, "learning-title"]);
   assert.match($("learning-details").textContent, /Aceito como “Bomba com retentor”, compatibilidade confirmada: Catálogo — alguém que saiu/);
   await press("Mudar decisão");
   assert.deepEqual([elements.evidencia.value, elements.estoque_minimo.value, elements.prioridade.value], ["Catálogo", "2", "5"]);
   elements.decisao.value = "rejeitar";
   elements.decisao.dispatchEvent(new window.Event("change"));
-  assert.deepEqual([$("learning-accepting").hidden, $("learning-rejecting").hidden, elements.titulo.required, elements.motivo.required], [true, false, false, true]);
+  assert.deepEqual([$("learning-accepting").hidden, $("learning-rejecting").hidden, form.checkValidity()], [true, false, false]);
   elements.motivo.value = "Não serve";
+  elements.estoque_minimo.value = ""; // o que está oculto não impede o envio
+  assert.equal(form.checkValidity(), true);
   pairs(pair({ decisao: { ...ACCEPTED, id: "d2", numero: 2, aceito: false, motivo: "Não serve" } }));
   await submit(form);
   assert.deepEqual(sent("/pares/p1/decisao")[2], { aceito: false, motivo: "Não serve", vista: 1 });
@@ -187,7 +194,9 @@ test("publicar pede confirmação e leva exatamente o que está na tela", async 
   calls.length = 0;
   await press("Publicar 1 regra");
   assert.deepEqual(sent("/publicacao"), [{ analise: "a1", decisoes: ["d1"], vista: null }]);
-  assert.match($("learning-current").textContent, /Publicação 1Em vigor1 regra, por Ana/);
+  assert.match($("learning-current").textContent, /Publicação 1Em vigor1 regra sem pausa e nesta conexão, por Ana/);
+  assert.match(said.at(-1), /voltam pausadas/);
+  assert.deepEqual([document.activeElement.id, $("learning-said").textContent], ["learning-title", "Publicado."]);
   assert.equal(calls.filter(([route]) => route === "GET /sugestoes/regras").length, 1); // a lista de regras acompanha
 });
 
@@ -221,13 +230,14 @@ test("uma análise da conexão anterior só se lê", async () => {
 
 test("o ensaio diz que é um ensaio, com ou sem conclusão", async () => {
   const arm = { blocos: 70, oportunidades: 1750, vistas: 1400, compras: 260, mantidas: 250, taxa: 0.143 };
-  const report = { simulado: true, efeito_plantado: 0.06, oferta: arm, controle: { ...arm, vistas: 0, taxa: null }, resultado: "mais_compras", diferenca: 0.05, minimo: 0.03, maximo: 0.07, margem: null };
+  const report = { simulado: true, efeito_real: 0.0456, oferta: arm, controle: { ...arm, vistas: 0, taxa: null }, resultado: "mais_compras", diferenca: 0.05, minimo: 0.03, maximo: 0.07, margem: null };
   await open(status());
   routes.set(`GET ${LEARNING}/experimento`, report);
   await press("Ver o ensaio do experimento");
-  assert.match($("learning-rehearsal").textContent, /loja inventada.*não se aplica.*comprou mais.*Diferença de 5%, entre 3% e 7%\. A plantada foi 6%\.Margem: desconhecida/);
+  assert.match($("learning-rehearsal").textContent, /loja inventada.*não se aplica.*comprou mais.*Diferença de 5%, entre 3% e 7%\. A diferença certa.*é 4,6%\.Margem: desconhecida/);
   routes.set(`GET ${LEARNING}/experimento`, { ...report, resultado: "amostra_insuficiente", diferenca: null, minimo: null, maximo: null });
   await press("Ver o ensaio do experimento");
+  assert.equal(document.activeElement.getAttribute("aria-label") ?? document.activeElement.ariaLabel, "Ensaio do experimento");
   assert.match($("learning-rehearsal").textContent, /Amostra insuficiente/);
 });
 
@@ -237,18 +247,63 @@ test("uma regra aprendida não é editada na lista de regras", async () => {
     observacao: null, estoque_minimo: "1", prioridade: 50, inicio: null, fim: null, criada_por: "Ana", criada_em: "2026-12-28T14:00:00Z", publicada_por: "Ana",
     publicada_em: "2026-12-28T14:00:00Z", terminou_em: null, conexao_atual: true,
   };
-  await open(status(), rules(true, [{ id: "r", revisao: 2, pausada: false, aprendida: true, publicada: version, rascunho: null }]));
+  await open(status(), rules(true, [{ id: "r", revisao: 2, pausada: false, aprendida: true, ignorada: false, publicada: version, rascunho: null }]));
   const shown = $("offer-rules-list");
   assert.match(shown.textContent, /Aprendida ontemEm vigorAprendida/);
   assert.deepEqual([...shown.querySelectorAll("button")].map(({ textContent }) => textContent), ["Pausar", "Ver versões", "Arquivar"]);
+  // Calar uma só muda quantas valem: a área das aprendidas acompanha.
+  routes.set("POST /sugestoes/regras/r/pausa", DONE);
+  routes.set(`GET ${LEARNING}`, status({ em_vigor: { ...PUBLICATION, valendo: 0 }, publicacoes: [PUBLICATION] }));
+  shown.querySelector("button").click();
+  await settle();
+  assert.match($("learning-current").textContent, /0 de 1 regra sem pausa/);
+  await open(status({ ligado: false }), rules(true, [{ id: "r", revisao: 2, pausada: false, aprendida: true, ignorada: true, publicada: version, rascunho: null }]));
+  assert.match($("offer-rules-list").textContent, /Ignorada: recurso desligadoAprendida/);
+  assert.doesNotMatch($("offer-rules-list").textContent, /Em vigor/);
+});
+
+test("uma lista cortada diz quantos pares ficaram de fora dela", async () => {
+  routes.set(`GET ${LEARNING}/analises/a1`, { analise: { ...RUN, resumo: { ...RUN.resumo, pares: 412 } }, pares: [pair()] });
+  await open(status());
+  await press("Ver pares");
+  assert.match($("learning-details").textContent, /Passaram dos mínimos 412 pares\. Esta lista traz só os 1 de maior lift/);
+});
+
+test("o foco vai para o que chegou, e quem não vê a tela ouve o resultado", async () => {
+  pairs(pair());
+  await open(status());
+  const seen = inside().find(({ textContent }) => textContent === "Ver pares");
+  seen.focus();
+  await press("Ver pares");
+  assert.deepEqual([document.activeElement.id, $("learning-said").textContent], ["learning-details-title", "Pares carregados."]);
+  routes.set(`GET ${LEARNING}`, { httpStatus: 503, detail: "Banco indisponível." });
+  await press("Atualizar");
+  assert.deepEqual([document.activeElement.id, $("learning-said").textContent, $("learning-error").textContent], ["learning-title", "", "Banco indisponível."]);
+});
+
+test("a resposta que chega depois da saída não aparece para ninguém", async () => {
+  for (const late of [{ analise: RUN, pares: [pair()] }, { httpStatus: 503, detail: "Tarde demais." }]) {
+    await open(status());
+    let answer;
+    routes.set(`GET ${LEARNING}/analises/a1`, new Promise((resolve) => { answer = resolve; }));
+    await press("Ver pares");
+    routes.set("GET /sessao", view([]));
+    document.dispatchEvent(new window.Event("visibilitychange"));
+    await settle();
+    answer(late);
+    await settle();
+    assert.deepEqual(["runs", "details", "error", "said"].map((name) => $(`learning-${name}`).textContent), ["", "", "", ""]);
+  }
 });
 
 test("quem sai leva os dados junto", async () => {
   pairs(pair());
   await open(status());
   await press("Ver pares");
+  await press("Decidir");
   routes.set("GET /sessao", view([]));
   document.dispatchEvent(new window.Event("visibilitychange"));
   await settle();
   assert.deepEqual([$("learning").hidden, $("learning-details").textContent, $("learning-runs").textContent], [true, "", ""]);
+  assert.doesNotMatch($("learning").textContent, /fictíci/);
 });

@@ -145,6 +145,7 @@ const offerRules = createOfferRules({
     $("learning").hidden = !learned;
     if (learned) void learning.start();
   },
+  onSaved: () => void (learning.state.open && learning.refresh()), // quantas das aprendidas valem pode ter mudado
 });
 
 const learning = createLearning({

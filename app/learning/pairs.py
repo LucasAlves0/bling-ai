@@ -93,7 +93,8 @@ def split(start: date, end: date, criteria: Criteria) -> date:
     return end - timedelta(days=int(days * criteria.confirm_share))
 
 
-def discover(baskets: Sequence[Basket], start: date, end: date, criteria: Criteria) -> list[Pair]:
+def discover(baskets: Sequence[Basket], start: date, end: date, criteria: Criteria) -> tuple[list[Pair], int]:
+    """Os pares de maior lift, até `max_pairs`, e quantos passaram dos mínimos."""
     cut = split(start, end, criteria)
     early, late = [one for one in baskets if one.day <= cut], [one for one in baskets if one.day > cut]
     if len(early) < criteria.min_baskets:
@@ -130,10 +131,11 @@ def discover(baskets: Sequence[Basket], start: date, end: date, criteria: Criter
     wanted = {frozenset(one[:2]) for one in chosen}
     for one in late:
         both.update(pair for pair in wanted if pair <= one.products)
-    return [
+    pairs = [
         Pair(a, b, counts, Counts(len(late), later[a], later[b], both[frozenset((a, b))]), seen)
         for a, b, counts, seen in chosen
     ]
+    return pairs, len(found)
 
 
 def _alone(baskets: Sequence[Basket]) -> Counter[str]:

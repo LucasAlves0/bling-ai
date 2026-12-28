@@ -50,6 +50,7 @@ class FactsView(BaseModel):
     cestas_depois: int = Field(description="As do fim do período, que só conferem.")
     descoberta_ate: date
     fora: dict[str, int] = Field(description="Por que os outros pedidos não contaram.")
+    pares: int = Field(description="Quantos passaram dos mínimos. A lista traz só os de maior lift, até um limite.")
 
 
 class RunView(BaseModel):
@@ -74,7 +75,8 @@ class PublicationView(BaseModel):
     id: UUID
     numero: int
     analise: UUID
-    regras: int
+    regras: int = Field(description="Quantas a publicação criou.")
+    valendo: int = Field(description="Quantas valem agora: nem pausadas, nem arquivadas, nem de outra conexão.")
     restaura: UUID | None
     publicada_por: str | None
     publicada_em: datetime
@@ -189,7 +191,7 @@ class ExperimentView(BaseModel):
     """Um ensaio do método com uma loja inventada. Não diz nada sobre a loja de verdade."""
 
     simulado: bool
-    efeito_plantado: float = Field(description="A resposta certa, que só uma loja inventada conhece.")
+    efeito_real: float = Field(description="A diferença certa, que só uma loja inventada conhece.")
     oferta: ArmView
     controle: ArmView
     resultado: experiment.Verdict
@@ -245,6 +247,7 @@ def _publication(found: curation.KnownPublication) -> PublicationView:
         numero=row.number,
         analise=found.run,
         regras=found.rules,
+        valendo=found.working,
         restaura=row.restored_from,
         publicada_por=found.author,
         publicada_em=row.published_at,
@@ -417,7 +420,7 @@ async def rehearse(request: Request) -> ExperimentView:
     report = await asyncio.to_thread(_rehearsal, shop)
     return ExperimentView(
         simulado=report.simulated,
-        efeito_plantado=shop.effect,
+        efeito_real=shop.truth,
         oferta=_arm(report.offer),
         controle=_arm(report.control),
         resultado=report.verdict,

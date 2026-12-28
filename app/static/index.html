@@ -456,6 +456,7 @@
         <p class="hint">Produtos que saíram juntos nas vendas passadas, mais do que o acaso explicaria. Sair junto não prova que uma peça serve na outra, nem que sugerir aumenta as vendas. Nada vale sem uma pessoa aceitar e publicar.</p>
         <p id="learning-why" class="message" hidden></p>
         <p id="learning-loading" class="loading" role="status"></p>
+        <p id="learning-said" class="hint" role="status"></p>
         <p id="learning-error" class="message warning" role="alert"></p>
         <div id="learning-current" class="card"></div>
         <form id="learning-ask" class="filters narrow" method="post" aria-label="Pedir uma análise" hidden>
@@ -469,6 +470,7 @@
         <div id="learning-runs"></div>
         <form id="learning-form" class="card" method="post" aria-labelledby="learning-form-title" hidden>
           <h4 id="learning-form-title">Decidir</h4>
+          <p id="learning-form-now" class="hint"></p>
           <div class="filters narrow">
             <label>Decisão <select name="decisao"><option value="aceitar">Aceitar</option><option value="rejeitar">Rejeitar</option></select></label>
           </div>
@@ -484,7 +486,7 @@
             </div>
           </div>
           <div id="learning-rejecting" class="filters narrow" hidden>
-            <label>Por que rejeitar <input name="motivo" type="text" maxlength="500" autocomplete="off"></label>
+            <label>Por que rejeitar <input name="motivo" type="text" maxlength="500" autocomplete="off" required></label>
           </div>
           <div class="actions">
             <button id="learning-save" type="submit">Gravar decisão</button>

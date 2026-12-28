@@ -199,6 +199,17 @@ class AnalysisTests(LearningTestCase):
         answer = await tab.post(f"{LEARNING}/analises", unidade=None)
         self.assertEqual((answer.status_code, "20 análises" in answer.json()["detail"]), (422, True))
 
+    async def test_a_refusal_stays_while_a_publication_could_bring_the_pair_back(self):
+        tab = await self.page(ANA)
+        current = await self.in_force(tab)
+        await self.ok(await tab.post(f"{LEARNING}/publicacao/reversao", vista=current["id"]))
+        await self.ok(await self.decide(tab, pair_of(await self.learned(tab)), aceito=False, motivo="Não serve."))
+        self.query("UPDATE learning_runs SET finished_at = finished_at - interval '91 days'")
+        [forget] = learning_chores(self.learner, on=False)
+        await forget.do(self.open(WorkerDatabase))
+        answer = await tab.post(f"{LEARNING}/publicacao/restauracao", publicacao=current["id"], vista=None)
+        self.assertEqual((answer.status_code, self.valid()), (422, []))
+
     async def test_old_counts_go_and_the_ones_behind_a_rule_stay(self):
         tab = await self.page(ANA)
         await self.in_force(tab)
@@ -274,8 +285,76 @@ class CurationTests(LearningTestCase):
         pair = pair_of(await self.newest(tab))
         await self.ok(await self.decide(tab, pair, vista=1, aceito=False, motivo="Devolvida duas vezes."))
         answer = await tab.post(f"{LEARNING}/publicacao/restauracao", publicacao=current["id"], vista=None)
-        self.assertEqual((answer.status_code, "rejeitado depois" in answer.json()["detail"]), (422, True))
+        self.assertEqual((answer.status_code, "decisão mais nova" in answer.json()["detail"]), (422, True))
         self.assertEqual(self.valid(), [])
+
+    async def test_the_newest_word_on_the_two_products_wins_even_from_another_analysis(self):
+        tab = await self.page(ANA)
+        current = await self.in_force(tab)
+        first = await self.newest(tab)
+        await self.ok(await tab.post(f"{LEARNING}/publicacao/reversao", vista=current["id"]))
+        second = pair_of(await self.learned(tab))
+        for changes in (
+            {"compatibilidade": "unknown", "evidencia": None},  # a confirmação foi retirada
+            {"vista": 1, "aceito": False, "motivo": "Devolvida duas vezes."},
+        ):
+            await self.ok(await self.decide(tab, second, **changes))
+            for answer in (
+                await tab.post(f"{LEARNING}/publicacao/restauracao", publicacao=current["id"], vista=None),
+                await self.publish(tab, None, first),
+            ):
+                with self.subTest(changes=changes, path=answer.url.path):
+                    self.assertEqual((answer.status_code, "outra análise" in answer.json()["detail"]), (422, True))
+        self.assertEqual(self.valid(), [])
+        await self.ok(await self.decide(tab, second, vista=2))
+        await self.ok(await tab.post(f"{LEARNING}/publicacao/restauracao", publicacao=current["id"], vista=None))
+        self.assertEqual(len(self.valid()), 1)
+
+    async def test_a_decision_changed_while_the_bling_answers_stops_the_publication(self):
+        for changes in ({"compatibilidade": "unknown", "evidencia": None}, {"titulo": "Outro título"}):
+            with self.subTest(changes=changes):
+                tab = await self.page(ANA)
+                pair = pair_of(await self.learned(tab))
+                await self.ok(await self.decide(tab, pair))
+
+                async def correct(_: str, tab=tab, pair=pair, changes=changes) -> None:
+                    self.products.after = None
+                    await self.ok(await self.decide(tab, pair, vista=1, **changes))
+
+                self.products.after = correct
+                self.assertEqual((await self.publish(tab)).status_code, 409)
+                self.assertEqual(self.valid(), [])
+
+    async def silenced(self, path: str, **more) -> None:
+        """Alguém cala a regra na lista de regras. A publicação seguinte e a volta à anterior não a trazem falando."""
+        tab = await self.page(ANA)
+        current = await self.in_force(tab)
+        self.assertEqual((current["regras"], current["valendo"]), (1, 1))
+        [rule] = (await tab.get(RULES)).json()["regras"]
+        await self.ok(await tab.post(f"{RULES}/{rule['id']}/{path}", revisao=rule["revisao"], **more))
+        current = (await self.status(tab))["em_vigor"]
+        self.assertEqual((current["regras"], current["valendo"]), (1, 0))
+        await self.ok(await self.decide(tab, pair_of(await self.newest(tab), Y), titulo="Retentor com bomba"))
+        await self.ok(await self.publish(tab, current["id"]))
+        listed = {"Bomba com retentor": True, "Retentor com bomba": False}
+
+        async def paused() -> dict[str, bool]:
+            return {one["publicada"]["titulo"]: one["pausada"] for one in (await tab.get(RULES)).json()["regras"]}
+
+        self.assertEqual(await paused(), listed)
+        current = (await self.status(tab))["em_vigor"]
+        self.assertEqual((current["regras"], current["valendo"]), (2, 1))
+        # Tirar de vigor leva também a que estava pausada, e voltar a esta não a solta.
+        await self.ok(await tab.post(f"{LEARNING}/publicacao/reversao", vista=current["id"]))
+        self.assertEqual((self.valid(), await paused()), ([], {}))
+        await self.ok(await tab.post(f"{LEARNING}/publicacao/restauracao", publicacao=current["id"], vista=None))
+        self.assertEqual(await paused(), listed)
+
+    async def test_a_rule_someone_paused_stays_paused_in_the_next_publication(self):
+        await self.silenced("pausa", pausada=True)
+
+    async def test_a_rule_someone_archived_comes_back_paused(self):
+        await self.silenced("arquivamento")
 
     async def test_a_new_publication_replaces_the_former_at_once(self):
         tab = await self.page(ANA)
@@ -333,6 +412,7 @@ class CurationTests(LearningTestCase):
         tab = await self.page(ANA)
         found = await self.newest(tab)
         self.assertFalse(found["analise"]["conexao_atual"])
+        self.assertEqual((await self.status(tab))["publicacoes"][0]["valendo"], 0)
         for answer in (
             await self.publish(tab, None, found),
             await tab.post(f"{LEARNING}/publicacao/restauracao", publicacao=current["id"], vista=None),
@@ -455,7 +535,8 @@ class SwitchTests(LearningTestCase):
             sale = {"itens": [{"produto": X}], "unidade": str(DEPOSITO), "estoque": {Y: "5"}}
             self.assertEqual((await tab.post(f"{RULES}/simulacao", **sale)).json()["avaliadas"], [])
             # Com algo em vigor, a página ainda mostra a área: é por ela que se reverte.
-            self.assertTrue((await tab.get(RULES)).json()["aprendizado"])
+            listed = (await tab.get(RULES)).json()
+            self.assertEqual((listed["aprendizado"], [one["ignorada"] for one in listed["regras"]]), (True, [True]))
             await self.ok(await tab.post(f"{LEARNING}/publicacao/reversao", vista=current["id"]))
         self.assertEqual(self.valid(), [])
 
@@ -470,7 +551,9 @@ class SwitchTests(LearningTestCase):
     async def test_the_rehearsal_says_it_is_one(self):
         shown = (await (await self.page(ANA)).get(f"{LEARNING}/experimento")).json()
         self.assertEqual((shown["simulado"], shown["margem"], shown["resultado"]), (True, None, "mais_compras"))
-        self.assertLess(shown["minimo"], shown["efeito_plantado"])
+        self.assertAlmostEqual(shown["efeito_real"], 0.06 * 0.8 * 0.95)
+        self.assertLess(shown["minimo"], shown["efeito_real"])
+        self.assertGreater(shown["maximo"], shown["efeito_real"])
 
     async def test_an_unknown_analysis(self):
         tab = await self.page(ANA)

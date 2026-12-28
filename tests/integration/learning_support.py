@@ -59,8 +59,12 @@ class LearningTestCase(StoreTestCase):
         await super().asyncSetUp()
         self.products.products += [Product(code, f"COD-{code}", f"Peça {code}", None, True) for code in (X, Y, OTHER)]
         self.history = SimulatedHistory(habit(), Coverage(START, END, True))
-        for name, value in (("history_source", self.history), ("pos", self.settings_of(learned=True))):
-            changed = patch.object(app.state, name, value)
+        for changed in (
+            patch.object(app.state, "history_source", self.history),
+            patch.object(app.state, "pos", self.settings_of(learned=True)),
+            # A loja inventada tem dias fixos: sem isto, uma execução que cruza a meia-noite perderia a cobertura.
+            patch("app.learning.curation.window", lambda _: (START, END)),
+        ):
             changed.start()
             self.addCleanup(changed.stop)
         self.learner = self.new_learner()

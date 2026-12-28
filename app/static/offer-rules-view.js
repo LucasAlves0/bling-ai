@@ -69,7 +69,7 @@ export function installOfferRulesView(rules, { confirm = (text) => window.confir
   function ruleRow(rule, history) {
     const { publicada, rascunho, pausada } = rule;
     const shown = rascunho ?? publicada;
-    const state = pausada ? ["Pausada", "wait"] : publicada ? ["Em vigor", "on"] : ["Só rascunho", ""];
+    const state = rule.ignorada ? ["Ignorada: recurso desligado", "wait"] : pausada ? ["Pausada", "wait"] : publicada ? ["Em vigor", "on"] : ["Só rascunho", ""];
     const more = history
       ? el("details", { open: true }, el("summary", { textContent: "Versões publicadas" }), el("ul", {}, ...history.map((version) =>
         el("li", { textContent: `Versão ${version.numero}, por ${version.publicada_por ?? "alguém que saiu"} em ${moment(version.publicada_em)}${version.terminou_em ? `, até ${moment(version.terminou_em)}` : ""}: ${lines(version).join(" ")}` }))))

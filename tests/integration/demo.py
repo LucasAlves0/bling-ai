@@ -179,6 +179,7 @@ class Demo(StoreTestCase):
     def orders_of_the_past(self) -> SimulatedHistory:
         """Seis meses de pedidos inventados, com dois hábitos: um já tem regra escrita à mão, e o outro ninguém viu."""
         start, end = window(Criteria())
+        end += timedelta(days=2)  # a demonstração pode ficar aberta de um dia para o outro
         # Da mais vendida para a menos: com um filtro em quase toda venda, o par dele não diria nada.
         *others, ring = SPARE
         ours = [(one.id, one.code, one.description) for one in PRODUCTS]

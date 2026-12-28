@@ -64,6 +64,7 @@ class Result:
     baskets: Baskets
     cut: date  # o último dia da descoberta
     pairs: list[Pair]
+    passed: int  # quantos passaram dos mínimos: a lista traz só os primeiros
 
 
 class Learner:
@@ -160,8 +161,8 @@ def count(
         max_items=criteria.max_items,
         max_doubt=criteria.max_doubt,
     )
-    pairs = discover(baskets.kept, job.start, job.end, criteria)
-    return Result(rules, baskets, split(job.start, job.end, criteria), pairs)
+    pairs, passed = discover(baskets.kept, job.start, job.end, criteria)
+    return Result(rules, baskets, split(job.start, job.end, criteria), pairs, passed)
 
 
 def _facts(result: Result) -> dict[str, Any]:
@@ -172,6 +173,7 @@ def _facts(result: Result) -> dict[str, Any]:
         "cestas_depois": len(result.baskets.kept) - early,
         "descoberta_ate": result.cut.isoformat(),
         "fora": result.baskets.left_out,
+        "pares": result.passed,
     }
 
 

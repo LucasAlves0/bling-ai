@@ -111,6 +111,7 @@ CREATE FUNCTION end_learning_publication(p_seen uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
     company uuid := public.actor_company();
+    moment timestamptz := clock_timestamp();
     current uuid;
     made record;
 BEGIN{_REFUSE}
@@ -123,7 +124,8 @@ BEGIN{_REFUSE}
             FOR UPDATE OF o LOOP
         PERFORM public.archive_offer_rule(made.id, made.revision);
     END LOOP;
-    UPDATE public.learning_publications p SET ended_at = clock_timestamp(),
+    -- O instante é o de antes do laço: uma regra arquivada antes dele foi alguém que tirou, e não esta função.
+    UPDATE public.learning_publications p SET ended_at = moment,
             ended_by = nullif(current_setting('app.user_id', true), '')::uuid
         WHERE p.company_id = company AND p.id = current;
     RETURN true;
@@ -144,13 +146,21 @@ BEGIN{_REFUSE}
     RETURN made;
 END $$
 """,  # noqa: S608 (só constantes daqui)
-    # A regra precisa ser a do par, da análise desta conexão, e estar em vigor. Falso desfaz a publicação inteira.
+    # Vale a decisão mais nova sobre os dois produtos, em qualquer análise desta conexão e desta unidade: outra análise
+    # escreve o mesmo par em outra linha, e uma recusa lá também é uma recusa. Fora de uma restauração, a decisão
+    # precisa ser a própria. Falso desfaz a publicação inteira. Quem alguém pausou ou arquivou volta pausada.
     "add_learning_rule(uuid, uuid, uuid)": f"""
 CREATE FUNCTION add_learning_rule(p_publication uuid, p_review uuid, p_rule uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
     company uuid := public.actor_company();
+    pair record;
 BEGIN{_REFUSE}
+    SELECT p.trigger_product AS x, p.offer_product AS y, r.unit_id, r.connector, r.generation INTO pair
+        FROM public.learning_reviews v
+        JOIN public.learning_pairs p ON p.company_id = v.company_id AND p.id = v.pair_id
+        JOIN public.learning_runs r ON r.company_id = p.company_id AND r.id = p.run_id
+        WHERE v.company_id = company AND v.id = p_review;
     INSERT INTO public.learning_rules (company_id, publication_id, review_id, rule_id)
         SELECT company, p_publication, v.id, o.rule_id FROM public.learning_reviews v
         JOIN public.learning_pairs p ON p.company_id = v.company_id AND p.id = v.pair_id
@@ -161,11 +171,31 @@ BEGIN{_REFUSE}
             AND o.connector = r.connector AND o.generation = r.generation
         WHERE v.company_id = company AND v.id = p_review AND v.decision = 'accepted'
           AND v.compatibility = 'confirmed'
-          AND NOT EXISTS (SELECT FROM public.learning_reviews n WHERE n.company_id = company AND n.pair_id = v.pair_id
-                              AND n.number > v.number AND n.decision = 'rejected')
           AND EXISTS (SELECT FROM public.learning_publications u WHERE u.company_id = company AND u.id = p_publication
-                          AND u.ended_at IS NULL);
-    RETURN FOUND;
+                          AND u.ended_at IS NULL AND (u.restored_from IS NOT NULL OR NOT EXISTS (
+                              SELECT FROM public.learning_reviews n WHERE n.company_id = company
+                                  AND n.pair_id = v.pair_id AND n.number > v.number)))
+          AND (SELECT n.decision = 'accepted' AND n.compatibility = 'confirmed' FROM public.learning_reviews n
+                  JOIN public.learning_pairs q ON q.company_id = n.company_id AND q.id = n.pair_id
+                  JOIN public.learning_runs s ON s.company_id = q.company_id AND s.id = q.run_id
+                  WHERE n.company_id = company AND q.trigger_product = pair.x AND q.offer_product = pair.y
+                    AND s.unit_id IS NOT DISTINCT FROM pair.unit_id AND s.connector = pair.connector
+                    AND s.generation = pair.generation
+                  ORDER BY n.created_at DESC, n.id DESC LIMIT 1);
+    IF NOT FOUND THEN RETURN false; END IF;
+    IF (SELECT o.paused_at IS NOT NULL OR o.archived_at < u.ended_at FROM public.learning_rules l
+            JOIN public.learning_publications u ON u.company_id = l.company_id AND u.id = l.publication_id
+            JOIN public.offer_rules o ON o.company_id = l.company_id AND o.id = l.rule_id
+            JOIN public.offer_rule_versions w ON w.company_id = o.company_id AND w.rule_id = o.id
+                AND w.published_at IS NOT NULL
+            WHERE l.company_id = company AND l.publication_id <> p_publication AND w.trigger_product = pair.x
+              AND w.offer_product = pair.y AND w.unit_id IS NOT DISTINCT FROM pair.unit_id
+              AND w.connector = pair.connector AND w.generation = pair.generation
+            ORDER BY u.number DESC LIMIT 1) THEN
+        PERFORM public.pause_offer_rule(o.id, o.revision, true) FROM public.offer_rules o
+            WHERE o.company_id = company AND o.id = p_rule;
+    END IF;
+    RETURN true;
 END $$
 """,  # noqa: S608 (só constantes daqui)
 }
@@ -251,7 +281,8 @@ BEGIN
     RETURN coalesce(why, 'feita');
 END $$
 """,
-    # As contagens que não viraram publicação. As outras ficam: são a explicação de uma regra que valeu.
+    # As contagens que não viraram publicação. Ficam as que explicam uma regra que valeu, e também as que têm uma
+    # decisão posterior sobre o mesmo par: sem ela, uma publicação antiga traria de volta o que foi recusado.
     "forget_learning_runs()": f"""
 CREATE FUNCTION forget_learning_runs() RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -260,7 +291,10 @@ DECLARE
 BEGIN
     DELETE FROM public.learning_runs r WHERE r.finished_at < clock_timestamp() - interval '{_KEPT_DAYS} days'
         AND NOT EXISTS (SELECT FROM public.learning_pairs p JOIN public.learning_reviews v ON v.pair_id = p.id
-                            JOIN public.learning_rules l ON l.review_id = v.id WHERE p.run_id = r.id);
+                            JOIN public.learning_pairs q ON q.company_id = p.company_id
+                                AND q.trigger_product = p.trigger_product AND q.offer_product = p.offer_product
+                            JOIN public.learning_reviews w ON w.pair_id = q.id
+                            JOIN public.learning_rules l ON l.review_id = w.id WHERE p.run_id = r.id);
     GET DIAGNOSTICS gone = ROW_COUNT;
     RETURN gone;
 END $$
@@ -461,7 +495,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # As regras publicadas ficam como regras comuns: arquivá-las aqui mudaria o que a loja vê sem ninguém pedir.
+    # Só serve antes do primeiro uso. Depois, a trilha guarda as ações daqui, e a troca da lista delas, no fim, desfaz a
+    # volta inteira. É o que se quer: sem estas tabelas, uma regra aprendida viraria uma comum e valeria sempre.
     for table in reversed(_TABLES):
         op.drop_table(table)
     op.execute(f"DROP FUNCTION {', '.join(_FOR_API | _FOR_WORKER | _INTERNAL)}")

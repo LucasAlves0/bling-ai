@@ -14,7 +14,6 @@ from decimal import Decimal
 
 from sqlalchemy import String, cast, exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from app.access.actions import Action
 from app.access.audit import Subject
@@ -31,6 +30,7 @@ from app.database.models import (
     LearningReview,
     LearningRule,
     LearningRun,
+    OfferRule,
     OfferRuleVersion,
     Unit,
     User,
@@ -45,7 +45,9 @@ from app.products.source import Product
 RUNS_SHOWN = 20
 PUBLICATIONS_SHOWN = 20
 MOST = 50  # regras em uma publicação: cada uma é uma decisão que alguém precisa ter lido
-SETTLED = timedelta(days=2)  # os últimos dias ainda mudam: um pedido é finalizado, cancelado ou devolvido
+# Os últimos dias ainda mudam: um pedido é finalizado, cancelado ou devolvido. São 2, e mais 1 porque a data daqui é a
+# de UTC, que à noite no Brasil já é a de amanhã.
+SETTLED = timedelta(days=3)
 CHANGED = "As decisões mudaram depois que a página as carregou. Confira a situação atual e tente de novo."
 OTHER_CONNECTION = "A empresa conectou de novo ao Bling depois desta análise. Peça outra."
 _REFUSED = {
@@ -82,6 +84,7 @@ class KnownPublication:
     row: LearningPublication
     author: str | None
     rules: int
+    working: int  # as que valem agora: nem pausadas, nem arquivadas, nem de outra conexão
     run: uuid.UUID
 
 
@@ -195,11 +198,19 @@ async def read_situation(database: Database, identity: Identity) -> Situation:
                 LearningPublication,
                 User.name,
                 func.count(LearningRule.rule_id),
+                func.count(LearningRule.rule_id).filter(
+                    LearningPublication.ended_at.is_(None),
+                    OfferRule.archived_at.is_(None),
+                    OfferRule.paused_at.is_(None),
+                    LearningRun.generation == generation,
+                ),
                 func.min(cast(LearningPair.run_id, String)),
             )
             .join(LearningRule, LearningRule.publication_id == LearningPublication.id)
             .join(LearningReview, LearningReview.id == LearningRule.review_id)
             .join(LearningPair, LearningPair.id == LearningReview.pair_id)
+            .join(LearningRun, LearningRun.id == LearningPair.run_id)
+            .join(OfferRule, OfferRule.id == LearningRule.rule_id)
             .outerjoin(User, User.id == LearningPublication.published_by)
             .where(LearningPublication.company_id == company)
             .group_by(LearningPublication.id, User.name)
@@ -208,7 +219,10 @@ async def read_situation(database: Database, identity: Identity) -> Situation:
         )
         return Situation(
             [KnownRun(row, unit, author, row.generation == generation) for row, unit, author in runs],
-            [KnownPublication(row, author, rules, uuid.UUID(run)) for row, author, rules, run in publications],
+            [
+                KnownPublication(row, author, rules, working, uuid.UUID(run))
+                for row, author, rules, working, run in publications
+            ],
             await number_in_force(operation),
         )
 
@@ -309,21 +323,13 @@ async def read_bundle(database: Database, identity: Identity, run: uuid.UUID, sh
 
 
 async def read_former(database: Database, identity: Identity, publication: uuid.UUID) -> Bundle:
-    """As mesmas decisões de uma publicação que já terminou. Uma recusada depois impede: ela não volta escondida."""
+    """As mesmas decisões de uma publicação que já terminou."""
     async with company_transaction(database, identity) as operation:
         operation.access.require(Permission.CURATE)
         session, company = operation.session, identity.company_id
-        newer = aliased(LearningReview)
         found = (
-            await session.execute(
-                select(
-                    LearningReview,
-                    exists().where(
-                        newer.pair_id == LearningReview.pair_id,
-                        newer.number > LearningReview.number,
-                        newer.decision == "rejected",
-                    ),
-                )
+            await session.scalars(
+                select(LearningReview)
                 .join(LearningRule, LearningRule.review_id == LearningReview.id)
                 .join(LearningPublication, LearningPublication.id == LearningRule.publication_id)
                 .where(
@@ -335,14 +341,12 @@ async def read_former(database: Database, identity: Identity, publication: uuid.
         ).all()
         if not found:
             raise TeamChanged(CHANGED)
-        if any(rejected for _, rejected in found):
-            raise TeamRefused("Um par desta publicação foi rejeitado depois dela. Publique as decisões de agora.")
         run = await session.scalar(
             select(LearningRun)
             .join(LearningPair, LearningPair.run_id == LearningRun.id)
-            .where(LearningPair.id == found[0][0].pair_id)
+            .where(LearningPair.id == found[0].pair_id)
         )
-        return await _bundle(operation, run, [one for one, _ in found], publication)
+        return await _bundle(operation, run, found, publication)
 
 
 async def _bundle(
@@ -358,8 +362,33 @@ async def _bundle(
         select(LearningPair).where(LearningPair.id.in_([one.pair_id for one in reviews]))
     )
     known = {pair.id: pair for pair in pairs}
+    for pair in known.values():
+        if not _publishable(await _latest(operation.session, run, pair)):
+            raise TeamRefused(
+                f"A decisão mais nova sobre {pair.trigger_name} e {pair.offer_name} é outra, talvez em outra análise. "
+                "Confira o par antes de publicar."
+            )
     chosen = sorted((Chosen(one, known[one.pair_id]) for one in reviews), key=lambda one: one.pair.place)
     return Bundle(run.generation, run.unit_id, tuple(chosen), restored)
+
+
+async def _latest(session: AsyncSession, run: LearningRun, pair: LearningPair) -> LearningReview:
+    """A última palavra sobre os dois produtos. Outra análise escreve o mesmo par em outra linha."""
+    return await session.scalar(
+        select(LearningReview)
+        .join(LearningPair, LearningPair.id == LearningReview.pair_id)
+        .join(LearningRun, LearningRun.id == LearningPair.run_id)
+        .where(
+            LearningReview.company_id == run.company_id,
+            LearningPair.trigger_product == pair.trigger_product,
+            LearningPair.offer_product == pair.offer_product,
+            LearningRun.unit_id.is_not_distinct_from(run.unit_id),
+            LearningRun.connector == run.connector,
+            LearningRun.generation == run.generation,
+        )
+        .order_by(LearningReview.created_at.desc(), LearningReview.id.desc())
+        .limit(1)
+    )
 
 
 async def publish(

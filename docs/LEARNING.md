@@ -57,13 +57,15 @@ Um par só aparece se passar de todos os mínimos:
 
 | Critério | Valor | Para quê |
 | --- | --- | --- |
-| Janela | 180 dias, até 2 dias atrás | Os últimos dias ainda mudam |
+| Janela | 180 dias, até 2 ou 3 dias atrás | Os últimos dias ainda mudam. A data é a de UTC, por isso a folga |
 | Cestas na descoberta | 200 | Com poucas vendas, a resposta é "poucas vendas" |
 | Cestas com os dois | 10 | Não se apoiar em coincidência |
 | Confiança | 10% | |
 | Lift | 1,5 | |
 | Semanas diferentes com o par | 4 | Uma promoção de uma semana não é um hábito |
 | Última venda de cada produto | Há no máximo 45 dias | Não sugerir o que saiu de linha |
+
+A lista traz até 200 pares, os de maior lift. Se mais passaram, a tela diz quantos.
 
 **Estes números são de piloto**, escolhidos para vendas inventadas. Os da loja são uma [decisão](#decisões-que-faltam).
 
@@ -76,30 +78,32 @@ Um par só aparece se passar de todos os mínimos:
 - **Aceitar** exige um título. **Rejeitar** exige o motivo.
 - **Só entra em vigor o que tem compatibilidade confirmada, com a evidência escrita.** Vender junto não prova que serve. Um par aceito sem isso espera.
 - **Corrigir é decidir de novo.** Cada decisão é uma linha nova, e nenhuma é alterada: o banco recusa.
-- **Publicar leva exatamente as decisões que a tela mostrava.** Se alguém mudou uma delas, ou publicou antes, a segunda pessoa é recusada e vê a situação atual.
+- **Vale a decisão mais nova sobre os dois produtos**, na mesma unidade e conexão, mesmo que ela esteja em outra análise. Se ela rejeitou o par, ou retirou a confirmação, nenhuma publicação o leva, nem uma antiga.
+- **Publicar leva exatamente as decisões que a tela mostrava.** Se alguém mudou uma delas, ou publicou antes, a segunda pessoa é recusada e vê a situação atual. Vale também para uma mudança feita enquanto o Bling responde.
 - **Os produtos são procurados de novo no Bling.** Um que saiu do cadastro impede a publicação inteira.
 - **Uma regra escrita à mão nunca é trocada.** Com o mesmo par na mesma unidade, a publicação é recusada e diz qual é.
 - **Uma publicação substitui a anterior de uma vez.** Ou todas as regras mudam, ou nenhuma.
 
-As regras publicadas são regras de sugestão comuns: a mesma conferência de estoque, unidade, pessoa e computador, e o limite de uma sugestão por venda. A lista as marca como "Aprendida". Elas podem ser pausadas e arquivadas uma a uma, e só mudam por outra publicação.
+As regras publicadas são regras de sugestão comuns: a mesma conferência de estoque, unidade, pessoa e computador, e o limite de uma sugestão por venda. A lista as marca como "Aprendida". Elas podem ser pausadas e arquivadas uma a uma, e só mudam por outra publicação. **Uma que alguém pausou ou arquivou volta pausada** na publicação seguinte: quem publica outro par não a solta sem querer. "Retomar" a traz de volta.
 
 ### Voltar atrás
 
 | Como | Efeito |
 | --- | --- |
 | **Tirar de vigor** | Arquiva todas as regras da publicação em vigor, mesmo as pausadas. Funciona com o recurso desligado |
-| **Voltar a esta**, em uma publicação anterior | Cria uma nova com as mesmas decisões. O que foi rejeitado depois não volta |
+| **Voltar a esta**, em uma publicação anterior | Cria uma nova com as mesmas decisões. É recusada se uma delas já não é a mais nova que vale |
 | Desligar `PDV_LEARNED` e reiniciar | O caixa e a simulação ignoram as regras aprendidas, sem apagar nada |
 
-Uma sugestão que já estava na tela some na leitura seguinte.
+Ao tirar de vigor, pausar ou arquivar, uma sugestão que já estava na tela some na leitura seguinte. **Ao só desligar a chave, não:** nenhuma nova nasce, e a que já estava na tela dura até vencer, em até 5 minutos. Para conter algo na hora, tire de vigor.
 
 ## Limites e guarda
 
 - Uma análise por vez em cada empresa, e 20 em 24 horas.
 - Uma análise que um worker abandonou volta em 20 minutos, até 3 vezes.
-- **Só contagens ficam no banco:** nenhum pedido, cliente, valor ou loja de um pedido. Uma análise é apagada após 90 dias, menos a que está por trás de uma regra publicada.
+- **Só contagens ficam no banco:** nenhum pedido, cliente, valor ou loja de um pedido. Uma análise é apagada após 90 dias, menos a que está por trás de uma regra publicada ou que decidiu sobre o mesmo par.
 - A trilha administrativa guarda quem pediu, decidiu, publicou e reverteu.
 - No banco, as tabelas seguem o isolamento por empresa, e só funções próprias as mudam (`0063`).
+- **Depois do primeiro uso, o banco não volta para antes da `0063`.** A trilha já guarda as ações dela, e a volta é desfeita inteira. Desfazer é restaurar um [backup](BACKUP.md).
 
 **Tempo medido** da conta, sem banco e sem Bling, em um computador comum, com pedidos inventados: 5 mil pedidos em 0,1 s, 20 mil em 0,6 s e 100 mil, que é o limite, em 4 s. Roda fora do caminho das sugestões. Ler as páginas do Bling levará muito mais, e não foi medido.
 

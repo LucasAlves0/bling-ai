@@ -3,21 +3,26 @@
 import random
 import unittest
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
 from unittest.mock import patch
 
 from app.learning import experiment, pairs
 from app.learning.baskets import Basket, Refusal, Refused, build
+from app.learning.curation import window
 from app.learning.experiment import Group, Opportunity, Shop, Verdict, analyse, group_of, simulate
 from app.learning.history import Coverage, PastLine, PastOrder
-from app.learning.pairs import Counts, Criteria, discover, split
+from app.learning.pairs import Counts, Criteria, Pair, discover, split
 
 DONE, CANCELLED = 9, 12
 START, END = date(2026, 1, 1), date(2026, 4, 10)  # 100 dias
 A, B, C = "0012", "12", "A-1"  # as identidades são texto: um zero a mais é outra peça
 SMALL = Criteria(days=100, min_baskets=8, min_together=2, min_weeks=1, fresh_days=100)
+
+
+def learned(*given) -> list[Pair]:
+    return discover(*given)[0]
 
 
 def item(product: str | None, quantity="1", returned: str | None = "0", *, line: str | None = None) -> PastLine:
@@ -135,62 +140,71 @@ class PairTests(Refusing):
         # 4 cestas ab, 1 a, 4 b, 11 c: a→b tem 4/5 de confiança, e b→a, 4/8.
         given = baskets((4, "ab"), (1, "a"), (4, "b"), (11, "c"))
         strict = replace(SMALL, min_confidence=Fraction(3, 5))
-        (only,) = discover(given, START, END, strict)
+        (only,) = learned(given, START, END, strict)
         self.assertEqual((only.trigger, only.offer, only.found), ("a", "b", Counts(20, 5, 8, 4)))
-        self.assertEqual(len(discover(given, START, END, SMALL)), 2)
+        self.assertEqual(len(learned(given, START, END, SMALL)), 2)
 
     def test_a_popular_product_is_not_a_recommendation(self):
         """Quase todos levam b: com a ou sem a, dá no mesmo."""
         given = baskets((9, "ab"), (81, "b"), (1, "a"), (9, "c"))
-        self.assertEqual(discover(given, START, END, SMALL), [])
+        self.assertEqual(learned(given, START, END, SMALL), [])
 
     def test_the_minimums(self):
         given = baskets((2, "ab"), (18, "c"))
-        self.assertEqual(len(discover(given, START, END, SMALL)), 2)
-        self.assertEqual(discover(given, START, END, replace(SMALL, min_together=3)), [])
-        self.assertEqual(discover(given, START, END, replace(SMALL, min_weeks=2)), [])
+        self.assertEqual(len(learned(given, START, END, SMALL)), 2)
+        self.assertEqual(learned(given, START, END, replace(SMALL, min_together=3)), [])
+        self.assertEqual(learned(given, START, END, replace(SMALL, min_weeks=2)), [])
         with self.refused(Refusal.FEW):
-            discover(given, START, END, replace(SMALL, min_baskets=21))
+            learned(given, START, END, replace(SMALL, min_baskets=21))
         with self.refused(Refusal.FEW):
-            discover([], START, END, SMALL)
+            learned([], START, END, SMALL)
+
+    def test_a_cut_list_says_how_many_passed(self):
+        given = baskets((5, "ab"), (4, "cd"), (11, "e"))
+        shown, passed = discover(given, START, END, replace(SMALL, max_pairs=3))
+        self.assertEqual((len(shown), passed), (3, 4))
+
+    def test_the_window_ends_two_days_ago_even_at_night_in_brazil(self):
+        night = datetime(2026, 12, 29, 1, 0, tzinfo=UTC)  # 22h do dia 28 em São Paulo
+        self.assertEqual(window(Criteria(), night)[1], date(2026, 12, 26))
 
     def test_the_end_of_the_window_only_confirms(self):
         self.assertEqual(split(START, END, SMALL), START + timedelta(74))  # 75 dias descobrem, 25 conferem
         late = split(START, END, SMALL) + timedelta(1)
         base = baskets((3, "ab"), (17, "c"))
         only_late = baskets((5, "de"), (1, "a"), (2, "ab"), day=late)
-        found = discover([*base, *only_late], START, END, SMALL)
+        found = learned([*base, *only_late], START, END, SMALL)
         self.assertEqual({one.trigger for one in found}, {"a", "b"})  # d e e só venderam depois: não são descobertos
         first = next(one for one in found if one.trigger == "a")
         self.assertEqual((first.found, first.later), (Counts(20, 3, 3, 3), Counts(8, 3, 2, 2)))
 
     def test_a_product_that_stopped_selling_is_not_suggested(self):
         given = [*baskets((3, "ab"), (17, "c")), *baskets((1, "a"), day=END)]
-        self.assertEqual(discover(given, START, END, replace(SMALL, fresh_days=30)), [])
-        self.assertEqual(len(discover([*given, *baskets((1, "b"), day=END)], START, END,
+        self.assertEqual(learned(given, START, END, replace(SMALL, fresh_days=30)), [])
+        self.assertEqual(len(learned([*given, *baskets((1, "b"), day=END)], START, END,
                                       replace(SMALL, fresh_days=30))), 2)  # fmt: skip
 
     def test_a_season_is_not_a_habit(self):
         season = baskets((30, "ab"), day=START)
         spread = [one for week in range(4) for one in baskets((8, "cd"), (30, "e"), day=START + timedelta(7 * week))]
-        found = discover([*season, *spread], START, END, replace(SMALL, min_weeks=4))
+        found = learned([*season, *spread], START, END, replace(SMALL, min_weeks=4))
         self.assertEqual({one.trigger for one in found}, {"c", "d"})
 
     def test_the_order_of_the_source_and_ties_never_matter(self):
         given = baskets((3, "ab"), (3, "cd"), (3, "ef"), (30, "g"))
-        expected = discover(given, START, END, SMALL)
+        expected = learned(given, START, END, SMALL)
         self.assertEqual([one.trigger for one in expected], list("abcdef"))  # empatados: pela identidade
         for seed in range(5):
             mixed = random.Random(seed).sample(given, len(given))  # noqa: S311
-            self.assertEqual(discover(mixed, START, END, SMALL), expected)
-        self.assertEqual(discover(given, START, END, replace(SMALL, max_pairs=3)), expected[:3])
+            self.assertEqual(learned(mixed, START, END, SMALL), expected)
+        self.assertEqual(learned(given, START, END, replace(SMALL, max_pairs=3)), expected[:3])
 
     def test_the_work_has_a_limit(self):
         given = baskets((10, "abcd"))  # 6 pares em cada uma
         with patch.object(pairs, "MAX_COMBINATIONS", 60):
-            self.assertEqual(len(discover(given, START, END, replace(SMALL, min_lift=Fraction(1)))), 12)
+            self.assertEqual(len(learned(given, START, END, replace(SMALL, min_lift=Fraction(1)))), 12)
         with patch.object(pairs, "MAX_COMBINATIONS", 59), self.refused(Refusal.TOO_BIG):
-            discover(given, START, END, SMALL)
+            learned(given, START, END, SMALL)
 
 
 class ExperimentTests(unittest.TestCase):
