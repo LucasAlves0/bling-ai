@@ -50,6 +50,34 @@ UNCLEAR = {
         "Vendas de segunda a sexta",
         "Vendas de hoje e sextafeira",
         "Vendas de hoje e 6af",
+        "Total de vendas hoje mais dom",
+        "Total de vendas hoje mais ter",
+        "Vendas hoje. Dom.",
+        "Vendas hoje. Ter?",
+        "Vendas hoje com dom",
+        "Vendas em 2026. Dom?",
+        "Vendas de hoje e f.d.s.",
+        "Vendas de hoje e f. d. s.",
+        "Vendas de hoje e fim de sem",
+        "Vendas dos sábados de dezembro de 2026",
+    ),
+    "algo ligado ao período que não se reconhece": (
+        "Vendas de hoje e xpto",
+        "Vendas de hoje mais a virada",
+        "Vendas de dezembro de 2026 e a virada",
+        "Vendas do plantão e de hoje",
+        "Vendas de hoje e nov.",
+        "Vendas em 2026, digo, hoje e a virada",
+    ),
+    "um dia ou mês que não existe": (
+        "Vendas dia 0 de dezembro de 2026",
+        "Vendas de 00/12/2026",
+        "Vendas de 01/00/2026",
+        "Vendas de 0 a 7 de dezembro de 2026",
+    ),
+    "uma correção que não diz o que corrige": (
+        "Pedidos de 1 a 7 de dezembro de 2026, digo, 8",
+        "Pedidos de 1 a 7 de dezembro de 2026, quer dizer, até 8",
     ),
     "uma comparação": (
         "Vendas de hoje contra 2025",
@@ -153,6 +181,7 @@ UNCLEAR = {
         "Vendas em 2026 só depois da Páscoa",
         "Tudo que vendemos desde que abrimos em 2026",
         "Vendas do dia 1 de dezembro de 2026 em diante",
+        "Vendas desde o ano de 2025",
         "Vendas dali de dezembro de 2026 adiante",
         "Pedidos a partir de dezembro de 2026",
         "Pedidos até 07/12/2026",
@@ -164,6 +193,8 @@ UNCLEAR = {
         "Vendas de 01/12/2026 à tarde",
         "Vendas de 01/12/2026 às 14:30",
         "Vendas do início deste mês",
+        "Vendas do começo deste mês",
+        "Vendas de hoje e dos últimos sete dias",
         "Vendas do fim desta semana",
         "Vendas da primeira quinzena deste mês",
         "Vendas por volta de dezembro de 2026",
@@ -209,6 +240,8 @@ ANOTHER_MOMENT = (
     "E de segunda a sexta?",
     "E 6ª?",
     "E no sáb?",
+    "E nos últimos sete dias?",
+    "E no f.d.s.?",
 )
 SAME_MOMENT = (
     "E o total?",
@@ -296,6 +329,15 @@ CLEAR = {
     "Quarta tentativa: total desta semana": Relative.WEEK,
     "Quinta página dos pedidos de dezembro de 2026": ("2026-12-01", "2026-12-31"),
     "Gostaria de ter o total de hoje": Relative.TODAY,
+    "Vendas de hj": Relative.TODAY,
+    "Dez pedidos de hoje": Relative.TODAY,
+    "Vendas de nov. de 2026": ("2026-11-01", "2026-11-30"),
+    "Pedidos de hoje, digo, os cancelados": Relative.TODAY,
+    "Pedidos de hoje, digo, desta semana": Relative.WEEK,
+    "Pedidos de 1 a 7 de dezembro de 2026, digo, de 1 a 8": ("2026-12-01", "2026-12-08"),
+    "Pedidos de dezembro de 2026, digo, só os cancelados, página 2": ("2026-12-01", "2026-12-31"),
+    "Pedidos de hoje, 2ª página": Relative.TODAY,
+    "Pedidos de hoje e quanto deu?": Relative.TODAY,
     "Posso ter os pedidos de dezembro de 2026?": ("2026-12-01", "2026-12-31"),
 }
 
@@ -456,8 +498,28 @@ class QuickChatTests(ChatTestCase):
         self.assertEqual((await self.proposing(chat_model.LIST_ORDERS, "Pedidos em 2026"))["tipo"], "pedidos")
         self.assertEqual(len(self.fake.calls), 1)
 
-    async def proposing(self, name: str, text: str) -> dict:
-        more = {"pagina": None, "limite": None} if name == chat_model.LIST_ORDERS else {}
+    async def test_what_was_not_said_never_reaches_bling(self):
+        """A página, o limite, a situação e a intenção, com propostas que os trocam."""
+        await self.connect()
+        orders, total = chat_model.LIST_ORDERS, chat_model.TOTAL_SALES
+        for name, text, more in (
+            (orders, "Pedidos em 2026, 2ª página", {}),
+            (orders, "Pedidos em 2026, 2ª página", {"pagina": 1}),
+            (orders, "Pedidos em 2026, página dois", {}),
+            (orders, "Pedidos de 1 de janeiro de 2026 a 31 de dezembro de 2026", {"limite": 1}),
+            (orders, "Pedidos em 2026 que não foram cancelados", {}),
+            (orders, "Pedidos, digo, o total em 2026", {}),
+            (total, "Somente pedidos em 2026", {}),
+            (total, "Total das canceladas de 2025, digo, em 2026", {}),
+        ):
+            with self.subTest(text=text, more=more):
+                self.assertNotIn((await self.proposing(name, text, **more))["tipo"], ("pedidos", "total"))
+        self.assertEqual(self.fake.calls, [])
+        found = await self.proposing(orders, "Pedidos em 2026, 2ª página", pagina=2)
+        self.assertEqual((found["tipo"], len(self.fake.calls)), ("pedidos", 1))
+
+    async def proposing(self, name: str, text: str, **arguments) -> dict:
+        more = {"pagina": None, "limite": None, **arguments} if name == chat_model.LIST_ORDERS else {}
         self.model.output = [function_call({**YEAR, **more}, name)]
         response = await self.ask(text)
         self.assertEqual(response.status_code, 200, response.text)

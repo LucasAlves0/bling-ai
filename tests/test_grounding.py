@@ -78,6 +78,8 @@ class ProposalTests(EngineTestCase):
         for text in ("E ontem?", "E na semana passada?", "E de 8 a 14?", "E em novembro?", "E no ano passado?"):
             await self.refused(text, **NOTHING)
         await self.refused("E de 8 a 14?", **dates("2026-11-08", "2026-11-14", continua=True))
+        await self.refused("E em nov?", **NOTHING)
+        await self.refused("E em nov?", **{**NOTHING, **dates("2025-11-01", "2025-11-30")})
 
     async def test_other_status_page_or_limit(self):
         for text, proposed in (
@@ -91,6 +93,20 @@ class ProposalTests(EngineTestCase):
             (ASKED + ", página 2", {}),
             (ASKED + ", próxima página", {"pagina": 2}),
             (ASKED, {"limite": 7}),  # o 7 é do dia
+            (ASKED, {"limite": 1}),
+            (ASKED + ", 2ª página", {}),
+            (ASKED + ", 2ª página", {"pagina": 1}),
+            (ASKED + ", página dois", {}),
+            (ASKED + ", páginas 1 e 2", {"pagina": 1}),
+            (ASKED + ", página 2, digo, 3", {"pagina": 2}),
+            (ASKED + ", página 2, digo, página 3", {"pagina": 2}),
+            (ASKED + ", 5 pedidos, digo, 10 pedidos", {"limite": 5}),
+            (ASKED + " que não foram cancelados", {"grupo": "canceladas"}),
+            (ASKED + " que não estejam em aberto", {"grupo": "abertas"}),
+            (ASKED + " incluindo os cancelados", {"grupo": "canceladas"}),
+            (ASKED + ", cancelados não", {"grupo": "canceladas"}),
+            (ASKED + " cancelados, digo, atendidos", {"grupo": "canceladas"}),
+            ("Pedidos cancelados de 1 a 7, digo, de 1 a 8 de dezembro de 2026", dates("2026-12-01", "2026-12-08")),
         ):
             await self.refused(text, **proposed)
         self.turns = [kept(**DECEMBER, group=StatusGroup.CANCELLED)]
@@ -102,6 +118,15 @@ class ProposalTests(EngineTestCase):
         period = {"data_inicial": "2026-12-01", "data_final": "2026-12-07", "periodo": None}
         for text in ("Quais pedidos de 01/12/2026 a 07/12/2026?", "Total dos cancelados de 01/12/2026 a 07/12/2026"):
             await self.refused(text, tools.TOTAL, **period)
+        for text in (
+            "Somente pedidos de 01/12/2026 a 07/12/2026",
+            "Total das canceladas de 1 a 6, digo, de 1 a 7 de dezembro de 2026",
+            "Quero o total, digo, os pedidos de 01/12/2026 a 07/12/2026",
+        ):
+            await self.refused(text, tools.TOTAL, **period)
+        await self.refused(
+            "Quero os pedidos, digo, o total de 01/12/2026 a 07/12/2026", **dates("2026-12-01", "2026-12-07")
+        )
         await self.refused("O que houve de 01/12/2026 a 07/12/2026?")
         await self.refused("Pedidos da unidade Norte de 01/12/2026 a 07/12/2026")
 
@@ -135,6 +160,12 @@ class ProposalTests(EngineTestCase):
             ("Pedidos de 28/12/2025 a 03/01/2026", dates("2025-12-28", "2026-01-03"), {}),
             ("Na verdade, pedidos de 2 de dezembro de 2026", dates("2026-12-02"), {}),
             ("5 pedidos da página 2 de 02/12/2026", dates("2026-12-02"), {"pagina": 2, "limite": 5}),
+            ("Pedidos de 02/12/2026, 2ª página", dates("2026-12-02"), {"pagina": 2}),
+            ("Pedidos de 02/12/2026, página 2, digo, página 3", dates("2026-12-02"), {"pagina": 3}),
+            ("5 pedidos de 02/12/2026, digo, 10 pedidos", dates("2026-12-02"), {"limite": 10}),
+            ("Pedidos de 02/12/2026, 10 por página", dates("2026-12-02"), {"limite": 10}),
+            ("Pedidos cancelados de 02/12/2026, digo, de 03/12/2026", dates("2026-12-03"), {"grupo": "canceladas"}),
+            ("Pedidos de 02/12/2026, digo, os cancelados", dates("2026-12-02"), {"grupo": "canceladas"}),
             ("Todos os pedidos de 02/12/2026", dates("2026-12-02"), {}),
             ("Todos os pedidos de 02/12/2026", dates("2026-12-02"), {"grupo": "todas"}),
         ):
@@ -145,10 +176,14 @@ class ProposalTests(EngineTestCase):
                 wanted = tuple(map(date.fromisoformat, (proposed["data_inicial"], proposed["data_final"])))
                 self.assertEqual(self.orders.await_args.args[1:3], wanted)
         self.turns = [kept(**DECEMBER)]
+        *_, whole = await self.lookup(text="E em nov?", **{**NOTHING, **dates("2026-11-01", "2026-11-30")})
+        self.assertIn(["Aproveitado da pergunta anterior", "ano"], whole.detail["criterios"])
         *_, whole = await self.lookup(text="E de 8 a 14?", **{**NOTHING, **dates("2026-12-08", "2026-12-14")})
         self.assertIn(["Aproveitado da pergunta anterior", "mês e ano"], whole.detail["criterios"])
         for text, code, description in (
             ("Tem borrachas da porta?", None, "borracha porta"),
+            ("Tem borracha, digo, na unidade Norte?", None, "borracha"),
+            ("Tem o RET-1, quer dizer, qual o preço?", "RET-1", None),
             ("Vocês têm MOTOR elétrico?", None, "motor eletrico"),
             ("Código 12, tem?", "12", None),
             ("tem o ret-1?", "RET-1", None),

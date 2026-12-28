@@ -94,7 +94,8 @@ Um modelo pode propor uma consulta válida que ninguém pediu: janeiro no lugar 
 | --- | --- |
 | Período | Dia, mês e ano, em número ou por extenso, um mês, um ano ou um intervalo. Um pedaço que falta só vem da consulta que a pergunta continua |
 | "Hoje", "esta semana", "este mês" | Só se foram ditos, e sem outro tempo na frase. "Ontem", "semana passada", "desde" e "quinzena" não têm regra: a aplicação pergunta |
-| Situação, página e quantidade | Só o que foi dito. "Sem os cancelados" ou duas situações juntas viram pergunta |
+| Situação, página e quantidade | Só o que foi dito. "Sem os cancelados", "incluindo os cancelados" ou duas situações juntas viram pergunta |
+| Lista ou total | O que foi pedido. Quem pediu a lista não recebe um total, e o contrário |
 | Unidade | O nome dito, mesmo que o modelo o tenha ignorado |
 | Código | Igual, com zeros e hifens. Um número curto sozinho pode ser uma quantidade, e só vale depois de "código" ou "peça" |
 | Descrição | Cada palavra foi escrita pela pessoa ou conferida por ela em um arquivo |
@@ -112,6 +113,7 @@ Um modelo pode propor uma consulta válida que ninguém pediu: janeiro no lugar 
   | Uma palavra desconhecida ao lado da data, ou um "no" desconhecido | "tirante 2026", "em 2026 na Copa" |
 
 - Uma data que não existe ou uma correção que não fecha também viram pergunta. **Nenhum desses casos ganhou uma regra:** só o proprietário pode dizer o que significam. Em "de 1 a 7, quer dizer, de 1 a 8", vale o que veio depois.
+- **Uma correção só muda o que ela corrige.** Em "os cancelados de janeiro, quer dizer, de fevereiro", a situação continua. "Dia 7, digo, 8" vira pergunta: o 8 pode ser um dia ou uma quantidade.
 - Uma continuação que fala de outro momento, como "e depois?" ou "e na sexta?", não aproveita o período anterior.
 - **"Segunda", "quarta", "quinta" e "sexta" são dias**, menos em "segunda página", "segunda vez" e poucas outras (`_OTHER_SENSE`). Por isso "hoje é sexta, quanto vendemos?" e "a segunda loja hoje" também viram pergunta: sem o acento, a primeira é igual a "hoje e sexta".
 - **Limite:** a leitura é por palavras. Um acontecimento que ela não conhece, dito em outra frase ("Vendas em 2026. Só a liquidação."), ainda pode passar. A resposta sempre mostra o período usado.

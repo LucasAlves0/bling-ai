@@ -8,7 +8,7 @@ não entende custa uma pergunta a mais; ela nunca vira um número do período er
 import calendar
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from enum import Enum, auto
 
@@ -30,6 +30,7 @@ _MONTHS = {
 }  # fmt: skip
 _FULL = "|".join(name for name in _MONTHS if len(name) > 3 or name == "maio")
 _ANY = "|".join(sorted(_MONTHS, key=len, reverse=True))
+_SHORT = "|".join(name for name in _MONTHS if len(name) == 3)
 _YEAR = r"(?:\s*(?:/|-|,|\bde\b|\bdo ano(?: de)?\b)?\s*(\d{4})(?!\d))"
 _DAY = r"(\d{1,2}|primeiro)(?:\s?[oº°])?"
 _NOT_IN_NUMBER = r"(?<![\w./-])"
@@ -44,6 +45,15 @@ _FORMS = (
     ("written", re.compile(rf"{_NOT_IN_NUMBER}{_DAY}\s*(?:de\s+|/|-|\s)({_ANY})\b\.?{_YEAR}?")),
     ("month", re.compile(rf"\b(?:mes de\s+)?({_FULL})\b{_YEAR}?")),
     ("month", re.compile(rf"\b({_ANY})\b\.?{_YEAR}")),
+    # “E em nov?”. “Dez pedidos” é uma quantidade, e “dez/26” não diz se 26 é o dia ou o ano.
+    (
+        "short_month",
+        re.compile(
+            r"(?<![\w./-])(?!dez (?:pedid|vend|registr|itens|resultad|linhas|primeir|ultim|maior|menor|por\b|unidade|"
+            r"peca))"
+            rf"({_SHORT})\b\.?(?!\s*[/.' -]?\s*'?\d)(?!\s+de\s+[a-z])"
+        ),
+    ),
 )
 _TO = r"\s*(?:\ba\b|\bao\b|\baos\b|\bate\b|-|–|—)\s*(?:\bo\b\s*)?(?:\bao\b\s*)?(?:\bdias?\b\s*)?(?:\bde\b\s*)?"
 _AND = r"\s*\be\b\s*(?:\bo\b\s*)?(?:\bdias?\b\s*)?(?:\bde\b\s*)?"
@@ -54,7 +64,7 @@ _BARE_PAIR = re.compile(rf"\b(?:de|entre)\s+{_DAY}({_TO}|{_AND}){_DAY}{_ENDS}")
 _RANGE = re.compile(rf"{_MARK}{_TO}{_MARK}")
 _BETWEEN = re.compile(rf"\bentre\b\s*(?:\bo?s?\b\s*)?(?:\bdias?\b\s*)?{_MARK}{_AND}{_MARK}")
 _NAMED = {
-    Relative.TODAY: re.compile(r"\bhoje\b"),
+    Relative.TODAY: re.compile(r"\b(?:hoje|hj)\b"),
     Relative.WEEK: re.compile(r"\b(?:n?esta|n?essa|desta|dessa) semana\b|\bsemana (?:atual|corrente)\b"),
     Relative.MONTH: re.compile(r"\b(?:n?este|n?esse|deste|desse) mes\b|\bmes (?:atual|corrente)\b"),
 }
@@ -70,18 +80,16 @@ _UNDEFINED = re.compile(
     r"semestres?|feriad(?:os?|ao)|natal|natalin[oa]s?|reveillon|vesperas?|carnaval|pascoa|finados|corpus christi|"
     r"black ?friday|cyber monday|ferias|recesso|temporadas?|verao|outono|inverno|primavera|recentes?|recentemente|"
     r"sempre|antigamente|ultim[oa]s? (?:\d+ )?(?:dias?|horas?)|manha|tarde|noite|madrugada|cedo|horas?|horarios?|"
-    r"expediente|dois mil|mil novecentos)\b|"
+    r"expediente|dois mil|mil novecentos)\b|\b(?:fim|fins|final|finais) de sem\b|"
     rf"\b\d{{1,2}}(?:h(?:\d\d)?|:\d\d)\b|\b(?:{_ANY})\s?[/.' -]\s?'?\d{{2}}(?!\d)"
 )
 # Um dia da semana é tempo, por extenso ou não, sozinho ou junto de outro período: a consulta não separa os dias.
-# "Ter" também é um verbo, e "dom", um nome. Esses dois só contam onde um dia caberia.
+# "Ter" também é um verbo, e só deixa de ser o dia quando a palavra seguinte é o que se tem.
 _WEEKDAY = re.compile(
     r"\b(?:(?:segunda|terca|quarta|quinta|sexta)s?(?:feiras?)?|segundonas?|sext(?:ona|inha|ou)|sabad(?:os?|ao|inho)|"
-    r"doming(?:os?|ao)|seg|qua|qui|sex|sab|fds|(?:ter|dom)[ -]feira)\b|"
+    r"doming(?:os?|ao)|seg|qua|qui|sex|sab|dom|ter[ -]feira)\b|\bf[\s./-]*d[\s./-]*s\b|"
     r"(?<![\w./-])[2-6]\.?(?:af?\b|[ -]?feira\b)|"
-    r"(?:\b(?:e|ou|ate|na|no|nesta|nessa|neste|nesse|so|toda|todo|cada)\s+|[,;/+&(]\s*)(?:ter|dom)\b"
-    r"(?!\s+(?:os?|as?|uma?|que|sido|mais|certeza)\b)|"
-    r"\b(?:ter|dom)\.?\s*(?:[,;/+&]|(?:e|ou|ate)\b)|\bde (?:ter|dom)(?=\s*(?:$|[.:?!)-]))"
+    r"\bter\b(?!\s+(?:os?|as?|uma?|que|sido|mais|certeza|acesso|ideia|nocao|alguma?|ess[ea]s?|est[ea]s?)\b)"
 )
 # Uma parte de um mês ou de um ano: "a primeira quinzena de dezembro" não é dezembro.
 _PART = re.compile(
@@ -131,45 +139,39 @@ _INTRODUCES = re.compile(
 )
 
 
-def _words(listed: str) -> str:
+def _either(listed: str) -> str:
     return "|".join(listed.split())
 
 
+_SAID_BEFORE = """
+    em da dos das no na nos nas durante entre para pra pro por e tambem so somente apenas agora ok sim isso certo
+    venda vendas pedido pedidos total totais resultado resultados faturamento valor quanto quantos quantas
+    vendemos vendeu vendi venderam faturamos faturou foi foram tivemos teve houve seria sao era digo dizer
+    quero queria preciso gostaria ver veja mostre mostra mostrar liste lista listar consulte consulta consultar
+    busque buscar traga traz informe informar diga calcule calcula calcular some soma somar atendidos cancelados
+    cancelamentos abertos aberto pendentes finalizados canceladas atendidas abertas finalizadas
+"""
+_SAID_AFTER = """
+    a o as os um uma e eu nos no na nas em de do da dos das por para pra pro com que qual quais quanto quanta
+    quantos quantas como ate foi foram teve tivemos houve vendemos vendeu vendi venderam faturamos faturou deu
+    ficou somou somaram inteiro inteira todo toda todos todas completo completa tambem so somente apenas favor pfv
+    pf obrigado obrigada valeu ok la aqui agora se ja pagina pag limite pedido pedidos venda vendas total totais
+    faturamento resultado valor atendidos atendidas cancelados canceladas abertos abertas pendentes finalizados
+    finalizadas loja lojas unidade empresa mostre mostra liste lista consulte veja quero nao sem
+"""
 # O que pode vir colado antes e depois de uma data. "Vendas tirante 2026" e "2026 afora" não estão aqui, e perguntam.
 _BEFORE = re.compile(
     r"(?:^|[,.;:?!()\"'“”–—-]|\b(?:"
     r"(?:referentes?|relativ[oa]s?|respeito|correspondentes?|respectiv[oa]s?)\s+(?:ao?s?)|"
     r"(?<!cerca )(?<!perto )(?<!volta )(?<!torno )(?<!contar )(?<!diferente )(?<!diferentes )(?<!longe )(?:de|do)|"
-    + _words(
-        """
-        em da dos das no na nos nas durante entre para pra pro por e tambem so somente apenas agora ok sim isso certo
-        venda vendas pedido pedidos total totais resultado resultados faturamento valor quanto quantos quantas
-        vendemos vendeu vendi venderam faturamos faturou foi foram tivemos teve houve seria sao era digo dizer
-        quero queria preciso gostaria ver veja mostre mostra mostrar liste lista listar consulte consulta consultar
-        busque buscar traga traz informe informar diga calcule calcula calcular some soma somar atendidos cancelados
-        cancelamentos abertos aberto pendentes finalizados canceladas atendidas abertas finalizadas
-        """
-    )
+    + _either(_SAID_BEFORE)
     + r"))\s*(?:\b(?:tod[oa]s?\s+)?[oa]s?\s+|\btod[oa]\s+)?$"
 )
-_AFTER = re.compile(
-    r"\s*(?:$|[,.;:?!()\"'“”–—-]|\b(?:"
-    + _words(
-        """
-        a o as os um uma e eu nos no na nas em de do da dos das por para pra pro com que qual quais quanto quanta
-        quantos quantas como ate foi foram teve tivemos houve vendemos vendeu vendi venderam faturamos faturou deu
-        ficou somou somaram inteiro inteira todo toda todos todas completo completa tambem so somente apenas favor pfv
-        pf obrigado obrigada valeu ok la aqui agora se ja pagina pag limite pedido pedidos venda vendas total totais
-        faturamento resultado valor atendidos atendidas cancelados canceladas abertos abertas pendentes finalizados
-        finalizadas loja lojas unidade empresa mostre mostra liste lista consulte veja quero nao sem
-        """
-    )
-    + r")\b)"
-)
+_AFTER = re.compile(r"\s*(?:$|[,.;:?!()\"'“”–—-]|\b(?:" + _either(_SAID_AFTER) + r")\b)")
 # "Na Copa", "no balcão da feira", "durante o inventário": um recorte que a consulta não faz, de tempo ou não.
 _WHERE = re.compile(
     r"\b(?:n[ao]s?|durante)\s+(?!(?:noss[ao]s?\s+|minhas?\s+|tod[ao]s?\s+(?:[ao]s?\s+)?|mesm[ao]s?\s+)?(?:⟦|(?:"
-    + _words(
+    + _either(
         """
         loja lojas unidade unidades filial filiais empresa bling caixa balcao sistema total geral pagina periodo caso
         vendemos vendeu vendi tivemos faturamos fizemos temos quero queremos
@@ -182,6 +184,20 @@ _LOOSE_NUMBER = re.compile(
     rf"{_MARK}\s*(?:,\s*)?(?:e|ou|a|ao|x|/)\s*(?:(?:em|de|do|no|o|os)\s+)*'?\d+\b"
     r"(?! (?:pedid|vend|registr|itens|por ))|"
     rf"(?<![\w./-])\d+\s*(?:,\s*)?(?:e|ou|x|/)\s*(?:(?:em|de|do|no|o|os)\s+)*{_MARK}"
+)
+# O que vem ligado ao período ("hoje e…", "… mais hoje") precisa ser conhecido: pode ser outro período, escrito de um
+# jeito que nenhuma lista prevê.
+_JOIN = r"(?:,\s*)?(?:\b(?:e|ou|mais|com)\b|[+&/])"
+_LIGHT = r"(?:\b(?:tambem|os?|as?|em|de|d[ao]s?|n[ao]s?|pel[ao]s?|por|me|se)\b\s*)*"
+_JOINED = (
+    re.compile(rf"{_MARK}\s*{_JOIN}\s*{_LIGHT}(\w[\w.]*)"),
+    re.compile(rf"(\w[\w.]*)()\s*{_JOIN}\s*{_LIGHT}{_MARK}"),
+)
+_KNOWN = frozenset(
+    f"""{_SAID_BEFORE} {_SAID_AFTER}
+    isto disso pedir saber situacao situacoes separar unidades filial filiais bling desconto descontos geral tudo oi ola
+    detalhe detalhes sistema caixa balcao noite tarde dia
+    """.split()
 )
 _SYMBOL = re.compile(rf"[<>+=&*/~]\s*{_MARK}|{_MARK}\s*[<>+=&*/~]")
 _FOUR_DIGITS = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
@@ -198,6 +214,9 @@ def _alone(rest: str, dated: bool) -> bool:
     `dated`: uma data, um mês ou um ano. "Hoje" é solto na frase ("a loja hoje vendeu"), sem palavras certas ao lado.
     """
     if _more_about_time(rest) or any(one.search(rest) for one in (_WHERE, _SYMBOL, _LOOSE_NUMBER, _FOUR_DIGITS)):
+        return False
+    joined = [*(one[2] for one in _JOINED[0].finditer(rest)), *(one[1] for one in _JOINED[1].finditer(rest))]
+    if any(word.rstrip(".") not in _KNOWN and not word.isdigit() for word in joined):
         return False
     marks = re.finditer(_MARK, rest) if dated else ()
     return all(_BEFORE.search(rest[: one.start()]) and _AFTER.match(rest, one.end()) for one in marks)
@@ -232,8 +251,9 @@ class _Part:
     day: int | None = None
 
     def bound(self, last: bool) -> date:
-        month = self.month or (12 if last else 1)
-        day = self.day or (calendar.monthrange(self.year, month)[1] if last else 1)
+        # Um zero escrito não é uma parte que falta: `date` o recusa.
+        month = (12 if last else 1) if self.month is None else self.month
+        day = (calendar.monthrange(self.year, month)[1] if last else 1) if self.day is None else self.day
         return date(self.year, month, day)
 
 
@@ -257,16 +277,19 @@ def _part(form: str, found: re.Match) -> _Part:
         return _Part(None, int(one[1]), int(one[0]))
     if form == "written":
         return _Part(_year(one[2]), _MONTHS[one[1]], _day(one[0]))
+    if form == "short_month":
+        return _Part(None, _MONTHS[one[0]])
     return _Part(_year(one[1]), _MONTHS[one[0]])
 
 
-def after_correction(folded: str) -> str:
-    """“De 1 a 7, quer dizer, de 1 a 8 de dezembro”: vale o que veio depois, se veio alguma coisa."""
-    found = None
-    for found in _CORRECTED.finditer(folded):  # noqa: B007 (só o último interessa)
-        pass
-    left = folded[found.end() :] if found else folded
-    return left if re.search(r"\w", left) else folded
+def _versions(message: str) -> list[str]:
+    """A frase cortada em cada correção, da última para a primeira.
+
+    “Os cancelados de 1 a 7, digo, de 1 a 8”: cada critério vale como foi dito por último, e o que a correção não
+    menciona continua de pé.
+    """
+    folded = fold(message)
+    return [one for one in reversed(_CORRECTED.split(folded)) if re.search(r"\w", one)] or [folded]
 
 
 def _marked(text: str) -> tuple[str, list[_Part]]:
@@ -299,8 +322,27 @@ def _known_as_part(known: tuple[date, date] | None) -> _Part:
 
 def read_when(message: str, known: tuple[date, date] | None = None) -> When:
     """O período que a mensagem diz. `known` só completa um ano ou um mês que ela não trouxe."""
-    said = _OTHER_SENSE.sub(" ", after_correction(fold(message)))
-    text, parts = _marked(said)
+    return _newest_period(_versions(message), known)
+
+
+def _newest_period(versions: Sequence[str], known: tuple[date, date] | None) -> When:
+    one, *older = versions
+    if not older:
+        return _read_period(one, known)
+    before = _newest_period(older, known)
+    if before.time is Time.DATES:  # “de 1 a 7 de dezembro de 2026, digo, de 1 a 8”: o mês e o ano são os mesmos
+        found = _read_period(one, (before.start, before.end))
+        found = replace(found, borrowed=before.borrowed) if found.borrowed else found
+    else:
+        found = _read_period(one, known if before.time is Time.NONE else None)
+    if found.time is not Time.NONE:
+        return found
+    # “De 1 a 7, digo, 8”: o número corrige a data, e não se sabe qual ponta.
+    return When(Time.UNCLEAR) if _loose_numbers(one) and before.time is Time.DATES else before
+
+
+def _read_period(folded: str, known: tuple[date, date] | None) -> When:
+    text, parts = _marked(_OTHER_SENSE.sub(" ", folded))
     named = [one for one, shape in _NAMED.items() if shape.search(text)]
     years = _ONLY_YEAR.findall(text)
     if not (parts or named or years):
@@ -397,7 +439,13 @@ _OTHER_STATUS = re.compile(
     r"\b(?:faturad[oa]s?|devolvid[oa]s?|devoluc(?:ao|oes)|em andamento|em digitacao|verificad[oa]s?|"
     r"(?:nao )?pag[oa]s|enviad[oa]s?|entregues?|separad[oa]s?|despachad[oa]s?)\b"
 )
-_WITHOUT = r"\b(?:sem|nao|menos|exceto|fora|tirando|excluindo|alem d[aeo]s?)\s+(?:contar\s+)?(?:[ao]s?\s+)?"
+# Uma negação, uma exclusão ou uma inclusão na mesma oração: em nenhuma delas a pessoa pede só aquela situação.
+_WITHOUT = (
+    r"\b(?:sem|nao(?! (?:sei|entendi|lembro|me lembro|consigo|consegui|achei|encontrei|vi|apareceu)\b)|nem|nunca|menos|"
+    r"exceto|excet\w+|excecao|exclu\w+|fora|tir(?:ando|ar|e|a)|retir\w+|remov\w+|descont\w+|desconsider\w+|ignor\w+|"
+    r"descart\w+|alem|salvo|pul(?:ando|ar|e)|inclu(?:indo|sive|ir|i|a)|junto)(?:\s+\w+){0,5}?\s+"
+)
+_LEFT_OUT = r"\s+(?:nao|nem|fora|exclu\w+|descontad\w+|inclus[oa]s?|tambem nao)\b"
 _ALL = re.compile(r"\btod[ao]s?\b|\bqualquer situacao\b|\bsem separar\b|\bindependente\b")
 
 
@@ -408,49 +456,89 @@ class Status(Enum):
 
 
 def read_status(message: str) -> StatusGroup | Status:
-    said = after_correction(fold(message))
+    read = (_read_status(_EVERYWHERE.sub(" ", one)) for one in _versions(message))
+    return next((one for one in read if one is not Status.NONE), Status.NONE)
+
+
+def _read_status(said: str) -> StatusGroup | Status:
     found = [group for group, shape in _GROUPS.items() if shape.search(said)]
     if _OTHER_STATUS.search(said) or len(found) > 1:
         return Status.UNCLEAR
     if found:
-        negated = re.search(_WITHOUT + _GROUPS[found[0]].pattern, said)
-        return Status.UNCLEAR if negated else found[0]
+        group = _GROUPS[found[0]].pattern
+        return Status.UNCLEAR if re.search(f"{_WITHOUT}{group}|{group}{_LEFT_OUT}", said) else found[0]
     return Status.ALL if _ALL.search(said) else Status.NONE
 
 
 _ORDINALS = ("primeira", "segunda", "terceira", "quarta", "quinta", "sexta", "setima", "oitava", "nona", "decima")
-_PAGE = re.compile(rf"\bpag(?:ina|\.)?\s*(?:n(?:umero|[oº.])?\s*)?(\d{{1,5}})\b|\b({'|'.join(_ORDINALS)}) pagina\b")
-_ANOTHER_PAGE = re.compile(r"\b(?:proxima|outra|ultima|anterior) pagina\b|\bpagina (?:seguinte|anterior)\b")
+_CARDINALS = ("um", "dois", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez")
+_NAMED_NUMBERS = {name: number for names in (_ORDINALS, _CARDINALS) for number, name in enumerate(names, 1)}
+_PAGE = re.compile(
+    r"\bpag(?:ina\b|\.|\b)\s*(?:n(?:umero|[o.])?\s*)?(\d{1,5})a?\b|(?<![\w.,/-])(\d{1,5})\s?[ao°]\.?\s?pag(?:ina)?\b|"
+    rf"\b({'|'.join(_ORDINALS)}) pag(?:ina)?\b|\bpag(?:ina)? ({'|'.join(_NAMED_NUMBERS)})\b"
+)
+# Falar da página em que se está, ou de quantos cabem nela, não é pedir uma.
+_NOT_ASKED = re.compile(r"\bpor pag(?:ina)?\b|\b(?:n?est|n?ess|dest|dess|mesm)a pag(?:ina)?\b")
+_SOME_PAGE = re.compile(r"\bpag(?:inas?)?\b")
+_COUNTED = re.compile(r"\b\d+ (?:pedid|vend|registr|resultad|linhas|itens|por pag)\w*")
+_LOOSE = re.compile(r"(?<![\w.,/-])\d+(?![\w/-]|[.,]\d)")
+
+
+def _numbers(folded: str) -> set[int]:
+    """Os números que não são de uma data nem de uma página."""
+    text, _ = _marked(_PAGE.sub(" ", folded))
+    return {int(one) for one in _LOOSE.findall(re.sub(_MARK, " ", text))}
+
+
+def _loose_numbers(folded: str) -> bool:
+    """Há um número sem dizer do quê: em uma correção, ele pode ser de qualquer critério."""
+    return bool(_numbers(_COUNTED.sub(" ", folded)))
 
 
 def page_agrees(message: str, page: int | None) -> bool:
-    """A página proposta é a que foi escrita. Sem nenhuma escrita, é a primeira."""
-    said = fold(message)
-    if _ANOTHER_PAGE.search(said):  # a conversa não guarda em que página estava
-        return False
-    found = {int(one) if one else _ORDINALS.index(name) + 1 for one, name in _PAGE.findall(said)}
-    return (page or 1) in found if found else page in (None, 1)
+    """A página proposta é a que foi escrita. Sem nenhuma escrita, é a primeira.
+
+    Falar de uma página que não se entende (“a próxima”, “páginas 1 e 2”) recusa qualquer proposta.
+    """
+    loose = False
+    for one in _versions(message):
+        text = _NOT_ASKED.sub(" ", one)
+        found = {int(a or b) if a or b else _NAMED_NUMBERS[c or d] for a, b, c, d in _PAGE.findall(text)}
+        if _SOME_PAGE.search(_PAGE.sub(" ", text)) or len(found) > 1 or (found and loose):
+            return False
+        if found:
+            return found == {page or 1}
+        loose = loose or _loose_numbers(one)
+    return page in (None, 1)
 
 
 def limit_agrees(message: str, limit: int | None) -> bool:
     if limit is None:
         return True
-    text, _ = _marked(fold(message))
-    return re.search(rf"(?<![\w.,/-]){limit}(?![\w/-]|[.,]\d)", _PAGE.sub("", text)) is not None
+    return limit in next((found for one in _versions(message) if (found := _numbers(one))), ())
 
 
 _SALES = re.compile(r"\b(?:pedidos?|vend\w+|cancelad[oa]s?|cancelamentos?|em aberto)\b")
 _TOTAL = re.compile(
-    r"\b(?:tota(?:l|is)|quant[oa]s?|som[ae]\w*|valor(?:es)?|fatur\w+|receitas?|vendemos|vendeu|vendi|resultado)\b"
+    r"\b(?:tota(?:l|is)|quant[oa]s?|som(?:a|e|as|ar|am|em|ou|ando|ad[oa]s?|amos|aram|atori[oa]s?)|valor(?:es)?|fatur\w+|receitas?|vendemos|vendeu|vendi|resultado)\b"
 )
 
 
+_LISTED = re.compile(r"\b(?:pedidos?|vend\w+)\b")
+
+
+def _intention(message: str) -> str:
+    """O que foi pedido por último: “os pedidos, digo, o total” é o total."""
+    found = _versions(message)
+    return next((one for one in found if _LISTED.search(one) or _TOTAL.search(one)), " ".join(found))
+
+
 def asks_for_orders(message: str) -> bool:
-    return _SALES.search(fold(message)) is not None
+    return _SALES.search(_intention(message)) is not None
 
 
 def asks_for_a_total(message: str) -> bool:
-    return _TOTAL.search(fold(message)) is not None
+    return _TOTAL.search(_intention(message)) is not None
 
 
 # --- unidade ---------------------------------------------------------------------------------
@@ -526,9 +614,19 @@ def _stem(word: str) -> str:
     return word[:-1] if len(word) > 3 and word.endswith("s") else word
 
 
+def _about_a_product(message: str) -> str:
+    """O último trecho que pode falar de um produto: “borracha, digo, na unidade Norte” ainda é a borracha."""
+    found = _versions(message)
+    if len(found) == 1:
+        return found[0]
+    ignored = _SMALL_WORDS | _ABOUT_THE_SAME
+    left = lambda one: re.sub(r"\b(?:unidade|loja|filial|deposito)\s+(?:d[aeo]\s+)?\w+", " ", one)  # noqa: E731
+    return next((one for one in found if any(word not in ignored for word in _words(left(one)))), " ".join(found))
+
+
 def code_was_said(code: str, message: str) -> bool:
     """O código como a pessoa escreveu, com os mesmos zeros e hifens. Um número curto pode ser uma quantidade."""
-    said = after_correction(fold(message))
+    said = _about_a_product(message)
     exact = rf"(?<![\w-])(?<!\w[./]){re.escape(fold(code))}(?![\w-]|[./]\w)"
     if re.fullmatch(r"\d{4,}|(?=\D*\d).*[^\d].*", code):
         return re.search(exact, said) is not None
@@ -548,7 +646,7 @@ def has_a_code(message: str) -> bool:
 
 def description_was_said(description: str, message: str, confirmed: Sequence[str] = ()) -> bool:
     """Cada palavra da descrição foi escrita pela pessoa, ou conferida por ela em um arquivo."""
-    said = after_correction(fold(message))
+    said = _about_a_product(message)
     wanted = [_stem(one) for one in _words(description) if one not in _SMALL_WORDS]
     if not any(len(one) > 2 for one in wanted):
         return False
