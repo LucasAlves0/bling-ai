@@ -1,0 +1,320 @@
+"""Teseu em funcionamento neste computador, com duas lojas de mentira e um caixa de mentira. Veja docs/DEMO.md.
+
+    .\\.venv\\Scripts\\python.exe tests\\integration\\demo.py
+
+Tudo o que os testes usam, só que esperando por você: um banco próprio, apagado no fim, e o Bling simulado no
+transporte HTTP. Não lê o .env, não sai deste computador e não chama IA: o assistente segue um roteiro. Os avisos do
+navegador ficam desligados.
+"""
+
+import asyncio
+import html
+import os
+import signal
+import socket
+import sys
+import tempfile
+import unittest
+from contextlib import nullcontext, suppress
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo
+
+HOST = "teseu-demo.localhost"  # outro nome: o cookie da demonstração nunca substitui o do Teseu de verdade
+PAGE = int(sys.argv[1]) if len(sys.argv) > 1 else 8010
+REGISTER = PAGE + 1
+for name in list(os.environ):  # antes de importar: nada do ambiente entra na demonstração
+    if name.upper().startswith(("POSTGRES_", "OPENAI_", "BLING_", "ACCESS_", "MAIL_", "PDV_", "APP_ENV")):
+        del os.environ[name]
+os.environ["ACCESS_PUBLIC_URL"] = f"http://{HOST}:{PAGE}"
+
+import uvicorn  # noqa: E402
+from access_support import BRUNO, DAVI  # noqa: E402
+from app_support import app  # noqa: E402
+from attachment_samples import ACTIVE, PretendReader, PretendScanner, label, manual  # noqa: E402
+from fastapi import FastAPI, HTTPException  # noqa: E402
+from fastapi.responses import HTMLResponse, RedirectResponse, Response  # noqa: E402
+from offer_support import BOMBA, RETENTOR  # noqa: E402
+from product_support import SimulatedSold, line  # noqa: E402
+from session_support import ANA, FABIO, A, B, approve  # noqa: E402
+from store_support import CANCELLED, DONE, OPEN, OTHER, Seller, StoreTestCase, X, Y, order  # noqa: E402
+from test_links import DEPOSITO, NORTE, SUL  # noqa: E402
+
+from app.access.links import PlaceKind  # noqa: E402
+from app.assistant.engine import ChatAssistant  # noqa: E402
+from app.assistant.simulated import SimulatedProvider  # noqa: E402
+from app.attachments.processing import Processing  # noqa: E402
+from app.config import WorkerDatabase  # noqa: E402
+from app.http_security import COMPUTER_COOKIE, SESSION_COOKIE  # noqa: E402
+from app.insights.alerts import evaluate  # noqa: E402
+from app.offers.settings import Mode  # noqa: E402
+
+PRODUCTS = (replace(BOMBA, description="Bomba de drenagem"), replace(RETENTOR, description="Retentor da bomba"))
+NAMES = {X: PRODUCTS[0].description, Y: PRODUCTS[1].description, OTHER: "Filtro de água"}
+MANUAL = ("Manual inventado da bomba", "Código: RET-1\nCódigo: RET-01\nModelo: LX-0012A\nTensão: 127 V")
+FILES = {
+    "etiqueta.png": label,
+    "manual.pdf": lambda: manual(*MANUAL),
+    "com-programa.pdf": lambda: ACTIVE["abre um programa"],
+}
+RULES = {  # escolhas desta demonstração, e não de uma empresa
+    "incluidas": [{"nome": "Atendido"}],
+    "abertas": [{"nome": "Em aberto"}],
+    "canceladas": [{"nome": "Cancelado"}],
+    "periodos": {
+        "fuso": "America/Sao_Paulo", "semana_comeca_em": "segunda", "vai_ate": "hoje", "anteriores": "calendario",
+    },
+    "mais_vendidos_por": "quantidade",
+}  # fmt: skip
+# Quantos dias atrás, o produto, a quantidade e o valor. Só uma vez por produto em cada dia.
+SOLD = ((1, X, 4, 602), (1, Y, 9, 180), (1, OTHER, 2, 90))
+OPTIONS = {"httponly": True, "secure": True, "samesite": "lax", "path": "/"}
+STYLE = """body{font:16px system-ui;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#1c2b26}
+section{border:1px solid #cdd8d3;border-radius:.75rem;padding:1rem;margin:1rem 0}
+button{font:inherit;padding:.5rem .9rem;margin:.2rem .3rem .2rem 0;border-radius:.5rem;border:1px solid #0b6b4f;
+background:#0b6b4f;color:#fff;cursor:pointer}button.other{background:#fff;color:#0b6b4f}form{display:inline}"""
+
+
+@dataclass
+class Till:
+    """Um caixa: quem está nele e a venda que está aberta."""
+
+    name: str
+    company: object
+    seller: Seller
+    computer: str
+    number: int = 0
+    products: tuple[str, ...] = ()
+    state: str = "nenhuma venda aberta"
+
+
+class Quiet(uvicorn.Server):
+    """Dois servidores no mesmo processo: quem ouve o Ctrl+C é a demonstração."""
+
+    def capture_signals(self):
+        return nullcontext()
+
+
+class Demo(StoreTestCase):
+    async def computer(self, *arguments):
+        session, code, found = await super().computer(*arguments)
+        self.last_code = code
+        return session, code, found
+
+    async def prepare(self) -> None:
+        app.state.assistant = ChatAssistant(
+            [SimulatedProvider(), SimulatedProvider("simulado-b")], self.products, sold=self.sales_of_the_past()
+        )
+        app.state.attachments = True
+        self.worker = self.open(WorkerDatabase)
+        self.attachments = Processing(self.worker, PretendScanner(), reader=PretendReader())
+        for company in (A, B):
+            approve(self, company, "simulado", "simulado-reserva", fallback=True)
+        self.products.products += (*PRODUCTS, replace(BOMBA, id=OTHER, code="FIL-1", description=NAMES[OTHER]))
+        self.products.listed = [
+            replace(one, name=name) for one, name in zip(self.products.listed, ("Depósito", "Norte"), strict=True)
+        ]
+        for company, person in ((A, ANA), (B, DAVI)):
+            self.publish_rules(company, person, RULES)
+        for store, deposit, unit in (("101", "10", DEPOSITO), ("102", "20", NORTE)):
+            await self.store(store, unit)
+            await self.store(deposit, unit, kind=PlaceKind.DEPOSIT)
+            for product in (X, Y, OTHER):
+                self.stocked(deposit, product=product)
+        await self.store("101", SUL, DAVI, B)
+        await self.store("10", SUL, DAVI, B, kind=PlaceKind.DEPOSIT)
+        self.query("DELETE FROM unit_memberships WHERE user_id = %s AND unit_id <> %s", BRUNO, NORTE)
+        for company in (A, B):
+            await self.rule(company, title="Bomba com retentor", trigger=PRODUCTS[0], offer=PRODUCTS[1])
+            await self.turn(Mode.LIVE, company)
+        await self.alerts()
+        self.numbers, self.moves = 500, 0
+        self.tills: list[Till] = []
+        people = [("Fábio", FABIO, DEPOSITO, 7, 101, A)]
+        for number, (name, unit, code, store, company) in enumerate(
+            (("Nina", NORTE, 8, 102, A), ("Otto", SUL, 7, 101, B)), 1
+        ):
+            person = self.hire(number, unit, company)
+            email = f"{name.lower()}@demo.example"
+            self.query("UPDATE users SET name = %s, email = %s WHERE id = %s", f"{name} Exemplo", email, person)
+            self.query("UPDATE users SET email_verified_at = now() WHERE id = %s", person)  # mudar o e-mail a desfaz
+            people.append((name, person, unit, code, store, company))
+        for name, person, unit, code, store, company in people:
+            seller = await self.seat(person, unit, code, store, company)
+            self.tills.append(Till(name, company, seller, self.last_code))
+
+    def sales_of_the_past(self) -> SimulatedSold:
+        """As três peças ontem, e em todos os dias da semana passada, com o filtro vendendo cada vez menos."""
+        today = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+        monday = today - timedelta(days=today.weekday() + 7)
+        sold = {(today - timedelta(days=ago), one): (much, worth) for ago, one, much, worth in SOLD}
+        for number in range(7):
+            for one, much, worth in ((X, 3, 451), (Y, 5, 100), (OTHER, 9 - number, 45 * (9 - number))):
+                sold.setdefault((monday + timedelta(days=number), one), (much, worth))
+        codes = {one.id: one.code for one in PRODUCTS}
+        return SimulatedSold(*(
+            line(f"{day}-{one}", day.isoformat(), one, str(much), str(Decimal(worth)),
+                 code=codes.get(one, "FIL-1"), description=NAMES[one])
+            for (day, one), (much, worth) in sorted(sold.items())
+        ))  # fmt: skip
+
+    async def alerts(self) -> None:
+        """Os alertas de Ana, criados pelas mesmas rotas da página. Os da outra loja ficam desligados."""
+        tab = await self.page(ANA)
+        for kind, title in (("cancelamento", "Venda cancelada"), ("nova_venda", "Venda nova")):
+            wanted = {"tipo": kind, "titulo": title, "para": ["proprietario", "gerente"]}
+            version = (await tab.post("/painel/alertas/regras", **wanted)).json()["versao"]
+            for path in ("simulacao", "ativacao"):
+                await tab.post(f"/painel/alertas/regras/{path}", versao=version)
+        answer = await tab.post("/painel/alertas/ligacao", ligados=True)
+        self.assertEqual(answer.status_code, 200, answer.text)
+
+    async def sell(self, till: Till, action: str) -> None:
+        """O que o caixa faz. O Teseu só fica sabendo pelo aviso, e lê a venda no Bling simulado."""
+        if action == "abrir":
+            self.numbers += 1
+            till.number, till.products = self.numbers, (X,)
+        elif not till.number:
+            return
+        elif action == "incluir":
+            till.products = (*till.products, Y)
+        elif action == "outro":
+            till.products = (*till.products, OTHER)
+        status, till.state = {
+            "finalizar": (DONE, "finalizada"),
+            "cancelar": (CANCELLED, "cancelada"),
+        }.get(action, (OPEN, "aberta"))
+        sale = order(till.number, till.seller.code, till.seller.store, *till.products, status=status)
+        for item, product in zip(sale["itens"], till.products, strict=True):
+            item["descricao"] = NAMES[product]
+        self.fake.put(self.accounts[till.company], sale)
+        self.moves += 1
+        await self.tell(till.number, f"demo-{self.moves}", till.company)
+        if status != OPEN:
+            till.number = 0
+
+    def register(self) -> FastAPI:
+        """A página do caixa de mentira. Fica em outra porta e não faz parte do Teseu."""
+        page = FastAPI(openapi_url=None)
+        entrances = {
+            "ana": ("Ana, proprietária", ANA, A),
+            "bruno": ("Bruno, gerente da Norte", BRUNO, A),
+            "davi": ("Davi, proprietário da outra loja", DAVI, B),
+        }
+
+        @page.get("/")
+        async def show() -> HTMLResponse:
+            button = '<form method="post" action="{}"><button class="{}">{}</button></form>'
+            parts = []
+            for number, till in enumerate(self.tills):
+                actions = [("abrir", "Vender uma bomba")]
+                if till.number:
+                    actions = [
+                        ("incluir", "Incluir o retentor"),
+                        ("outro", "Incluir outra peça"),
+                        ("finalizar", "Finalizar"),
+                        ("cancelar", "Cancelar"),
+                    ]
+                content = ", ".join(NAMES[product] for product in till.products) or "vazio"
+                parts.append(
+                    f"<section><h2>Caixa de {html.escape(till.name)}</h2><p>{till.state}: {html.escape(content)}</p>"
+                    + "".join(button.format(f"/caixa/{number}/{action}", "", text) for action, text in actions)
+                    + button.format(f"/entrar/{number}", "other", f"Entrar no Teseu como {till.name}")
+                    + "</section>"
+                )
+            others = "".join(button.format(f"/entrar/{key}", "other", text) for key, (text, _, _) in entrances.items())
+            return HTMLResponse(
+                f'<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Caixa de mentira</title>'
+                f"<style>{STYLE}</style>"
+                "<h1>Caixa de mentira</h1>"
+                "<p>Faz o papel do Frente de Caixa. Tudo aqui é inventado e some ao encerrar.</p>"
+                f"{''.join(parts)}<section><h2>Quem acompanha</h2>{others}</section>"
+                "<section><h2>Arquivos inventados</h2><p>Baixe e mande em uma conversa.</p><ul>"
+                + "".join(f'<li><a href="/arquivos/{name}" download>{name}</a></li>' for name in FILES)
+                + "</ul></section></html>"
+            )
+
+        @page.get("/arquivos/{name}")
+        async def sample(name: str) -> Response:
+            if name not in FILES:
+                raise HTTPException(404)
+            return Response(FILES[name](), media_type="application/octet-stream")
+
+        @page.post("/caixa/{number}/{action}")
+        async def act(number: int, action: str) -> RedirectResponse:
+            if number not in range(len(self.tills)):
+                raise HTTPException(404)
+            await self.sell(self.tills[number], action)
+            return RedirectResponse("/", 303)
+
+        @page.post("/entrar/{who}")
+        async def enter(who: str) -> RedirectResponse:
+            answer = RedirectResponse(f"http://{HOST}:{PAGE}/", 303)
+            if who in entrances:
+                _, person, company = entrances[who]
+            elif who.isdigit() and int(who) < len(self.tills):
+                till = self.tills[int(who)]
+                person, company = till.seller.person, till.company
+                answer.set_cookie(COMPUTER_COOKIE, till.computer, **OPTIONS)
+            else:
+                raise HTTPException(404)
+            answer.set_cookie(SESSION_COOKIE, await self.enter(person, company), **OPTIONS)
+            return answer
+
+        return page
+
+    async def work_forever(self) -> None:
+        while True:
+            await self.work()
+            await self.evaluator.catch_up()
+            await self.attachments.turn()
+            await evaluate(self.worker)
+            await asyncio.sleep(0.5)
+
+    async def test_demo(self) -> None:
+        asyncio.get_running_loop().set_debug(False)
+        await self.prepare()
+        # Sem o ciclo de vida da aplicação: o banco e o Bling simulado já estão no lugar.
+        servers = [
+            Quiet(uvicorn.Config(served, host="127.0.0.1", port=port, lifespan="off", log_level="warning"))
+            for served, port in ((app, PAGE), (self.register(), REGISTER))
+        ]
+
+        def stop(*_) -> None:
+            for server in servers:
+                server.should_exit = True
+
+        for name in ("SIGINT", "SIGTERM", "SIGBREAK"):  # o último só existe no Windows
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), stop)
+        worker = asyncio.create_task(self.work_forever())
+        print(
+            f"\nCaixa de mentira: http://{HOST}:{REGISTER}\nTeseu:            http://{HOST}:{PAGE}\n"
+            f"Ctrl+C encerra e apaga o banco {self.name}.\n",
+            flush=True,
+        )
+        serving = asyncio.gather(*(server.serve() for server in servers))
+        await asyncio.wait({worker, serving}, return_when=asyncio.FIRST_COMPLETED)
+        stop()
+        await serving
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker  # um defeito do worker aparece aqui, em vez de a tela parar sem explicação
+
+
+def busy(port: int) -> bool:
+    with socket.socket() as probe:
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
+if __name__ == "__main__":
+    if taken := [str(port) for port in (PAGE, REGISTER) if busy(port)]:
+        sys.exit(f"A porta {' e a '.join(taken)} já está em uso. Feche a outra demonstração antes.")
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty:
+        os.chdir(empty)  # uma pasta vazia: nenhum .env é encontrado
+        try:
+            result = unittest.TextTestRunner(verbosity=0).run(Demo("test_demo"))
+        finally:
+            os.chdir(os.path.dirname(__file__))
+    sys.exit(not result.wasSuccessful())

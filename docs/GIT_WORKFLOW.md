@@ -31,6 +31,16 @@ Use **Create a merge commit** enquanto houver branches empilhadas. Com branches 
 
 **Versões:** depois do aceite de uma entrega, marque a `main` com uma tag anotada `v0.N.0`, em que N é o número da entrega. Correções incrementam o último número. A `v1.0.0` fica para a entrega 17. Uma tag publicada não é movida nem recriada. A `v0.1.0` marca o commit `acd0d31`.
 
+## Fila de PRs pequena
+
+- **Normalmente de três a cinco PRs de produto abertos.** Até dez é exceção, com a justificativa escrita no PR e a aprovação do proprietário. Passar de dez, não.
+- **Integrar vem antes de começar.** Com a fila acima de cinco, não se abre escopo que dependa de algo ainda fora da `main`.
+- **Toda branch nova parte da `main` atualizada.** Empilhar só quando a dependência for inevitável, e dizendo isso no PR.
+- **A correção vai no próprio PR** que tem o defeito, salvo os casos da pilha, abaixo.
+- **Uma entrega extensa entra na `main` por partes.** Cada parte coesa passa por CI, revisão e autorização antes de a seguinte crescer sobre ela.
+
+Em 28/12/2026 a fila chegou a 72 PRs empilhados, do #32 ao #209. Reuni-los em um só candidato é uma exceção pontual, que depende da autorização do proprietário para aquele lote e não vira regra.
+
 ## Revisar uma pilha de PRs
 
 Em uma pilha, cada PR tem como base a branch do anterior e mostra só a própria parte. Foi assim na entrega 4, do PR 13 ao 20. Revise e integre na ordem, um de cada vez:

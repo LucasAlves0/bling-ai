@@ -6,14 +6,15 @@ import { $, ROLES, initials } from "./ui.js";
 // O que `state.securing` abre, e a categoria de cada parte.
 const PARTS = {
   general: ["general", "general"],
+  memory: ["memory", "memory"],
   profile: ["profile", "profile"],
   true: ["security", "security"],
   password: ["new-password", "security"],
   sessions: ["own-sessions", "security"],
   email: ["own-email", "security"],
 };
-const CATEGORIES = { general: "general", profile: "profile", security: true };
-const OWN_STATUS = { general: "general-status", profile: "profile-status" };
+const CATEGORIES = { general: "general", profile: "profile", security: true, memory: "memory" };
+const OWN_STATUS = { general: "general-status", profile: "profile-status", memory: "memory-status" };
 
 // O cadastro do segundo fator, os códigos de emergência e o link de um e-mail novo ocupam a página, e não a janela:
 // um clique fora dela não pode descartá-los.

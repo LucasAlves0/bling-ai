@@ -12,21 +12,23 @@ from unittest.mock import patch
 
 import psycopg
 import test_recovery
-from access_support import ANA, BRUNO, CARLA, DAVI, ELISA, FABIO, GABI, HUGO, A, B, identity
+from access_support import ANA, AURORA, BRUNO, CARLA, DAVI, ELISA, FABIO, GABI, HUGO, A, B, identity, unit
 from cryptography.fernet import Fernet
 from invitation_support import NEW_PASSWORD, PASSWORD
 from mail_support import code_for
 from session_support import SETTINGS
 from support import PROJECT, admin, test_settings
 
-from app.access import factors, invitations, own_account, recovery, sessions
+from app.access import computers, factors, invitations, links, own_account, recovery, sessions
 from app.access.accounts import SignInRefused
 from app.access.email_proof import ProofRefused
 from app.access.factor_keys import FactorKeys
 from app.access.permissions import Role
 from app.access.sessions import Step
-from app.config import AdminDatabase, ApiDatabase, BackupDatabase, MigrationDatabase, WorkerDatabase
+from app.config import AdminDatabase, ApiDatabase, BackupDatabase, BlingSettings, MigrationDatabase, WorkerDatabase
 from app.database.errors import DatabaseError
+from app.integrations.contracts import Authorization
+from app.integrations.storage import DatabaseConnections
 from ops import access, backup, provision, quarantine
 from ops.server import OpsError, Server, is_quarantined
 
@@ -60,7 +62,7 @@ class QuarantineTestCase(test_recovery.RecoveryTestCase):
 
     def release(self, *people: uuid.UUID, keys: FactorKeys | None = None, **options) -> tuple[int, int, list[str]]:
         """Confirma os acessos destas pessoas; sem nenhuma, todos os que podem ser confirmados."""
-        found = self.review(keys, **options)
+        found = self.review(keys, trust=options.get("trust", True))
         keep = {
             n
             for n, (item, _, allowed) in enumerate(found.lines, 1)
@@ -188,7 +190,7 @@ class ReleaseTests(QuarantineTestCase):
         refused = [n for n, (item, *_) in enumerate(found.lines, 1) if (item.company, item.person) == (A, FABIO)]
         with self.assertRaisesRegex(OpsError, "não podem ser confirmados"):
             quarantine.release(self.admin, self.target, self.keys, found.code, set(refused))
-        kept, dropped, lost = self.release()
+        kept, dropped, lost, _ = self.release()
         self.assertEqual((kept, dropped, lost), (len(found.lines) - 3, 3, []))
 
         self.move(self.target)
@@ -299,6 +301,48 @@ class ReleaseTests(QuarantineTestCase):
         self.counter += 1
         self.assertIs(await self.sign_in(ANA, NEW_PASSWORD), Step.SECOND_FACTOR)
 
+    async def test_connections_do_not_come_back(self):
+        """O acesso pode ter sido desligado depois do backup. Nem a chave certa o traz de volta."""
+        keys = BlingSettings(_env_file=None, token_keys=f"1:{Fernet.generate_key().decode()}").keys()
+        who, attempt = identity(ANA), uuid.uuid4()
+        session = (await sessions.read_session(self.database, SETTINGS, await self.enter(ANA))).identity().mark
+        store = DatabaseConnections(lambda: self.database, SETTINGS, keys)
+        await store.begin(who, session, attempt)
+        address = "https://bling.com.br/x"
+        fresh = Authorization("acesso", "renovacao", "{}", address, address, frozenset({"bling:read"}), None)
+        await store.save(who, attempt, fresh)
+        path = self.back_up()
+        await store.withdraw(who)
+        self.restore(path)
+        self.assertEqual(self.query_in_target("SELECT count(*) FROM bling_credentials"), 0)
+        self.release()
+        self.move(self.target)
+        self.assertIsNone(await store.load(who))
+        found = "SELECT status, generation, ended_at IS NOT NULL FROM bling_connections"
+        self.assertEqual(self.query(found), [("reconnect", 2, True)])
+
+    async def test_links_ask_again_and_computers_are_forgotten(self):
+        """Um vínculo desligado ou um computador retirado depois do backup não volta a valer sozinho."""
+        self.query(
+            "INSERT INTO bling_connections (company_id, connector, status, generation, scopes, token_endpoint, "
+            "resource, connected_by, connected_at) VALUES (%s, 'bling_mcp', 'active', 1, '{bling:read}', 'x', 'x', "
+            "%s, now())",
+            A,
+            ANA,
+        )
+        owner = identity(ANA)
+        await links.link_place(self.database, owner, links.PlaceKind.STORE, 1, "101", unit(AURORA, "Norte"))
+        await links.link_person(self.database, owner, 1, links.PersonKind.SELLER, "7", ANA)
+        await computers.request_computer(self.database, SETTINGS, await self.enter(ANA), "Caixa 1")
+        path = self.back_up()
+        self.restore(path)
+        self.assertEqual(self.query_in_target("SELECT count(*) FROM computers"), 0)
+        self.release()
+        self.move(self.target)
+        self.query("UPDATE bling_connections SET status = 'active', ended_at = NULL, generation = generation + 1")
+        found = await links.list_links(self.database, owner)
+        self.assertEqual([link.holds for link in (*found.stores, *found.people)], [False, False])
+
     async def test_without_the_origin_the_operator_answers_for_each_access(self):
         self.restore(self.back_up())
         with patch.object(quarantine, "_read_reference", return_value=None):
@@ -306,7 +350,7 @@ class ReleaseTests(QuarantineTestCase):
             with self.assertRaisesRegex(OpsError, "--without-reference"):
                 quarantine.release(self.admin, self.target, self.keys, found.code, {1})
         self.assertTrue(all("e-mail comprovado em" in note for _, note, _ in self.review(trust=False).lines))
-        kept, dropped, _ = self.release(ANA, DAVI, trust=False)
+        kept, dropped, *_ = self.release(ANA, DAVI, trust=False)
         self.assertEqual(kept, 2)
         self.assertGreater(dropped, 2)
         active = self.query_in_target("SELECT count(*) FROM company_memberships WHERE deactivated_at IS NULL")

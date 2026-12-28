@@ -20,12 +20,14 @@ As mesmas verificações do GitHub Actions:
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/routers/invitations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/computers.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/links.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/assistant/context.py,app/assistant/conversations.py,app/assistant/fence.py,app/assistant/ledger.py,app/assistant/memory.py,app/assistant/retention.py,app/assistant/settings.py,app/assistant/streaming.py,app/assistant/temporary.py,app/assistant/usage.py,app/attachments/cleaning.py,app/attachments/processing.py,app/attachments/store.py,app/attachments/windows_job.py,app/business_rules/versions.py,app/database/*,app/insights/alerts.py,app/insights/controls.py,app/insights/health.py,app/insights/overview.py,app/insights/spending.py,app/integrations/destination.py,app/integrations/storage.py,app/jobs/*,app/offers/evaluation.py,app/offers/inbox.py,app/offers/metrics.py,app/offers/rules.py,app/offers/settings.py,app/pos/intake.py,app/pos/operations.py,app/pos/projection.py,app/pos/worker.py,app/routers/alerts.py,app/routers/assistant.py,app/routers/attachments.py,app/routers/conversations.py,app/routers/invitations.py,app/routers/links.py,app/routers/memory.py,app/routers/offer_rules.py,app/routers/operations.py,app/routers/own_account.py,app/routers/panel.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,ops/*"
 
 # Interface
 npm run lint
 npm run test:coverage
 ```
+
+Para comparar modelos do assistente com perguntas de resposta conhecida, veja [EVALUATION.md](EVALUATION.md).
 
 Esses testes não precisam do Docker. O que depende do banco é medido com a integração, abaixo.
 
@@ -35,12 +37,14 @@ Usa um banco e um simulador de e-mail descartáveis, com projeto, portas (55432,
 
 ```powershell
 docker compose --env-file tests/integration/banco.env -p bling-ai-test up -d --wait
-.\.venv\Scripts\python.exe -m coverage run --append -m unittest discover -s tests/integration
+.\.venv\Scripts\python.exe -m tests.parallel --coverage
 .\.venv\Scripts\python.exe -m coverage report
 docker compose --env-file tests/integration/banco.env -p bling-ai-test down -v
 ```
 
-O `-v` da última linha apaga só o volume do projeto `bling-ai-test`. Confira o nome antes de executar. O `--append` soma a cobertura à dos testes sem banco; o piso de 95% vale para o total.
+O `-v` da última linha apaga só o volume do projeto `bling-ai-test`. Confira o nome antes de executar. A cobertura é somada à dos testes sem banco; o piso de 95% vale para o total.
+
+`tests.parallel` divide os módulos entre quatro processos, e cada processo executa vários, juntos. As migrações são aplicadas uma vez só. A execução é reprovada se um processo cair ou se faltar algum teste, e cada grupo aparece com o comando que o repete. `--jobs 2` usa menos do computador, e `--only alerts` escolhe os módulos pelo nome. Em um processo só, como antes: `-m unittest discover -s tests/integration`.
 
 ### Um teste só
 
@@ -73,7 +77,14 @@ npm audit
 | Arquivo | Escopo |
 | --- | --- |
 | `test_app.py` | Lista de rotas públicas, somente leitura, Host, origem e troca de endereço, tamanho do corpo, erros sem o valor enviado, log de acesso, barreira de rede |
-| `test_bling_auth.py` | Callback, `state`, `iss`, concorrência, cancelamento e tempo esgotado |
+| `test_bling_auth.py` | Callback, `state`, `iss`, endereço de autorização, cancelamento e tempo esgotado |
+| `test_bling_isolation.py` | Duas empresas ao mesmo tempo, geração, renovação simultânea, conta não provada, permissões pedidas ao Bling e configuração |
+| `integration/test_bling_storage.py` | O acesso no banco: cifra, isolamento, renovação única, tentativa entre processos, desconexão e troca da chave |
+| `test_resilience.py` | Novas tentativas, pausa pedida, prazo, cancelamento, contrato alterado e as rotas de integrações, com relógio simulado |
+| `integration/test_bling_health.py` | O ritmo dividido entre conexões, contas e vias, a pausa para todos e o que se anota de cada consulta |
+| `integration/test_connection_doubts.py` | Os achados da revisão da entrega 6: renovação sem resposta, desconexão no meio dela, espera, pausa e respostas que chegam depois de a pessoa sair |
+| `integration/test_bling_journey.py` | A entrega 6 inteira: duas empresas, do login à revogação e à queda do Bling |
+| `bling_support.py`, `connection_store.py`, `chat_support.py` | O Bling, o armazenamento e o modelo simulados, usados por vários arquivos. Não têm testes próprios |
 | `test_mcp_flow.py` | OAuth e sessão MCP de ponta a ponta contra o Bling simulado; conexão presa a quem a começou; logs sem segredos |
 | `test_sales_orders.py` | Listagem, detalhe, situações, privacidade, renovação e revogação do acesso |
 | `test_bling_failures.py` | Erros HTTP 4xx e 5xx, reconexão, consultas simultâneas, dados malformados |
@@ -85,6 +96,21 @@ npm audit
 | `test_passwords.py` | Regras, custo e limite das senhas; prazos, link e senha pedida só no terminal |
 | `test_route_rules.py` | Toda rota classificada, cada forma de criar uma rota e a recusa ao iniciar |
 | `test_guard.py` | Cada etapa da sessão contra cada classe de rota, cookie e origem; e todas as rotas reais, sem sessão, por perfil e sem o banco |
+| `test_attachment_files.py`, `test_attachment_inspection.py` | O que é aceito receber, o que o processo isolado recusa, limpa e não pode fazer |
+| `test_attachment_labels.py` | O que se lê de uma etiqueta: zeros, conflitos, dúvidas, frases comuns e textos hostis |
+| `integration/test_attachment_lifecycle.py` | Limpeza, prazo, exclusão repetida, perda de acesso e nada que volte |
+| `test_panel.py`, `integration/test_overview.py` | O que entra em cada indicador, o que ele admite não saber e quem vê o quê |
+| `test_health.py`, `integration/test_health_screen.py` | O que faz cada parte ser dada como parada, com problemas ou sem movimento, e o supervisor do worker, inclusive com um worker preso |
+| `test_parallel.py` | A divisão dos testes com banco: nenhum fica de fora, e uma queda não passa por aprovação |
+| `integration/test_sustained_load.py` | Uso contínuo em um ritmo fixo, com quem pergunta em outro processo: nada se acumula, se perde ou se repete |
+| `test_grounding.py` | O que o modelo propõe e escreve precisa bater com o que a pessoa disse e com o que foi consultado |
+| `integration/test_off_means_off.py` | Desligar, retirar e religar no meio de uma pergunta, em cada ponto dela |
+| `integration/test_question_cost.py` | O limite de uma pergunta soma todas as tentativas, e uma contagem estranha mantém a reserva |
+| `integration/test_list_limits.py` | Os limites de conversas e de fixadas com várias abas e processos |
+| `test_attachment_isolation.py` | O que um código nativo conseguiria fazer no processo que abre os anexos, no Windows e no Linux |
+| `integration/test_controls.py` | Desligar cancela o que esperava, e ligar de novo não o traz de volta |
+| `integration/test_alerts.py` | Quando um alerta nasce, quem o vê e tudo o que o faz deixar de valer |
+| `test_usage_panel.py`, `integration/test_spending.py` | O uso de IA, o que resta dos limites e a diferença entre desconhecido e zero |
 | `test_access.py` | A matriz de perfis e permissões e o catálogo da trilha, sem banco |
 | `integration/test_connection.py` | Transações, limite de conexões, quedas e encerramento |
 | `integration/test_organization.py` | Regras de integridade e dados fictícios |
@@ -122,8 +148,24 @@ npm audit
 | `integration/test_container.py` | `compose.yaml` real: exposição, persistência, queda e volta do banco |
 | `integration/test_backup.py` | Cópia, restauração, conferência, execuções simultâneas, falhas em cada etapa, recusas de exclusão e isolamento preservado |
 | `test_web.py` | Arquivos servidos, cabeçalhos, fontes locais, nome visível e o que o navegador não pode guardar |
+| `test_one_period_only.py` | O que a pessoa diz a mais sobre tempo, inclusive um dia da semana em qualquer forma, vira pergunta, sem consulta, na conversa e no `POST /chat`; e um período só continua aceito |
+| `test_business_rules.py`, `integration/test_rules_storage.py`, `ui/rules.test.mjs` | Regras de negócio em versões: conteúdo, publicação, concorrência e histórico |
+| `test_products.py`, `integration/test_deposits.py`, `ui/products.test.mjs` | Produtos e estoque com fonte simulada, e depósitos por unidade |
+| `integration/test_links.py`, `ui/links.test.mjs`, `ui/integrations.test.mjs` | Vínculos, computadores, destino de um aviso e a tela de integrações |
+| `test_pos_events.py`, `integration/test_pos_intake.py`, `integration/test_pos_projection.py` | Aviso do Bling: assinatura, repetição, ordem, pausa, exclusão e vários workers |
+| `integration/test_operations.py`, `integration/test_operations_updates.py`, `ui/operations.test.mjs` | Central de Operações: quem vê o quê, e a tela atualizada igual a uma aberta agora |
+| `test_offer_engine.py`, `integration/test_offers.py`, `integration/test_offer_rules.py`, `ui/offer-rules.test.mjs` | Regras de sugestão e motor: cada condição reprova sozinha, e uma venda gera no máximo uma sugestão |
+| `test_offer_metrics.py`, `integration/test_offer_load.py`, `ui/offer-checks.test.mjs` | De 1 a 50 vendedores ao mesmo tempo, com o destinatário de cada sugestão conferido, pausa do Bling e conta trocada |
+| `test_push.py`, `integration/test_offer_inbox.py`, `ui/offers.test.mjs` | Caixa de sugestões e aviso do navegador: para onde vai, o que leva, validade e desligamento |
+| `test_offer_endings.py`, `integration/test_offer_results.py`, `ui/offer-results.test.mjs` | O que a pessoa respondeu, como a venda terminou e o que um número pode afirmar |
+| `integration/test_store_journey.py` | As entregas 6 a 9 em uma história só, em duas empresas com os mesmos códigos |
+| `integration/test_whole_teseu.py` | As entregas 6 a 14 em uma história só, em duas empresas com os mesmos códigos: da venda e do arquivo até o painel. Também a troca de empresa no meio de uma resposta, um provedor fora do ar e o orçamento no limite |
+| `integration/test_session_load.py` | De 1 a 50 pessoas ao mesmo tempo nas conversas, sugestões e operações, sem ninguém receber algo de outra |
+| `integration/test_demo.py` | A [demonstração local](DEMO.md) abre, funciona e apaga o próprio banco |
 | `ui/sales.test.mjs` | Estado das vendas e chamadas à API |
 | `ui/auth.test.mjs` | Estado de quem entrou: respostas fora de ordem, várias abas, espera e falta de confirmação |
+| `ui/notices-generations.test.mjs` | Ligar e desligar os avisos do navegador quando a sessão muda no meio, nesta aba ou em outra. O navegador é simulado |
+| `ui/generations.test.mjs`, `ui/generations-page.test.mjs` | Ir a outra empresa e voltar, sair e entrar: a resposta, a recusa, a transmissão e o arquivo antigos são descartados, também na página real |
 | `ui/entry.test.mjs` | Página real de entrada: cada etapa, foco, teclado, erros e o que some ao sair |
 | `ui/factor.test.mjs` | Página real do segundo fator: código, cadastro, códigos de emergência, troca e o que some ao perder a sessão |
 | `ui/team.test.mjs` | Página real da equipe: filtros, consequências antes de salvar, resposta perdida, clique duplo e o que some ao sair |
@@ -135,6 +177,83 @@ npm audit
 | `ui/design.test.mjs` | Contraste dos dois temas, cores só em `tokens.css`, desenhos que existem e nada embutido no HTML |
 | `ui/navigation.test.mjs` | Lateral nas duas larguras, áreas por permissão, envio da pergunta, consulta direta e troca de empresa com resposta pendente |
 | `ui/app.test.mjs` | Página real em um DOM simulado (jsdom): telas, carregamento, erros, nova tentativa, foco depois da resposta e HTML hostil |
+
+## Muitas pessoas ao mesmo tempo
+
+Os testes comuns usam 1 e 5 sessões. Para medir com mais, escolha os tamanhos:
+
+```powershell
+$env:SESSION_LOAD = "1,5,10,20,50"
+$env:SESSION_LOAD_REPORT = "sessoes.json"
+.\.venv\Scripts\python.exe -m unittest discover -s tests/integration -p test_session_load.py -v
+```
+
+Metade das pessoas fica em cada loja, com os mesmos códigos. Cada uma tem uma venda e uma palavra só dela, e abre sugestões, operações e uma conversa com duas perguntas. O teste reprova se algo de uma aparecer para outra.
+
+Medida de 25/12/2026, neste computador, com a API, o gerador de carga e o Bling simulado no mesmo processo, cinco conexões com o banco e um modelo simulado que responde na hora. Tempos em segundos, metade das vezes e o pior caso:
+
+| Sessões | Sugestões | Operações | Pergunta ao assistente | Histórico |
+| --- | --- | --- | --- | --- |
+| 1 | 0,06 · 0,06 | 0,08 · 0,08 | 0,3 · 0,3 | 0,03 · 0,03 |
+| 5 | 0,08 · 0,09 | 0,11 · 0,14 | 0,8 · 0,9 | 0,08 · 0,09 |
+| 10 | 0,09 · 0,11 | 0,19 · 0,23 | 0,7 · 0,8 | 0,06 · 0,09 |
+| 20 | 0,28 · 0,75 | 0,53 · 1,05 | 3,0 · 3,7 | 0,28 · 0,55 |
+| 50 | 0,39 · 0,88 | 0,52 · 1,39 | 4,3 · 7,0 | 0,63 · 2,34 |
+
+Serve para comparar uma versão com outra, e **não é uma garantia**. Falta a rede, o Bling e um modelo de verdade, e na loja as pessoas não perguntam todas no mesmo instante. A espera das perguntas com muitas pessoas é a DT-54.
+
+As sugestões têm a própria medição, em [OFFERS.md](OFFERS.md).
+
+**Depois da rodada de estabilização**, no mesmo dia, a rajada de 50 foi medida de novo, duas vezes cada versão, alternadas:
+
+| Versão | Pergunta, metade das vezes | Pior caso |
+| --- | --- | --- |
+| Com as conferências novas de autorização e de gasto | 5,5 e 6,5 | 7,7 e 8,7 |
+| Com o vínculo e as unidades lidos em uma consulta só | 4,9 e 5,8 | 7,8 e 7,8 |
+
+As conferências novas custaram mais do que a consulta única devolveu. Foram mantidas: sem elas, desligar o assistente não alcançava quem já estava respondendo.
+
+**Depois da segunda rodada**, a versão auditada (`23bdf11`) e a final foram medidas alternadas, sem outra carga no computador. Pergunta ao assistente, em segundos:
+
+| Sessões | Antes, metade das vezes | Depois | Antes, 95% das vezes | Depois |
+| --- | --- | --- | --- | --- |
+| 1 | 0,3 · 0,2 · 0,3 | 0,2 · 0,3 | — | — |
+| 5 | 0,5 · 0,3 · 0,6 | 0,6 · 0,5 | — | — |
+| 10 | 1,1 · 1,0 · 1,2 | 1,1 · 1,0 | 1,3 · 1,3 · 1,3 | 1,4 · 1,2 |
+| 20 | 2,1 · 2,2 · 2,1 | 2,1 · 1,3 | 2,6 · 2,5 · 2,6 | 2,8 · 1,6 |
+| 50 | 5,4 · 4,3 · 5,3 | 4,3 · 5,6 | 7,5 · 5,7 · 7,5 | 5,8 · 7,5 |
+
+Nenhum erro. A diferença entre as versões é menor do que a de uma repetição para outra: as conferências novas não aparecem nesta medida, e nada ficou mais rápido. Duas medidas anteriores da versão final foram descartadas, porque o próprio teste abria uma conexão dentro do trecho medido.
+
+### Uso contínuo
+
+A rajada mostra o pior instante. `test_sustained_load.py` mostra se algo se acumula: as perguntas chegam em um ritmo fixo, com vendas e com as sugestões abertas, e quem pergunta fica em outro processo.
+
+```powershell
+$env:SUSTAINED_LOAD = "40,20,1,0.5"  # segundos, pessoas, perguntas por segundo e vendas por segundo
+$env:SUSTAINED_LOAD_REPORT = "sustentada.json"
+.\.venv\Scripts\python.exe -m unittest discover -s tests/integration -p test_sustained_load.py -v
+```
+
+Medida de 25/12/2026, com 20 pessoas, uma pergunta por segundo e uma venda a cada dois segundos, duas vezes. Tempos em segundos:
+
+| | Metade das vezes | 95% das vezes | Pior caso |
+| --- | --- | --- | --- |
+| Pergunta ao assistente | 0,6 · 0,6 | 1,8 · 2,8 | 1,8 · 3,5 |
+| Abrir as sugestões | 0,1 · 0,1 | 0,3 · 0,4 | 0,5 · 1,1 |
+| Da mudança na venda à decisão | 1,7 · 1,6 | — | 2,9 · 3,0 |
+
+Nenhum erro, nenhuma reserva de gasto presa, fila de no máximo uma tarefa, e o fim da medida tão rápido quanto o começo. A API e o worker, juntos no processo do teste, usaram meio núcleo. Com duas perguntas por segundo, a espera já cresce. As medidas desse ritmo foram descartadas, porque outros testes rodavam junto.
+
+**Depois da segunda rodada**, na mesma cadência, alternando a versão auditada e a final:
+
+| | Antes, metade das vezes | Depois | Antes, 95% das vezes | Depois |
+| --- | --- | --- | --- | --- |
+| Pergunta ao assistente | 0,5 · 0,4 | 0,5 · 0,4 | 1,2 · 0,8 | 1,1 · 0,9 |
+| Abrir as sugestões | 0,1 · 0,1 | 0,1 · 0,1 | 0,2 · 0,1 | 0,2 · 0,1 |
+| Da mudança na venda à decisão | 1,7 · 1,4 | 1,9 · 1,3 | — | — |
+
+A fila, as consultas ao Bling e o uso do processador ficaram iguais. **O gasto simulado por pergunta subiu 37%**: cada uma leva também a lista das [orientações prontas](ASSISTANT.md#o-que-o-modelo-escreve-antes-de-aparecer). O valor é fictício, e o aumento com um modelo de verdade precisa ser medido antes de ligá-lo.
 
 ## Experimento do PDV
 
@@ -169,6 +288,20 @@ A carga simulada liga cada aviso recebido à venda que o originou. Leva cerca de
 - Use só dados fictícios. Nunca copie uma resposta real do Bling para um teste.
 - Cada teste recria o estado global da conexão no `asyncSetUp`. A suíte deve passar em qualquer ordem.
 - Não há teste automático contra o Bling ou a OpenAI reais. Se um dia houver, deve ficar fora de `tests/`, exigir uma variável de ambiente explícita e nunca rodar no CI. Até lá, a validação real é manual, feita por quem tem acesso à conta.
+
+### Quando a máquina está ocupada
+
+Um teste não pode falhar porque o computador estava lento. Três falhas que só apareciam com vários processos ao mesmo tempo foram reproduzidas à vontade, prendendo só o processo do teste por alguns milissegundos em cada transação, com o banco livre:
+
+| O que falhava | Causa | O que mudou |
+| --- | --- | --- |
+| A fila do Bling nunca enchia, ou a reserva parecia menor | O teste comparava o horário reservado com o relógio do fim, e não com o do começo | O horário é medido a partir do começo, pelo relógio do banco. A fila cheia é posta direto |
+| 503 em vez de 204 na carga | O pool desiste depois de 5 s. Em uso, é uma proteção; no teste, media a máquina | A espera é de 60 s nos testes. `SaturationTests` e `test_pool_has_a_firm_limit` conferem o prazo curto de propósito |
+| O banco do teste não era apagado | Um `gather` que falhava deixava tarefas vivas, com transações abertas | Elas são encerradas antes de fechar as conexões |
+
+- Meça o tempo pelo banco, de um instante guardado antes. Nunca suponha que duas chamadas seguidas levaram zero.
+- Espere uma condição com `eventually`, e não um tempo fixo.
+- Um teste sobre um prazo o escolhe: `pool_seconds`, por exemplo.
 
 ## Criar um teste
 

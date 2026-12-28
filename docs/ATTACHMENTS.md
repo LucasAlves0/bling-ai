@@ -1,0 +1,170 @@
+# Fotos e documentos na conversa
+
+Uma pessoa pode mandar uma foto de etiqueta ou um manual junto com a pergunta. Tudo o que está aqui foi testado com arquivos inventados.
+
+**Hoje os anexos estão desligados fora da demonstração.** O projeto ainda não tem um analisador de ameaças de verdade: o único que existe está nos testes e só reconhece um texto inventado. Sem analisador nada é aprovado, então `app/main.py` não liga `attachments`, o worker não recebe a tarefa e o botão não aparece.
+
+## O que é aceito
+
+| Regra | Valor |
+| --- | --- |
+| Formatos | JPEG, PNG e PDF, reconhecidos pelos primeiros bytes |
+| Tamanho | 10 MB por arquivo, contados durante a leitura |
+| Por pergunta | 5 arquivos |
+| Ritmo | 20 envios em 10 minutos, por pessoa |
+| Espaço | 100 MB por pessoa e 1 GB por empresa |
+| Tempo | 60 segundos para o arquivo chegar |
+| Ao mesmo tempo | 4 envios na instalação; o próximo recebe "tente de novo" |
+
+Os limites ficam em `app/attachments/files.py` e são conferidos de novo no banco, por `add_attachment`. Um teste compara os dois. São valores técnicos, de segurança, e não uma decisão sobre o uso.
+
+## Como o arquivo entra
+
+1. A página cria a conversa, se ainda não houver uma, e manda cada arquivo sozinho no corpo do pedido.
+2. A rota confere a sessão, a empresa e a permissão antes de ler o corpo.
+3. Ela lê aos poucos e para no limite, de tamanho ou de tempo (60 s para o arquivo inteiro). O tamanho que o navegador declara só serve para recusar mais cedo.
+4. Os primeiros bytes dizem o formato. O nome e o tipo informados não valem nada.
+5. Terminada a leitura, a pessoa é conferida outra vez, na transação que grava. Quem saiu ou perdeu o acesso no meio não deixa nada guardado.
+6. O arquivo fica em quarentena. Ninguém consegue abri-lo, nem quem o mandou.
+7. O worker o analisa. Aprovado, o conteúdo é trocado por uma cópia limpa. Recusado, os bytes são apagados, e a pessoa vê o motivo.
+
+Repetir um envio com a mesma chave devolve o mesmo anexo. Se a conexão cair antes do fim, nada é gravado: o conteúdo só existia na memória do processo.
+
+O limite de 16 KB continua em todas as outras rotas. A exceção vale para um único endereço, `POST /conversas/{id}/anexos`.
+
+## Como o arquivo é analisado
+
+O worker pega um arquivo por vez, por dois minutos, com um código novo. Se ele cair, outro worker pega o mesmo arquivo depois do prazo, e a resposta atrasada do primeiro é recusada: o código dele já não vale. Depois de três quedas o arquivo é recusado.
+
+1. **Procura de ameaças**, pela interface `Scanner`. Se ela não responder, o arquivo volta para a quarentena e espera. Isso não conta como queda.
+2. **Abertura em outro processo** (`app/attachments/inspect_file.py`), que recebe só o conteúdo e devolve a cópia limpa ou um código de recusa.
+3. **Gravação**, se o arquivo ainda existir. Quem apagou durante a análise apagou de vez.
+
+Nenhuma transação fica aberta nos passos 1 e 2. Um arquivo de quem perdeu o acesso não é analisado.
+
+| Formato | O que passa para a cópia | O que é recusado |
+| --- | --- | --- |
+| Imagem | Só os pixels, já na posição certa. Localização, modelo do celular, miniaturas e qualquer sobra ficam de fora | Mais de 24 milhões de pixels, lado acima de 12 mil, animação, arquivo incompleto |
+| PDF | Só as páginas, em um arquivo novo. Autor, links, comentários e o que não pertence a uma página ficam de fora | Senha, scripts, programas, formulários que enviam dados, arquivos embutidos ou externos, mídia, mais de 50 páginas |
+
+A cópia do PDF é lida de novo antes de ser aprovada. A busca pelo que age percorre todos os objetos, até os que nenhuma página usa.
+
+### O que o processo isolado não pode fazer
+
+| Barreira | Windows | Linux |
+| --- | --- | --- |
+| Prazo de 20 segundos | sim | sim |
+| 768 MB de memória e limite de processador | *Job Object* | `setrlimit` |
+| Criar outros processos | *Job Object* | `setrlimit` e filtro do kernel |
+| Ver senhas e chaves da aplicação | não recebe as variáveis de ambiente | igual |
+| Criar e alterar arquivos | integridade baixa | filtro do kernel |
+| Ler arquivos | **só o Python recusa** | filtro do kernel |
+| Usar a rede | **só o Python recusa** | filtro do kernel |
+| Ver ou sinalizar outros processos | não medido | filtro do kernel |
+
+O filtro do Linux (seccomp) libera só as chamadas que calcular, ler a entrada e escrever a resposta pedem; qualquer outra é recusada, venha do Python ou de um código nativo. Ele é ligado depois de os leitores serem carregados e antes de o arquivo ser lido, e não pode ser desligado. Se não puder ser ligado, o arquivo não é aberto.
+
+`tests/test_attachment_isolation.py` faz o papel do código nativo: tenta cada item, sem causar dano, por funções que o bloqueio do Python não vê.
+
+**O que falta (DT-52, ainda aberta):**
+
+- **No Windows**, um código nativo malicioso ainda leria o que o usuário do worker lê e chegaria à rede. Ele serve para desenvolver, não para receber arquivos de verdade.
+- O filtro foi medido em x86-64. A lista de ARM64 foi escrita, mas não executada.
+- O worker continua com um usuário só. Na hospedagem, a recomendação é um contêiner próprio para a análise: Linux, sem rede, sem as senhas da API, com usuário sem privilégios e disco só de leitura. É uma decisão da hospedagem.
+- Não há um analisador de ameaças de verdade.
+
+Até isso ser resolvido, os anexos continuam desligados.
+
+### O que se teme e o que responde a isso
+
+| Ameaça | Resposta |
+| --- | --- |
+| Arquivo com dois formatos ao mesmo tempo | Só um formato é lido, e só o que foi entendido passa para a cópia |
+| Arquivo pequeno que cresce ao abrir | Limite de pixels antes de abrir, de memória, de tempo e de tamanho da cópia |
+| Defeito em um leitor | Processo separado, sem segredos e sem banco. A queda recusa o arquivo |
+| Resposta falsa do processo | Só códigos conhecidos, números dentro do esperado e uma cópia do mesmo formato são aceitos. Uma resposta sem fim, enorme ou malformada só estraga aquele arquivo |
+| Processo que não termina, ou worker que desiste | O prazo ou o cancelamento encerram o processo. O arquivo volta à fila quando o prazo dele vence |
+| Trocar o arquivo depois de aprovado | A API não grava o conteúdo. Aprovar troca o conteúdo na mesma gravação |
+| Nome que vira caminho | O nome não chega ao processo, e nenhum arquivo é criado |
+| Texto que dá ordens à IA | O arquivo e o texto dele não vão para o modelo. Só vão os cinco dados que a pessoa conferiu, e o modelo continua sem escolher acesso, período ou loja |
+
+## O que é lido do arquivo
+
+Cinco dados: marca, código, modelo, revisão e tensão. As regras estão em `app/attachments/labels.py`, são iguais para todos os arquivos e não usam IA.
+
+| Certeza | Quando | O que a pessoa vê |
+| --- | --- | --- |
+| Lido | Estava escrito em um PDF, com o nome do campo | O valor, a linha e a página |
+| Incerto | Veio de uma imagem, sem o nome do campo ou com mais texto logo depois | O mesmo, com o pedido de conferir |
+| Conflito | O arquivo traz valores diferentes, como `000123` e `00123` | Os valores, e o campo vazio |
+| Ausente | Nada foi encontrado | O campo vazio |
+
+- **Nada é corrigido.** Zeros, hifens, pontos e letras parecidas ficam como estavam: `0O1` e `001` são peças diferentes.
+- O texto inteiro não é guardado. Ficam o valor, uma linha de até 160 caracteres e a página.
+- **A leitura de imagens ainda não existe.** Há só a interface `Reader`. O leitor da demonstração entende apenas as etiquetas que ela mesma gera, e a tela diz "leitura simulada". Com uma foto de verdade, a pessoa escreve os dados. Escolher um leitor real é uma decisão pendente (DT-53).
+
+### O que a resposta usa
+
+1. A pessoa confere os cinco dados e toca em **Usar estes dados**. Um campo vazio diz que o dado não consta.
+2. Só o que foi conferido entra na pergunta, como dado, sem o nome do arquivo e sem o trecho.
+3. Um código conferido vale como um código escrito: pode ser procurado no catálogo. Um código que ninguém conferiu, mesmo que o modelo o adivinhe, é recusado.
+4. A resposta mostra o arquivo, a versão e os dados considerados. Sem nada conferido, ela diz isso.
+5. Depois da pergunta, os dados daquele arquivo não mudam mais. Para corrigir, envie o arquivo de novo.
+
+A resposta guarda só o identificador do arquivo. Se ele for apagado, os dados somem junto, e a conversa passa a dizer "um arquivo que foi apagado". Apagado durante a resposta, ela termina com falha em vez de citar algo que não existe mais. O texto de uma resposta já dada continua na conversa, e pode trazer o código que a pessoa conferiu.
+
+**Um dado lido não prova que uma peça serve.** Compatibilidade continua dependendo de uma pessoa.
+
+### Bibliotecas
+
+| Biblioteca | Versão | Por quê |
+| --- | --- | --- |
+| Pillow | 13.0.0 | Ler e redesenhar JPEG e PNG. Licença MIT-CMU |
+| pypdf | 7.4.2 | Ler e refazer PDFs, em Python puro: um defeito dela não corrompe memória. Licença BSD |
+
+As duas só são carregadas no processo isolado. O `pip-audit` do CI procura vulnerabilidades conhecidas nelas, como nas outras.
+
+## Onde fica guardado
+
+No PostgreSQL, em três tabelas: `attachments`, com nome, tamanho, SHA-256 e situação; `attachment_contents`, com os bytes; e `attachment_fields`, com o que foi lido e o que a pessoa conferiu. Não há pasta de arquivos, endereço público nem link que funcione sem login.
+
+Foi escolhido o banco porque a autorização, a exclusão e a transação já estão nele: apagar a conversa apaga os arquivos no mesmo instante, sem sobra em outro lugar. O custo é o tamanho do banco, contido pelo limite de 1 GB por empresa. Um armazenamento de objetos só se justifica com um volume maior, e entraria atrás de `app/attachments/store.py`.
+
+## Quem vê
+
+- Só a própria pessoa, na empresa em que enviou. Nenhum perfil abre o arquivo de outra pessoa, nem o proprietário.
+- Um identificador de outra pessoa recebe a mesma resposta de um que não existe.
+- O banco recusa a leitura do conteúdo que ainda não foi aprovado, mesmo a uma consulta direta da API.
+- A resposta com o arquivo leva `no-store`, `nosniff` e uma política que não executa nada. O PDF é sempre baixado, nunca aberto dentro da página.
+- O nome é só um texto. Nenhum caminho é montado com ele.
+
+## Como um arquivo termina
+
+| Quando | O que acontece |
+| --- | --- |
+| A pessoa apaga o arquivo ou a conversa | Conteúdo, dados lidos e registro somem na mesma transação. Apagar de novo não é erro |
+| Ninguém o usou em uma pergunta | O worker o apaga depois de 24 horas, em qualquer situação |
+| Ele já foi usado | Fica até a pessoa apagar. Com `CHAT_FILE_RETENTION_DAYS` (30 a 3650), o worker apaga os mais antigos |
+| A análise termina depois da exclusão | É recusada: o arquivo não volta |
+| A pessoa sai ou perde o acesso | Nenhuma rota entrega mais o arquivo, e nada dele é analisado |
+| Uma falha deixou só uma parte | O worker apaga o resto e avisa no log, só com a quantidade |
+
+**O prazo dos arquivos usados é uma decisão do proprietário, ainda não tomada.** Sem ela, nada usado é apagado sozinho. Falta decidir também o que fazer com os arquivos de quem saiu da empresa: hoje ficam guardados e fora do alcance de todos.
+
+Não há "tentar de novo" para um arquivo recusado: os bytes já foram apagados, e a pessoa o envia outra vez. A limpeza roda mesmo com os anexos desligados.
+
+### Depois de restaurar um backup
+
+Os anexos não são copiados, então um arquivo apagado nunca volta por uma restauração. As conversas que ninguém apagou voltam, e uma resposta que usou um arquivo mostra "um arquivo que foi apagado". Para conferir:
+
+1. Restaure para um banco novo, como em [BACKUP.md](BACKUP.md). A restauração já recusa uma cópia que traga anexos.
+2. Inicie o worker. A primeira limpeza acontece em seguida e se repete a cada hora.
+3. Procure "Arquivos pela metade" no log. A mensagem não deveria aparecer; se aparecer, algo gravou nas tabelas por fora da aplicação.
+
+O espaço é limitado a 1 GB por empresa, e o backup não cresce com os anexos.
+
+## O que não é feito
+
+- Uma conversa temporária não recebe arquivos.
+- Um arquivo nunca vai para a base de conhecimento da empresa.
+- Os anexos não entram no backup.

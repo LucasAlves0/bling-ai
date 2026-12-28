@@ -4,14 +4,14 @@ Como o Teseu funciona hoje e por que foi feito assim. O que ainda é plano está
 
 ## Visão geral
 
-Um processo Python (FastAPI) serve a página, a API e as integrações. Outro, o worker, executa tarefas em segundo plano. Os dois usam o mesmo código e o mesmo PostgreSQL. O banco guarda empresas, pessoas, senhas e convites. Nada do Bling fica nele: a autorização continua em memória. Pedidos, totais e chat dependem do banco só para saber quem está pedindo.
+Um processo Python (FastAPI) serve a página, a API e as integrações. Outro, o worker, executa tarefas em segundo plano. Os dois usam o mesmo código e o mesmo PostgreSQL. O banco guarda empresas, pessoas, senhas e convites. Do Bling, guarda só o acesso de cada empresa, cifrado; pedidos nunca. Pedidos, totais e chat dependem do banco só para saber quem está pedindo.
 
 ```mermaid
 flowchart LR
     N[Navegador<br>app/static] -->|mesma origem, com o cookie| G[Quem é e o que pode<br>routers/guard]
     G --> R[Rotas<br>app/routers]
     G -->|sessão| D
-    R --> V[Pedidos e totais<br>sales_orders · sales_totals]
+    R --> V[Pedidos e totais<br>sales_service · sales_orders · sales_totals]
     R --> C[Interpretação da pergunta<br>chat_model]
     V --> M[Cliente MCP<br>bling_mcp + READ_TOOLS]
     C -->|mensagem e esquema das ferramentas| O[(OpenAI)]
@@ -31,15 +31,20 @@ flowchart LR
 | `app/application.py` | Monta a API: proteções, routers e a conferência da tabela de rotas. Separado para os testes não lerem o `.env` |
 | `app/config.py` | Configurações lidas do `.env` |
 | `app/route_rules.py` | Quem pode usar cada rota. A API não inicia se uma delas não estiver classificada. [Detalhes](SESSIONS.md#classificação-das-rotas) |
-| `app/http_security.py` | Recusa Host externo, ações vindas de outra origem e corpos acima de 16 KB; leva `127.0.0.1` ao endereço da página; impede cópias no navegador; tira das respostas 422 o valor recusado |
+| `app/http_security.py` | Recusa Host externo, ações vindas de outra origem e corpos acima de 16 KB, com uma única exceção, o [envio de arquivos](ATTACHMENTS.md); leva `127.0.0.1` ao endereço da página; impede cópias no navegador; tira das respostas 422 o valor recusado |
 | `app/log_safety.py` | Logs das bibliotecas sem mensagens brutas; log de acesso sem query string |
-| `app/mcp_auth.py` | Tokens em memória e ligação entre o callback HTTP e o OAuth do SDK |
-| `app/bling_mcp.py` | Sessão MCP, lista de ferramentas permitidas e falhas com dois textos fixos: o do log e o da pessoa |
+| `app/bling_mcp.py` | As conexões MCP, uma por empresa, e a lista de ferramentas permitidas. [Detalhes](BLING.md) |
+| `app/mcp_auth.py` | Uma tentativa de autorização: o endereço, o `state` e a volta |
+| `app/bling_failures.py` | Falhas do Bling com dois textos fixos: o do log e o da pessoa |
+| `app/integrations/` | O que uma conexão guarda e informa (`contracts.py`), a cifra (`secrets.py`) e o armazenamento no banco (`storage.py`). [Detalhes](BLING.md#onde-o-acesso-fica). `catalog.py` confere o contrato das ferramentas, e `resilience.py`, o ritmo e as novas tentativas ([detalhes](INTEGRATIONS.md)). `destination.py` escolhe o computador de um aviso, para as entregas 8 e 9 |
+| `app/keyring.py` | Chaves com versão, fora do banco. Usado pelo segundo fator e pelo Bling, cada um com a sua |
 | `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP |
 | `app/sales_orders.py` | Listagem, detalhe e situações: parâmetros e seleção de campos |
-| `app/sales_totals.py` | Critérios e soma do total, com `Decimal` |
+| `app/sales_totals.py` | A soma de um período, com `Decimal` |
+| `app/sales_service.py` | As consultas de vendas, para as rotas e o chat: páginas, filtros, regra da empresa e falhas com frases próprias |
+| `app/business_rules/` | [Regras de negócio em versões](RULES.md) |
 | `app/chat_model.py` | Esquema das ferramentas oferecidas ao modelo e chamada à OpenAI |
-| `app/routers/` | Endpoints: validação de entrada, paginação e tradução de erros para HTTP. `guard.py` confere a sessão e a permissão antes de cada rota, e `sessions.py` entra e sai. [Detalhes](AUTHENTICATION.md) |
+| `app/routers/` | Endpoints: validação de entrada e tradução de falhas para HTTP. `guard.py` confere a sessão e a permissão antes de cada rota, e `sessions.py` entra e sai. [Detalhes](AUTHENTICATION.md) |
 | `app/mail.py` | Mensagens e envio por SMTP. [Detalhes](WORKER.md#e-mails) |
 | `app/runtime.py` | Loop de eventos compatível com o banco no Windows |
 | `app/access/` | Perfis, permissões e o que cada um permite (`capabilities.py`), empresa atual, trilha administrativa, senhas, convites, [equipe](TEAM.md) e [sessões](SESSIONS.md). [Detalhes](ACCESS.md) |
@@ -47,13 +52,22 @@ flowchart LR
 | `app/database/errors.py` | Erros do banco sem os valores que os causaram |
 | `app/database/models.py` | Empresas, unidades, pessoas, senhas, vínculos, convites, sessões, trilhas e resultados de tarefas |
 | `app/database/migrations/` | Mudanças de estrutura, aplicadas à parte da API |
+| `app/products/` | [Produtos e estoque](PRODUCTS.md), por unidade |
+| `app/pos/` | [Avisos do Bling](POS_EVENTS.md) e as [vendas acompanhadas](OPERATIONS.md) |
+| `app/offers/` | [Sugestões de venda](OFFERS.md): regras, avaliação, avisos e resultados. Sem IA |
+| `app/assistant/` | [Conversas](ASSISTANT.md): o que é guardado, a transmissão, as consultas oferecidas ao modelo, os provedores, o orçamento e a [avaliação](EVALUATION.md) |
+| `app/insights/` | [O painel](PANEL.md) de quem acompanha a loja. Só lê o que as outras partes já guardaram |
+| `app/attachments/` | [Fotos e documentos](ATTACHMENTS.md) da conversa: o que é aceito e onde fica |
 | `app/database/seed.py` | Dados fictícios de demonstração |
 | `app/jobs/` | Fila, worker e linha de comando |
 | `ops/server.py` | Prova de que o servidor é o deste projeto, exigida antes de qualquer operação administrativa |
 | `ops/provision.py` | Papéis do PostgreSQL e o acesso de cada um |
 | `ops/access.py` | Primeiro proprietário de uma empresa e primeira senha de cadastros antigos |
+| `ops/bling.py`, `ops/factors.py` | Gerar, conferir e trocar as chaves |
 | `ops/backup.py` | Backup, restauração, conferência e exclusão com prova de origem |
 | `ops/quarantine.py` | Revisão e liberação de um banco restaurado |
+| `ops/erasures.py` | O que foi apagado: cópia cifrada e reaplicação depois de restaurar |
+| `ops/evaluation/` | [Avaliação do assistente](EVALUATION.md), com casos sintéticos e modelos de mentira |
 | `ops/common_passwords.py` | Refaz a lista de senhas muito usadas. A aplicação não importa nada de `ops/` |
 | `app/web.py` | Serve a página e define seus cabeçalhos de segurança |
 | `app/static/auth.js`, `factor.js`, `own.js`, `profile.js`, `sales.js`, `team.js` | Estado de quem entrou, da própria conta, das vendas e da equipe, sem acesso à página |
@@ -86,18 +100,20 @@ sequenceDiagram
     A-->>U: texto, período, critérios e números
 ```
 
-Os pedidos nunca são enviados ao modelo. Um argumento inválido, ou um ano que não aparece na mensagem, vira um pedido de esclarecimento e não chega ao Bling.
+Os pedidos nunca são enviados ao modelo. Um argumento inválido, ou um período que não é o que a pessoa escreveu, vira um pedido de esclarecimento e não chega ao Bling.
 
 ## Autorização do Bling
 
-1. `POST /auth/bling/connect` inicia a conexão em segundo plano, presa à [sessão de quem a começou](AUTHENTICATION.md#a-conexão-com-o-bling). Só essa ação pode abrir o navegador.
+Cada empresa tem a sua conexão. O desenho completo está em [BLING.md](BLING.md).
+
+1. `POST /auth/bling/connect` inicia a conexão em segundo plano, presa à [sessão de quem a começou](AUTHENTICATION.md#a-conexão-com-o-bling). Só essa ação começa um login: uma consulta nunca o faz.
 2. O SDK descobre o servidor, registra o cliente e gera `state` e PKCE.
 3. `GET /auth/bling/callback` entrega o retorno apenas à tentativa cujo `state` confere; o SDK valida `state` e `iss` outra vez. Antes de trocar o código e antes de aceitar a conexão, o banco confirma que quem começou ainda pode.
 4. `GET /auth/bling/status` informa `idle`, `running`, `succeeded` ou `failed`, com etapa e mensagem fixa.
 
-Um token expirado é renovado pelo SDK. Se o Bling recusar o acesso durante uma consulta, a aplicação descarta a autorização, volta o status para `idle` e responde 409, pedindo reconexão.
+Um acesso vencido é renovado uma vez, mesmo com várias consultas simultâneas. Se o Bling recusar o acesso durante uma consulta, a aplicação descarta a autorização, volta o status para `idle` e responde 409, pedindo reconexão.
 
-**Reconexão.** A nova autorização pode ser de outra conta, então nada da anterior é reaproveitado. No servidor, tokens e catálogo são descartados, e a recusa atrasada de uma consulta antiga não afeta a conexão nova. Na página, `sales.js` numera as conexões: reconectar limpa resultados, detalhe, situações e avisos, e toda resposta confere se ainda pertence à conexão atual antes de mudar a tela. Isso vale mais que cancelar a requisição, porque uma resposta já recebida não pode ser cancelada.
+**Reconexão.** A nova autorização pode ser de outra conta, então nada da anterior é reaproveitado. No servidor, cada autorização tem uma [geração](BLING.md#geração), e uma resposta de outra geração é descartada. Na página, `sales.js` numera as conexões: reconectar limpa resultados, detalhe, situações e avisos, e toda resposta confere se ainda pertence à conexão atual antes de mudar a tela. Isso vale mais que cancelar a requisição, porque uma resposta já recebida não pode ser cancelada.
 
 ## Falhas
 
@@ -105,10 +121,12 @@ Um token expirado é renovado pelo SDK. Se o Bling recusar o acesso durante uma 
 | --- | --- |
 | Sem sessão; com sessão, mas sem acesso | 401; 403, com um [`motivo`](AUTHENTICATION.md#respostas) |
 | Sem autorização do Bling, ou autorização em andamento | 409 |
+| Conexão trocada durante a consulta | 502 ou 503, sem nenhum dado |
 | Host ou origem de outro site | 400 ou 403 |
 | Endereço antigo, `127.0.0.1` | 421, ou redirecionamento nas páginas |
 | Parâmetro inválido | 422, sem repetir o valor enviado |
 | Corpo acima de 16 KB | 413 |
+| Corpo que não termina de chegar em 15 s | 408, e a conexão é fechada |
 | Convite inexistente; vencido, cancelado, usado ou sem efeito | 404; 410 |
 | Identidade não confirmada no convite | 403, com a mesma mensagem para todos os motivos |
 | Tentativas demais, ou cálculos de senha demais | 429 ou 503, com `Retry-After` |
@@ -120,6 +138,8 @@ Um token expirado é renovado pelo SDK. Se o Bling recusar o acesso durante uma 
 | Banco recusou a operação | 409, 422 ou 500, com um [código de ocorrência](DATABASE.md#erros-sem-dados) |
 | Total interrompido depois da primeira página | 200 com `completo: false` |
 
+**Pedidos lentos.** Os 15 s valem para o corpo inteiro, e não para cada pedaço: um byte de vez em quando não renova o prazo. Isso acontece antes da sessão, da rota e do banco, então um pedido parado não ocupa nada disso. O envio de arquivos tem o próprio prazo, de 60 s, e poucos lugares ao mesmo tempo ([como](ATTACHMENTS.md)). A aplicação não vê o que acontece antes do corpo: quem demora a mandar os cabeçalhos e quem abre conexões demais precisam ser contidos pelo servidor que ficar na frente dela (DT-56).
+
 As mensagens são escritas pela aplicação, sem códigos nem nomes de protocolo; esses ficam no log. Textos do Bling, da OpenAI e do PostgreSQL não voltam na resposta nem vão para o log.
 
 ## Decisões
@@ -127,8 +147,8 @@ As mensagens são escritas pela aplicação, sem códigos nem nomes de protocolo
 | Decisão | Motivo | Alternativa e custo |
 | --- | --- | --- |
 | Monólito modular | Uma pessoa mantém o projeto; um processo é simples de executar e depurar | Microsserviços trariam rede, deploy e observabilidade sem necessidade atual |
-| MCP oficial do Bling | Autorização e ferramentas prontas, sem cadastrar aplicativo | A API REST fica como complemento se o MCP não atender um requisito |
-| Ferramentas permitidas em código (`READ_TOOLS`) | O consentimento inclui escrita; só a aplicação consegue garantir a leitura | Pedir "só leitura" no prompt não é um controle |
+| MCP oficial do Bling para toda consulta | Autorização e ferramentas prontas, sem cadastrar aplicativo | REST e webhooks só para o que ele não faz. [Decisão 0001](decisions/0001-conectores-do-bling.md) |
+| Ferramentas permitidas em código (`READ_TOOLS`) | O Bling oferece escrita; só a aplicação consegue garantir a leitura | Pedir "só leitura" no prompt não é um controle |
 | O modelo propõe, a aplicação valida e calcula | Resultado verificável, menos tokens e nenhum dado de pedido no provedor | Devolver os pedidos ao modelo daria respostas mais livres, com custo e risco de erro |
 | `Decimal` e todas as páginas | Dinheiro não tolera erro binário nem soma parcial apresentada como total | — |
 | PostgreSQL também para a fila | Um serviço a menos para operar, e a tarefa entra na mesma transação do dado | Redis ou RabbitMQ aguentam mais volume, que uma loja não tem. [Comparação](WORKER.md#por-que-o-procrastinate) |
@@ -157,8 +177,8 @@ As mensagens são escritas pela aplicação, sem códigos nem nomes de protocolo
 Esta seção relaciona as entregas concluídas que fundamentam a evolução e o que ainda é planejado; o roadmap distingue o que já existe parcialmente. A ordem e os critérios estão no [ROADMAP.md](ROADMAP.md).
 
 - **Entregas 4 e 5 (aceitas em 24/12/2026):** perfis, isolamento, convites, sessões, login, segundo fator, recuperação, permissões e gestão de acesso, interface responsiva e preferências pessoais implementados e validados com dados fictícios. [Acesso](ACCESS.md), [gestão](TEAM.md), [interface](INTERFACE.md) e [perfil](PROFILE.md). As validações físicas e os riscos antes de dados reais continuam no [roadmap](ROADMAP.md#5-interface-moderna-e-perfil-pessoal) e em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
-- **Entrega 6:** autorização por empresa, protegida e persistente, no lugar das variáveis globais.
+- **Entrega 6 (em desenvolvimento):** a conexão por empresa, a autorização cifrada no banco, os vínculos e a tela de integrações estão implementados, sem aceite ainda. [Conexão](BLING.md), [vínculos](LINKS.md) e [integrações](INTEGRATIONS.md).
 - **Entregas 10 e 11:** histórico, memória e um contrato comum para vários provedores de IA.
 - **Entrega 16:** empacotamento, ambientes separados e hospedagem. A Azure é o destino pretendido.
 
-A estrutura atual favorece essa evolução em três pontos: regras de negócio separadas do HTTP e do modelo, `InMemoryTokenStorage` com a interface que o SDK exige (basta outra implementação) e transporte HTTP substituível nos testes.
+A estrutura atual favorece essa evolução em três pontos: regras de negócio separadas do HTTP e do modelo, `ConnectionStore`, que separa a conexão de onde ela é guardada, e transporte HTTP substituível nos testes.

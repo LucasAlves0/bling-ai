@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
 from app.access.accounts import InvalidEmail, SignInRefused, TooManyAttempts, normalize_email
 from app.access.capabilities import capabilities, refusal
-from app.access.context import Identity, load_profile
+from app.access.context import load_profile
 from app.access.email_proof import ProofLimit, ProofRefused, delivery, prove, request_proof
 from app.access.factor_keys import FactorUnavailable
 from app.access.factors import (
@@ -31,6 +31,7 @@ from app.access.factors import (
     start,
 )
 from app.access.invitations import Delivery
+from app.access.links import selectable_units
 from app.access.origins import watched
 from app.access.own_account import EmailTaken, SameEmail, read_preferences
 from app.access.passwords import PasswordRejected, PasswordsBusy
@@ -166,10 +167,23 @@ class PreferencesView(BaseModel):
     enter_envia: bool
 
 
+class UnitChoice(BaseModel):
+    id: UUID
+    nome: str
+
+
+class SalesScope(BaseModel):
+    empresa_toda: bool
+    unidades: list[UnitChoice] = Field(
+        description="As que podem ser escolhidas. Vazia enquanto o Bling não separar os pedidos por unidade."
+    )
+
+
 class SessionView(BaseModel):
     """Antes de a pessoa provar quem é, só a etapa, o e-mail que ela digitou e a situação do envio."""
 
     etapa: StepName
+    contexto: str = Field(description="A página o envia no cabeçalho Teseu-Contexto. Muda com a sessão e a empresa.")
     email: str
     expira_em: datetime
     envio: Delivery | None = Field(None, description="Do último link pedido, na etapa do e-mail.")
@@ -179,6 +193,7 @@ class SessionView(BaseModel):
     empresas: list[CompanyLink] = Field([], description="Todas as da própria pessoa.")
     fator: FactorView | None = Field(None, description="A verificação em duas etapas da própria pessoa.")
     preferencias: PreferencesView | None = Field(None, description="Só depois de a pessoa provar quem é.")
+    recorte: SalesScope | None = Field(None, description="O que esta pessoa pode ver dos pedidos; null se nada.")
     pode: list[str] = Field([], description="O que a página deve oferecer. Cada rota confere a permissão de novo.")
     impedimento: str | None = Field(None, description="Por que esta pessoa não consulta pedidos; null se puder.")
 
@@ -267,11 +282,24 @@ async def sign_in(answer: SignIn, request: Request, response: Response) -> Enter
     return enter(response, opened)
 
 
+async def _scope(request: Request, access: Access) -> SalesScope | None:
+    if refusal(access, Permission.VIEW_ORDERS) is not None:
+        return None
+    try:
+        units = await selectable_units(database_of(request), request.state.session.identity())
+    except AccessDenied:
+        raise refuse_step(Step.ENDED) from None
+    return SalesScope(
+        empresa_toda=access.allows(Permission.VIEW_ORDERS),
+        unidades=[UnitChoice(id=unit.id, nome=unit.name) for unit in units],
+    )
+
+
 async def _places(request: Request, access: Access) -> list[str]:
     if access.reach(Permission.VIEW_STOCK) is not Reach.UNITS:
         return []
     try:
-        return await own_units(database_of(request), Identity(access.user_id, access.company_id))
+        return await own_units(database_of(request), request.state.session.identity())
     except AccessDenied:  # acabou entre as duas leituras
         raise refuse_step(Step.ENDED) from None
 
@@ -287,7 +315,11 @@ async def current(request: Request) -> SessionView:
     if not session.step.identified:
         sent = await delivery(database_of(request), session.user_id) if session.step is Step.EMAIL else None
         return SessionView(
-            etapa=_step_name(session.step), email=profile.email, expira_em=session.expires_at, envio=sent
+            etapa=_step_name(session.step),
+            contexto=session.context,
+            email=profile.email,
+            expira_em=session.expires_at,
+            envio=sent,
         )
     protection = await factor_state(database_of(request), session.user_id)
     companies = [CompanyLink(id=row.id, nome=row.name, perfil=row.role) for row in profile.companies]
@@ -296,14 +328,18 @@ async def current(request: Request) -> SessionView:
         # O acesso acabou entre a conferência da sessão e esta leitura. O banco já a encerrou.
         raise refuse_step(Step.ENDED)
     chosen_ways = await read_preferences(database_of(request), request.app.state.access, _token(request))
-    may, obstacle, places = [], None, []
+    may, obstacle, places, scope = [], None, [], None
     if session.step is Step.READY:
-        access, connected = await company_use(request).access(), request.app.state.access.bling_company
-        may = capabilities(access, connected)
-        obstacle = refusal(access, Permission.VIEW_ORDERS, connected)
+        access = await company_use(request).access()
+        may = capabilities(access)
+        if request.app.state.assistant is not None and "chat" in may:
+            may.append("conversas")
+        obstacle = refusal(access, Permission.VIEW_ORDERS)
         places = await _places(request, access)
+        scope = await _scope(request, access)
     return SessionView(
         etapa=_step_name(session.step),
+        contexto=session.context,
         nome=profile.name,
         email=profile.email,
         empresa=chosen,
@@ -316,6 +352,7 @@ async def current(request: Request) -> SessionView:
             codigos_guardados=protection.codes_saved,
         ),
         preferencias=PreferencesView(tema=chosen_ways.theme, enter_envia=chosen_ways.enter_sends),
+        recorte=scope,
         pode=may,
         impedimento=obstacle,
         expira_em=session.expires_at,

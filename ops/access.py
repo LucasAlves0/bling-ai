@@ -39,11 +39,6 @@ ORDER BY c.name, c.id
 """
 
 
-_CONNECTED_COMPANY = (
-    "Para ligar uma delas ao Bling neste servidor, ponha o identificador em ACCESS_BLING_COMPANY e reinicie a API."
-)
-
-
 def _record(connection: psycopg.Connection, company: uuid.UUID, action: Action, resource: uuid.UUID) -> None:
     """Sem pessoa: `recorded_by` mostra que foi um comando local."""
     connection.execute(
@@ -228,7 +223,8 @@ def execute(server: Server, options: argparse.Namespace) -> None:
                     "sem ativação" if expires_at is None else f"ativação {'vencida' if expired else 'pendente'}"
                 )
                 print(f"{company} · {name} · {'com proprietário' if owned else activation}")
-            print(_CONNECTED_COMPANY if rows else "Nenhuma empresa ativa.")
+            if not rows:
+                print("Nenhuma empresa ativa.")
         elif options.command == "create-company":
             issued = create_company(connection, options.company, normalize_email(options.owner), lifetime)
         elif options.command == "activate":

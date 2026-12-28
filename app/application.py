@@ -1,30 +1,136 @@
 """Monta a API. Separado de app/main.py para os testes montarem a deles sem ler o .env."""
 
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, FastAPI
 
-from app.config import AccessSettings
+from app.access.permissions import AccessDenied
+from app.assistant import streaming
+from app.bling_mcp import BlingConnections
+from app.business_rules.versions import RulesUnreadable
+from app.config import AccessSettings, BlingSettings, PosSettings
 from app.database.engine import database_lifespan, install_database
 from app.http_security import install_http_security
+from app.integrations.storage import DatabaseConnections
+from app.products.source import ProductSource
 from app.route_rules import RULES, RouteAccess, check_routes
-from app.routers import bling_auth, chat, invitations, own_account, passwords, sales_orders, sessions, team
-from app.routers.guard import AccessRefused, SessionGuard, explain_refusal, guard_every_route
+from app.routers import (
+    alerts,
+    bling_auth,
+    business_rules,
+    chat,
+    conversations,
+    events,
+    integrations,
+    invitations,
+    links,
+    memory,
+    offer_rules,
+    offers,
+    operations,
+    own_account,
+    panel,
+    passwords,
+    products,
+    sales_orders,
+    sessions,
+    team,
+)
+from app.routers import assistant as assistant_routes
+from app.routers import (
+    attachments as attachment_routes,
+)
+from app.routers.conversations import Assistant
+from app.routers.failures import explain_failed_query
+from app.routers.guard import (
+    AccessRefused,
+    SessionGuard,
+    explain_denied,
+    explain_refusal,
+    explain_unreadable_rules,
+    guard_every_route,
+)
+from app.sales_service import QueryFailed
 from app.web import install_web_interface
 
 
-def create_app(settings: AccessSettings) -> FastAPI:
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    async with database_lifespan(app):
+        try:
+            yield
+        finally:  # antes de fechar o banco: uma renovação em andamento ainda precisa gravar o acesso novo
+            await streaming.settled()
+            await app.state.bling.close()
+
+
+def create_app(
+    settings: AccessSettings,
+    bling: BlingSettings,
+    product_source: ProductSource | None = None,
+    pos: PosSettings | None = None,
+    assistant: Assistant | None = None,
+    *,
+    attachments: bool = False,
+) -> FastAPI:
+    pos = pos or PosSettings(_env_file=None)
+    bling.check(settings)
+    pos.check(settings)
     production = settings.environment == "production"
+    if production and product_source is not None and product_source.simulated:
+        raise RuntimeError("Uma fonte simulada de produtos não pode ser usada em produção.")
+    if production and assistant is not None and assistant.simulated:
+        raise RuntimeError("Um assistente simulado não pode ser usado em produção.")
     app = FastAPI(
         title="Teseu API",
-        lifespan=database_lifespan,
+        lifespan=_lifespan,
         dependencies=[Depends(guard_every_route)],
         # A documentação descreve toda a API para quem ainda não entrou: só fora de produção.
         **({"docs_url": None, "redoc_url": None, "openapi_url": None} if production else {}),
     )
     app.state.access = settings
+    app.state.product_source = product_source
+    app.state.assistant = assistant
+    app.state.pos = pos
+    # Só com uma análise de arquivos ligada no worker: sem ela, tudo ficaria em quarentena para sempre.
+    app.state.attachments = attachments
+    app.state.uploads = asyncio.Semaphore(attachment_routes.MAX_AT_ONCE)
+    app.state.bling_keys = bling.keys()
+    # O banco só existe depois de iniciar; por isso a função, e não o valor.
+    connections = DatabaseConnections(lambda: app.state.database, settings, app.state.bling_keys)
+    app.state.bling = BlingConnections(bling, connections)
     app.add_exception_handler(AccessRefused, explain_refusal)
+    app.add_exception_handler(AccessDenied, explain_denied)
+    app.add_exception_handler(QueryFailed, explain_failed_query)
+    app.add_exception_handler(RulesUnreadable, explain_unreadable_rules)
     install_http_security(app, settings.public_url)
     install_database(app)
-    for module in (sessions, own_account, passwords, team, bling_auth, sales_orders, chat, invitations):
+    for module in (
+        sessions,
+        own_account,
+        passwords,
+        team,
+        links,
+        bling_auth,
+        integrations,
+        business_rules,
+        sales_orders,
+        products,
+        operations,
+        panel,
+        alerts,
+        offer_rules,
+        offers,
+        chat,
+        conversations,
+        attachment_routes,
+        memory,
+        assistant_routes,
+        invitations,
+        events,
+    ):
         app.include_router(module.router)
     install_web_interface(app)
 

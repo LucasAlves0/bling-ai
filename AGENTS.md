@@ -19,13 +19,26 @@ Instruções comuns a todas as IAs que colaboram neste repositório público. Lo
 | --- | --- |
 | Visão, escopo e MVP | [docs/PRODUCT.md](docs/PRODUCT.md) |
 | Ordem, dependências e aceite | [docs/ROADMAP.md](docs/ROADMAP.md) |
-| Regras confirmadas e pendentes | [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md) |
+| Pedidos, totais e comparações | [docs/SALES.md](docs/SALES.md) |
+| Produtos, preços, estoque e depósitos | [docs/PRODUCTS.md](docs/PRODUCTS.md) |
+| Avisos de venda do caixa | [docs/POS_EVENTS.md](docs/POS_EVENTS.md) |
+| Vendas acompanhadas na tela | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
+| Sugestões de venda e as regras delas | [docs/OFFERS.md](docs/OFFERS.md) |
+| Conversas com o assistente, privadas de cada pessoa | [docs/ASSISTANT.md](docs/ASSISTANT.md) |
+| Perguntas com resposta conhecida para comparar modelos | [docs/EVALUATION.md](docs/EVALUATION.md) |
+| Fotos e documentos na conversa | [docs/ATTACHMENTS.md](docs/ATTACHMENTS.md) |
+| O painel: indicadores, saúde, uso e alertas | [docs/PANEL.md](docs/PANEL.md) |
+| Demonstração local e validação na loja | [docs/DEMO.md](docs/DEMO.md), [docs/REAL_VALIDATION.md](docs/REAL_VALIDATION.md) |
+| Regras confirmadas e pendentes, e as versões delas | [docs/BUSINESS_RULES.md](docs/BUSINESS_RULES.md), [docs/RULES.md](docs/RULES.md) |
 | Arquitetura e componentes | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) |
 | Proteções e contratos técnicos obrigatórios | [docs/IMPLEMENTATION_GUARDS.md](docs/IMPLEMENTATION_GUARDS.md) |
 | Ambiente, comandos e aprendizado | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) |
 | Acesso e isolamento | [docs/ACCESS.md](docs/ACCESS.md) |
 | Login e e-mail | [docs/AUTHENTICATION.md](docs/AUTHENTICATION.md) |
 | Sessões e rotas | [docs/SESSIONS.md](docs/SESSIONS.md) |
+| Conexão com o Bling | [docs/BLING.md](docs/BLING.md) |
+| Lojas, vendedores e computadores | [docs/LINKS.md](docs/LINKS.md) |
+| Situação, falhas e ritmo das integrações | [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) |
 | Segundo fator e recuperação | [docs/ACCOUNT_SECURITY.md](docs/ACCOUNT_SECURITY.md) |
 | Gestão da equipe | [docs/TEAM.md](docs/TEAM.md) |
 | Banco, fila e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
@@ -83,4 +96,6 @@ O roadmap representa o planejamento e os aceites; Issues representam execução;
 
 ## 7. Estado de referência
 
-Em 24/12/2026, as entregas 1–5 estão aceitas (a 2 com validação real parcial; 3–5 com dados fictícios). A entrega 5 está integrada à `main` em `de9c35f`, com CI aprovado, e a migração `0021` foi validada em bancos descartáveis. Leitor de tela real, computador de vendedor e celular físico permanecem pendentes; o seletor de unidade ficou para a 6.3. Consulte o [registro de aceite](docs/ROADMAP.md#5-interface-moderna-e-perfil-pessoal) e o estado remoto/local. A entrega 6 é a próxima, não iniciada nem autorizada por este documento.
+Em 24/12/2026, as entregas 1–5 estão aceitas (a 2 com validação real parcial; 3–5 com dados fictícios). A entrega 5 está integrada à `main` em `de9c35f`, com CI aprovado, e a migração `0021` foi validada em bancos descartáveis. Leitor de tela real, computador de vendedor e celular físico permanecem pendentes; o seletor de unidade ficou para a 6.3. Consulte o [registro de aceite](docs/ROADMAP.md#5-interface-moderna-e-perfil-pessoal) e o estado remoto/local. As entregas 6 a 9 foram autorizadas em 24/12/2026 e estão implementadas em PRs empilhados, em revisão e sem aceite, só com o Bling simulado. A 8.5 e a 9.6 não foram executadas: dependem de autorização, e o [roteiro](docs/REAL_VALIDATION.md) está pronto. Em 25/12/2026, os achados da auditoria das entregas 6 a 9 foram corrigidos, e as entregas 10, 11, 12 e 14 foram implementadas em PRs empilhados sobre os anteriores, também sem aceite. Tudo usa dados fictícios e provedores simulados; nenhuma chamada paga foi feita, e o plano está na [Issue 67](https://github.com/LucasAlves0/bling-ai/issues/67). A entrega 13 não faz parte dessa pilha. No mesmo dia, uma rodada de estabilização corrigiu os nove achados da [auditoria seguinte](https://github.com/LucasAlves0/bling-ai/issues/67#issuecomment-8064394201), das Issues 123 a 130, em PRs empilhados sobre o 122, ainda em revisão. Uma segunda rodada tratou os achados das Issues 139 a 146, em PRs empilhados sobre o 138, também em revisão e sem aceite. Em 28/12/2026, uma terceira rodada tratou os achados das Issues 162 a 164, em três PRs empilhados sobre o 160, em revisão e sem aceite. No mesmo dia, uma quarta rodada tratou as Issues 181 e 182, em dois PRs empilhados sobre o 177, também sem aceite. DT-27, DT-52, DT-54, DT-55 e DT-56 continuam abertas.
+
+Em 28/12/2026, a evolução 10.E + 11.E (Issue #188) foi implementada nos PRs 203 a 209, sem aceite e só com dados fictícios. No mesmo dia, a pilha inteira, do PR 32 ao 209, foi reunida em um único candidato de integração (Issues #210 a #212). Estar na `main` não é aceite: as entregas 6 a 12 e 14 e a evolução continuam sem aceite e não liberam dados reais.

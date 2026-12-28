@@ -11,9 +11,13 @@ A IA interpreta a pergunta, mas os critérios dos indicadores devem ser consiste
 - **Data:** data do pedido, campo `data`, com os dois limites incluídos.
 - **Valor:** campo `total` do Bling, o valor final do pedido. Desconto e frete não são recalculados.
 
+Desde a 7.1, cada empresa guarda as próprias regras em [versões](RULES.md), e a acima é a inicial.
+
 ### Ainda pendentes
 
 - **Pedidos em aberto:** quais situações formam esse grupo.
+- **Mais vendidos:** definir se a lista é por quantidade ou por valor. Sem a decisão, o assistente pergunta.
+- **Períodos anteriores:** definir se “ontem”, “semana passada” e “mês passado” são os do calendário.
 - **Períodos e fuso:** definir “hoje”, “esta semana” e “este mês”, com os limites de datas e o fuso da empresa. `America/Sao_Paulo` é a referência local a validar.
 
 Registre essas decisões quando forem tomadas e use os mesmos critérios em todas as ferramentas e respostas. Não proponha fine-tuning para resolver uma definição de negócio pendente.
@@ -25,7 +29,7 @@ Registre essas decisões quando forem tomadas e use os mesmos critérios em toda
 - **Recuperação de senha** só pelo e-mail comprovado da própria pessoa, sem contornar o segundo fator. Ninguém entrega nem vê o link de outra pessoa.
 - **Sessões** de até 12 h; inatividade de 30 min, ou 60 min para vendedores, configuráveis. Consultas automáticas não prolongam. Operações sensíveis pedem nova autenticação.
 - **Segundo fator** obrigatório para proprietário, administrador e gerente; opcional para vendedores.
-- **Até a entrega 6**, uma instalação atende uma empresa do Bling, indicada no servidor. Pedidos ficam bloqueados para gerentes e vendedores até existir o vínculo entre unidade e loja.
+- **Até a entrega 6**, uma instalação atendia uma empresa do Bling, indicada no servidor. Desde a 6.1, cada empresa conecta a própria conta (sem aceite ainda). Pedidos ficam bloqueados para gerentes e vendedores até existir o vínculo entre unidade e loja.
 - **Administrador:** consulta unidades e estoque de toda a empresa e define onde gerentes e vendedores atuam. Criar, editar e desativar unidades é só do proprietário.
 - **Convites:** as nove regras da 4.1 estão em [docs/ACCESS.md](ACCESS.md#regras-da-entrega-41). Prazos de 24 h para o primeiro proprietário e 72 h para os demais. Permissões adicionais não vêm no convite. Quem volta à empresa precisa de um convite novo.
 - **Só pessoas fictícias** até haver segurança, recuperação e backup externo cifrado.

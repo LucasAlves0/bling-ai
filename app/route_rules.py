@@ -24,6 +24,8 @@ from app.web import STATIC_DIR
 
 class RouteAccess(StrEnum):
     PUBLIC = "public"
+    # Outro sistema, e não uma pessoa. Quem confere a assinatura da mensagem é a própria rota.
+    SIGNED = "signed"
     # Sair. Não lê a sessão antes: um código que outra aba acabou de trocar não passaria, e a função de
     # encerrar o aceita. Quem confere o código é ela, no banco. Só POST, com a origem comprovada.
     LEAVING = "leaving"
@@ -33,7 +35,7 @@ class RouteAccess(StrEnum):
     DEVELOPMENT = "development"  # não existe em produção
 
 
-_WITHOUT_SESSION = frozenset({RouteAccess.PUBLIC, RouteAccess.DEVELOPMENT})
+_WITHOUT_SESSION = frozenset({RouteAccess.PUBLIC, RouteAccess.SIGNED, RouteAccess.DEVELOPMENT})
 
 
 @dataclass(frozen=True)
@@ -44,6 +46,8 @@ class Rule:
     recent_password: bool = False
     steps: frozenset[Step] = frozenset()  # em quais etapas da entrada a rota serve
     permission: Permission | None = None  # a matriz diz quais perfis a têm (app/access/permissions.py)
+    # Toda rota com sessão confere em que empresa a aba está. Uma exceção traz escrito por que ela não faz falta.
+    without_context: str = ""
 
     def __post_init__(self) -> None:
         if not self.reason.strip():
@@ -54,6 +58,8 @@ class Rule:
             raise ValueError("Uma rota da entrada diz em quais etapas vale, e só ela.")
         if (self.access is RouteAccess.COMPANY) != (self.permission is not None):
             raise ValueError("Uma rota da empresa diz qual permissão exige, e só ela.")
+        if self.without_context and (not self.needs_session or self.access is RouteAccess.LEAVING):
+            raise ValueError("Só uma rota que lê a sessão pode dispensar o contexto.")
         if not all(step.alive for step in self.steps):
             raise ValueError("Uma etapa sem sessão aberta não dá acesso a nada.")
 
@@ -88,12 +94,17 @@ RULES: Mapping[str, Rule] = {
     "POST /convites/consulta": _public("O código do link é a credencial"),
     "POST /convites/aceite": _public("O código do link é a credencial"),
     "GET /auth/bling/callback": _public("Volta do Bling, protegida pelo state de uso único"),
+    "POST /eventos/bling/{origem}": Rule(RouteAccess.SIGNED, "Avisos do Bling, conferidos pela assinatura"),
     "POST /sessao": _public("Ainda não há sessão; as tentativas são limitadas por conta"),
     "POST /senha/recuperacao": _public("A resposta é a mesma para qualquer endereço"),
     "POST /senha/consulta": _public("O código do link é a credencial"),
     "POST /senha/redefinicao": _public("O código do link é a credencial, com o segundo fator de quem o tem"),
-    "GET /sessao": _entrance(
-        "Diz à página quem entrou e o que falta", *(step for step in Step if step.alive), activity=False
+    "GET /sessao": Rule(
+        RouteAccess.ANY_SESSION,
+        "Diz à página quem entrou e o que falta",
+        activity=False,
+        steps=frozenset(step for step in Step if step.alive),
+        without_context="É a rota que o informa",
     ),
     "POST /sessao/email/envio": _entrance("Pede o link que comprova o e-mail da própria conta", Step.EMAIL),
     "POST /sessao/email/confirmacao": _entrance("Usa o link na sessão da própria pessoa", Step.EMAIL),
@@ -124,6 +135,10 @@ RULES: Mapping[str, Rule] = {
     "POST /sessao/nome": Rule(RouteAccess.READY, "Muda o próprio nome"),
     "POST /sessao/preferencias": Rule(RouteAccess.READY, "Guarda as próprias preferências"),
     "POST /sessao/apelido": Rule(RouteAccess.READY, "Dá um apelido à própria sessão"),
+    # A página o faz sozinha ao abrir: não conta como uso.
+    "POST /sessao/computador": Rule(RouteAccess.READY, "Diz o que este computador é para a pessoa", activity=False),
+    "POST /sessao/computador/pedido": Rule(RouteAccess.READY, "Pede a autorização deste computador"),
+    "POST /sessao/computador/remocao": Rule(RouteAccess.READY, "Retira o computador em que a pessoa está"),
     "GET /sessao/abertas": Rule(RouteAccess.READY, "As sessões da própria pessoa"),
     "POST /sessao/abertas/{id_sessao}/encerramento": Rule(RouteAccess.READY, "Encerra outra sessão da própria pessoa"),
     "GET /sessao/novo-email": Rule(RouteAccess.READY, "A troca de e-mail que a própria pessoa pediu"),
@@ -163,14 +178,168 @@ RULES: Mapping[str, Rule] = {
     "POST /equipe/unidades/{id_unidade}/desativacao": _company(
         Permission.MANAGE_UNITS, "Desativa uma unidade", recent_password=True
     ),
+    "GET /equipe/vinculos": _company(Permission.MANAGE_PEOPLE, "Lojas e vendedores do Bling ligados à empresa"),
+    "POST /equipe/vinculos/lojas": _company(
+        Permission.MANAGE_UNITS, "Liga uma loja do Bling a uma unidade", recent_password=True
+    ),
+    "POST /equipe/vinculos/lojas/{id_vinculo}/remocao": _company(
+        Permission.MANAGE_UNITS, "Desfaz a ligação de uma loja", recent_password=True
+    ),
+    "POST /equipe/vinculos/depositos": _company(
+        Permission.MANAGE_UNITS, "Diz de qual unidade é um depósito do Bling", recent_password=True
+    ),
+    "POST /equipe/vinculos/depositos/{id_vinculo}/remocao": _company(
+        Permission.MANAGE_UNITS, "Desfaz a ligação de um depósito", recent_password=True
+    ),
+    "GET /conversas": _company(Permission.USE_CHAT, "As conversas da própria pessoa, e de mais ninguém"),
+    "POST /conversas": _company(Permission.USE_CHAT, "Começa uma conversa da própria pessoa"),
+    "GET /conversas/{id_conversa}": _company(Permission.USE_CHAT, "Abre uma conversa da própria pessoa"),
+    "POST /conversas/{id_conversa}": _company(Permission.USE_CHAT, "Muda o título, fixa ou arquiva a própria conversa"),
+    "POST /conversas/{id_conversa}/exclusao": _company(Permission.USE_CHAT, "Apaga a própria conversa"),
+    "POST /conversas/{id_conversa}/perguntas": _company(Permission.USE_CHAT, "Pergunta na própria conversa"),
+    "POST /conversas/{id_conversa}/perguntas/{id_pergunta}/tentativa": _company(
+        Permission.USE_CHAT, "Tenta de novo a última pergunta da própria conversa"
+    ),
+    "POST /conversas/{id_conversa}/perguntas/{id_pergunta}/versao": _company(
+        Permission.USE_CHAT, "Escolhe qual versão da resposta vale na própria conversa"
+    ),
+    "GET /conversas/{id_conversa}/anexos": _company(
+        Permission.USE_CHAT, "A página confere sozinha a análise dos próprios arquivos", activity=False
+    ),
+    "POST /conversas/{id_conversa}/anexos": _company(Permission.USE_CHAT, "Envia um arquivo à própria conversa"),
+    "GET /anexos/{id_anexo}/conteudo": Rule(
+        RouteAccess.COMPANY,
+        "Abre um arquivo próprio já analisado",
+        permission=Permission.USE_CHAT,
+        without_context="O navegador o abre por um link. Só lê, e o banco só o acha na empresa e na pessoa dele",
+    ),
+    "POST /anexos/{id_anexo}/dados": _company(Permission.USE_CHAT, "Confere os dados lidos em um arquivo próprio"),
+    "POST /anexos/{id_anexo}/exclusao": _company(Permission.USE_CHAT, "Apaga um arquivo próprio"),
+    "POST /conversas/respostas/{id_resposta}/parada": _company(Permission.USE_CHAT, "Para a própria resposta"),
+    "POST /conversas/respostas/{id_resposta}/avaliacao": _company(Permission.USE_CHAT, "Avalia a própria resposta"),
+    "GET /memoria": _company(Permission.USE_CHAT, "O que a própria pessoa mandou lembrar, e de mais ninguém"),
+    "POST /memoria/situacao": _company(Permission.USE_CHAT, "Liga ou desliga a própria memória"),
+    "POST /memoria/itens": _company(Permission.USE_CHAT, "Guarda algo na própria memória"),
+    "POST /memoria/itens/{id_item}": _company(Permission.USE_CHAT, "Corrige um item da própria memória"),
+    "POST /memoria/itens/{id_item}/exclusao": _company(Permission.USE_CHAT, "Apaga um item da própria memória"),
+    "POST /memoria/exclusao": _company(Permission.USE_CHAT, "Apaga a própria memória"),
+    "POST /conversa-temporaria": _company(Permission.USE_CHAT, "Pergunta sem guardar a conversa"),
+    "POST /conversa-temporaria/{id_resposta}/parada": _company(
+        Permission.USE_CHAT, "Para a própria resposta temporária"
+    ),
+    "GET /produtos": _company(Permission.VIEW_STOCK, "Procura produtos e o estoque ao alcance da pessoa"),
+    "GET /produtos/situacao": _company(Permission.VIEW_STOCK, "Diz se produtos e estoque podem ser consultados"),
+    "GET /sugestoes/regras": _company(Permission.CURATE, "As regras de sugestão de venda da empresa"),
+    "GET /sugestoes/regras/{id_regra}/versoes": _company(Permission.CURATE, "O histórico de uma regra"),
+    "POST /sugestoes/regras": _company(Permission.CURATE, "Grava o rascunho de uma regra"),
+    "POST /sugestoes/regras/simulacao": _company(Permission.CURATE, "Mostra o que as regras fariam, sem avisar"),
+    "POST /sugestoes/regras/{id_regra}/publicacao": _company(Permission.CURATE, "Põe uma regra em vigor"),
+    "POST /sugestoes/regras/{id_regra}/pausa": _company(Permission.CURATE, "Pausa ou retoma uma regra"),
+    "POST /sugestoes/regras/{id_regra}/arquivamento": _company(Permission.CURATE, "Tira uma regra de vigor"),
+    "GET /sugestoes": _company(
+        Permission.RECEIVE_RECOMMENDATIONS, "As sugestões da própria pessoa, neste computador", activity=False
+    ),
+    "POST /sugestoes/vistas": _company(
+        Permission.RECEIVE_RECOMMENDATIONS, "A página mostrou as sugestões", activity=False
+    ),
+    "POST /sugestoes/{id_sugestao}/resposta": _company(
+        Permission.RECEIVE_RECOMMENDATIONS, "O que a pessoa fez com a sugestão"
+    ),
+    "GET /sugestoes/resultados": _company(
+        Permission.VIEW_OFFER_RESULTS, "O que aconteceu com as sugestões, ao alcance da pessoa"
+    ),
+    "GET /painel/visao": _company(Permission.VIEW_OFFER_RESULTS, "Os indicadores do que a pessoa alcança"),
+    "GET /painel/saude": _company(Permission.VIEW_AUDIT, "A saúde de cada parte, em contagens e tempos"),
+    "GET /painel/uso": _company(Permission.MANAGE_ASSISTANT, "O uso de IA da empresa, sem nenhum texto"),
+    "POST /painel/uso/aviso": _company(Permission.MANAGE_ASSISTANT, "A partir de quanto do limite a tela avisa"),
+    "GET /painel/alertas": _company(
+        Permission.VIEW_OFFER_RESULTS, "Os alertas que valem agora para a pessoa", activity=False
+    ),
+    "POST /painel/alertas/vistos": _company(Permission.VIEW_OFFER_RESULTS, "A própria pessoa viu os alertas"),
+    "GET /painel/alertas/regras": _company(Permission.MANAGE_RULES, "As regras que criam alertas"),
+    "POST /painel/alertas/regras": _company(Permission.MANAGE_RULES, "Grava uma versão, ainda parada"),
+    "POST /painel/alertas/regras/simulacao": _company(Permission.MANAGE_RULES, "Conta as vendas que se encaixariam"),
+    "POST /painel/alertas/regras/ativacao": _company(Permission.MANAGE_RULES, "Põe uma versão em vigor"),
+    "POST /painel/alertas/regras/{id_regra}/pausa": _company(Permission.MANAGE_RULES, "Para uma regra na hora"),
+    "POST /painel/alertas/regras/{id_regra}/arquivamento": _company(Permission.MANAGE_RULES, "Tira uma regra da lista"),
+    "POST /painel/alertas/ligacao": _company(Permission.MANAGE_RULES, "Liga ou desliga os alertas da empresa"),
+    "GET /painel/controles": _company(Permission.VIEW_AUDIT, "O que está ligado e quantas mudanças houve"),
+    "POST /painel/controles/avisos/desligamento": _company(
+        Permission.MANAGE_UNITS, "Para de aceitar os avisos de venda do Bling", recent_password=True
+    ),
+    "POST /sugestoes/pausa": _company(Permission.RECEIVE_RECOMMENDATIONS, "A própria pessoa para de receber"),
+    "POST /sugestoes/navegador": _company(Permission.RECEIVE_RECOMMENDATIONS, "Liga os avisos deste navegador"),
+    "POST /sugestoes/navegador/desligamento": _company(
+        Permission.RECEIVE_RECOMMENDATIONS, "Desliga os avisos deste navegador"
+    ),
+    "POST /sugestoes/navegador/{id_aviso}/recebimento": Rule(
+        RouteAccess.COMPANY,
+        "O navegador pergunta se ainda mostra um aviso",
+        activity=False,
+        permission=Permission.RECEIVE_RECOMMENDATIONS,
+        without_context="Não há aba: quem pergunta é o navegador. O aviso só vale para a pessoa e a empresa dele",
+    ),
+    "GET /sugestoes/avaliacao": _company(Permission.VIEW_AUDIT, "O que a avaliação das vendas fez, em números"),
+    "GET /sugestoes/modo": _company(Permission.RECEIVE_RECOMMENDATIONS, "Se as vendas são avaliadas"),
+    "POST /sugestoes/modo": _company(Permission.MANAGE_RULES, "Liga ou desliga a avaliação das vendas"),
+    "GET /operacoes": _company(Permission.VIEW_OPERATIONS, "As vendas acompanhadas ao alcance da pessoa"),
+    "GET /operacoes/atualizacoes": _company(
+        Permission.VIEW_OPERATIONS, "As mudanças nas vendas acompanhadas", activity=False
+    ),
+    "POST /operacoes/inatividade": _company(Permission.MANAGE_RULES, "Muda quando uma venda aparece como parada"),
+    "POST /operacoes/{id_venda}/conferencia": _company(
+        Permission.VIEW_OPERATIONS, "Pede que a venda seja lida de novo"
+    ),
+    "POST /equipe/vinculos/pessoas": _company(
+        Permission.MANAGE_PEOPLE, "Liga um vendedor ou operador do Bling a uma pessoa", recent_password=True
+    ),
+    "POST /equipe/vinculos/pessoas/{id_vinculo}/remocao": _company(
+        Permission.MANAGE_PEOPLE, "Desfaz a ligação de uma pessoa", recent_password=True
+    ),
+    "GET /equipe/computadores": _company(Permission.MANAGE_PEOPLE, "Computadores autorizados e pedidos em aberto"),
+    "POST /equipe/computadores/{id_computador}/autorizacao": _company(
+        Permission.MANAGE_PEOPLE, "Autoriza um computador em uma unidade", recent_password=True
+    ),
+    "POST /equipe/computadores/{id_computador}/remocao": _company(
+        Permission.MANAGE_PEOPLE, "Retira um computador. Sem senha recente: contém um problema"
+    ),
     "GET /equipe/auditoria": _company(Permission.VIEW_AUDIT, "Trilha administrativa da empresa"),
     "POST /auth/bling/connect": _company(Permission.MANAGE_BLING, "Inicia a conexão da empresa"),
+    "POST /auth/bling/cancel": _company(Permission.MANAGE_BLING, "Desiste da conexão em andamento da empresa"),
+    "POST /auth/bling/disconnect": _company(
+        Permission.MANAGE_BLING, "Desliga a empresa do Bling", recent_password=True
+    ),
     "GET /auth/bling/status": _company(Permission.MANAGE_BLING, "Situação da conexão", activity=False),
     "GET /auth/bling/tools": _company(Permission.MANAGE_BLING, "Ferramentas do Bling"),
+    # A página a relê sozinha enquanto alguém conecta.
+    "GET /integracoes": _company(Permission.MANAGE_BLING, "Situação da integração", activity=False),
+    "POST /integracoes/bling/verificacao": _company(Permission.MANAGE_BLING, "Pergunta ao Bling se está tudo certo"),
+    # Quem vê um total precisa poder ver a regra que o produziu. Mudá-la é uma decisão do proprietário.
+    "GET /regras": _company(Permission.VIEW_REVENUE, "Regras de negócio da empresa e as versões antigas"),
+    "POST /regras/rascunho": _company(Permission.MANAGE_RULES, "Grava o rascunho, que não vale para nada ainda"),
+    "POST /regras/rascunho/descarte": _company(Permission.MANAGE_RULES, "Apaga o rascunho"),
+    "POST /regras/rascunho/simulacao": _company(Permission.MANAGE_RULES, "Compara o rascunho com a regra em vigor"),
+    "POST /regras/rascunho/publicacao": _company(
+        Permission.MANAGE_RULES, "Muda o que conta como venda para toda a empresa", recent_password=True
+    ),
+    "POST /regras/{id_versao}/restauracao": _company(Permission.MANAGE_RULES, "Copia uma versão antiga ao rascunho"),
     "GET /pedidos/vendas": _company(Permission.VIEW_ORDERS, "Pedidos"),
     "GET /pedidos/vendas/situacoes": _company(Permission.VIEW_ORDERS, "Nomes das situações", activity=False),
     "GET /pedidos/vendas/total": _company(Permission.VIEW_REVENUE, "Totais"),
+    "GET /pedidos/vendas/comparacao": _company(Permission.VIEW_REVENUE, "Dois períodos, pela mesma regra"),
+    "GET /pedidos/vendas/periodos": _company(
+        Permission.VIEW_ORDERS, "As datas de hoje, da semana e do mês, sem falar com o Bling", activity=False
+    ),
     "GET /pedidos/vendas/{id_pedido}": _company(Permission.VIEW_ORDERS, "Detalhe de um pedido"),
+    "GET /assistente/modelos": _company(Permission.USE_CHAT, "Os modelos que a pessoa pode escolher", activity=False),
+    "GET /assistente/configuracao": _company(Permission.MANAGE_ASSISTANT, "Os modelos conhecidos e os aprovados"),
+    "POST /assistente/configuracao": _company(
+        Permission.MANAGE_ASSISTANT, "Decide para quem as perguntas da equipe são enviadas", recent_password=True
+    ),
+    "GET /assistente/consumo": _company(Permission.MANAGE_ASSISTANT, "O uso e o custo estimado, sem nenhum texto"),
+    "POST /assistente/desligamento": _company(
+        Permission.MANAGE_ASSISTANT, "Desliga na hora. Sem senha recente: contém um problema"
+    ),
     "POST /chat": _company(
         Permission.USE_CHAT, "Perguntar não dá acesso a dados: cada consulta proposta é conferida de novo"
     ),

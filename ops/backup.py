@@ -41,7 +41,24 @@ _RESTORED = re.compile(r"[a-z][a-z0-9_]{0,30}_restore_[a-z0-9_]{1,20}")
 _SCHEMAS = ["public", "fila"]
 # Tabelas copiadas sem os dados: uma sessão ou um link antigo não pode voltar a valer em um banco restaurado. A
 # lista é fechada. Outro nome no manifesto é recusado, porque esconderia a falta de dados de verdade.
-TRANSIENT = frozenset({"public.sessions", "public.outgoing_emails", "public.origin_attempts"})
+TRANSIENT = frozenset(
+    {
+        "public.sessions",
+        "public.outgoing_emails",
+        "public.origin_attempts",
+        "public.bling_credentials",  # um acesso ao Bling já desligado voltaria com a cópia
+        "public.bling_attempts",
+        "public.bling_turns",
+        "public.bling_event_sources",  # o segredo dos avisos; quem conectar de novo cadastra outra vez
+        "public.bling_events",
+        "public.push_subscriptions",  # cada pessoa liga os avisos de novo no próprio navegador
+        "public.chat_temporary_runs",  # respostas que estavam sendo escritas
+        "public.attachments",  # um arquivo apagado depois da cópia voltaria com ela
+        "public.attachment_contents",
+        "public.attachment_fields",
+        "public.computers",  # a restauração não sabe quais computadores foram retirados depois da cópia
+    }
+)
 _EMPTY = {"linhas": 0, "resumo": "0"}
 MIGRATION_LOCK = 7_303_001  # o mesmo de app/database/migrations/env.py
 
@@ -236,6 +253,7 @@ def create(server: Server, folder: Path) -> Path:
         frozen.read_only = True
         # O pg_dump e o retrato leem a mesma fotografia, mesmo que alguém grave enquanto isso.
         snapshot = frozen.execute("SELECT pg_export_snapshot()").fetchone()[0]
+        taken_at = frozen.execute("SELECT clock_timestamp()").fetchone()[0]
         before = _sequence_positions(live)
         # Só as que existem: o pg_dump ignora em silêncio um nome errado e copiaria tudo.
         exists = "SELECT to_regclass(%s) IS NOT NULL"
@@ -252,7 +270,8 @@ def create(server: Server, folder: Path) -> Path:
         content["tabelas"] |= {name: dict(_EMPTY) for name in empty}
         manifest = {
             "formato": _FORMAT,
-            "criado_em": now.isoformat(timespec="seconds"),
+            # Pelo relógio do banco, o mesmo das exclusões (ops/erasures.py): o deste computador pode ser outro.
+            "criado_em": taken_at.isoformat(),
             "banco": settings.db,
             "versao_do_servidor": frozen.info.server_version,
             "sha256": _sha256(dump),
@@ -351,7 +370,13 @@ def restore(server: Server, path: Path, target: str | None = None) -> tuple[str,
             with connect(settings, target) as restored:
                 fingerprint = _fingerprint(restored)
             write_mark(
-                connection, server, target, origem=manifest["banco"], sha256=manifest["sha256"], conteudo=fingerprint
+                connection,
+                server,
+                target,
+                origem=manifest["banco"],
+                sha256=manifest["sha256"],
+                criado_em=manifest["criado_em"],
+                conteudo=fingerprint,
             )
         except BaseException:
             # O banco nasceu nesta execução e não ficou pronto. O oid confirma que ainda é o mesmo.

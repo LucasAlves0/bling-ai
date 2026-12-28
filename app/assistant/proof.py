@@ -1,0 +1,94 @@
+"""O que uma resposta com dados da loja usou, anotado na leitura e conferido de novo antes de ela sair.
+
+Nada aqui é reconstruído depois: uma segunda leitura do acesso diria o que a pessoa pode ver agora, e não de onde o
+número veio. Com uma unidade a menos, um saldo de duas passaria a valer como se fosse de uma só.
+"""
+
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+from app.access.capabilities import refusal
+from app.access.context import Operation
+from app.access.links import DepositScope, connection_generation, read_deposit_scope
+from app.access.permissions import AccessDenied, Permission
+from app.bling_mcp import BlingReading
+from app.business_rules.versions import RulesVersion, number_in_force
+from app.mcp_auth import ConnectionChanged
+from app.sales_service import Company
+
+Needs = Permission | tuple[Permission, ...]
+
+
+def each(needs: Needs) -> tuple[Permission, ...]:
+    return (needs,) if isinstance(needs, Permission) else needs
+
+
+def written(needs: Needs | None) -> str | None:
+    """Como fica guardado. Quem só conhece uma permissão por resposta não reconhece esta, e não mostra a resposta."""
+    return None if needs is None else "+".join(one.value for one in each(needs))
+
+
+@dataclass(frozen=True)
+class Proof:
+    needs: Needs  # todas as que a leitura usou: perder uma basta para a resposta não valer
+    generation: int | None  # a conexão do Bling em que tudo foi lido; sem ela, a prova não vale
+    deposits: DepositScope | None = None  # só o estoque é separado por unidade
+    unit: uuid.UUID | None = None
+    rules: int | None = None  # a versão da regra, se a resposta só vale por ela
+
+    @property
+    def units(self) -> frozenset[uuid.UUID] | None:
+        """De quem reler vai ser exigido. None é a empresa toda."""
+        if self.unit is not None:
+            return frozenset({self.unit})
+        return None if self.deposits is None or self.deposits.whole_company else self.deposits.reached
+
+
+async def holds(operation: Operation, proof: Proof) -> bool:
+    """Se o que foi lido ainda vale, na transação de quem vai entregar. Perder e recuperar também muda a prova."""
+    if any(refusal(operation.access, one) for one in each(proof.needs)) or proof.generation is None:
+        return False
+    if await connection_generation(operation) != proof.generation:
+        return False
+    if proof.rules is not None and await number_in_force(operation) != proof.rules:
+        return False
+    if proof.deposits is None:
+        return True
+    try:
+        return await read_deposit_scope(operation, Permission.VIEW_STOCK, unit=proof.unit) == proof.deposits
+    except AccessDenied:  # a unidade fechou ou deixou de ser da pessoa
+        return False
+
+
+class Witness:
+    """A empresa da sessão, anotando em que conexão do Bling cada leitura aconteceu."""
+
+    def __init__(self, use: Company, still: Callable[[], Awaitable[None]] | None = None) -> None:
+        """`still` recusa com uma exceção. É perguntado antes de cada consulta, e não só no começo."""
+        self._use, self._still = use, still
+        self.generation: int | None = None
+
+    async def require(self, permission: Permission) -> None:
+        await self._use.require(permission)
+
+    async def rules(self) -> RulesVersion:
+        return await self._use.rules()
+
+    async def run[T](
+        self, permission: Permission, call: Callable[[BlingReading], Awaitable[T]], *, unit: uuid.UUID | None = None
+    ) -> T:
+        async def noted(bling: BlingReading) -> T:
+            if self._still is None:
+                result = await call(bling)
+            else:
+                with bling.only_while(self._still):
+                    result = await call(bling)
+            if self.generation not in (None, bling.generation):  # duas leituras, duas contas: nenhuma vale
+                raise ConnectionChanged()
+            self.generation = bling.generation
+            return result
+
+        if self._still is not None:
+            await self._still()
+        return await self._use.run(permission, noted, unit=unit)

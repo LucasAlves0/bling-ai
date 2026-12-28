@@ -3,8 +3,9 @@
 import unittest
 from unittest.mock import patch
 
+import psycopg
 from alembic import command
-from support import PROJECT, DatabaseTestCase, alembic_config, provision_test_roles, test_settings
+from support import PROJECT, DatabaseTestCase, alembic_config, test_settings
 
 from app.config import MigrationDatabase
 from ops import provision
@@ -63,13 +64,12 @@ class WrongServerTests(DatabaseTestCase):
     migrated = False
 
     async def test_command_refuses_before_changing_anything(self):
-        provision_test_roles()
-        passwords = "SELECT rolname, rolpassword FROM pg_authid WHERE rolname LIKE 'bling\\_ai\\_%%' AND %s = 1"
-        before = self.query(passwords, 1)
+        # Os papéis são do servidor inteiro, e outro processo de testes pode regravar as senhas deles agora mesmo.
+        # Por isso não se compara o que está no servidor: confere-se que o comando nem chegou a falar com ele.
         configured = patch.object(provision, "require_database_settings", side_effect=self.settings)
-        with configured, self.assertRaisesRegex(SystemExit, "não está em execução"):
+        connecting = patch.object(psycopg, "connect", side_effect=AssertionError("falou com o servidor"))
+        with configured, connecting, self.assertRaisesRegex(SystemExit, "não está em execução"):
             provision.main(["--project", "projeto-inexistente"])
-        self.assertEqual(self.query(passwords, 1), before)
         with configured:
             provision.main(["--project", PROJECT])
 

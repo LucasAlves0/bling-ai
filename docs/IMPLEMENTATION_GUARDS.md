@@ -22,16 +22,99 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 
 - `POST /auth/bling/connect` inicia a conexão em segundo plano; `GET /auth/bling/status` informa `idle`, `running`, `succeeded` ou `failed`; `GET /auth/bling/tools` mostra os contratos das ferramentas lidos na última conexão.
 - `GET /auth/bling/callback` só entrega o retorno, ou a recusa, à tentativa cujo `state` confere. O SDK valida `state` e `iss` em seguida; não desligue essas validações.
-- Há uma tentativa por vez, no mesmo processo; a tentativa está presa à sessão que a iniciou. A entrega 6 deve isolar a conexão por empresa e tratar múltiplos processos.
-- Ao descartar uma autorização recusada, descarte também o provedor do SDK: ele guarda uma cópia dos tokens.
+- **Uma conexão por empresa** (6.1, só com dados fictícios). Chegue a ela só por `CompanyUse`: nunca aceite o identificador da empresa do navegador, nem use a conexão de outra como reserva. Funcionamento em [BLING.md](BLING.md).
+- Há uma tentativa por vez em cada empresa, presa à sessão que a iniciou. Só essa sessão recebe o endereço de autorização, que precisa ser HTTPS e do Bling.
+- **O provedor OAuth do SDK só existe durante uma tentativa.** As consultas usam o acesso guardado e a renovação própria, em `_Bearer`: com o provedor, uma recusa começaria um login.
+- **Toda autorização tem uma geração.** Um resultado que começou em uma e terminou em outra é descartado, inclusive um total parcial.
+- **O acesso fica cifrado no banco** (6.2), com `BLING_TOKEN_KEYS`, que nunca é a chave do segundo fator nem vai para o banco, os logs ou o Git. Todo segredo passa por `ConnectionKeys`, com o dono e o tipo. Sem a chave, recuse; nunca guarde legível.
+- **A API só grava nas tabelas `bling_*` pelas funções da migração.** Não conceda `INSERT` ou `UPDATE` para simplificar: elas conferem perfil, sessão, tentativa e geração com as linhas travadas, nesta ordem.
+- **Uma renovação é um arrendamento com prazo, e ninguém herda um que ficou no meio.** Só `RenewalUnsent`, quando a conexão nem abriu, devolve a vez. Qualquer outra dúvida termina o acesso: o código pode ter sido gasto. Nunca segure uma transação enquanto o Bling responde.
+- **Desconectar vale aqui na hora.** A revogação no Bling é outra informação: sem confirmação, é `pending`. Durante uma renovação, só o código novo confirma, nunca o antigo.
+- **Depois de esperar, confira de novo.** Pausa, permissão da sessão e geração são perguntadas outra vez antes de a requisição sair (`BlingReading._perform`). Uma rota que fala com o Bling usa `CompanyUse.run`, que confere também antes de responder.
+- **Um evento guarda a geração em que foi aceito** e a leva até `resolve_destination`. Nunca leia a geração atual para um evento antigo.
+- Uma falha nova entra em `FailureCode`, em `_FAILURES` de uma migração e na mensagem de `bling_failures.py`, juntas.
+- Uma tabela com acesso ao Bling entra em `TRANSIENT`, e a quarentena fecha as conexões restauradas.
+- **A conta do Bling é "não provada"** até o próprio conector informá-la. Não a deduza de nome, e-mail, loja ou pedidos.
+- **Vínculos são confirmados por uma pessoa** (6.3), nunca deduzidos de nome ou e-mail, e valem só na geração em que foram confirmados. Na dúvida, `resolve_destination` recusa. Regras em [LINKS.md](LINKS.md).
+- **Só leituras se repetem** (6.4), dentro do prazo da consulta e com `Patience`. Nunca crie um laço de tentativas próprio. Regras em [INTEGRATIONS.md](INTEGRATIONS.md).
+- **Toda conversa com uma ferramenta passa por `BlingReading._perform`:** é ele que espera a vez, confere o contrato antes de executar e anota o resultado.
+- Uma ferramenta nova, ou um parâmetro novo, entra também em `USES` e `CAPABILITIES`. Os valores enviados também são conferidos, e não só o exemplo. Um contrato em dúvida para a consulta; não afrouxe a conferência.
+- **A última resposta não é a última tentativa.** Uma falha nunca atualiza `answered_at`.
+- `GET /integracoes` não fala com o Bling. Só um clique em **Verificar agora** fala.
+- **Não simule um filtro por unidade.** `SEPARATES_UNITS` só recebe um conector com filtro de loja provado. Buscar tudo e esconder uma parte revela o resto.
+- Peça só `bling:read` e recuse o que vier a mais. `BLING_SCOPE=read_write` é uma decisão do proprietário.
 - Status e logs usam mensagens fixas por etapa. Não registre textos de exceções, corpos de resposta ou URLs de autorização.
-- A abertura do navegador serve ao uso local; o fluxo web deverá ser adaptado ao uso hospedado.
+- O servidor não abre o navegador: a página mostra o endereço, e a pessoa clica.
+
+### Regras de negócio
+
+- **Os critérios de um total vêm da versão em vigor** (7.1), lida uma vez por `CompanyUse.rules`. Nunca escreva o nome de uma situação no cálculo, nem leia a regra de novo no meio dele. Funcionamento em [RULES.md](RULES.md).
+- **Uma versão publicada não muda.** Corrigir é publicar outra; voltar é copiar e publicar.
+- O que o proprietário não decidiu fica vazio em `Policy` e aparece como não definido. Não ponha um valor padrão "provisório".
+- Uma opção nova em `valor`, `data` ou `agrupamento` exige um contrato do Bling que a sustente.
+
+### Consultas de vendas
+
+- **A consulta está em `app/sales_service.py`**, para as rotas, o chat e o que vier. Ela não conhece HTTP: uma falha é `QueryFailed`, traduzida em um lugar só, `app/routers/failures.py`.
+- **Um filtro nunca observado é conferido na resposta.** Se vier um pedido de outra situação, a consulta falha: esconder os a mais daria uma lista que parece certa.
+- **Página vazia com continuação não é o fim.** A lista avisa e o total fica incompleto.
+- **Um total parcial nunca vira número final:** sem valor médio, sem diferença e sem percentual. Funcionamento em [SALES.md](SALES.md).
+- **A sessão do MCP dura uma operação**, dentro de `CompanyUse.run`. Nunca a guarde entre perguntas ou empresas.
+- **Um aviso do Bling só é confirmado depois de gravado**, com a tarefa dele, na mesma transação. A empresa vem do endereço e da assinatura, nunca do conteúdo. Regras em [POS_EVENTS.md](POS_EVENTS.md).
+- **Uma venda acompanhada só muda por `settle_pos_order`**, com o número da leitura. Não copie valores do aviso nem da lista para a venda, e não desfaça uma exclusão.
+- **O worker entra em uma empresa com `service_transaction`.** Não dê a ele leitura sem esse contexto nem funções que administram.
+- **Um saldo ausente nunca vira zero**, e o disponível nunca sai do físico. Um código de produto é texto. Regras em [PRODUCTS.md](PRODUCTS.md).
+- **Só o depósito ao alcance da pessoa é pedido ao Bling.** Não busque os outros para esconder depois.
+- **Nenhuma ferramenta de produto entra em `READ_TOOLS` por suposição.** O contrato precisa ter sido lido em uma conta real (DT-49).
+- `0000-00-00` é uma data ausente (`null`), desde o leitor.
+
+### Vendas do caixa e sugestões
+
+- **Uma sugestão nasce, muda e termina só pelas funções do banco** (`0033` a `0036`). O motor propõe; o banco confere a venda, a geração, o destino e a regra outra vez, com as linhas travadas. Funcionamento em [OFFERS.md](OFFERS.md).
+- **O que não se sabe reprova.** Estoque ausente, vendedor em dúvida, dois computadores ou uma regra da conta antiga nunca viram sugestão.
+- **Uma venda gera no máximo uma sugestão**, para uma pessoa. A chave única é da venda, e não da regra.
+- **Nenhuma IA participa** da avaliação, e nenhuma transação fica aberta enquanto o Bling responde.
+- **`PDV_EVENTS`, `PDV_OFFERS` e `PDV_PUSH` começam desligadas** e são recusadas em produção. Não afrouxe `PosSettings.check` antes da 8.5 e da 9.6.
+- **Os avisos do navegador são ligados e desligados dentro de `alone`**, em `app/static/browser-notices.js`, e só depois de o servidor confirmar a sessão. Não faça um pedido novo depois de um `await` sem conferir `visit`: ele sairia com a geração de agora.
+- **O aviso do navegador só leva um identificador.** O conteúdo é pedido na hora de mostrar, por quem está com a sessão aberta. O endereço do navegador é cifrado e nunca vai para o log.
+- **Um resultado é observado, e nunca prova causa.** Não troque "incluída depois da sugestão" por "venda gerada". Um momento desconhecido fica fora da conta.
+- **Um modelo só recebe uma pergunta se a empresa o aprovou.** A aprovação é relida a cada tentativa e no fim. Não tente outro modelo quando a falha pode já ter custado, nem quando a pessoa escolheu um.
+- **Toda chamada a um modelo passa por `spending`, em `app/assistant/ledger.py`.** Ela só é grátis quando o provedor recusou antes de gerar. Na dúvida, conta a reserva inteira. Nada de texto em `ai_usage`.
+- **Uma conversa é só da pessoa.** Não crie leitura administrativa, nem função com `SECURITY DEFINER` que leia `conversations`, `chat_questions` ou `chat_answers` de outra pessoa. É uma decisão do proprietário, ainda não tomada. Regras em [ASSISTANT.md](ASSISTANT.md).
+- **Um adaptador de modelo não repete, não lê o corpo de uma recusa e não conta zero no lugar do desconhecido.** Um provedor novo entra como mais um `dialects` em `tests/test_model_providers.py` e passa pelos mesmos casos.
+- **Um arquivo só é aberto por um processo isolado, e só é servido depois de aprovado.** A API guarda bytes e nunca os interpreta. O nome não monta caminho, o tipo vem dos primeiros bytes, e o limite de 16 KB continua em todas as outras rotas. Regras em [ATTACHMENTS.md](ATTACHMENTS.md).
+- **`app/attachments/inspect_file.py` não importa nada de `app`** e não recebe variáveis de ambiente. Sem resposta do analisador, nada é aprovado: não crie um analisador que sempre diz "limpo". Só o código atual (`lease`) termina uma análise.
+- **Do arquivo, só o que a pessoa conferiu chega à conversa.** Não envie ao modelo o texto lido, o trecho nem o nome. Não corrija um código, nem escolha entre dois. Uma leitura de imagem nunca é "lida": é incerta.
+- **Nada entra na memória sem a pessoa escrever e mandar guardar.** Não deduza preferências de uma conversa, não some a memória às instruções como regra, nem a use em uma conversa temporária. Uma tabela nova que guarde texto de conversa precisa passar por `test_nothing_of_it_is_kept_anywhere`.
+- **Uma resposta com dados da loja guarda `needs` e `units`**, e toda leitura confere os dois. Os registros do Bling não são guardados.
+- **A Central só mostra o que o Bling registrou.** Ela não é o total de vendas, e uma lacuna é dita, não escondida.
+- **Uma resposta que chega aos poucos confere o acesso a cada segundo**, e de novo antes de mostrar dados e de guardar. Não junte essa conferência à transação que guarda, nem espere o modelo com uma transação aberta.
+- **O modelo não recebe dados do Bling.** O resultado de uma consulta vai de `app/assistant/tools.py` para a página. No histórico, uma consulta vira um aviso de que ela aconteceu.
+- **`REGISTRY` é a lista do que o modelo pode propor, e só tem leitura.** Uma ferramenta nova leva a permissão, os campos fechados e um teste de quem não pode. Um código de produto só vale se a pessoa o escreveu.
+- **Continuar uma consulta aproveita só critérios**, de `app/assistant/context.py`, e nunca um resultado nem uma autorização. O que foi aproveitado é dito na resposta. Um campo novo em `Lookup` precisa ser lido com tolerância ao que já está guardado.
+
+- **O texto de um modelo de verdade nunca aparece**, nem é lido (`model.simulated`, em `engine.py`). Só saem consultas conferidas e os textos de `guidance.py`. Não abra o texto livre com uma expressão regular, um prompt ou outro modelo como juiz. `Speech` só vale para o simulado. Um tema novo é texto nosso, sem preço, saldo, prazo ou "serve".
+
+- **O cookie não diz em que empresa a aba está.** Uma rota nova confere o contexto por padrão; `without_context` exige um motivo escrito. Uma operação que espera algo leva a `Identity` com `mark` e abre outra `company_transaction` depois da espera. `settling()` só serve para fechar o que já foi feito. Não aceite a empresa como parâmetro no lugar disso.
+- **Na página, todo pedido passa por `holdContext`.** Comparar só a pessoa e a empresa aceita o que foi pedido antes de ir e voltar. Um caminho novo que não use `createRequest`, `createStream` ou `createUpload` chama `check` antes de qualquer efeito, também no erro. Quem espera algo além de um pedido, como uma permissão do navegador, confere a própria contagem antes do pedido seguinte.
+
+- **Um período só vale se nada mais na frase falar de tempo** (`_alone`, em `app/assistant/heard.py`). Uma forma nova que a leitura aceite entra em `CLEAR`, e uma que ela recuse, em `UNCLEAR`, em `test_one_period_only.py`. Na dúvida, a aplicação pergunta: não dê um significado a "desde", "menos", a um dia da semana ou a uma comparação sem a decisão do proprietário.
+
+- **Um período só é inteiro se `pos_covered_spans` o cobrir**, na conexão atual. "Consultado agora há pouco" não prova o passado. Um número novo do painel recebe `coverage` e diz a lacuna. `uncovered` devolve todas, de qualquer tamanho: `COVERAGE_GAP` escolhe o aviso, e nunca esconde um intervalo.
+
+- **O sinal do worker não prova trabalho.** Um estado novo de saúde olha a idade do que espera e o que terminou. Só reinicie o que estiver comprovadamente preso, e sempre com o limite do supervisor.
+
+- **Uma tabela nova com algo que a pessoa possa apagar** entra em `erasures`, com um gatilho e um caso em `test_erasures.py`, ou em `TRANSIENT`. Senão, um backup antigo traz de volta.
+
+- **Ver se o assistente está ligado agora não basta.** Um caminho novo que espere o modelo ou o Bling confere a aprovação do começo com `Fence`, antes de cada consulta e antes de entregar. Só o gatilho `count_withdrawals` muda os contadores.
+
+- **O custo de uma pergunta é somado por `Begun.task`**, e não pela resposta. Um recurso novo que tente de novo ou troque de modelo usa a mesma tarefa. Uma contagem em dúvida deixa a reserva inteira: nunca a troque por zero.
 
 ### Como o chat funciona
 
 - O modelo recebe só a mensagem e o esquema de duas ferramentas: listar pedidos e calcular o total. As orientações ficam na descrição das ferramentas; não há prompt de sistema nem data atual, e os pedidos nunca são enviados ao provedor.
-- O modelo propõe datas, página e limite. A aplicação valida com as regras de `GET /pedidos/vendas`, usa a mesma função `fetch_orders_page` e escreve a resposta.
-- Um ano que não aparece na mensagem foi suposto pelo modelo: a aplicação descarta a proposta e pede o período. Períodos relativos dependem da definição de fuso em [BUSINESS_RULES.md](BUSINESS_RULES.md).
+- O modelo propõe datas, página e limite. A aplicação valida com as regras de `GET /pedidos/vendas`, usa o mesmo serviço, `app/sales_service.py`, e escreve a resposta.
+- **O que o modelo propõe só vale se for igual ao que a aplicação leu na mensagem**, em `app/assistant/heard.py`. Isso inclui datas, situação, página, unidade e produto, aqui e nas conversas. Um critério novo ganha a própria leitura e um caso em `tests/test_grounding.py`. Na dúvida, pergunte. Períodos relativos dependem da definição de fuso em [BUSINESS_RULES.md](BUSINESS_RULES.md).
 - Cada mensagem é independente; não há histórico de conversa.
 
 ### Experimento do PDV (entrega 2)
@@ -57,6 +140,9 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - `ops/server.py` prova que o servidor é o deste projeto. Toda operação administrativa nova passa por ele antes de alterar algo.
 - A restauração vai sempre para um banco novo. Testes e restaurações nunca apontam para o banco de desenvolvimento.
 - O Docker Compose, o Pydantic e o Alembic carregam o `.env` da pasta atual. Ao validar algo, use uma cópia sem `.env` ou configuração explícita, como em `tests/integration/support.py`.
+
+- **O worker supervisionado para quando a entrada dele se fecha.** É assim que o supervisor pede, e é o que acontece se ele morrer. Não escreva nada nessa entrada nem a repasse a outro processo: o worker ficaria sem dono.
+- Os testes com banco rodam em vários processos no CI. Um teste não pode supor que está sozinho no servidor: conte só o que é do próprio banco, como faz `waiting()`.
 
 ### Acesso e isolamento (entrega 4)
 
@@ -183,13 +269,13 @@ Decisões do usuário para a entrega 5 (aceita em 24/12/2026):
 
 - No PDV: se um login de vendedor preenche o campo desde o início, o tempo útil para oferecer um produto e a notificação na tela do caixa a partir de uma venda real.
 - Renovação do acesso com o Bling real; o sucesso de uma consulta REST anterior não comprova esse requisito.
-- Persistência segura de tokens e dados do cliente.
+- Persistência, renovação e revogação do acesso com o Bling real: só foram testadas com o simulado.
 - No acesso: outros navegadores além do Chrome, leitor de tela e gerenciadores de senha.
 - O login junto com o Bling e a OpenAI reais: só foi validado com os dois simulados.
 - Totais em períodos longos e respostas do modelo a perguntas variadas.
 - Banco com volume real, backup fora deste computador e Azure.
 
-As configurações REST anteriores usavam `bling_base_url` e `bling_access_token`. Confira o estado atual de `app/config.py` antes de orientar mudanças. A existência dessas configurações não significa que elas sejam a autenticação adequada para o MCP.
+As configurações REST anteriores (`BLING_BASE_URL` e `BLING_ACCESS_TOKEN`) foram removidas na 6.1. Se ainda estiverem em um `.env`, são ignoradas.
 
 ## Contratos do Bling para a entrega 6
 
@@ -197,7 +283,7 @@ Dados de referência do Bling, para a entrega 6:
 
 - Servidor MCP oficial: `https://mcp.bling.com.br/mcp`, por Streamable HTTP.
 - Autorização: OAuth com PKCE e registro dinâmico de cliente público.
-- Callback local: `http://127.0.0.1:8000/auth/bling/callback`. Deve corresponder ao endereço que a aplicação recebe.
+- Callback local: `http://127.0.0.1:8000/auth/bling/callback`, em `BLING_CALLBACK_URL`. Deve corresponder ao endereço que a aplicação recebe.
 
 Orientações:
 
@@ -253,5 +339,5 @@ Antes do uso contínuo, implemente persistência segura dos tokens e do registro
 - Resolva em código o que for determinístico: datas, filtros, somas e textos padronizados.
 - Envie ao modelo só o necessário para interpretar a pergunta. Não envie pedidos, catálogos nem históricos inteiros.
 - Reaproveite o resultado já consultado. A paginação e o total na página não passam de novo pelo modelo.
-- Toda chamada paga nova precisa de limite de uso e registro de consumo. Isso ainda falta no chat atual (DT-04).
+- Toda chamada paga nova precisa de limite de uso e registro de consumo. Use `spending`, em `app/assistant/ledger.py`.
 - Testes e CI nunca fazem chamadas pagas.

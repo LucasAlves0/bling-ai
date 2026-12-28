@@ -98,3 +98,10 @@ test("o estilo de uma peça da aplicação não alcança as páginas abertas por
     assert.deepEqual(ids.filter((id) => styled.has(id)), [], page);
   }
 });
+
+test("o estilo das listas de números não alcança os filtros de Operações", async () => {
+  // Os dois usam a classe "counts". Uma regra solta já empilhou os filtros, e nenhum teste de texto notaria.
+  const css = await readFile(new URL("../../app/static/components.css", import.meta.url), "utf8");
+  assert.doesNotMatch(css, /^\.counts\b/m);
+  assert.match(css, /^ul\.counts \{ display: grid/m);
+});

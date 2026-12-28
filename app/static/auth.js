@@ -43,6 +43,7 @@ const OUT = {
   step: "signed_out", // checking | unavailable | signed_out | leaving, ou uma de STEPS
   person: null,
   company: null,
+  context: null, // em que sessão e empresa esta aba está, como o servidor disse; vai em cada pedido
   companies: [],
   can: [], // o que o servidor diz que esta pessoa pode usar aqui; ele confere de novo em cada pedido
   obstacle: null, // por que ela não consulta pedidos
@@ -53,6 +54,8 @@ const OUT = {
   preferences: null, // tema e enter_envia, como o servidor os guardou
   trying: null, // uma preferência escolhida que ele ainda não confirmou
   securing: false, // a parte aberta das configurações: "general", "profile", true (segurança), "password", "email" ou "sessions"
+  scope: null, // o que ela vê dos pedidos: { empresa_toda, unidades }
+  computer: null, // o que este computador é para ela, como o servidor disse
   sessions: null, // as sessões abertas da pessoa, enquanto a tela delas está aberta
   pendingEmail: null, // o endereço novo que ainda não foi confirmado
   area: "chat", // chat | sales | team
@@ -108,10 +111,12 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
         step,
         person: { name: view.nome, email: view.email },
         company: view.empresa,
+        context: view.contexto ?? null,
         companies: view.empresas,
         can: view.pode ?? [],
         obstacle: view.impedimento,
         units: view.unidades ?? [],
+        scope: view.recorte ?? null,
         delivery: view.envio ?? null,
         factor: view.fator ?? null,
         preferences: view.preferencias ?? null,
@@ -122,6 +127,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
         switching: state.switching && step === "ready" && !moved,
         confirming: moved ? null : state.confirming,
         unconfirmed: false,
+        ...(moved && { computer: null }),
       });
     } catch (failure) {
       if (failure.status === 401) {
@@ -320,6 +326,8 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
 
   return {
     state,
+    // Cada troca de empresa e cada sessão nova mudam `token`, mesmo quando `place` volta a ser o de antes.
+    context: () => ({ token: state.context, place: state.company ? `${state.person.email} ${state.company.id}` : null }),
     factor,
     own,
     profile,

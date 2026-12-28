@@ -23,21 +23,6 @@ class FactorUnavailable(Exception):
         )
 
 
-def parse_keys(text: str) -> dict[int, Fernet]:
-    """`versão:chave`, separadas por vírgula. ValueError, sem o valor, se algo estiver errado."""
-    keys: dict[int, Fernet] = {}
-    for item in filter(None, (part.strip() for part in text.split(","))):
-        version, _, key = item.partition(":")
-        try:
-            number, cipher = int(version), Fernet(key.strip())
-        except ValueError:
-            raise ValueError("use versão:chave, com chaves geradas por python -m ops.factors new-key") from None
-        if not 1 <= number <= 32_767 or number in keys:
-            raise ValueError("cada versão é um número diferente, a partir de 1")
-        keys[number] = cipher
-    return keys
-
-
 class FactorKeys:
     """A versão maior cifra; as outras só abrem o que já existe, enquanto houver quem as use."""
 

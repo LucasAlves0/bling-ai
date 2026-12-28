@@ -3,12 +3,11 @@
 import asyncio
 import json
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import patch
 
 import httpx2
-from mcp.client.auth import OAuthFlowError
-from test_mcp_flow import ACCESS_TOKEN
-from test_sales_orders import (
+from bling_support import (
+    ACCESS_TOKEN,
     CUSTOMER,
     DETAIL_PATH,
     PERIOD,
@@ -21,8 +20,11 @@ from test_sales_orders import (
     text_result,
     transition,
 )
+from mcp.client.auth import OAuthFlowError
 
-from app import bling_mcp, mcp_auth
+from app import mcp_auth
+from app.bling_failures import RenewalFailed, describe_failure
+from app.mcp_auth import RenewalLost
 
 
 class BlingHttpFailureTests(SalesOrdersTestCase):
@@ -41,7 +43,7 @@ class BlingHttpFailureTests(SalesOrdersTestCase):
 
     async def test_http_and_network_errors_become_controlled_answers(self):
         await self.connect()
-        cases = [(status, 502) for status in (400, 403, 404, 429, 500, 503)]
+        cases = [(status, 502) for status in (400, 403, 404, 500, 503)] + [(429, 503)]
         cases += [(httpx2.ConnectError(PROVIDER_TEXT), 502), (httpx2.ReadTimeout(PROVIDER_TEXT), 504)]
         for step in (b"initialize", b"tools/call"):
             for failure, expected in cases:
@@ -67,31 +69,13 @@ class BlingHttpFailureTests(SalesOrdersTestCase):
         await self.connect()
         with self.fail_when(b"initialize", 401):
             await self.query()
-        self.browser.side_effect = OAuthFlowError("sem navegador")
-        with self.assertLogs("uvicorn.error", level="ERROR"):
+        with (
+            patch.object(mcp_auth.Attempt, "show", side_effect=OAuthFlowError("sem endereço")),
+            self.assertLogs("uvicorn.error", level="ERROR"),
+        ):
             await self.http.post("/auth/bling/connect")
             self.assertEqual((await self.finished_status())["status"], "failed")
         self.assertEqual((await self.query()).status_code, 409)
-
-    async def test_refusal_during_a_reconnection_does_not_discard_it(self):
-        await self.connect()
-        old_query = bling_mcp._AuthorizationMode(interactive=False, provider=bling_mcp._get_provider())
-        original = bling_mcp.list_tools
-
-        async def refused_while_connecting(connecting):
-            mode = bling_mcp._mode.set(old_query)
-            try:
-                with self.assertRaises(mcp_auth.AuthorizationRequired):
-                    await bling_mcp._on_authorization_needed("https://externo.example?state=s")
-            finally:
-                bling_mcp._mode.reset(mode)
-            self.assertEqual(bling_mcp.get_status().status, "running")
-            return await original(connecting)
-
-        with patch.object(bling_mcp, "list_tools", refused_while_connecting):
-            await self.http.post("/auth/bling/connect")  # o acesso ainda vale: não há novo login
-            self.assertEqual((await self.finished_status())["status"], "succeeded")
-        self.assertEqual((await self.query()).status_code, 200)
 
     async def test_simultaneous_queries_keep_their_own_parameters(self):
         await self.connect()
@@ -119,17 +103,15 @@ class BlingHttpFailureTests(SalesOrdersTestCase):
 
     async def test_late_refusal_of_an_old_query_keeps_the_new_authorization(self):
         await self.connect()
-        old_provider = bling_mcp._get_provider()
+        old = await self.connection.usable()
         with self.fail_when(b"initialize", 401):
             self.assertEqual((await self.query()).status_code, 409)
         await self.connect()
         # Uma consulta iniciada na conexão anterior só agora recebe a recusa do Bling.
-        self.assertIsNot(bling_mcp._provider, old_provider)
-        with (
-            self.fail_when(b"initialize", 401),
-            patch.object(bling_mcp, "_get_provider", return_value=old_provider),
-        ):
-            self.assertEqual((await self.query()).status_code, 409)
+        self.assertGreater((await self.connection.usable()).generation, old.generation)
+        with self.assertRaises(mcp_auth.ConnectionChanged):
+            await self.connection.renewed(old)
+        await self.connection.refused(old)
         self.assertEqual((await self.http.get("/auth/bling/status")).json()["status"], "succeeded")
         self.assertEqual((await self.query()).status_code, 200)
 
@@ -156,11 +138,11 @@ class UnexpectedDataTests(SalesOrdersTestCase):
                 self.fake.result = text_result({"data": {**detailed_order(1), "itens": items}})
                 self.assertEqual((await self.http.get(DETAIL_PATH)).status_code, 502)
 
-    async def test_missing_dates_are_kept_as_the_erp_sent_them(self):
+    async def test_a_date_the_erp_did_not_fill_is_absent(self):
         await self.connect()
         self.fake.result = text_result({"data": [{**order(1), "data": "0000-00-00"}, {"id": 2}]})
         orders = (await self.query()).json()["pedidos"]
-        self.assertEqual((orders[0]["data"], orders[1]), ("0000-00-00", {"id": 2}))
+        self.assertEqual((orders[0]["data"], orders[1]), (None, {"id": 2}))
 
     async def test_statuses_ignore_incomplete_entries_but_not_a_wholly_unknown_format(self):
         await self.connect()
@@ -185,42 +167,25 @@ class UnexpectedDataTests(SalesOrdersTestCase):
         self.assertEqual(self.fake.calls, [])
 
 
-class AuthorizationEdgeTests(unittest.IsolatedAsyncioTestCase):
-    async def test_browser_that_does_not_open_is_reported(self):
-        with patch("app.mcp_auth.webbrowser.open", return_value=False), self.assertRaises(mcp_auth.BrowserUnavailable):
-            await mcp_auth.open_browser("https://externo.example")
-
-    async def test_waiting_without_an_attempt_fails_at_once(self):
-        with patch.object(mcp_auth, "_attempt", None), self.assertRaises(OAuthFlowError):
-            await mcp_auth.wait_for_authorization()
-
+class AuthorizationEdgeTests(unittest.TestCase):
     def test_each_authorization_failure_has_its_own_message(self):
         cases = {
             mcp_auth.AuthorizationInProgress(): ("authorization", "em andamento"),
             mcp_auth.AuthorizationRequired(): ("authorization", "Reconecte"),
-            mcp_auth.BrowserUnavailable(): ("authorization", "navegador"),
             mcp_auth.InvalidAuthorizationUrl(): ("authorization", "state"),
+            mcp_auth.OtherAccount(): ("authorization", "mesma conta"),
+            mcp_auth.ScopeNotAccepted(): ("scope", "leitura"),
+            mcp_auth.AuthorizationDenied("invalid_scope"): ("scope", "invalid_scope"),
+            RenewalFailed(): ("renewal", "não chegou ao Bling"),
+            RenewalLost(): ("authorization", "Não foi possível confirmar"),
             OAuthFlowError("Authorization response missing iss"): ("issuer", "iss"),
             OAuthFlowError("Protected resource x"): ("discovery", "descoberta"),
         }
         for exc, (stage, text) in cases.items():
             with self.subTest(exc=type(exc).__name__, stage=stage):
-                failure = bling_mcp.describe_failure(exc)
+                failure = describe_failure(exc)
                 self.assertEqual(failure.stage, stage)
                 self.assertIn(text, failure.message)
-
-    async def test_browser_is_never_opened_by_a_query(self):
-        browser = AsyncMock()
-        mode = bling_mcp._mode.set(bling_mcp._AuthorizationMode(interactive=False))
-        self.addCleanup(bling_mcp._mode.reset, mode)
-        with (
-            patch("app.mcp_auth.open_browser", browser),
-            patch.object(bling_mcp, "_storage", mcp_auth.InMemoryTokenStorage()),
-            patch.object(bling_mcp, "_provider", None),
-            self.assertRaises(mcp_auth.AuthorizationRequired),
-        ):
-            await bling_mcp._on_authorization_needed("https://externo.example?state=s")
-        browser.assert_not_awaited()
 
 
 if __name__ == "__main__":

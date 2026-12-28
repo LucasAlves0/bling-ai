@@ -23,8 +23,13 @@
     </div>
     <button id="new-question" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>Nova pergunta</button>
     <nav id="areas" aria-label="Áreas">
+      <button id="area-talks" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Conversas</button>
       <button id="area-chat" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Chat</button>
       <button id="area-sales" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Vendas</button>
+      <button id="area-operations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#pulse"></use></svg>Operações</button>
+      <button id="area-products" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Produtos</button>
+      <button id="area-offers" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Sugestões<span id="area-offers-count" class="count" aria-hidden="true" hidden></span></button>
+      <button id="area-panel" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eye"></use></svg>Painel</button>
       <button id="area-team" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Administração</button>
     </nav>
     <div id="sidebar-account"></div>
@@ -37,10 +42,13 @@
     <div id="where" hidden>
       <strong id="account-company"></strong>
       <span id="account-units"></span>
+      <label id="scope" hidden>Unidade <select id="scope-unit"></select></label>
     </div>
     <div id="connection" data-status="checking" hidden>
       <span id="connection-text" class="status" role="status">Verificando a conexão…</span>
       <button id="connect" type="button" class="secondary" hidden></button>
+      <a id="open-bling" class="button" target="_blank" rel="noopener noreferrer" hidden>Abrir o Bling</a>
+      <button id="cancel-connection" type="button" class="secondary" hidden>Cancelar</button>
     </div>
     <fieldset id="theme" class="theme" hidden>
       <legend class="visually-hidden">Tema</legend>
@@ -65,6 +73,7 @@
   <main id="content" tabindex="-1">
     <p id="notice" class="notice" role="status"></p>
     <p id="protection" class="notice"></p>
+    <div id="offers-alert" class="notice alert" hidden><span id="offers-alert-text" role="status"></span> <button id="offers-alert-open" type="button" class="secondary">Ver sugestão</button></div>
 
     <p id="connection-help" class="notice" hidden></p>
 
@@ -187,6 +196,71 @@
       <p id="blocked-units"></p>
     </section>
 
+    <section id="talks" class="talks" aria-labelledby="talk-title" hidden>
+      <details id="talks-side" class="talks-side" open>
+        <summary>Suas conversas</summary>
+        <div class="stack">
+          <button id="talk-new" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg>Nova conversa</button>
+          <button id="talk-temporary" type="button" class="secondary"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#clock"></use></svg>Conversa temporária</button>
+          <form id="talks-search" method="post" role="search" aria-label="Procurar conversas">
+            <label>Procurar <input name="busca" type="search" maxlength="100" autocomplete="off" placeholder="Título ou pergunta"></label>
+            <label class="check"><input name="arquivadas" type="checkbox"> Ver as arquivadas</label>
+          </form>
+          <p id="talks-note" class="hint" role="status"></p>
+          <h3 id="talks-pinned-title" hidden>Fixadas</h3>
+          <ul id="talks-pinned" class="talk-lines" aria-labelledby="talks-pinned-title" hidden></ul>
+          <ul id="talks-recent" class="talk-lines" aria-label="Conversas recentes"></ul>
+          <button id="talks-more" type="button" class="secondary" hidden>Ver mais</button>
+        </div>
+      </details>
+      <div id="talk" class="talk chat" data-empty="true">
+        <div class="heading">
+          <h2 id="talk-title" tabindex="-1">Como posso ajudar com sua loja hoje?</h2>
+          <details id="talk-menu" class="menu-holder" hidden>
+            <summary aria-label="Opções da conversa"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#more"></use></svg></summary>
+            <div class="menu">
+              <button id="talk-name" type="button">Renomear</button>
+              <button id="talk-pin" type="button">Fixar no topo</button>
+              <button id="talk-archive" type="button">Arquivar</button>
+              <button id="talk-remember" type="button">Guardar algo na memória</button>
+              <button id="talk-erase" type="button">Apagar</button>
+            </div>
+          </details>
+        </div>
+        <form id="talk-rename" class="filters narrow" method="post" hidden>
+          <label>Título <input name="titulo" type="text" maxlength="80" autocomplete="off" required></label>
+          <button type="submit" class="secondary" data-label="Salvar">Salvar</button>
+        </form>
+        <p id="talk-passing" class="notice" hidden>Esta conversa não é guardada. Ela some ao sair, atualizar a página ou abrir outra. Seu uso continua contando nos limites.</p>
+        <div class="exchange">
+          <button id="talk-earlier" type="button" class="secondary" hidden>Ver perguntas anteriores</button>
+          <ol id="talk-turns" class="turns"></ol>
+          <div id="talk-writing" class="turns" hidden></div>
+          <p id="talk-done" class="visually-hidden" role="status"></p>
+          <p id="talk-note" class="message" role="status"></p>
+        </div>
+        <form id="talk-form" class="composer" method="post" aria-label="Perguntar">
+          <p id="talk-error" class="message warning" role="alert"></p>
+          <label for="talk-question" class="visually-hidden">Mensagem para o Teseu</label>
+          <p id="talk-files-error" class="message warning" role="alert"></p>
+          <p id="talk-files-status" class="visually-hidden" role="status"></p>
+          <ul id="talk-drafts" class="attachments" aria-label="Arquivos da próxima pergunta" hidden></ul>
+          <p id="talk-files-note" class="hint" hidden>Um arquivo sem pergunta é apagado em 24 horas.</p>
+          <div class="composer-box">
+            <label for="talk-files" hidden>Arquivos</label>
+            <input id="talk-files" type="file" accept="image/jpeg,image/png,application/pdf" multiple hidden>
+            <button id="talk-attach" type="button" class="icon-button" aria-label="Enviar uma foto ou um PDF" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#plus"></use></svg></button>
+            <textarea id="talk-question" rows="1" maxlength="1000" autocomplete="off" placeholder="Mensagem para o Teseu" aria-describedby="talk-help"></textarea>
+            <button id="talk-send" type="submit" class="round" aria-label="Enviar a pergunta" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#send"></use></svg></button>
+            <button id="talk-stop" type="button" class="round" aria-label="Parar a resposta" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"></use></svg></button>
+          </div>
+          <label id="talk-model-row" class="composer-option" hidden>Modelo <select id="talk-model" aria-describedby="talk-model-absent"></select></label>
+          <p id="talk-model-absent" class="hint" hidden></p>
+          <p id="talk-help" class="help">Só você vê suas conversas. Evite escrever dados de clientes.</p>
+        </form>
+      </div>
+    </section>
+
     <section id="chat" class="chat" data-empty="true" aria-labelledby="chat-title" hidden>
       <div class="exchange">
         <svg class="fio fio-inicio" aria-hidden="true"><use href="/static/icons.svg#fio-inicio"></use></svg>
@@ -225,18 +299,200 @@
       <div class="title">
         <h2 id="sales-title" tabindex="-1">Vendas</h2>
         <p class="hint">Consulta direta ao Bling pela data do pedido, sem passar pela IA.</p>
+        <p id="scope-note" class="hint" hidden></p>
       </div>
       <form id="period-form" class="filters period" method="post" aria-label="Consultar um período">
         <label>De <input id="period-start" name="de" type="date" min="2000-01-01" max="2099-12-31" required></label>
         <label>Até <input id="period-end" name="ate" type="date" min="2000-01-01" max="2099-12-31" required></label>
+        <label>Situação <select id="period-status" name="situacao"><option value="">Todas</option></select></label>
         <button id="list-orders" type="submit" disabled>Ver pedidos</button>
         <button id="period-total" type="button" class="secondary" disabled>Calcular total</button>
       </form>
+      <div id="period-shortcuts" class="actions" role="group" aria-label="Períodos definidos pela empresa" hidden>
+        <button type="button" class="secondary" data-period="hoje">Hoje</button>
+        <button type="button" class="secondary" data-period="semana">Esta semana</button>
+        <button type="button" class="secondary" data-period="mes">Este mês</button>
+      </div>
+      <details id="comparison" class="card">
+        <summary>Comparar com outro período</summary>
+        <form id="comparison-form" class="filters period" method="post" aria-label="Período de comparação">
+          <label>De <input id="base-start" name="de" type="date" min="2000-01-01" max="2099-12-31" required></label>
+          <label>Até <input id="base-end" name="ate" type="date" min="2000-01-01" max="2099-12-31" required></label>
+          <button id="compare" type="submit" class="secondary" disabled>Comparar totais</button>
+        </form>
+        <p class="hint">Sugerimos os dias logo antes, na mesma quantidade. Mude se a sua comparação for outra.</p>
+      </details>
       <p id="listing-progress" class="message loading" role="status"></p>
       <p id="listing-error" class="message warning" role="alert"></p>
       <button id="listing-again" type="button" class="secondary" hidden>Tentar de novo</button>
       <p id="listing-done" class="visually-hidden" role="status"></p>
       <div id="listing-results" class="results"></div>
+    </section>
+
+    <section id="operations" class="stack" aria-labelledby="operations-title" hidden>
+      <div class="title">
+        <h2 id="operations-title" tabindex="-1">Operações</h2>
+        <p class="hint">Vendas que o Bling registrou no caixa. Não é o total de vendas da empresa. A lista se atualiza sozinha.</p>
+      </div>
+      <div class="heading">
+        <p id="operations-when"></p>
+        <button id="operations-refresh" type="button" class="secondary">Atualizar</button>
+      </div>
+      <p id="operations-loading" class="loading" role="status"></p>
+      <p id="operations-error" class="message warning" role="alert"></p>
+      <p id="operations-lost" class="message warning" role="status"></p>
+      <div id="operations-source" class="stack"></div>
+      <form id="operations-form" class="filters" method="post" role="search" aria-label="Filtrar as vendas" hidden>
+        <label>Unidade <select id="operations-unit" name="unidade"></select></label>
+        <label>Vendedor <select id="operations-seller" name="vendedor"></select></label>
+        <label>Procurar <input name="texto" type="search" maxlength="100" autocomplete="off" spellcheck="false" placeholder="Número, peça ou pessoa"></label>
+      </form>
+      <div id="operations-counts" class="actions counts" role="group" aria-label="Mostrar só uma etapa"></div>
+      <div id="operations-list" class="stack"></div>
+      <form id="operations-limit" class="filters narrow" method="post" hidden>
+        <label>Mostrar como parada depois de quantos minutos sem mudança <input name="minutos" type="number" min="5" max="480" step="1" inputmode="numeric" required></label>
+        <button type="submit" class="secondary">Salvar prazo</button>
+        <p id="operations-saved" class="hint" role="status"></p>
+      </form>
+    </section>
+
+    <section id="offers" class="stack" aria-labelledby="offers-title" hidden>
+      <div class="title">
+        <h2 id="offers-title" tabindex="-1">Sugestões</h2>
+        <p class="hint">Peças que a equipe sabe que costumam faltar em uma venda. As regras são da equipe, e não da IA.</p>
+      </div>
+      <section id="offers-inbox" class="stack" aria-labelledby="offers-inbox-title">
+        <div class="heading">
+          <h3 id="offers-inbox-title" tabindex="-1">Para você</h3>
+          <button id="offers-pause" type="button" class="secondary" hidden>Pausar sugestões</button>
+        </div>
+        <p id="offers-inbox-error" class="message warning" role="alert"></p>
+        <div id="offers-inbox-list"></div>
+        <div id="offers-recent" class="stack" hidden>
+          <h4>Recentes</h4>
+          <p class="hint">Já saíram da tela, mas você ainda pode dizer o que fez.</p>
+          <div id="offers-recent-list"></div>
+        </div>
+        <div id="offers-notices" class="card" hidden>
+          <h4>Avisos do navegador</h4>
+          <p id="offers-notices-text"></p>
+          <div class="actions"><button id="offers-notices-change" type="button" class="secondary" hidden>Ligar avisos</button></div>
+        </div>
+      </section>
+      <section id="offer-results" class="stack" aria-labelledby="offer-results-title" hidden>
+        <h3 id="offer-results-title" tabindex="-1">Resultados</h3>
+        <div class="filters narrow">
+          <label>Período <select id="offer-results-days"><option value="7">Últimos 7 dias</option><option value="30" selected>Últimos 30 dias</option></select></label>
+          <button id="offer-results-refresh" type="button" class="secondary">Atualizar</button>
+        </div>
+        <p id="offer-results-loading" class="loading" role="status"></p>
+        <p id="offer-results-error" class="message warning" role="alert"></p>
+        <div id="offer-results-report" class="card"></div>
+      </section>
+      <section id="offer-checks" class="stack" aria-labelledby="offer-checks-title">
+        <h3 id="offer-checks-title" tabindex="-1">Avaliação das vendas</h3>
+        <p id="offer-checks-loading" class="loading" role="status"></p>
+        <p id="offer-checks-error" class="message warning" role="alert"></p>
+        <div id="offer-mode" class="card"></div>
+        <div id="offer-checks-numbers" class="stack" hidden>
+          <div class="filters narrow">
+            <label>Período <select id="offer-days"><option value="1">Últimas 24 horas</option><option value="7" selected>Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></label>
+            <button id="offer-checks-refresh" type="button" class="secondary">Atualizar</button>
+          </div>
+          <div id="offer-checks-report" class="card"></div>
+        </div>
+      </section>
+      <section id="offers-rules" class="stack" aria-labelledby="offers-rules-title">
+        <div class="heading">
+          <h3 id="offers-rules-title" tabindex="-1">Regras</h3>
+          <button id="offer-new" type="button" hidden>Nova regra</button>
+        </div>
+        <p id="offer-rules-unavailable" class="message" hidden></p>
+        <p id="offer-rules-loading" class="loading" role="status"></p>
+        <p id="offer-rules-error" class="message warning" role="alert"></p>
+        <form id="offer-form" class="card" method="post" aria-labelledby="offer-form-title" hidden>
+          <h4 id="offer-form-title">Nova regra</h4>
+          <p class="hint">O ID de cada produto aparece na área Produtos. O Teseu confere os dois no Bling antes de gravar.</p>
+          <div class="filters">
+            <label>Nome da regra <input name="titulo" type="text" maxlength="80" autocomplete="off" required></label>
+            <label>Quem leva (ID do produto) <input name="produto_x" type="text" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+            <label>Pode precisar de (ID) <input name="produto_y" type="text" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+          </div>
+          <div class="filters">
+            <label>Compatibilidade <select name="compatibilidade"><option value="unknown">Ainda não confirmada</option><option value="confirmed">Confirmada</option><option value="incompatible">Incompatível</option></select></label>
+            <label>Como foi confirmada <input name="evidencia" type="text" maxlength="500" autocomplete="off" placeholder="Obrigatório para publicar"></label>
+          </div>
+          <div class="filters">
+            <label>Unidade <select id="offer-unit" name="unidade"></select></label>
+            <label>Estoque mínimo <input name="estoque_minimo" type="number" min="0.0001" max="1000000" step="any" value="1" required></label>
+            <label>Prioridade (1 vem primeiro) <input name="prioridade" type="number" min="1" max="100" step="1" value="50" required></label>
+          </div>
+          <div class="filters">
+            <label>Vale a partir de <input name="inicio" type="datetime-local"></label>
+            <label>Vale até <input name="fim" type="datetime-local"></label>
+            <label>Observação <input name="observacao" type="text" maxlength="500" autocomplete="off"></label>
+          </div>
+          <div class="actions">
+            <button id="offer-save" type="submit">Gravar rascunho</button>
+            <button id="offer-cancel" type="button" class="secondary">Cancelar</button>
+          </div>
+        </form>
+        <div id="offer-rules-list"></div>
+        <form id="offer-simulation-form" class="card" method="post" aria-labelledby="offer-simulation-title" hidden>
+          <h4 id="offer-simulation-title">Simular uma venda</h4>
+          <p class="hint">A venda e o estoque são inventados aqui. Nada é consultado no Bling, e ninguém é avisado.</p>
+          <div class="filters">
+            <label>Produtos na venda (IDs) <input name="produtos" type="text" maxlength="400" autocomplete="off" spellcheck="false" placeholder="Separados por espaço" required></label>
+            <label>Unidade <select id="offer-trial-unit" name="unidade"></select></label>
+            <label>Estoque do sugerido <input name="estoque" type="number" step="any" placeholder="Vazio: desconhecido"></label>
+          </div>
+          <label class="choice"><input name="aberta" type="checkbox" checked> A venda está aberta</label>
+          <div class="actions"><button type="submit" class="secondary">Simular</button></div>
+          <div id="offer-simulation" role="status"></div>
+        </form>
+      </section>
+    </section>
+    <section id="products" class="stack" aria-labelledby="products-title" hidden>
+      <div class="title">
+        <h2 id="products-title" tabindex="-1">Produtos</h2>
+        <p class="hint">Preço e estoque como o Bling os informa, sem passar pela IA.</p>
+        <p id="products-note" class="hint" hidden></p>
+      </div>
+      <p id="products-unavailable" class="message" hidden></p>
+      <form id="products-form" class="filters" method="post" role="search" aria-label="Procurar produtos" hidden>
+        <label>Procurar por
+          <select name="por"><option value="descricao">Descrição</option><option value="codigo">Código exato (SKU)</option><option value="id">ID no Bling</option></select>
+        </label>
+        <label>Texto <input name="busca" type="search" maxlength="100" autocomplete="off" spellcheck="false" required></label>
+        <label>Unidade <select id="products-unit" name="unidade"></select></label>
+        <button type="submit">Procurar</button>
+      </form>
+      <p id="products-loading" class="loading" role="status"></p>
+      <p id="products-error" class="message warning" role="alert"></p>
+      <div id="products-list" class="stack"></div>
+    </section>
+
+    <section id="panel" class="stack" aria-labelledby="panel-title" hidden>
+      <div class="title">
+        <h2 id="panel-title" tabindex="-1">Painel</h2>
+        <p id="panel-about" class="hint"></p>
+      </div>
+      <nav class="tabs" aria-label="Partes do painel">
+        <button id="panel-show-visao" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sales"></use></svg>Indicadores</button>
+        <button id="panel-show-saude" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#pulse"></use></svg>Saúde</button>
+        <button id="panel-show-uso" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Uso da IA</button>
+        <button id="panel-show-alertas" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eye"></use></svg>Alertas</button>
+        <button id="panel-show-controles" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#shield"></use></svg>Controles</button>
+      </nav>
+      <form id="panel-form" class="filters" method="post" role="search" aria-label="Filtrar o painel">
+        <label>Período <select id="panel-days" name="dias"><option value="1">Últimas 24 horas</option><option value="7" selected>Últimos 7 dias</option><option value="30">Últimos 30 dias</option></select></label>
+        <label>Unidade <select id="panel-unit" name="unidade"></select></label>
+        <label>Vendedor <select id="panel-seller" name="vendedor"></select></label>
+      </form>
+      <div class="actions"><button id="panel-refresh" type="button" class="secondary">Atualizar</button></div>
+      <p id="panel-loading" class="loading" role="status"></p>
+      <p id="panel-error" class="message warning" role="alert"></p>
+      <div id="panel-report" class="stack"></div>
     </section>
 
     <section id="team" aria-labelledby="team-title" hidden>
@@ -245,6 +501,11 @@
         <button id="show-people" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Pessoas</button>
         <button id="show-invitations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Convites</button>
         <button id="show-units" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Unidades</button>
+        <button id="show-links" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Vínculos</button>
+        <button id="show-computers" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#computer"></use></svg>Computadores</button>
+        <button id="show-integrations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sliders"></use></svg>Integrações</button>
+        <button id="show-rules" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Regras</button>
+        <button id="show-assistant" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Assistente</button>
         <button id="show-trail" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>Registro</button>
       </nav>
       <p id="team-notice" class="message" role="status"></p>
@@ -303,6 +564,132 @@
         </div>
       </div>
 
+      <div id="team-links" hidden>
+        <p>Diga qual loja do Bling é cada unidade, e qual vendedor ou operador é cada pessoa. O Teseu não deduz isso por nome nem por e-mail.</p>
+        <p id="links-state" class="warning" hidden></p>
+        <div id="links-results" class="stack" hidden>
+          <h3>Lojas</h3>
+          <form id="store-link-form" class="filters" method="post" aria-label="Ligar uma loja a uma unidade" hidden>
+            <label>Código da loja no Bling <input name="codigo" type="text" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+            <label>Unidade <select id="store-link-unit" name="unidade" required></select></label>
+            <button type="submit">Ligar loja</button>
+          </form>
+          <p id="links-only-owner" class="hint" hidden>Só o proprietário liga lojas e depósitos a unidades.</p>
+          <p id="stores-empty" class="empty" hidden>Nenhuma loja ligada.</p>
+          <ul id="links-list" class="rows"></ul>
+          <h3>Depósitos</h3>
+          <p class="hint">Sem o depósito, o saldo dele não aparece para quem atua na unidade.</p>
+          <form id="deposit-link-form" class="filters" method="post" aria-label="Ligar um depósito a uma unidade" hidden>
+            <label>Código do depósito no Bling <input name="codigo" type="text" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+            <label>Unidade <select id="deposit-link-unit" name="unidade" required></select></label>
+            <button type="submit">Ligar depósito</button>
+          </form>
+          <p id="deposits-empty" class="empty" hidden>Nenhum depósito ligado.</p>
+          <ul id="links-deposits" class="rows"></ul>
+          <h3>Vendedores e operadores</h3>
+          <form id="person-link-form" class="filters" method="post" aria-label="Ligar um vendedor ou operador a uma pessoa">
+            <label>No Bling, é <select name="tipo"><option value="seller">Vendedor</option><option value="operator">Operador</option></select></label>
+            <label>Código no Bling <input name="codigo" type="text" maxlength="64" autocomplete="off" spellcheck="false" required></label>
+            <label>Pessoa <select id="person-link-person" name="pessoa" required></select></label>
+            <button type="submit">Ligar pessoa</button>
+          </form>
+          <p id="sellers-empty" class="empty" hidden>Ninguém ligado.</p>
+          <ul id="links-people" class="rows"></ul>
+        </div>
+      </div>
+
+      <div id="team-computers" hidden>
+        <div class="heading">
+          <p>Cada pessoa pede no próprio computador, em Configurações, Segurança, Dispositivos e sessões. Compare o número antes de autorizar.</p>
+          <button id="computers-refresh" type="button" class="secondary">Atualizar</button>
+        </div>
+        <div id="computers-results" hidden>
+          <p id="computers-empty" class="empty" hidden>Nenhum computador autorizado e nenhum pedido em aberto.</p>
+          <ul id="computers-list" class="rows"></ul>
+        </div>
+      </div>
+
+      <div id="team-integrations" hidden>
+        <div class="heading">
+          <p>O que o Teseu consulta fora daqui. Abrir esta tela não fala com o Bling.</p>
+          <button id="integrations-refresh" type="button" class="secondary">Atualizar</button>
+        </div>
+        <div id="integrations-results" hidden><ul id="integrations-list" class="rows"></ul></div>
+      </div>
+
+      <div id="team-rules" hidden>
+        <p>O que conta como venda nos totais da tela e do chat. Cada total mostra a versão que o produziu.</p>
+        <div id="rules-results" class="stack" hidden>
+          <section id="rules-active" class="card"></section>
+          <p id="rules-only-owner" class="hint" hidden>Só o proprietário muda as regras.</p>
+          <section id="rules-draft" class="card" aria-labelledby="rules-draft-title" hidden>
+            <h3 id="rules-draft-title">Rascunho</h3>
+            <p id="rules-draft-state"></p>
+            <p id="rules-offline" class="warning" hidden>O Bling não informou as situações da conta. Só aparecem as que a regra já cita.</p>
+            <form id="rules-form" method="post" aria-labelledby="rules-draft-title">
+              <ul id="rules-statuses" class="rows choices-list"></ul>
+              <label>“Mais vendidos” quer dizer <select id="rules-ranking"><option value="">Ainda não definido</option><option value="quantidade">Por quantidade</option><option value="valor">Por valor</option></select></label>
+              <label class="choice"><input id="rules-relative" type="checkbox"> Definir “hoje”, “esta semana” e “este mês”</label>
+              <div id="rules-relative-row" class="filters" hidden>
+                <label>Fuso horário <input id="rules-zone" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Área/Cidade" required disabled></label>
+                <label>A semana começa <select id="rules-week" required disabled><option value="">Escolha</option><option value="segunda">Na segunda-feira</option><option value="domingo">No domingo</option></select></label>
+                <label>Semana e mês vão <select id="rules-end" required disabled><option value="">Escolha</option><option value="hoje">Até hoje</option><option value="fim">Até o último dia</option></select></label>
+                <label class="choice"><input id="rules-previous" type="checkbox" disabled> “Ontem”, “semana passada” e “mês passado” são o dia, a semana e o mês inteiros do calendário</label>
+              </div>
+              <p id="rules-form-error" class="warning" role="alert"></p>
+              <div class="actions">
+                <button type="submit" class="secondary">Gravar rascunho</button>
+                <button id="rules-discard" type="button" class="danger" hidden>Descartar</button>
+                <button id="rules-publish" type="button" hidden>Publicar</button>
+              </div>
+            </form>
+            <form id="rules-simulation-form" class="filters" method="post" aria-label="Simular o rascunho em um período" hidden>
+              <label>De <input name="de" type="date" min="2000-01-01" max="2099-12-31" required></label>
+              <label>Até <input name="ate" type="date" min="2000-01-01" max="2099-12-31" required></label>
+              <button type="submit" class="secondary">Simular</button>
+            </form>
+            <p id="rules-simulating" class="loading" role="status"></p>
+            <div id="rules-simulation"></div>
+          </section>
+          <h3>Versões antigas</h3>
+          <p id="rules-empty" class="empty" hidden>Nenhuma ainda.</p>
+          <ul id="rules-list" class="rows"></ul>
+        </div>
+      </div>
+
+      <div id="team-assistant" hidden>
+        <p>Quais modelos de IA respondem à equipe. O provedor de um modelo aprovado recebe a pergunta, o começo da conversa e o que a pessoa pediu para lembrar. Os dados do Bling não são enviados.</p>
+        <div id="assistant-results" class="stack" hidden>
+          <p id="assistant-state" class="message"></p>
+          <button id="assistant-off" type="button" class="danger" hidden>Desligar agora</button>
+          <form id="assistant-form" class="stack" method="post" aria-label="Configurar o assistente">
+            <h3 id="assistant-models">Modelos aprovados</h3>
+            <p id="assistant-help" class="hint">No modo automático, responde o primeiro da lista que consegue. Só aparecem para a equipe os marcados.</p>
+            <ol id="assistant-list" class="rows" aria-labelledby="assistant-models" aria-describedby="assistant-help"></ol>
+            <fieldset class="stack">
+              <legend>Limites de uso</legend>
+              <p id="assistant-limits-help" class="hint">Em dólares, pela tabela de preços de cada provedor. Cada pergunta reserva o máximo que pode custar antes de ser enviada. Sem todos os limites, o assistente não liga. O dia são as últimas 24 horas, e o mês, os últimos 30 dias.</p>
+              <div class="filters" aria-describedby="assistant-limits-help">
+                <label>Por pergunta (US$) <input name="por_pergunta" type="number" min="0.0001" max="10000" step="0.0001" inputmode="decimal"></label>
+                <label>Cada pessoa, por dia (US$) <input name="pessoa_por_dia" type="number" min="0.0001" max="10000" step="0.0001" inputmode="decimal"></label>
+                <label>Empresa, por dia (US$) <input name="empresa_por_dia" type="number" min="0.0001" max="10000" step="0.0001" inputmode="decimal"></label>
+                <label>Empresa, por mês (US$) <input name="empresa_por_mes" type="number" min="0.0001" max="10000" step="0.0001" inputmode="decimal"></label>
+                <label>Perguntas por minuto, cada pessoa <input name="perguntas_por_minuto" type="number" min="1" max="60" step="1" inputmode="numeric"></label>
+              </div>
+            </fieldset>
+            <label class="choice"><input id="assistant-fallback" type="checkbox"> Se o primeiro recusar antes de começar, tentar o próximo</label>
+            <label class="choice"><input id="assistant-on" type="checkbox"> Ligar o assistente para a equipe</label>
+            <p id="assistant-form-error" class="warning" role="alert"></p>
+            <div class="actions"><button type="submit">Gravar</button></div>
+          </form>
+          <section class="card" aria-labelledby="assistant-usage-title">
+            <h3 id="assistant-usage-title">Uso</h3>
+            <p class="hint">É uma estimativa. A cobrança certa está no painel de cada provedor. Nenhuma pergunta aparece aqui.</p>
+            <div id="assistant-usage" class="stack"></div>
+          </section>
+        </div>
+      </div>
+
       <div id="team-trail" hidden>
         <form id="trail-form" class="filters" method="post" aria-label="Filtrar o registro">
           <label>De <input name="de" type="date"></label>
@@ -332,10 +719,11 @@
       <button id="settings-general" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#sliders"></use></svg>Geral</button>
       <button id="settings-profile" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#user"></use></svg>Perfil</button>
       <button id="settings-security" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#shield"></use></svg>Segurança</button>
+      <button id="settings-memory" type="button" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#chat"></use></svg>Memória</button>
     </nav>
     <div class="settings-choose field">
       <label for="settings-area">Categoria</label>
-      <select id="settings-area"><option value="general">Geral</option><option value="profile">Perfil</option><option value="security">Segurança</option></select>
+      <select id="settings-area"><option value="general">Geral</option><option value="profile">Perfil</option><option value="security">Segurança</option><option id="settings-memory-option" value="memory" hidden disabled>Memória</option></select>
     </div>
     <div class="settings-body">
     <p id="settings-notice" class="notice" role="status"></p>
@@ -360,6 +748,32 @@
       </div>
       <p id="general-status" class="saved" role="status"></p>
       <p id="general-error" class="warning" role="alert"></p>
+    </section>
+
+    <section id="memory" class="card" aria-labelledby="memory-title" hidden>
+      <h3 id="memory-title" tabindex="-1">Memória</h3>
+      <div class="setting">
+        <div>
+          <label for="memory-on">Usar a memória nas conversas</label>
+          <p id="memory-help" class="help">Só entra o que você escrever aqui. Vale para você, nesta empresa, e só você lê. As conversas temporárias não a usam.</p>
+        </div>
+        <input id="memory-on" type="checkbox" role="switch" class="switch" aria-describedby="memory-help">
+      </div>
+      <form id="memory-form" class="stack" method="post" hidden>
+        <label for="memory-text">O que lembrar</label>
+        <textarea id="memory-text" name="texto" rows="2" minlength="3" maxlength="200" required aria-describedby="memory-limits memory-error" placeholder="Prefiro respostas curtas"></textarea>
+        <p id="memory-limits" class="help">Até 200 caracteres. Não escreva senhas, documentos, contatos nem dados de clientes.</p>
+        <p id="memory-source" class="help" hidden>Vai ficar marcado como guardado na conversa que estava aberta.</p>
+        <div class="actions">
+          <button id="memory-save" type="submit" data-label="Guardar">Guardar</button>
+          <button id="memory-cancel" type="button" class="secondary" hidden>Desistir</button>
+        </div>
+      </form>
+      <p id="memory-error" class="warning" role="alert"></p>
+      <p id="memory-status" class="saved" role="status"></p>
+      <p id="memory-count" class="hint"></p>
+      <ul id="memory-items" class="memory-items" aria-label="O que está na memória"></ul>
+      <button id="memory-erase" type="button" class="secondary" hidden>Apagar tudo</button>
     </section>
 
     <form id="profile" class="card" method="post" aria-labelledby="profile-title" hidden>
@@ -428,6 +842,17 @@
         <p id="label-help" class="help">Por exemplo, “Caixa 1” ou “Notebook pessoal”. Serve só para você reconhecer este acesso na lista abaixo. Vale até ele terminar: ao entrar de novo, você escolhe outro.</p>
       </div>
       <ul id="own-sessions-list" class="rows"></ul>
+      <section id="own-computer" class="field" aria-labelledby="own-computer-title" hidden>
+        <h4 id="own-computer-title" tabindex="-1">Este computador</h4>
+        <p id="own-computer-text" role="status"></p>
+        <form id="own-computer-form" class="inline" method="post" aria-labelledby="own-computer-title" hidden>
+          <label for="own-computer-name">Nome deste computador</label>
+          <input id="own-computer-name" type="text" maxlength="40" autocomplete="off" required aria-describedby="own-computer-help">
+          <button id="own-computer-ask" type="submit" class="secondary" data-label="Pedir autorização">Pedir autorização</button>
+        </form>
+        <p id="own-computer-help" class="help">Um computador autorizado diz em qual unidade você está. Ele não substitui a sua senha.</p>
+        <button id="own-computer-remove" type="button" class="secondary" data-label="Retirar este computador" hidden>Retirar este computador</button>
+      </section>
       <p id="own-sessions-error" class="warning" role="alert"></p>
       <button id="own-sessions-back" type="button" class="link">Voltar</button>
     </section>
@@ -497,6 +922,18 @@
       <p id="rename-error" class="warning" role="alert"></p>
       <button id="rename-send" type="submit" data-label="Salvar">Salvar</button>
       <button id="rename-cancel" type="button" class="secondary">Voltar</button>
+    </form>
+  </dialog>
+
+  <dialog id="authorize" class="form-dialog" aria-labelledby="authorize-title">
+    <form id="authorize-form" method="post" aria-labelledby="authorize-title">
+      <h2 id="authorize-title">Autorizar computador</h2>
+      <p>O computador mostra o número <strong id="authorize-check"></strong>? Se for outro, não autorize: o pedido pode ser de outra máquina.</p>
+      <label for="authorize-unit">Unidade em que ele fica</label>
+      <select id="authorize-unit" required></select>
+      <p id="authorize-error" class="warning" role="alert"></p>
+      <button id="authorize-send" type="submit" data-label="Autorizar">Autorizar</button>
+      <button id="authorize-cancel" type="button" class="secondary">Voltar</button>
     </form>
   </dialog>
 

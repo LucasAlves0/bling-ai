@@ -1,6 +1,7 @@
 """Toda rota precisa de uma classificação, seja qual for a forma de criá-la."""
 
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from starlette.responses import PlainTextResponse
 from app.access.permissions import Permission
 from app.access.sessions import Step
 from app.application import create_app
+from app.config import BlingSettings
 from app.route_rules import MOUNTS, RULES, RouteAccess, RoutesNotClassified, Rule, check_routes
 from app.web import STATIC_DIR
 
@@ -26,12 +28,93 @@ ROOT = Path(__file__).parents[1]
 # Repetido por extenso de propósito: mudar a classe de uma rota precisa ser uma decisão, e não um descuido.
 COMPANY = {
     "POST /auth/bling/connect": Permission.MANAGE_BLING,
+    "POST /auth/bling/cancel": Permission.MANAGE_BLING,
+    "POST /auth/bling/disconnect": Permission.MANAGE_BLING,
     "GET /auth/bling/status": Permission.MANAGE_BLING,
     "GET /auth/bling/tools": Permission.MANAGE_BLING,
+    "GET /integracoes": Permission.MANAGE_BLING,
+    "POST /integracoes/bling/verificacao": Permission.MANAGE_BLING,
+    "GET /regras": Permission.VIEW_REVENUE,
+    "POST /regras/rascunho": Permission.MANAGE_RULES,
+    "POST /regras/rascunho/descarte": Permission.MANAGE_RULES,
+    "POST /regras/rascunho/simulacao": Permission.MANAGE_RULES,
+    "POST /regras/rascunho/publicacao": Permission.MANAGE_RULES,
+    "POST /regras/{id_versao}/restauracao": Permission.MANAGE_RULES,
     "GET /pedidos/vendas": Permission.VIEW_ORDERS,
     "GET /pedidos/vendas/situacoes": Permission.VIEW_ORDERS,
     "GET /pedidos/vendas/total": Permission.VIEW_REVENUE,
     "GET /pedidos/vendas/{id_pedido}": Permission.VIEW_ORDERS,
+    "GET /pedidos/vendas/comparacao": Permission.VIEW_REVENUE,
+    "GET /pedidos/vendas/periodos": Permission.VIEW_ORDERS,
+    "POST /equipe/vinculos/depositos": Permission.MANAGE_UNITS,
+    "POST /equipe/vinculos/depositos/{id_vinculo}/remocao": Permission.MANAGE_UNITS,
+    "GET /produtos": Permission.VIEW_STOCK,
+    "GET /produtos/situacao": Permission.VIEW_STOCK,
+    "GET /operacoes": Permission.VIEW_OPERATIONS,
+    "POST /operacoes/inatividade": Permission.MANAGE_RULES,
+    "POST /operacoes/{id_venda}/conferencia": Permission.VIEW_OPERATIONS,
+    "GET /operacoes/atualizacoes": Permission.VIEW_OPERATIONS,
+    "GET /sugestoes/regras": Permission.CURATE,
+    "GET /sugestoes/regras/{id_regra}/versoes": Permission.CURATE,
+    "POST /sugestoes/regras": Permission.CURATE,
+    "POST /sugestoes/regras/simulacao": Permission.CURATE,
+    "POST /sugestoes/regras/{id_regra}/publicacao": Permission.CURATE,
+    "POST /sugestoes/regras/{id_regra}/pausa": Permission.CURATE,
+    "POST /sugestoes/regras/{id_regra}/arquivamento": Permission.CURATE,
+    "GET /sugestoes/modo": Permission.RECEIVE_RECOMMENDATIONS,
+    "POST /sugestoes/modo": Permission.MANAGE_RULES,
+    "GET /sugestoes/avaliacao": Permission.VIEW_AUDIT,
+    "GET /sugestoes": Permission.RECEIVE_RECOMMENDATIONS,
+    "POST /sugestoes/vistas": Permission.RECEIVE_RECOMMENDATIONS,
+    "POST /sugestoes/pausa": Permission.RECEIVE_RECOMMENDATIONS,
+    "POST /sugestoes/navegador": Permission.RECEIVE_RECOMMENDATIONS,
+    "POST /sugestoes/navegador/desligamento": Permission.RECEIVE_RECOMMENDATIONS,
+    "POST /sugestoes/navegador/{id_aviso}/recebimento": Permission.RECEIVE_RECOMMENDATIONS,
+    "GET /sugestoes/resultados": Permission.VIEW_OFFER_RESULTS,
+    "POST /sugestoes/{id_sugestao}/resposta": Permission.RECEIVE_RECOMMENDATIONS,
+    "GET /conversas": Permission.USE_CHAT,
+    "POST /conversas": Permission.USE_CHAT,
+    "GET /conversas/{id_conversa}": Permission.USE_CHAT,
+    "POST /conversas/{id_conversa}": Permission.USE_CHAT,
+    "POST /conversas/{id_conversa}/exclusao": Permission.USE_CHAT,
+    "POST /conversas/{id_conversa}/perguntas": Permission.USE_CHAT,
+    "POST /conversas/{id_conversa}/perguntas/{id_pergunta}/tentativa": Permission.USE_CHAT,
+    "POST /conversas/{id_conversa}/perguntas/{id_pergunta}/versao": Permission.USE_CHAT,
+    "POST /conversas/respostas/{id_resposta}/parada": Permission.USE_CHAT,
+    "POST /conversas/respostas/{id_resposta}/avaliacao": Permission.USE_CHAT,
+    "GET /memoria": Permission.USE_CHAT,
+    "POST /memoria/situacao": Permission.USE_CHAT,
+    "POST /memoria/itens": Permission.USE_CHAT,
+    "POST /memoria/itens/{id_item}": Permission.USE_CHAT,
+    "POST /memoria/itens/{id_item}/exclusao": Permission.USE_CHAT,
+    "POST /memoria/exclusao": Permission.USE_CHAT,
+    "POST /conversa-temporaria": Permission.USE_CHAT,
+    "POST /conversa-temporaria/{id_resposta}/parada": Permission.USE_CHAT,
+    "GET /assistente/modelos": Permission.USE_CHAT,
+    "GET /assistente/configuracao": Permission.MANAGE_ASSISTANT,
+    "POST /assistente/configuracao": Permission.MANAGE_ASSISTANT,
+    "POST /assistente/desligamento": Permission.MANAGE_ASSISTANT,
+    "GET /assistente/consumo": Permission.MANAGE_ASSISTANT,
+    "POST /conversas/{id_conversa}/anexos": Permission.USE_CHAT,
+    "GET /conversas/{id_conversa}/anexos": Permission.USE_CHAT,
+    "GET /anexos/{id_anexo}/conteudo": Permission.USE_CHAT,
+    "POST /anexos/{id_anexo}/exclusao": Permission.USE_CHAT,
+    "POST /anexos/{id_anexo}/dados": Permission.USE_CHAT,
+    "GET /painel/visao": Permission.VIEW_OFFER_RESULTS,
+    "GET /painel/saude": Permission.VIEW_AUDIT,
+    "GET /painel/uso": Permission.MANAGE_ASSISTANT,
+    "POST /painel/uso/aviso": Permission.MANAGE_ASSISTANT,
+    "GET /painel/alertas": Permission.VIEW_OFFER_RESULTS,
+    "POST /painel/alertas/vistos": Permission.VIEW_OFFER_RESULTS,
+    "GET /painel/alertas/regras": Permission.MANAGE_RULES,
+    "POST /painel/alertas/regras": Permission.MANAGE_RULES,
+    "POST /painel/alertas/regras/simulacao": Permission.MANAGE_RULES,
+    "POST /painel/alertas/regras/ativacao": Permission.MANAGE_RULES,
+    "POST /painel/alertas/regras/{id_regra}/pausa": Permission.MANAGE_RULES,
+    "POST /painel/alertas/regras/{id_regra}/arquivamento": Permission.MANAGE_RULES,
+    "POST /painel/alertas/ligacao": Permission.MANAGE_RULES,
+    "GET /painel/controles": Permission.VIEW_AUDIT,
+    "POST /painel/controles/avisos/desligamento": Permission.MANAGE_UNITS,
     "POST /chat": Permission.USE_CHAT,
     "POST /equipe/pessoas/consulta": Permission.MANAGE_PEOPLE,
     "GET /equipe/pessoas/{id_pessoa}": Permission.MANAGE_PEOPLE,
@@ -47,6 +130,14 @@ COMPANY = {
     "POST /equipe/unidades/{id_unidade}/nome": Permission.MANAGE_UNITS,
     "POST /equipe/unidades/{id_unidade}/desativacao": Permission.MANAGE_UNITS,
     "GET /equipe/auditoria": Permission.VIEW_AUDIT,
+    "GET /equipe/vinculos": Permission.MANAGE_PEOPLE,
+    "POST /equipe/vinculos/lojas": Permission.MANAGE_UNITS,
+    "POST /equipe/vinculos/lojas/{id_vinculo}/remocao": Permission.MANAGE_UNITS,
+    "POST /equipe/vinculos/pessoas": Permission.MANAGE_PEOPLE,
+    "POST /equipe/vinculos/pessoas/{id_vinculo}/remocao": Permission.MANAGE_PEOPLE,
+    "GET /equipe/computadores": Permission.MANAGE_PEOPLE,
+    "POST /equipe/computadores/{id_computador}/autorizacao": Permission.MANAGE_PEOPLE,
+    "POST /equipe/computadores/{id_computador}/remocao": Permission.MANAGE_PEOPLE,
 }
 PUBLIC = {
     "GET /",
@@ -82,6 +173,9 @@ OWN_ACCOUNT = {
     "POST /sessao/nome",
     "POST /sessao/preferencias",
     "POST /sessao/apelido",
+    "POST /sessao/computador",
+    "POST /sessao/computador/pedido",
+    "POST /sessao/computador/remocao",
     "POST /sessao/fator/codigos",
     "POST /sessao/fator/remocao",
     "GET /sessao/abertas",
@@ -93,6 +187,17 @@ OWN_ACCOUNT = {
 }
 # O que amplia, retira ou expõe um acesso. Encerrar sessões e cancelar um convite só contêm um problema: não esperam.
 WITH_PASSWORD = {
+    "POST /painel/controles/avisos/desligamento",
+    "POST /assistente/configuracao",
+    "POST /equipe/vinculos/depositos/{id_vinculo}/remocao",
+    "POST /equipe/vinculos/depositos",
+    "POST /regras/rascunho/publicacao",
+    "POST /auth/bling/disconnect",
+    "POST /equipe/vinculos/lojas",
+    "POST /equipe/vinculos/lojas/{id_vinculo}/remocao",
+    "POST /equipe/vinculos/pessoas",
+    "POST /equipe/vinculos/pessoas/{id_vinculo}/remocao",
+    "POST /equipe/computadores/{id_computador}/autorizacao",
     "POST /sessao/fator/cadastro",
     "POST /sessao/fator/codigos",
     "POST /sessao/fator/remocao",
@@ -125,12 +230,16 @@ def bare() -> FastAPI:
 
 class TableTests(unittest.TestCase):
     def test_every_route_of_the_application_is_classified(self):
-        self.assertEqual((len(RULES), len(MOUNTS)), (63, 1))
+        self.assertEqual((len(RULES), len(MOUNTS)), (156, 1))
         # As quatro páginas da documentação também respondem a HEAD, sem que ninguém o tenha pedido.
-        self.assertEqual(len(check_routes(app)), 63 + 4)
+        self.assertEqual(len(check_routes(app)), 156 + 4)
 
     def test_documentation_does_not_exist_in_production(self):
-        production = create_app(SETTINGS.model_copy(update={"environment": "production"}))
+        address = "https://loja.example"
+        production = create_app(
+            SETTINGS.model_copy(update={"environment": "production", "public_url": address}),
+            BlingSettings(_env_file=None, callback_url=f"{address}/auth/bling/callback"),
+        )
         with self.assertRaises(RoutesNotClassified) as caught:
             check_routes(production)
         self.assertEqual(
@@ -143,6 +252,7 @@ class TableTests(unittest.TestCase):
             found,
             {
                 RouteAccess.PUBLIC: PUBLIC,
+                RouteAccess.SIGNED: {"POST /eventos/bling/{origem}"},
                 RouteAccess.COMPANY: set(COMPANY),
                 RouteAccess.DEVELOPMENT: DEVELOPMENT,
                 RouteAccess.LEAVING: LEAVING,
@@ -170,11 +280,28 @@ class TableTests(unittest.TestCase):
         # Digitar a senha não é automático: abre outra sessão, e um erro não pode dar mais tempo a esta.
         confirming = {"POST /sessao/confirmacao", "POST /sessao/senha"}
         self.assertEqual(
-            automatic, {"GET /auth/bling/status", "GET /pedidos/vendas/situacoes", "GET /sessao"} | confirming
+            automatic,
+            {
+                "GET /auth/bling/status",
+                "GET /integracoes",
+                "GET /pedidos/vendas/situacoes",
+                "GET /painel/alertas",
+                "GET /operacoes/atualizacoes",
+                "GET /pedidos/vendas/periodos",
+                "GET /assistente/modelos",
+                "GET /conversas/{id_conversa}/anexos",
+                "GET /sessao",
+                "POST /sessao/computador",
+                "GET /sugestoes",
+                "POST /sugestoes/vistas",
+                "POST /sugestoes/navegador/{id_aviso}/recebimento",
+            }
+            | confirming,
         )
         page = "".join(path.read_text(encoding="utf-8") for path in STATIC_DIR.glob("*.js"))
         for name in automatic - confirming:  # se a página mudar de rota, a lista acima precisa ser revista
-            self.assertIn(name.removeprefix("GET "), page)
+            for part in re.split(r"\{\w+\}", name.split(" ")[1]):
+                self.assertIn(part, page)
 
     def test_rules_need_a_reason_and_a_meaning(self):
         with self.assertRaisesRegex(ValueError, "motivo"):

@@ -276,7 +276,7 @@ test.describe("a cada vez", () => {
     await enter({ ...ANA, unidades: ["Norte", "Sul"], pode: ["chat"], impedimento: "Só o proprietário consulta os pedidos." });
     assert.equal(visible(), "blocked");
     for (const place of ["blocked-units", "account-units"]) assert.equal($(place).textContent, "Suas unidades: Norte, Sul");
-    assert.deepEqual(calls.map(({ route }) => route), ["POST /sessao", "GET /sessao"]);
+    assert.deepEqual(calls.map(({ route }) => route), ["POST /sessao", "GET /sessao", "POST /sessao/computador"]);
   });
 
   test("a tela oferece só o que o servidor diz que a pessoa pode", async () => {
