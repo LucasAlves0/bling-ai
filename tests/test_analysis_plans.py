@@ -339,6 +339,17 @@ class DoubtTests(Talk):
             "De qual produto?",
         )
 
+    async def test_a_question_does_not_mistake_todays_dates_for_the_former_rules(self):
+        """A versão da resposta anterior não é a das datas ditas agora: responder ao que foi perguntado basta."""
+        for when in ("no ritmo da semana passada", "no ritmo de 14/12/2026 a 20/12/2026"):
+            with self.subTest(when):
+                self.turns, self.use.rule = (), RULES
+                await self.looked("Os 2 mais vendidos da semana passada")
+                self.use.rule = replace(RULES, id=uuid.UUID(int=5), number=5)
+                asked = f"O estoque do primeiro é suficiente {when}?"
+                await self.questioned(asked, "A regra da empresa mudou", "quantos dias")
+                await self.looked("5 dias")
+
     async def test_periods_that_cannot_be_compared(self):
         for text, said in (
             ("Maior queda entre dezembro de 2026 e 23/12/2026", "dias em comum"),

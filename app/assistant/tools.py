@@ -355,6 +355,11 @@ def _waiting(outcome: Outcome, waiting: Lookup) -> Outcome:
     return Outcome(replace(outcome.whole, detail={"consulta": waiting.stored()}))
 
 
+def _same_dates(tool: str, earlier: Lookup | None) -> Lookup:
+    """As datas da consulta anterior, com a versão da regra que as deu: sem ela, a próxima resposta não avisaria."""
+    return Lookup(tool, earlier.start, earlier.end, rules=earlier.rules) if earlier else Lookup(tool)
+
+
 def _group(asked: Asked, found: _Orders, earlier: Lookup | None) -> StatusGroup | Outcome | None:
     """As situações que a pessoa disse, ou as da consulta que ela continua."""
     said, before = heard.read_status(asked.message), earlier.group if earlier else None
@@ -380,20 +385,21 @@ async def _orders(asked: Asked, found: _Orders) -> Outcome:
         return clarify(_ASK["consulta"])
     group = _group(asked, found, earlier)
     if isinstance(group, Outcome):
-        return _waiting(group, Lookup(ORDERS, earlier and earlier.start, earlier and earlier.end))
+        return _waiting(group, _same_dates(ORDERS, earlier))
     for name, agrees in (
         ("pagina", heard.page_agrees(asked.message, found.pagina)),
         ("limite", heard.limit_agrees(asked.message, found.limite)),
     ):
         if not agrees:
             return clarify(_ASK[name])
-    waiting = Lookup(ORDERS, earlier and earlier.start, earlier and earlier.end, group)
+    waiting = replace(_same_dates(ORDERS, earlier), group=group)
     place = await _place(asked, found, Permission.VIEW_ORDERS, waiting)
     if isinstance(place, Outcome):
         return place
     if place:
         return refuse(UNIT_NOT_SEPARATED)
-    rules: RulesVersion | None = await asked.use.rules() if group else None  # as datas e o grupo, da mesma versão
+    # Uma leitura só: "semana passada" e o grupo saem da mesma versão. Datas escritas, sem grupo, não têm regra.
+    rules: RulesVersion | None = await asked.use.rules() if group or found.periodo else None
     dates = await _dates(asked, found, rules)
     if isinstance(dates, Outcome):
         return _waiting(dates, Lookup(ORDERS, group=group))
@@ -402,7 +408,8 @@ async def _orders(asked: Asked, found: _Orders) -> Outcome:
     criteria = [("Período", period(*dates)), ("Data", "Data do pedido"), ("Lojas", "Todas as lojas somadas")]
     if group:
         criteria.append(("Situações", _GROUPS[group]))
-    lookup = Lookup(ORDERS, *dates, group=group, rules=rules.number if rules else None)
+    inherited = earlier.rules if earlier and dates == (earlier.start, earlier.end) else None
+    lookup = Lookup(ORDERS, *dates, group=group, rules=rules.number if rules else inherited)
     warnings = [*([page.aviso] if page.aviso else []), *(_changed_rule(asked, found, rules.number) if rules else [])]
     detail = _detail(asked, "Bling", asked.now, criteria, lookup, avisos=warnings)
     text = describe_page(page)
@@ -419,8 +426,7 @@ async def _total(asked: Asked, found: _Total) -> Outcome:
         return clarify(_ASK["consulta"])
     if heard.read_status(asked.message) not in (Status.NONE, Status.ALL, StatusGroup.COUNTED):
         return clarify(ONE_STATUS)
-    waiting = Lookup(TOTAL, earlier and earlier.start, earlier and earlier.end)
-    place = await _place(asked, found, Permission.VIEW_REVENUE, waiting)
+    place = await _place(asked, found, Permission.VIEW_REVENUE, _same_dates(TOTAL, earlier))
     if isinstance(place, Outcome):
         return place
     if place:
@@ -489,6 +495,13 @@ async def _same_account(asked: Asked, generation: int) -> Outcome | None:
     return clarify("A conta do Bling mudou desde a pergunta anterior. " + _ASK["produto"])
 
 
+def _said_now(asked: Asked, earlier: Lookup) -> bool:
+    """Repetido pela pessoa nesta mensagem, o critério não é mais o da outra conta: é um pedido novo."""
+    if earlier.by is SearchBy.CODE:
+        return heard.code_was_said(earlier.text, asked.message)
+    return heard.description_was_said(earlier.text, asked.message)
+
+
 async def _which_product(asked: Asked, found: _Product) -> tuple[SearchBy, str, int | None] | Outcome:
     """O código ou a descrição que a pessoa escreveu, agora ou na consulta que ela continua.
 
@@ -501,6 +514,8 @@ async def _which_product(asked: Asked, found: _Product) -> tuple[SearchBy, str, 
         names = [found.unidade or "", *(one.name for one in known)]
         if not heard.only_the_same_product(asked.message, earlier.text, names):
             return clarify(_ASK["produto"])  # a mensagem fala de outra coisa, e o modelo não a levou
+        if _said_now(asked, earlier):
+            return earlier.by, earlier.text, None
         if earlier.generation is not None and (changed := await _same_account(asked, earlier.generation)):
             return changed
         asked.reused.append("produto")
@@ -511,7 +526,7 @@ async def _which_product(asked: Asked, found: _Product) -> tuple[SearchBy, str, 
         said = found.codigo in asked.codes or heard.code_was_said(found.codigo, asked.message)
         return (SearchBy.CODE, found.codigo, None) if said else clarify(_ASK["produto"])
     same = earlier and earlier.by is SearchBy.DESCRIPTION and earlier.text == found.descricao
-    if same and heard.only_the_same_product(asked.message, earlier.text):
+    if same and heard.only_the_same_product(asked.message, earlier.text) and not _said_now(asked, earlier):
         if earlier.generation is not None and (changed := await _same_account(asked, earlier.generation)):
             return changed
         asked.reused.append("produto")
@@ -682,14 +697,15 @@ async def _analysed(asked: Asked, found: _Analysis) -> Outcome:
     spans = await _span(asked, read.when, read, rules), await _span(asked, read.base, read, rules)
     # "Semana passada" dita antes de uma pergunta nossa ainda não apareceu em resposta nenhuma. Com outra regra, ela
     # pode ser outra semana: as datas guardadas não servem.
-    stale = bool(earlier and earlier.waits and earlier.start and earlier.rules not in (None, rules.number))
+    changed = bool(earlier and earlier.rules not in (None, rules.number))
+    stale = changed and earlier.waits and earlier.start
     before = replace(earlier, start=None, end=None, base=None, rules=None) if stale else earlier
     try:
         plan = planning.complete(
             read, spans, before, Metric(ranking) if ranking else None, elsewhere=where or everywhere
         )
     except Ask as ask:
-        text = f"A regra da empresa mudou desde a pergunta anterior. {ask.text}" if stale else ask.text
+        text = f"{ask.text} A regra da empresa mudou desde a pergunta anterior." if changed else ask.text
         by_name = any(one and one.time is Time.NAMED for one in (read.when, read.base))
         if by_name and ask.known and ask.known.rules is None:
             raise Ask(text, replace(ask.known, rules=rules.number)) from None

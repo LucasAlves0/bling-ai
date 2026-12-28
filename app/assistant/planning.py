@@ -152,10 +152,10 @@ class _Draft:
         if self.past:  # uma resposta a uma pergunta não pode perder a lista de que se falava
             self.learn(
                 products=self.past.products, focus=self.past.focus, sales=self.past.sales,
-                generation=self.past.generation, rules=self.past.rules, unit=self.past.unit,
+                generation=self.past.generation, unit=self.past.unit,
             )  # fmt: skip
-            if self.kept and self.kept.waits:
-                self.learn(start=self.past.start, end=self.past.end, base=self.past.base)
+            if self.kept and self.kept.waits:  # a versão é a que deu estas datas, e não a de uma resposta anterior
+                self.learn(start=self.past.start, end=self.past.end, base=self.past.base, rules=self.past.rules)
         products = self._products()
         span, base, before = self._periods()
         metric = self._metric(ranking)

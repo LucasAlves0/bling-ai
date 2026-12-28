@@ -8,6 +8,7 @@ import unittest
 import uuid
 from dataclasses import replace
 from datetime import UTC, datetime
+from itertools import product
 from unittest.mock import patch
 
 from app_support import app
@@ -38,8 +39,8 @@ OTHER_STOCK, OTHER_NAME = "6663", "Peça da outra conta"  # o mesmo ID, em outra
 
 
 def without_ids(found: object) -> str:
-    """Um UUID às vezes tem os mesmos quatro algarismos de um saldo."""
-    return re.sub(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "", str(found))
+    """Um UUID, ou os microssegundos de um horário, às vezes tem os mesmos quatro algarismos de um saldo."""
+    return re.sub(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|T\d\d:\d\d:\d\d\.\d+", "", str(found))
 
 
 class Talk:
@@ -281,10 +282,11 @@ class OneRuleTests(AnalysisCase):
         self.assertEqual([str(day) for day in self.sold.reads[0][:2]], ["2026-12-21", "2026-12-27"])
 
     async def test_a_total_and_its_dates_are_of_the_same_rule(self):
-        """Entre a leitura que dá as datas e a que soma, outra regra pode entrar em vigor."""
-        read = CompanyUse.rules
-        for passing in (False, True):
-            self.publish_rules(rules=FIRST)
+        """Entre a leitura que dá as datas e a que soma, ou lista o grupo, outra regra pode entrar em vigor."""
+        read, first = CompanyUse.rules, {**FIRST, "canceladas": [{"nome": "Cancelado"}]}
+        questions = "Qual o total de vendas da semana passada?", "Pedidos cancelados da semana passada"
+        for question, passing in product(questions, (False, True)):
+            self.publish_rules(rules=first)
             count = 0
 
             async def reading(use):
@@ -292,14 +294,31 @@ class OneRuleTests(AnalysisCase):
                 found = await read(use)
                 count += 1
                 if count == 1:
-                    self.publish_rules(rules=OTHER_WEEK)
+                    self.publish_rules(rules={**first, "periodos": OTHER_WEEK["periodos"]})
                 return found
 
-            with self.subTest(passing=passing), patch.object(CompanyUse, "rules", reading):
-                events = await self.asked("Qual o total de vendas da semana passada?", passing=passing)
+            with self.subTest(question, passing=passing), patch.object(CompanyUse, "rules", reading):
+                events = await self.asked(question, passing=passing)
                 end = events[-1][1]
                 self.assertEqual((end["situacao"]["texto"], end["situacao"]["detalhes"]), (None, None), end)
                 self.assertIn("A regra da empresa mudou", end["mensagem"])
+
+    async def test_the_answer_warns_when_the_dates_are_of_the_former_rule(self):
+        """A lista de pedidos guarda a versão que deu as datas, e uma pergunta no meio não a perde."""
+        listed, warned = "Quais pedidos da semana passada?", "A regra da empresa mudou desde a pergunta anterior"
+        # O Bling simulado só tem pedidos atendidos, e confere-se que a lista respeita o grupo.
+        groups = {"incluidas": [{"nome": "Cancelado"}], "canceladas": [{"nome": "Atendido"}]}
+        for passing, between in product((False, True), ((), ("E os em aberto e os cancelados?",))):
+            with self.subTest(passing=passing, between=len(between)):
+                self.publish_rules(rules={**FIRST, **groups})
+                talk = Talk(self.tab, passing=passing)
+                self.assertEqual((await talk.say(listed))["tipo"], "consulta")
+                self.publish_rules(rules={**OTHER_WEEK, **groups})
+                for one in between:
+                    self.assertEqual((await talk.say(one))["tipo"], "esclarecimento")
+                said = await talk.say("E os cancelados?" if between else "E o total?")
+                self.assertEqual(said["tipo"], "consulta", said)
+                self.assertIn(warned, " ".join(said["detalhes"]["avisos"]))
 
 
 class OneAccountTests(AnalysisCase):
@@ -461,6 +480,18 @@ class OneAccountTests(AnalysisCase):
         with patch("app.assistant.simulated.propose", lambda *_: ToolProposed("procurar_produto", copied)):
             said = await talk.say("E agora?")
         self.assertEqual((said["tipo"], self.products.answered), ("esclarecimento", []), said)
+
+    async def test_the_product_said_again_is_looked_up_in_the_new_account(self):
+        """A pergunta pediu o produto, e a pessoa o escreveu: o critério é o de agora, e não o da outra conta."""
+        for asked in ("Tem borracha em estoque?", "Tem estoque do código 0012-A?"):
+            for passing in (False, True):
+                with self.subTest(asked, passing=passing):
+                    talk = Talk(self.tab, passing=passing)
+                    self.assertEqual((await talk.say(asked))["tipo"], "consulta")
+                    await self.reconnected()
+                    said = await talk.say(f"E {asked[0].lower()}{asked[1:]}")
+                    self.assertEqual(said["tipo"], "consulta", said)
+                    await self.back_to_the_start()
 
     async def test_a_code_looked_up_before_in_the_same_account(self):
         talk = Talk(self.tab)
