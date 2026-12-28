@@ -55,7 +55,7 @@ class GapTests(unittest.TestCase):
     ) -> list[str]:
         known = {"since": NOW - 2 * WEEK, "covered_at": NOW, "covered_whole": True} | coverage
         view = SimpleNamespace(conectada=connected, avisos=feed)
-        return _gaps(SimpleNamespace(**known) if covered else None, view, holes, NOW - WEEK, NOW, sales, cut)
+        return _gaps(SimpleNamespace(**known) if covered else None, view, holes, NOW - WEEK, NOW, sales, 1, cut)
 
     def test_every_reason_is_said_and_nothing_is_said_without_one(self):
         self.assertEqual(self.gaps([sold(), sold(rules=None)]), [])

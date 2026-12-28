@@ -1361,6 +1361,7 @@ class PosOrder(Base):
     claims: Mapped[int] = mapped_column(server_default=text("0"))  # leituras começadas
     applied: Mapped[int] = mapped_column(server_default=text("0"))  # a mais nova que foi gravada
     failures: Mapped[int] = mapped_column(server_default=text("0"))
+    retry_at: Mapped[datetime | None]  # até quando vai a espera da última falha: outra antes disso não conta
     created_at: Mapped[datetime]
     first_event_at: Mapped[datetime | None]
     last_event_at: Mapped[datetime | None]

@@ -16,7 +16,7 @@ from sqlalchemy import ARRAY, Uuid, bindparam, func, select, text
 from app.access.context import Identity, company_transaction
 from app.access.permissions import Permission
 from app.database.engine import Database
-from app.database.models import PosOrder
+from app.database.models import BusinessRules, PosOrder
 from app.offers.results import Entry, Totals, read_results
 from app.pos.operations import FeedState, FeedView, SellerState, SellerView, read_feed, seller_view
 from app.pos.projection import Stage
@@ -154,7 +154,14 @@ def uncovered(spans: Sequence[Span], since: datetime, until: datetime) -> list[S
 
 
 def _gaps(
-    coverage, feed: FeedView, holes: Sequence[Span], since: datetime, until: datetime, sales: Sequence[Sale], cut: bool
+    coverage,
+    feed: FeedView,
+    holes: Sequence[Span],
+    since: datetime,
+    until: datetime,
+    sales: Sequence[Sale],
+    rules: int,
+    cut: bool,
 ) -> list[str]:
     gaps = []
     if coverage is None or not feed.conectada:
@@ -178,7 +185,7 @@ def _gaps(
         gaps.append("O fim do período ainda não foi conferido. Uma venda feita nele pode ainda não aparecer.")
     if any(not one.settled for one in sales):
         gaps.append("Há vendas sem confirmação do Bling. Elas ficam fora das somas.")
-    if len({one.rules for one in sales if one.rules is not None}) > 1:
+    if {one.rules for one in sales if one.rules is not None} - {rules}:  # mesmo que todas sejam da mesma, antiga
         gaps.append("As regras de negócio mudaram no período. Vendas antigas foram lidas com as regras de antes.")
     if cut:
         gaps.append("Havia mais vendas do que cabe aqui. Só as mais novas foram contadas.")
@@ -210,13 +217,19 @@ async def read_overview(
         named = text("SELECT * FROM pos_sale_places(:sales)").bindparams(bindparam("sales", type_=ARRAY(Uuid)))
         places = {row.sale: row for row in await session.execute(named, {"sales": [one.id for one in orders]})}
         feed = await read_feed(session, identity, enabled=enabled)
+        published = select(BusinessRules.number).where(
+            BusinessRules.company_id == identity.company_id,
+            BusinessRules.published_at.is_not(None),
+            BusinessRules.ended_at.is_(None),
+        )
+        rules = await session.scalar(published) or 0  # 0 é a regra inicial, como em app/business_rules/versions.py
         asked_for = text("SELECT * FROM pos_coverage(:since)")
         coverage = (await session.execute(asked_for, {"since": since})).one_or_none()
     holes = uncovered(list(zip(coverage.began, coverage.ended, strict=True)) if coverage else [], since, until)
     whole = [
         Sale(
             Stage(one.stage),
-            one.doubt is not None,
+            one.doubt is not None or one.waiting_since is not None,  # um aviso sem resposta: ela pode já ser outra
             one.total,
             None if places[one.id].unit_id is None else (places[one.id].unit_id, places[one.id].unit_name),
             seller_view(one.seller_ref, places[one.id]),
@@ -235,7 +248,7 @@ async def read_overview(
         since=since,
         until=until,
         feed=feed,
-        gaps=tuple(_gaps(coverage, feed, holes, since, until, chosen, len(orders) == LIMIT)),
+        gaps=tuple(_gaps(coverage, feed, holes, since, until, chosen, rules, len(orders) == LIMIT)),
         holes=tuple(holes),
         coverage=Coverage.WHOLE if not holes else Coverage.NONE if holes == [(since, until)] else Coverage.PART,
         sales=Sales.of(chosen),

@@ -47,6 +47,9 @@ Uma procura que terminou há um minuto não diz nada sobre os dias de antes: ela
 | `nenhuma` | Nada do período foi coberto | Sem vendas conhecidas, "Sem dados" no lugar de zero |
 
 - **Nenhum intervalo é pequeno demais para aparecer.** A procura se repete a cada 10 minutos, mais ou menos, e só prova o que veio antes de ela começar. Por isso, com a loja funcionando bem, quase sempre faltam os últimos minutos: a cobertura é `parcial`, os indicadores de venda dizem "Incompleto", e a tela mostra desde que horas ("até agora, ainda sem conferência").
+- **Uma venda com um aviso ainda não lido está sem confirmação**, e sai das somas até ser lida.
+- **"As regras mudaram"** aparece também quando todas as vendas foram lidas com a mesma regra, se ela já não é a que vale.
+- **Oportunidades são vendas**, e não decisões: três avisos da mesma venda contam uma.
 - **Enquanto falta alguma coisa, nenhum indicador de venda é "Fato"**, nem "Sem confirmação: 0": uma venda que ninguém viu também pode estar sem confirmação.
 - **Passado e atraso são avisos diferentes.** Até 1 hora sem prova no fim, a tela diz que o fim ainda não foi conferido. Um buraco no meio, ou um fim maior do que isso, é dito como tempo em que o Teseu não acompanhou a loja. Se a última procura terminou há mais de 1 hora, há também o aviso de atraso. A hora escolhe o texto: ela nunca esconde o intervalo.
 - **Um buraco não some.** Se a loja ficou parada por mais tempo do que a procura alcança, as vendas daqueles dias não são buscadas depois, e o período continua incompleto enquanto as incluir.
@@ -65,6 +68,8 @@ Uma procura que terminou há um minuto não diz nada sobre os dias de antes: ela
 | Sem movimento | Está pronto, e nada chegou. Pode ser só falta de vendas |
 | Desligado | Alguém o desligou, ou este servidor não o oferece |
 
+- **Uma sugestão que faltou por culpa do serviço** é contada por venda, uma vez, com o motivo: sem consulta de estoque, saldo desconhecido ou antigo, conexão que mudou ou ausente. O saldo desconhecido é recusado regra por regra, e a decisão termina como "nenhuma regra".
+- **Um arquivo recusado porque a análise falhou** conta como falha. Um arquivo com problema, não.
 - O que espera conta mesmo se chegou antes do período, nos avisos, nos arquivos e nas sugestões: é o mais antigo que mostra uma fila parada.
 - **Sinal de vida não é progresso.** O sinal só prova que o processo existe. O estado vem da idade do que espera e do que terminou desde então.
 - A metade mais rápida (p50) aparece sempre; o limite de 95% dos casos (p95), só com 20 medidas ou mais, junto com a quantidade.

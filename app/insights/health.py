@@ -135,13 +135,8 @@ def judge_events(now: datetime, feed: FeedView, found: Mapping, worker: State) -
     )  # fmt: skip
 
 
-# Desfechos que falam do serviço, e não da venda nem das regras.
-_OFFER_FAULTS = ("estoque_desconhecido", "sem_consulta_de_estoque", "conexao_antiga")
-
-
 def judge_offers(now: datetime, mode: Mode, report: Report, worker: State) -> Part:
-    failures = {code: times for code in _OFFER_FAULTS if (times := report.outcomes.get(code, 0))}
-    failed, steps = sum(failures.values()), report.steps["aviso_ate_decisao"]
+    steps = report.steps["aviso_ate_decisao"]
     late = _late(now, report.waiting_since)
     if mode is Mode.OFF:
         state, reason = State.OFF, "A avaliação das vendas está desligada."
@@ -151,14 +146,15 @@ def judge_offers(now: datetime, mode: Mode, report: Report, worker: State) -> Pa
         state, reason = State.DOWN, "Há vendas esperando há mais de dois minutos, e nenhuma foi avaliada desde então."
     elif late:
         state, reason = State.DEGRADED, "Há vendas esperando avaliação há mais de dois minutos."
-    elif _often(failed, report.total):
-        state, reason = State.DEGRADED, "Muitas vendas ficaram sem uma consulta de estoque que sirva."
+    elif _often(report.faulty, report.total):
+        state, reason = State.DEGRADED, "Muitas vendas ficaram sem uma consulta de estoque ou uma conexão que sirva."
     elif not report.total:
         state, reason = State.QUIET, "Nenhuma venda para avaliar no período."
     else:
         state, reason = State.WORKING, "As vendas estão sendo avaliadas."
     return Part(
-        "sugestoes", "Avaliação das vendas", state, reason, total=report.total, failed=failed, failures=failures,
+        "sugestoes", "Avaliação das vendas", state, reason, total=report.total, failed=report.faulty,
+        failures=report.faults,
         waiting=report.waiting, waiting_since=report.waiting_since, p50=steps.p50, p95=steps.p95, measured=steps.count,
     )  # fmt: skip
 
@@ -186,11 +182,14 @@ def judge_calls(on: bool, installed: bool, resting: frozenset[str], found: Mappi
 
 def judge_files(now: datetime, enabled: bool, found: Mapping, worker: State) -> Part:
     since = found["waiting_since"] and datetime.fromisoformat(found["waiting_since"])
+    failed = found["failed"]
     if not enabled:
         state, reason = State.OFF, "O envio de arquivos não está ligado neste servidor."
     elif _late(now, since):
         state = State.DOWN if worker is State.DOWN else State.DEGRADED
         reason = "Há arquivos esperando análise há mais de dois minutos."
+    elif _often(failed, found["total"]):
+        state, reason = State.DEGRADED, "Muitos arquivos foram recusados porque a análise falhou."
     elif not found["total"]:
         state, reason = State.QUIET, "Nenhum arquivo no período."
     else:
@@ -201,6 +200,8 @@ def judge_files(now: datetime, enabled: bool, found: Mapping, worker: State) -> 
         state,
         reason,
         total=found["total"],
+        failed=failed,
+        failures={"falha": failed} if failed else {},
         waiting=found["waiting"],
         waiting_since=since,
     )

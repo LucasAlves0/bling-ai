@@ -20,7 +20,7 @@ from app.insights.health import (
 )
 from app.integrations.contracts import AccessState, Health
 from app.jobs.supervisor import MAX_QUICK_FALLS, STUCK, GaveUp, Process, supervise
-from app.offers.metrics import Report, spread
+from app.offers.metrics import Report, faults_of, spread
 from app.offers.settings import Mode
 from app.pos.operations import FeedState
 
@@ -83,12 +83,29 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual((self.events().p50, self.events().p95), (1.5, 4.0))
         self.assertIsNone(self.events(measured=19).p95)
 
-    def report(self, waiting=0, **outcomes) -> Report:
-        total = waiting + sum(outcomes.values())
-        return Report(total, False, waiting, outcomes, {}, 0, {"aviso_ate_decisao": spread([1.0] * total)})
+    def report(self, waiting=0, faults=None, **outcomes) -> Report:
+        total, faults = waiting + sum(outcomes.values()), faults or {}
+        steps = {"aviso_ate_decisao": spread([1.0] * total)}
+        return Report(total, False, waiting, outcomes, {}, 0, steps, faults=faults, faulty=sum(faults.values()))
+
+    def test_where_a_fault_of_the_service_is_written(self):
+        """O estoque desconhecido só aparece nas recusas de uma decisão "nenhuma regra" (#191)."""
+        for outcome, refusals, expected in (
+            ("nenhuma_regra", {"estoque_desconhecido": 3, "sem_o_produto_x": 2}, {"estoque_desconhecido"}),
+            ("nenhuma_regra", {"estoque_insuficiente": 1}, set()),
+            ("nenhuma_regra", None, set()),
+            ("sugerida", {"estoque_desconhecido": 1}, set()),  # outra regra serviu
+            ("sem_consulta_de_estoque", {}, {"sem_consulta_de_estoque"}),
+            ("old_connection", {}, {"conexao_antiga"}),
+            ("no_connection", {}, {"no_connection"}),
+            ("estoque_antigo", {}, {"estoque_antigo"}),
+            (None, None, set()),
+        ):
+            with self.subTest(outcome=outcome, refusals=refusals):
+                self.assertEqual(faults_of(outcome, refusals), expected)
 
     def test_the_suggestions(self):
-        busy = self.report(nenhuma_regra=50, estoque_desconhecido=10)
+        busy = self.report(nenhuma_regra=60, faults={"estoque_desconhecido": 10})
         for mode, report, worker, state in (
             (Mode.OFF, busy, State.DOWN, State.OFF),
             (Mode.SHADOW, self.report(), State.WORKING, State.QUIET),
@@ -127,13 +144,15 @@ class JudgeTests(unittest.TestCase):
         ):
             self.assertIs(judge_calls(on, installed, frozenset(resting), found).state, state)
         self.assertIn("simuladas", judge_calls(True, True, frozenset(), full).reason)
-        late = {"total": 1, "waiting": 1, "waiting_since": ago(minutes=9).isoformat()}
+        late = {"total": 1, "failed": 0, "waiting": 1, "waiting_since": ago(minutes=9).isoformat()}
         for enabled, found, worker, state in (
             (False, late, State.DOWN, State.OFF),
             (True, late, State.WORKING, State.DEGRADED),
             (True, late, State.DOWN, State.DOWN),
             (True, late | {"waiting": 0, "waiting_since": None}, State.WORKING, State.WORKING),
-            (True, {"total": 0, "waiting": 0, "waiting_since": None}, State.WORKING, State.QUIET),
+            (True, {"total": 0, "failed": 0, "waiting": 0, "waiting_since": None}, State.WORKING, State.QUIET),
+            (True, {"total": 9, "failed": 3, "waiting": 0, "waiting_since": None}, State.WORKING, State.DEGRADED),
+            (True, {"total": 9, "failed": 1, "waiting": 0, "waiting_since": None}, State.WORKING, State.WORKING),
         ):
             self.assertIs(judge_files(NOW, enabled, found, worker).state, state)
 

@@ -246,6 +246,9 @@ FAULTS = {
     "estoque_desconhecido": "Estoque desconhecido",
     "sem_consulta_de_estoque": "Sem uma consulta de estoque",
     "conexao_antiga": "A conexão mudou no meio",
+    "no_connection": "Sem conexão com o Bling",
+    "estoque_antigo": "O saldo consultado já era antigo",
+    "falha": "A análise do arquivo falhou",
     "released": "Chamada que falhou, sem custo",
     "unknown": "Chamada sem contagem no fim",
 }

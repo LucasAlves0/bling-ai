@@ -49,7 +49,8 @@ class ProjectionTestCase(IntakeTestCase):
         """Como se o tempo tivesse passado."""
         ago = f"interval '{minutes} minutes'"
         self.query(
-            f"UPDATE pos_orders SET due_at = due_at - {ago} WHERE order_ref = %s",  # noqa: S608
+            f"UPDATE pos_orders SET due_at = due_at - {ago}, retry_at = retry_at - {ago}, "  # noqa: S608
+            f"changed_at = changed_at - {ago} WHERE order_ref = %s",
             order,
         )
         self.query(
@@ -143,14 +144,41 @@ class DoubtTests(ProjectionTestCase):
         for _ in range(9):
             with self.assertRaises(AuthorizationRequired):
                 await self.projection.follow(event)
+            self.late(minutes=6 * 60)
         self.assertEqual(self.sale("doubt", "failures"), ("no_answer", 9))
         self.assertEqual(self.events()[0][1], "pending")
         with self.assertRaises(AuthorizationRequired):
             await self.projection.follow(event)
         self.assertEqual((self.events()[0][1:3], self.sale("due_at")[0]), (("failed", "no_answer"), None))
+        again = await self.arrive("ev-2")  # um aviso novo recomeça a contagem, mesmo que o Bling ainda não responda
+        with self.assertRaises(AuthorizationRequired):
+            await self.projection.follow(again)
+        self.assertEqual((self.sale("failures"), self.events()[1][1]), ((1,), "pending"))
+        self.assertIsNotNone(self.sale("due_at")[0])
         self.bling.put(sale())
-        await self.follow("ev-2")  # um aviso novo recomeça
-        self.assertEqual(self.sale("stage", "doubt", "failures"), ("open", None, 0))
+        await self.projection.follow(again)
+        self.assertEqual(self.sale("stage", "doubt", "failures", "retry_at"), ("open", None, 0, None))
+
+    async def test_the_quick_tries_of_one_task_are_one_failure(self):
+        """Meio minuto sem resposta adiava a releitura em 80 minutos, e dois avisos a abandonavam (#191)."""
+        self.bling.put(AuthorizationRequired(), order="501")
+        for name in ("ev-1", "ev-2", "ev-3"):
+            event = await self.arrive(name)
+            for _ in range(5):
+                with self.assertRaises(AuthorizationRequired):
+                    await self.projection.follow(event)
+        wait = "SELECT extract(epoch FROM due_at - now()) FROM pos_orders"
+        self.assertEqual(self.sale("failures"), (1,))
+        self.assertLessEqual(self.value(wait), 300)
+        self.late(minutes=6)
+        with self.assertLogs("app.jobs", "WARNING"):
+            await self.projection.check_due()
+        self.assertEqual(self.sale("failures"), (2,))
+        self.assertTrue(500 < self.value(wait) <= 600)  # a espera cresce de uma rodada para a outra
+        self.bling.put(sale())
+        self.late(minutes=11)
+        self.assertEqual(await self.projection.check_due(), 1)
+        self.assertEqual((self.sale("doubt", "failures"), {row[1] for row in self.events()}), ((None, 0), {"done"}))
 
 
 class DeletionTests(ProjectionTestCase):
@@ -266,6 +294,31 @@ class ReconciliationTests(ProjectionTestCase):
         self.late(minutes=7 * 60)
         self.assertEqual(await self.projection.check_due(), 1)  # nada mudou desde então, e ninguém volta a ela
         self.assertEqual(self.sale("stage", "due_at"), ("finished", None))
+
+    async def test_an_answer_without_a_change_keeps_the_last_check_of_a_finished_sale(self):
+        """A lista do dia não mostra uma troca de itens: só a releitura de 6 horas a percebe (#191)."""
+        self.bling.put(sale(status=DONE))
+        await self.follow(situacao={"id": int(DONE)})
+        (due,) = self.sale("due_at")
+        await self.follow("ev-2", situacao={"id": int(DONE)})
+        self.assertEqual(self.sale("due_at", "revision"), (due, 1))
+        self.late(minutes=6 * 60 + 1)
+        self.bling.put(sale(status=DONE, items=(PUMP, SEAL)))
+        self.assertEqual(await self.projection.check_due(), 1)
+        self.assertEqual(self.sale("revision"), (2,))
+
+    async def test_an_event_of_the_old_connection_does_not_end_the_round(self):
+        await self.arrive("velho", 502)
+        self.reconnect()
+        self.mine = await self.source()
+        self.bling.put(sale(501), sale(503))
+        for order in (501, 503):
+            await self.arrive(f"novo-{order}", order)
+            self.late(str(order), minutes=10)
+        self.late("502", minutes=60)  # o mais antigo de todos
+        await self.projection.check_due()
+        self.assertEqual([order for _, order in self.bling.reads], ["501", "503"])
+        self.assertEqual({row[1] for row in self.events()}, {"ignored", "done"})
 
     async def test_an_event_whose_task_was_lost_is_found(self):
         await self.arrive()

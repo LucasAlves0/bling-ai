@@ -221,6 +221,14 @@ class ManagerTests(ResultsTestCase):
         self.assertEqual(self.query("SELECT added_when FROM offers"), [(None,)])
         self.assertEqual((await self.results(DAVI, B))["historico"], [])
 
+    async def test_an_opportunity_is_a_sale_and_not_an_event(self):
+        await self.seller()
+        self.stock.amounts = {"32": Decimal(0)}
+        for name in ("ev-a", "ev-b", "ev-c"):  # três avisos da mesma venda, com uma decisão para cada um
+            await self.follow(name, 501)
+        self.assertEqual(self.value("SELECT count(*) FROM offer_decisions WHERE outcome = 'nenhuma_regra'"), 3)
+        self.assertEqual((await self.results())["oportunidades"], 1)
+
     async def test_silence_is_counted_apart(self):
         await self.suggested()
         await self.turn(Mode.SHADOW)

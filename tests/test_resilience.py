@@ -111,6 +111,23 @@ class RetryTests(ResilienceTestCase):
         self.assertEqual((await self.query()).status_code, 200)
         self.assertEqual(self.waits, [0.6])
 
+    async def test_a_queue_that_fills_between_two_tries_is_not_a_pause_of_the_bling(self):
+        """A fila daqui não pode parar a empresa toda, nem aparecer como um pedido do Bling (#191)."""
+        original = type(self.store).turn
+
+        async def turn(store, who, lane):
+            await original(store, who, lane)
+            return Turn(self.sent == 0, 0 if self.sent == 0 else 40.0)
+
+        with (
+            self.answers(503),
+            patch.object(type(self.store), "turn", turn),
+            self.assertLogs("uvicorn.error", "ERROR"),
+        ):
+            answer = await self.query()
+        self.assertEqual((answer.status_code, answer.headers["retry-after"], self.sent), (503, "40", 1))
+        self.assertEqual((self.company.held, self.company.calls[-1].limited), ([], False))
+
     async def test_every_try_takes_a_turn(self):
         before = self.store.turns
         with self.answers(503, 503):

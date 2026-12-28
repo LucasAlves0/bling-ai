@@ -188,7 +188,7 @@ async def read_results(database: Database, identity: Identity, period: timedelta
         decisions = []
         if whole:
             kept = OfferDecision
-            asked = select(kept.outcome, kept.refusals).where(
+            asked = select(kept.sale_id, kept.outcome, kept.refusals).where(
                 kept.company_id == identity.company_id, kept.created_at > since
             )
             decisions = (await operation.session.execute(asked.order_by(kept.created_at.desc()).limit(LIMIT))).all()
@@ -197,7 +197,8 @@ async def read_results(database: Database, identity: Identity, period: timedelta
     for row, entry in live:
         rules.setdefault(row.rule, (row.title, []))[1].append(entry)
     return Results(
-        opportunities=sum(is_opportunity(*one) for one in decisions) if whole else None,
+        # Uma venda pode ter várias decisões, uma por aviso: ela é uma oportunidade só.
+        opportunities=len({sale for sale, *found in decisions if is_opportunity(*found)}) if whole else None,
         silent=len(rows) - len(live),
         cut=LIMIT in (len(rows), len(decisions)),
         totals=Totals.of(entry for _, entry in live),

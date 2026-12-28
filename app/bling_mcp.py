@@ -784,7 +784,7 @@ class BlingReading:
         travou. Cancelar funciona em qualquer ponto, e o que já foi reservado só deixa um horário vazio.
         """
         pace = self._connection.pace
-        started, attempt, limited = pace.clock(), 0, False
+        started, attempt, limited, asked = pace.clock(), 0, False, False
         catalog: Catalog | None = None
 
         async def checked(client: Client) -> T:
@@ -807,6 +807,7 @@ class BlingReading:
 
         while True:
             authorization = await self._current()
+            asked = False
             try:
                 if await self._connection.wait_turn(left) or attempt:
                     # Durante a espera a pessoa pode ter saído, e a empresa, desconectado. É conferido de novo antes da
@@ -814,7 +815,7 @@ class BlingReading:
                     if self._allowed is not None and not await self._allowed():
                         raise AccessDenied()
                     authorization = await self._current()
-                attempt += 1
+                attempt, asked = attempt + 1, True
                 async with asyncio.timeout(max(left(), 0)):
                     result = await self._use(authorization, checked)
             except RenewalLost:
@@ -826,10 +827,9 @@ class BlingReading:
                 if exc is self._refusal:  # uma condição de quem pediu, e não uma falha da comunicação
                     raise
                 again = self._patience.wait(exc, attempt, left()) if attempt else None
-                if isinstance(exc, BlingLimited):
+                if isinstance(exc, BlingLimited) and asked:  # foi o Bling que pediu, e não a fila daqui
                     limited = True
-                    if attempt:  # foi o Bling que pediu, e não a fila daqui
-                        await self._connection.hold(self._generation, exc.seconds or again or LONGEST_WAIT_SECONDS)
+                    await self._connection.hold(self._generation, exc.seconds or again or LONGEST_WAIT_SECONDS)
                 if again is None:
                     await note(describe_failure(exc).code)
                     raise

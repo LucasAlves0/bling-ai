@@ -5,8 +5,8 @@ Só contagens e tempos. Nenhum pedido, produto, valor ou nome sai daqui.
 
 import math
 from collections import Counter
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
@@ -15,6 +15,8 @@ from app.access.context import Identity, company_transaction
 from app.access.permissions import Permission
 from app.database.engine import Database
 from app.database.models import OfferDecision
+from app.integrations.destination import Refusal
+from app.offers.engine import Reason
 
 # Um percentil de poucas medidas é o acaso de uma delas. Abaixo destas quantidades, ele não é mostrado.
 P95_FROM, P99_FROM = 20, 100
@@ -48,6 +50,25 @@ def spread(values: Sequence[float]) -> Spread:
     )
 
 
+# O que fala do serviço, e não da venda nem das regras. O estoque desconhecido é recusado regra por regra: a decisão
+# termina como "nenhuma regra", e só `refusals` diz por quê.
+_NO_SOURCE, _OLD_STOCK, _NO_RULE = "sem_consulta_de_estoque", "estoque_antigo", "nenhuma_regra"
+_FAULTS = {
+    _NO_SOURCE: _NO_SOURCE,
+    _OLD_STOCK: _OLD_STOCK,
+    Reason.STOCK_UNKNOWN.value: Reason.STOCK_UNKNOWN.value,
+    Reason.OLD_CONNECTION.value: Reason.OLD_CONNECTION.value,
+    Refusal.OLD_CONNECTION.value: Reason.OLD_CONNECTION.value,
+    Refusal.NO_CONNECTION.value: Refusal.NO_CONNECTION.value,
+}
+
+
+def faults_of(outcome: str | None, refusals: Mapping[str, int] | None) -> frozenset[str]:
+    """Por que esta venda ficou sem uma decisão que preste. Vazio se o serviço fez a parte dele."""
+    codes = {outcome, *(refusals or {})} if outcome == _NO_RULE else {outcome}
+    return frozenset(_FAULTS[one] for one in codes if one in _FAULTS)
+
+
 @dataclass(frozen=True)
 class Report:
     total: int
@@ -59,6 +80,8 @@ class Report:
     steps: dict[str, Spread]
     waiting_since: datetime | None = None  # a mais velha das que esperam
     finished_at: datetime | None = None  # a última decisão, de qualquer período
+    faults: Mapping[str, int] = field(default_factory=dict)  # vendas por motivo; uma venda pode ter mais de um
+    faulty: int = 0  # vendas com ao menos um
 
 
 # O que cada passo mede. O primeiro inclui a fila e a leitura do pedido no Bling.
@@ -97,7 +120,10 @@ async def read_report(database: Database, identity: Identity, period: timedelta)
     outcomes, refusals = Counter(row.outcome for row in rows if row.outcome is not None), Counter()
     for row in rows:
         refusals.update(row.refusals or {})
+    found = [codes for row in rows if (codes := faults_of(row.outcome, row.refusals))]
     return Report(
+        faults=dict(Counter(code for codes in found for code in codes)),
+        faulty=len(found),
         total=len(rows),
         cut=len(rows) == LIMIT,
         waiting=waiting,

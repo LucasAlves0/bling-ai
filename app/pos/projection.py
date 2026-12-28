@@ -89,9 +89,7 @@ class Claim:
     age: float | None  # segundos desde o aviso mais novo
 
     @classmethod
-    def of(cls, row: Row) -> "Claim | None":
-        if row.step != "read":
-            return None
+    def of(cls, row: Row) -> "Claim":
         return cls(
             place=Place(row.company, row.connector, row.generation),
             sale=row.sale,
@@ -243,16 +241,18 @@ class Projection:
 
     async def follow(self, event: uuid.UUID) -> None:
         """Responde a um aviso, com todos os que esperam pelo mesmo pedido."""
-        claim = await self._claim("claim_pos_order(:event)", event=event)
+        _, claim = await self._claim("claim_pos_order(:event)", event=event)
         if claim is not None:
             await self._read(claim)
 
     async def check_due(self, _: Database | None = None) -> int:
         """Confere o que está na hora, poucos por vez: as consultas são as mesmas que as pessoas usam."""
         for done in range(CHECKS_PER_ROUND):
-            claim = await self._claim("claim_due_pos_order()")
-            if claim is None:
+            step, claim = await self._claim("claim_due_pos_order()")
+            if step == "none":
                 return done
+            if claim is None:  # um aviso que não pede leitura, como o de uma conexão anterior: há outros depois dele
+                continue
             try:
                 await self._read(claim)
             except StaleDetail:
@@ -306,10 +306,10 @@ class Projection:
                 },
             )
 
-    async def _claim(self, call: str, **values: Any) -> Claim | None:
+    async def _claim(self, call: str, **values: Any) -> tuple[str, Claim | None]:
         async with self._database.transaction() as session:
             row = (await session.execute(text(f"SELECT * FROM {call}"), values)).one()  # noqa: S608 (constante)
-        return Claim.of(row)
+        return row.step, Claim.of(row) if row.step == "read" else None
 
     async def _read(self, claim: Claim) -> None:
         try:

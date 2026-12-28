@@ -41,7 +41,8 @@ O aviso só diz que algo mudou. Quem diz como a venda está é o Bling, lido dep
 | Duas leituras ao mesmo tempo | Vale a que começou por último |
 | A consulta ainda não mostra o que o aviso disse | Dúvida `stale_detail` e nova tentativa. Depois de 10 minutos, vale o que o Bling responde |
 | O Bling não encontra o pedido | Dúvida `missing`. Só um aviso de exclusão encerra a venda |
-| O Bling não responde | Dúvida `no_answer`, com espera crescente. Depois de 10 falhas seguidas, só um aviso novo ou um pedido da página recomeça |
+| O Bling não responde | Dúvida `no_answer`, com espera de 5 min a 6 h. As tentativas rápidas da mesma tarefa, e as de outros avisos durante a espera, contam como uma falha só (`retry_at`). Depois de 10 falhas, só um aviso novo ou um pedido da página recomeça, com a contagem do zero |
+| Dois avisos de um pedido ainda não guardado | A venda nasce antes da leitura, e os avisos são travados em ordem: um espera o outro |
 | Pedido excluído | Fica excluído. Nenhum aviso ou leitura o traz de volta |
 | Reconexão no meio | A resposta é descartada |
 
@@ -59,7 +60,7 @@ O aviso só diz que algo mudou. Quem diz como a venda está é o Bling, lido dep
 | Retomar avaliações de [sugestões](OFFERS.md) que ficaram pelo caminho | A cada 10 s | 20 por vez |
 | Enviar [avisos ao navegador](OFFERS.md#avisos-do-navegador), se estiverem ligados | Ao criar a sugestão, e a cada 10 s | 20 por vez |
 | Procurar vendas que nenhum aviso contou | 10 min por empresa, ontem e hoje | 2 páginas de 100 por minuto, até a última |
-| Reler uma venda que acabou de terminar | Uma vez, 6 h depois da última mudança | 5 por vez |
+| Reler uma venda que acabou de terminar | Uma vez, 6 h depois da última mudança. Um aviso sem mudança não a cancela | 5 por vez |
 
 ### Até onde se procurou
 
@@ -104,4 +105,5 @@ O comando pede a senha da pessoa e o segredo do aplicativo, que fica cifrado com
 | Migração `0028` | `bling_event_sources`, `bling_events` e as funções |
 | Migração `0029` | `pos_orders`, `pos_companies`, o serviço e as funções |
 | Migração `0037` | Identidade por conexão, ordem das travas, espera e procura por trechos |
+| Migração `0061` | Contagem das falhas, recomeço depois de desistir e releitura de 6 h |
 | Migração `0058` | Os intervalos cobertos, e a prova que não passa de uma conexão para outra |

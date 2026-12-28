@@ -87,12 +87,30 @@ class LockTests(ProjectionTestCase):
         arrived = self.value("SELECT received_at FROM bling_events WHERE id = %s", second)
         self.assertGreaterEqual(self.sale("waiting_since")[0], arrived)
 
-    async def blocked(self) -> None:
+    async def test_two_events_of_a_sale_not_kept_yet_never_wait_for_each_other(self):
+        """Sem a linha da venda, cada leitura travava o próprio aviso e depois queria o da outra (#191)."""
+        for number, kinds in enumerate((("order.updated", "order.deleted"), ("order.updated", "order.updated")), 600):
+            with self.subTest(kinds=kinds):
+                events = [await self.arrive(f"{number}-{one}", number, kind) for one, kind in enumerate(kinds)]
+                with psycopg.connect(**self.settings(AdminDatabase).connection("nascendo")) as first:
+                    # Outra transação está criando a mesma venda, e desiste: as duas leituras já esperam por ela.
+                    first.execute(
+                        "INSERT INTO pos_orders (company_id, connector, generation, order_ref, created_at) "
+                        "VALUES (%s, 'bling_mcp', 1, %s, now())", (A, str(number))
+                    )  # fmt: skip
+                    claim = "SELECT step FROM claim_pos_order(%s)"
+                    reading = [asyncio.create_task(asyncio.to_thread(self.query, claim, one)) for one in events]
+                    await self.blocked(2)
+                    first.rollback()
+                steps = sorted(found[0][0] for found in await asyncio.gather(*reading))
+                self.assertEqual(steps, ["finished"] * 2 if "order.deleted" in kinds else ["read"] * 2)
+
+    async def blocked(self, count: int = 1) -> None:
         waiting = (
             "SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid) WHERE NOT l.granted AND a.datname = %s"
         )
         async with asyncio.timeout(20):
-            while not self.value(waiting, self.name):  # noqa: ASYNC110 (o limite acima evita travar)
+            while self.value(waiting, self.name) < count:  # noqa: ASYNC110 (o limite acima evita travar)
                 await asyncio.sleep(0.02)
 
 

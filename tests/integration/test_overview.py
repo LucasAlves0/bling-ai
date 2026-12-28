@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 
 from access_support import BRUNO, DAVI, ELISA, HUGO
+from pos_support import message
 from sale_support import CANCELLED, DONE, OPEN, STRANGE, sale
 from session_support import ANA, FABIO, A, B
 from test_links import DEPOSITO, NORTE, SUL
@@ -71,6 +72,25 @@ class OverviewTests(OperationsTestCase):
         await self.follow("ev-depois", 1, situacao={"id": int(CANCELLED)})
         found = values(await overview(self))
         self.assertEqual((found["finalizadas"][0], found["canceladas"][0]), (0, 1))
+
+    async def test_a_sale_with_an_event_still_unread_is_not_confirmed(self):
+        """O que está guardado pode já ser outra coisa no Bling: ela sai das somas até ser lida (#191)."""
+        await self.link_everything()
+        await self.sell(1, status=DONE)
+        self.assertEqual(await self.send(message(1, "ainda-nao-lido", situacao={"id": int(DONE)})), 204)
+        view = await overview(self)
+        found = values(view)
+        self.assertEqual((found["finalizadas"][0], found["sem_confirmacao"][0]), (0, 1))
+        self.assertTrue(any("sem confirmação" in gap for gap in view["falta"]), view["falta"])
+        await self.projection.follow(self.event("ainda-nao-lido"))
+        self.assertEqual(values(await overview(self))["finalizadas"][0], 1)
+
+    async def test_sales_all_read_with_the_old_rules_say_so(self):
+        await self.link_everything()
+        await self.sell(1, status=DONE)
+        self.assertFalse(any("regras de negócio mudaram" in gap for gap in (await overview(self))["falta"]))
+        self.publish_rules()
+        self.assertTrue(any("regras de negócio mudaram" in gap for gap in (await overview(self))["falta"]))
 
     async def test_each_person_sees_only_what_they_reach(self):
         await self.link_everything()
