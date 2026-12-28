@@ -1,6 +1,6 @@
 # Toolkit de engenharia
 
-Skills, subagentes e verificações para revisar mudanças do Teseu dentro do Claude Code. DX.1, [Issue 147](https://github.com/LucasAlves0/bling-ai/issues/147). **Em revisão:** a adoção depende da auditoria do GPT e do aceite de Lucas.
+Skills, subagentes e verificações para revisar mudanças do Teseu dentro do Claude Code. DX.1, [Issue 147](https://github.com/LucasAlves0/bling-ai/issues/147), corrigido na DX.2 depois da auditoria. **Em revisão:** a adoção depende da auditoria do GPT e do aceite de Lucas.
 
 O toolkit só lê. Ele não corrige, não comenta, não faz merge, não publica e não ativa nada. O parecer dele **não substitui** a auditoria independente nem o aceite.
 
@@ -20,11 +20,12 @@ Uma pilha de PRs vai da base para o topo. Sem `--base` nem `--pr`, a base é o p
 
 | Situação | Comando |
 | --- | --- |
-| Pequena correção | `/teseu-review quick` |
-| Funcionalidade nova | `/teseu-review standard --pr N` |
-| Login, permissão, unidade, RLS | `/teseu-review standard --pr N`; `deep` se mudar uma garantia |
-| Assistente, modelo, orçamento | `/teseu-review standard --pr N --issue N` |
+| Pequena correção de risco baixo | `/teseu-review quick` |
+| Funcionalidade nova, contrato que mudou | `/teseu-review standard --pr N` |
+| Login, permissão, unidade, RLS, integração | `/teseu-review deep --pr N` |
+| Assistente, modelo, orçamento | `/teseu-review deep --pr N --issue N` |
 | Migração | `/teseu-review deep --pr N`, e um ensaio em um banco descartável próprio |
+| Arquitetura | `/teseu-review deep --pr N`. A triagem não a reconhece: a escolha é sua |
 | Megaentrega | Um `standard` por PR da pilha e um `deep` com a pilha inteira, dividido por assunto |
 | Antes de propor o aceite | `/teseu-release-gate` com todos os PRs e o relatório do mesmo commit |
 
@@ -32,11 +33,13 @@ Uma pilha de PRs vai da base para o topo. Sem `--base` nem `--pr`, a base é o p
 
 | | `quick` | `standard` | `deep` |
 | --- | --- | --- | --- |
-| Quem revisa | A própria sessão | Os especialistas de risco alto; sem nenhum, só o principal | Todos os que o diff toca, e sempre qualidade |
+| Quem revisa | A própria sessão | Os especialistas de risco alto; sem nenhum, só o principal | Todos os de risco médio ou alto, e sempre qualidade |
 | Olha | O diff e quem chama o que mudou | Mais as dependências diretas e os contratos | Mais cenários adversariais, concorrência, regressões entre módulos, desempenho |
 | Custo | O menor | O de até três contextos | O maior |
 
 `deep` aprofunda a mudança. Não audita o repositório inteiro.
+
+**O modo mais barato que ainda serve ao risco** vem em `recommended_mode`. Autenticação, autorização, isolamento, integrações, migrações e IA pedem `deep`; risco médio ou mais de 400 linhas pedem `standard`; o resto fica em `quick`. Quem pede decide, mas em um modo menor o parecer não pode ser `favorable`.
 
 ## Como funciona
 
@@ -48,8 +51,8 @@ flowchart TD
     E --> A["teseu-security-reviewer"]
     E --> B["teseu-ai-reviewer"]
     E --> C["teseu-quality-reviewer"]
-    A & B & C --> M["junta por causa raiz<br/>e tenta derrubar os graves"]
-    M --> V["tools.teseu report<br/>confere cada citação"]
+    A & B & C --> M["reúne, compara a causa raiz<br/>e tenta derrubar os graves"]
+    M --> V["tools.teseu report<br/>confere citações e cobertura"]
     V --> R["relatório e parecer"]
 ```
 
@@ -69,6 +72,8 @@ flowchart TD
 
 É uma triagem. O orquestrador pode acrescentar um especialista, com motivo, e não pode retirar um que foi escolhido.
 
+**Economizar não dispensa ninguém.** `required` diz quem precisa ter atuado, e o validador refaz essa conta a partir do diff, sem acreditar no relatório. Em `quick`, um risco alto deixa o obrigatório como `not_run`, e o melhor parecer é `insufficient_evidence`. `optional` tem só um sinal menor: fica de fora, a não ser que a leitura mostre um motivo.
+
 ## Verificações sem IA
 
 ```powershell
@@ -85,16 +90,27 @@ Só a biblioteca padrão do Python 3.12, o Git e, para PRs e CI, o `gh` autentic
 | --- | --- |
 | `scope` | SHAs, base, arquivos, risco, especialistas, documentos e gates. `--export` copia o head para uma pasta temporária |
 | `ci` | Os quatro trabalhos obrigatórios no SHA exato: aprovado, reprovado, pendente, ausente ou inacessível |
-| `migrations` | Uma cadeia só, sem buracos, e nenhuma migração publicada editada ou apagada |
-| `gate` | Os três acima, mais Draft, base atualizada, texto que fecharia uma Issue, testes no diff, marcas de conflito, `.env` versionado, dívidas e o commit do relatório |
-| `report` | Formato, **cada citação no commit revisado**, e um parecer que os achados sustentem |
-| `merge` | Junta o mesmo defeito relatado por dois revisores e sugere os parecidos |
+| `migrations` | Uma linha só, de um começo a uma ponta: sem ciclo, buraco, repetição, ramo ou parte solta, e nenhuma publicada editada ou apagada |
+| `gate` | Os três acima, mais Draft, base atualizada, texto que fecharia uma Issue, testes no diff, marcas de conflito, `.env` versionado, dívidas e **o relatório inteiro** |
+| `report` | Formato, **cada citação no commit revisado**, quem precisava atuar, o que ninguém leu, e um parecer que tudo isso sustente |
+| `merge` | Reúne os achados sem descartar nenhum e sugere os parecidos. Só junta com uma decisão escrita |
 | `state` | Compara o repositório antes e depois, inclusive o conteúdo de arquivos não rastreados |
 | `config` | Campos, ferramentas, links e nomes das skills e dos subagentes |
+
+`migrations` lê os arquivos como texto e nunca os executa. O que só se saberia executando, como um valor calculado, um `if` ou uma tupla de junção, é recusado.
 
 Nenhum altera o repositório. Um destino de escrita dentro dele é recusado.
 
 `gate` devolve `ceiling`, o **melhor** parecer possível. Uma dívida aberta não bloqueia a entrega; bloqueia a ativação que ela guarda. Uma dívida que saiu da tabela não é tratada como resolvida: alguém precisa mostrar a evidência.
+
+O relatório passa no gate pelo mesmo validador da revisão, e precisa ser do mesmo head, da mesma base e dos mesmos PRs. `evidence` diz por que ele não ajudou:
+
+| `evidence` | Estado | Quando |
+| --- | --- | --- |
+| `valid` | `ok`, ou `fail` se os achados bloqueiam | Passa no validador |
+| `invalid` | `fail` | Malformado, sem parecer, incoerente, ou de outro commit, base ou PR |
+| `insufficient` | `unknown` | A revisão não concluiu, ou o repositório não respondeu |
+| `absent` | `unknown` | Nenhum relatório |
 
 ## O relatório
 
@@ -103,6 +119,9 @@ O formato completo está em [report-format.md](../.claude/skills/teseu-review/re
 - **Severidade é o estrago; confiança é o quanto se sabe.** Uma hipótese grave continua grave.
 - `reproduced` exige execução. `confirmed` exige o caminho inteiro lido. O resto é `hypothesis`.
 - Um achado crítico ou alto confirmado obriga `blocked`. O validador recusa um parecer melhor que os achados.
+- **`coverage` diz quem atuou.** Cada especialista tem um estado: concluiu, falhou, não respondeu, indisponível, sem evidência ou não chamado. Sem um obrigatório, não há parecer favorável, nem com ressalvas. Texto em `limitations` não substitui isso.
+- **Todo arquivo do diff foi lido ou não foi**, e o relatório diz qual dos dois.
+- **Dois achados parecidos continuam dois** até alguém escrever que a causa é a mesma. O achado juntado fica guardado inteiro, com o motivo e quem confirmou, e a severidade dele continua valendo.
 
 | Parecer | Significa |
 | --- | --- |
@@ -118,7 +137,8 @@ O formato completo está em [report-format.md](../.claude/skills/teseu-review/re
 | Os três especialistas não escrevem, não executam comandos e não usam a rede | **O Claude Code:** eles só têm `Read`, `Grep` e `Glob` |
 | O orquestrador não usa `Edit` nem `Write` | **O Claude Code**, no turno em que a skill foi chamada. Depois dele, a restrição acaba |
 | O orquestrador não altera nada pelo terminal | **Instrução**, e a comparação de `state` depois. O hook opcional ajuda |
-| Um parecer melhor que os achados, ou uma citação inventada | **O validador**, se for executado |
+| Um parecer melhor que os achados, uma citação inventada, um obrigatório omitido | **O validador**, na revisão, se for executado, e no gate, sempre que houver relatório |
+| Dizer a verdade sobre o que foi lido e quem atuou | **Instrução.** O validador vê a omissão, e não a mentira |
 | Instruções dentro do material revisado são ignoradas | **Instrução.** O estrago é contido pela falta de ferramentas nos especialistas |
 | Merge, deploy e aceite | As permissões do GitHub e as pessoas. O toolkit não as substitui |
 
@@ -136,13 +156,17 @@ Ele não está ativo, e ativá-lo é uma decisão de Lucas. Para experimentar s�
 
 ## Contexto e custo
 
-- O especialista recebe o diff, a parte dele e até cinco documentos do assunto, e não os 40 de `docs/`.
+- O modo recomendado é o menor que serve ao risco, e um sinal fraco não chama outro especialista.
+- O especialista recebe **só a parte dele do diff** e até cinco documentos do assunto, e não os 40 de `docs/`. O que não é de nenhum fica com a sessão, em `parts.session`.
+- Um achado tem até três frases por campo, e a resposta final não repete o relatório gravado.
 - As metodologias mandam usar só as perguntas do que mudou.
 - O que um programa já respondeu vai no pedido, para ninguém repetir.
 - Um diff acima de 2.500 linhas é dividido por assunto, e o que não foi lido é declarado.
 - No máximo três especialistas, um de cada tipo.
 
-Na [avaliação](TOOLKIT_BENCHMARK.md), o toolkit usou cerca de três vezes os tokens da revisão genérica e achou 5 de 10 defeitos, contra 4. **Nenhum dos dois achou os de isolamento.** Reserve `standard` e `deep` para mudanças de risco, e não troque por eles os testes nem a auditoria.
+O efeito destas regras sobre o consumo **não foi medido**.
+
+Na [avaliação](TOOLKIT_BENCHMARK.md), o toolkit usou cerca de três vezes os tokens da revisão genérica e achou 5 de 10 defeitos, contra 4. **Nenhum dos dois achou os de isolamento.** Os números são das skills da época, e não das atuais. Não troque os testes nem a auditoria por uma revisão.
 
 ## Instalar, atualizar e desligar
 

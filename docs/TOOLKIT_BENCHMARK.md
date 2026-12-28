@@ -1,5 +1,7 @@
 # Avaliação do toolkit de engenharia
 
+> **Vale para as skills de `290992c`, e não para as atuais,** que mudaram na DX.2. Os números não foram refeitos. As correções da auditoria estão em [Revisão da evidência](#revisão-da-evidência-dx2).
+
 Compara a revisão com o [toolkit](TOOLKIT.md) e uma revisão genérica do Claude, em versões históricas do Teseu com defeitos conhecidos. DX.1.5, [Issue 152](https://github.com/LucasAlves0/bling-ai/issues/152).
 
 ## Critérios, definidos antes de executar
@@ -85,7 +87,7 @@ Conjunto reservado, 14 execuções, skills em `290992c`. Achado por achado em [r
 | Não confirmáveis (`unproven`) | 0 | 0 |
 | Achados | 22 | 27 |
 | Fora do gabarito, confirmados (`valid`) | 18 | 22 |
-| Precisão | 100% | 100% |
+| Precisão, segundo os rótulos do autor | 100% | 100% |
 | Precisão estrita | 18% | 19% |
 | F1 | 0,57 | 0,67 |
 | Repetidos na mesma execução | 0 | 0 |
@@ -95,7 +97,9 @@ Conjunto reservado, 14 execuções, skills em `290992c`. Achado por achado em [r
 | Tokens gravados no cache | 1,04 milhão | 3,62 milhões |
 | Tokens lidos do cache | 6,0 milhões | 14,2 milhões |
 
-Nenhuma execução foi descartada, e nenhuma leu algo fora da própria pasta.
+Nenhuma execução foi descartada. **Precisão, recall e F1 são calculados com os rótulos de quem fez o toolkit**; ninguém os conferiu de forma independente.
+
+> **Correção.** Este parágrafo dizia que nenhuma execução leu algo fora da própria pasta. A auditoria usada só via caminhos absolutos. Refeita, ela não prova o isolamento de nenhuma das 14, e mostra que duas gravaram um script auxiliar fora da pasta.
 
 | Defeito | Categoria | Genérica | Toolkit |
 | --- | --- | --- | --- |
@@ -130,6 +134,64 @@ Nos controles, nenhum dos dois acusou o defeito já corrigido. Os achados neles 
 | Antes do aceite | `/teseu-release-gate`: o valor dele está nos fatos conferidos, e não nesta medição |
 
 As skills **não foram ajustadas** com estes resultados. Quem as mudar precisa de casos novos para avaliar de novo.
+
+## Revisão da evidência (DX.2)
+
+Issues [169](https://github.com/LucasAlves0/bling-ai/issues/169), [170](https://github.com/LucasAlves0/bling-ai/issues/170) e [171](https://github.com/LucasAlves0/bling-ai/issues/171). Nenhuma revisão foi repetida, e nenhum número mudou.
+
+### O que está guardado
+
+Em [evidence/](../tools/teseu/bench/evidence/index.json), conferido por teste:
+
+| | Situação |
+| --- | --- |
+| As 14 respostas, com os 49 achados | **Originais**, byte a byte |
+| Os rótulos do julgamento cego | **Originais**, byte a byte |
+| O número de cada cartão cego | Refeito com a semente publicada, e igual |
+| O material entregue a cada revisor | As pastas foram refeitas do Git com o harness da época. **As 14 são idênticas**, arquivo por arquivo, inclusive o kit das 7 do toolkit |
+| A justificativa de cada rótulo | **Escrita em 28/12**, a partir das notas do julgamento. Na época, só o rótulo e o tema foram gravados |
+| Como cada achado foi conferido | 14 executados; 35 só lidos |
+| Transcrições | Não publicadas, por trazerem caminhos e contexto pessoais. Ficam os hashes |
+| Versão do Claude Code e configuração de cada execução | **Não existem.** Não foram registradas |
+
+### O que se pode afirmar
+
+| Medida | De onde vem |
+| --- | --- |
+| Tokens, contextos, número de achados, citações corretas | Medida por programa |
+| Recall, precisão, F1, falsos positivos, repetidos | **Calculada com os rótulos do autor** |
+| Qualquer uma, conferida por outra pessoa ou modelo | **Nenhuma** |
+
+"0 falsos positivos" quer dizer que quem escreveu as skills não reconheceu nenhum. A diferença entre 4 e 5 depende de um rótulo só, o do cartão J001.
+
+### Isolamento
+
+- **Duas execuções gravaram um script fora da pasta:** H2 e H5, do toolkit, para montar a própria resposta.
+- **As outras 12 não têm prova.** Todas usaram o terminal, e o texto de um comando não diz tudo o que ele abre.
+- As 31 transcrições, com as de desenvolvimento, foram procuradas por nomes do gabarito, dos rótulos e das outras execuções, no que foi pedido e no que foi devolvido. **Nada apareceu.** É um indício de que ninguém leu a resposta, e não uma prova de isolamento.
+
+### Para uma próxima avaliação
+
+| Antes | Agora |
+| --- | --- |
+| O caminho era comparado pelo começo do texto | Ele é resolvido: `..`, irmãos de nome parecido, atalhos, junções e formas do Windows |
+| A auditoria só acusava | Responde `contained`, `violated` ou `unproven`. Comando, ferramenta desconhecida ou transcrição que falta é `unproven` |
+| O isolamento era uma instrução | `guard.py` recusa antes: só leitura dentro da pasta e a gravação de `result.json`, sem terminal nem rede |
+| O kit vinha do disco | Vem do commit. Um toolkit que difere do commit não monta a pasta |
+| Nada era conferido depois | Um registro com hashes confere material, harness, skills, subagentes e configuração antes e depois |
+| Os dois braços eram pastas vizinhas | Cada execução tem uma pasta-mãe só dela, e o registro fica longe |
+
+```powershell
+python -m tools.teseu.bench prepare H1 toolkit C:\temp\a\r1 --commit SHA --record C:\temp\registros\r1.json --model MODELO --claude-code VERSAO
+python -m tools.teseu.bench check before C:\temp\registros\r1.json --commit SHA
+python -m tools.teseu.bench check after C:\temp\registros\r1.json --commit SHA
+python -m tools.teseu.bench audit C:\temp\registros\r1.json TRANSCRICOES
+python -m tools.teseu.bench evidence
+```
+
+O registro traz em `settings` a configuração que liga a barreira. Ela é para uma sessão só, com `--settings`, e **nada a liga sozinha**.
+
+**Limites.** A barreira foi testada como programa, e **não em uma sessão do Claude Code**. Ela vale para as ferramentas dele: não é um contêiner, e não separa o que o próprio Claude Code põe no contexto, como o `CLAUDE.md` e a memória. Os casos H1 a H7 já foram abertos e não servem para uma avaliação nova.
 
 ## Defeitos fora do gabarito que continuam no produto
 

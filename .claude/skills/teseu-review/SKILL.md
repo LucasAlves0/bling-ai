@@ -47,7 +47,7 @@ python -m tools.teseu scope <modo> [--pr N]... [--base X] [--head Y] [--issue N]
 
 - Pode **acrescentar** um especialista se o diff mostrar um risco que a triagem não viu. Diga o porquê. Não retire um de `agents` para economizar.
 - Um de cada tipo, no máximo três. Não chame dois para a mesma pergunta.
-- Com um diff grande, divida por `groups` e diga a cada um a parte dele. O que ninguém leu entra em `limitations`.
+- Com um diff grande, divida por `groups` e diga a cada um a parte dele. O que ninguém leu entra em `coverage.not_read`.
 - `deep` aprofunda a mudança. Não é uma auditoria do repositório inteiro.
 - No modo `quick`, siga a seção "Como procurar" de [teseu-quality](../teseu-quality/SKILL.md) e não chame ninguém.
 
