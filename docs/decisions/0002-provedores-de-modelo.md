@@ -26,7 +26,7 @@ O chat usa a OpenAI. Depender de um só provedor deixa a loja sem assistente qua
 | Guardar a conversa no provedor | `store: false` desliga | Não há essa opção no pedido |
 | Preço e qualidade com perguntas da loja | Não medidos | Não medidos |
 
-O Google ficou de fora por não resolver nada que a Anthropic não resolva hoje: um terceiro adaptador seria mais código para manter, sem uso. O contrato aceita um depois.
+O Google ficou de fora por não resolver nada que a Anthropic não resolva hoje: um terceiro adaptador seria mais código para manter, sem uso. O contrato aceita um depois: a [decisão 0005](0005-gemini-e-modelos-locais.md) propõe esse adaptador.
 
 ## Consequências
 

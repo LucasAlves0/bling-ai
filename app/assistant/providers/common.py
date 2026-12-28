@@ -42,6 +42,29 @@ def unreachable(cause: BaseException | None) -> ProviderFailed:
     return ProviderFailed(Fault.UNREACHABLE)
 
 
+MAX_STREAM_CHARS = 1_000_000
+
+
+async def events_of(response: httpx2.Response) -> AsyncIterator[dict[str, Any]]:
+    """O JSON de cada evento. O tipo vem dentro dele, então a linha `event:` não é necessária."""
+    data: list[str] = []
+    size = 0
+    async for line in response.aiter_lines():
+        size += len(line)
+        if size > MAX_STREAM_CHARS:
+            raise ProviderFailed(Fault.FORMAT)
+        if line.startswith("data:"):
+            data.append(line[5:].removeprefix(" "))
+        elif not line and data:
+            try:
+                found = json.loads("\n".join(data))
+            except ValueError:
+                raise ProviderFailed(Fault.FORMAT) from None
+            data = []
+            if isinstance(found, dict):
+                yield found
+
+
 def arguments_of(text: str) -> dict[str, Any]:
     try:
         found = json.loads(text or "{}")

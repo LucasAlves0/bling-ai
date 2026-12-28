@@ -53,6 +53,9 @@ _ANTHROPIC = "https://platform.claude.com/docs/en/about-claude/pricing"
 _LUNA = Price(125, 500, 10, "2026-12-25", _OPENAI)  # a entrada pelo preço de gravar no cache, que é o maior
 _HAIKU = Price(100, 500, 10, "2026-12-25", _ANTHROPIC)
 _SONNET = Price(2000, 10_000, 2000, "2026-12-25", _ANTHROPIC)  # o preço do cache não foi conferido: vale o cheio
+_GOOGLE = "https://aistudio.google.com/docs/pricing"
+_HELIUM = Price(1875, 7500, 75, "2026-12-28", _GOOGLE)  # gravar no cache custa 1,25 da entrada a partir de 12/01/2027
+_FLASH_LITE = Price(300, 2500, 30, "2026-12-28", _GOOGLE)
 CATALOG: Mapping[str, Model] = {
     model.key: model
     for model in (
@@ -92,6 +95,17 @@ CATALOG: Mapping[str, Model] = {
             100_000,
             16_000,
             _SONNET,
+        ),
+        Model("google-helium", "google", "gemini-helium", "Gemini Helium", _BOTH, 100_000, 16_000, _HELIUM),
+        Model(
+            "google-3.5-flash-lite",
+            "google",
+            "gemini-3.5-flash-lite",
+            "Gemini 3.5 Flash-Lite",
+            _BOTH,
+            100_000,
+            16_000,
+            _FLASH_LITE,
         ),
     )
 }

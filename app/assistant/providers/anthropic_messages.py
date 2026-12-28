@@ -6,7 +6,6 @@ bloco pode estar incompleto.
 """
 
 import base64
-import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -27,11 +26,10 @@ from app.assistant.contracts import (
     ToolProposed,
     Usage,
 )
-from app.assistant.providers.common import arguments_of, refused, unreachable, within
+from app.assistant.providers.common import arguments_of, events_of, refused, unreachable, within
 
 URL = "https://api.anthropic.com/v1/messages"
 VERSION = "2026-10-21"
-MAX_STREAM_CHARS = 1_000_000
 
 _FINISHES = {
     "end_turn": Finish.COMPLETE,
@@ -89,26 +87,6 @@ def _body(model: str, prompt: Prompt) -> dict[str, Any]:
         ]
         body["tool_choice"] = {"type": "auto", "disable_parallel_tool_use": True}
     return body
-
-
-async def _messages(response: httpx2.Response) -> AsyncIterator[dict[str, Any]]:
-    """O JSON de cada evento. O tipo vem dentro dele, então a linha `event:` não é necessária."""
-    data: list[str] = []
-    size = 0
-    async for line in response.aiter_lines():
-        size += len(line)
-        if size > MAX_STREAM_CHARS:
-            raise ProviderFailed(Fault.FORMAT)
-        if line.startswith("data:"):
-            data.append(line[5:].removeprefix(" "))
-        elif not line and data:
-            try:
-                found = json.loads("\n".join(data))
-            except ValueError:
-                raise ProviderFailed(Fault.FORMAT) from None
-            data = []
-            if isinstance(found, dict):
-                yield found
 
 
 @dataclass
@@ -182,7 +160,7 @@ class AnthropicProvider:
                 if response.status_code != 200:
                     raise refused(response.status_code)
                 started = True
-                async for event in _messages(response):
+                async for event in events_of(response):
                     if event.get("type") == "message_stop":
                         for one in reading.end():
                             yield one

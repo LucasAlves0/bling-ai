@@ -196,7 +196,7 @@ O worker faz isso por uma função que só apaga: ele continua sem ler conversas
 
 ## Provedores de modelo
 
-O assistente fala com um contrato (`app/assistant/contracts.py`), e não com uma empresa. Há adaptadores para a OpenAI e a Anthropic, em `app/assistant/providers/`, e um provedor simulado. **Nenhum dos dois reais está ligado nem foi usado.** Motivos em [decisions/0002](decisions/0002-provedores-de-modelo.md).
+O assistente fala com um contrato (`app/assistant/contracts.py`), e não com uma empresa. Há adaptadores para a OpenAI, a Anthropic e o Google Gemini, em `app/assistant/providers/`, e um provedor simulado. **Nenhum dos três reais está ligado nem foi usado.** Motivos em [decisions/0002](decisions/0002-provedores-de-modelo.md) e [decisions/0005](decisions/0005-gemini-e-modelos-locais.md), que também avalia um modelo local.
 
 - Cada chamada tem um prazo só, desde a conexão, e nunca é repetida pelo adaptador.
 - Uma proposta de consulta só vale se a resposta terminou inteira.

@@ -1,4 +1,4 @@
-"""Os dois adaptadores passam pelos mesmos casos. Respostas escritas à mão a partir da documentação; nenhuma rede."""
+"""Os três adaptadores passam pelos mesmos casos. Respostas escritas à mão a partir da documentação; nenhuma rede."""
 
 import asyncio
 import json
@@ -24,7 +24,9 @@ from app.assistant.contracts import (
     Usage,
 )
 from app.assistant.providers.anthropic_messages import AnthropicProvider
+from app.assistant.providers.gemini import GeminiProvider, schema_of
 from app.assistant.providers.openai_responses import OpenAIProvider
+from app.assistant.tools import REGISTRY
 
 KEY = "chave-ficticia-que-nao-pode-vazar"
 PRIVATE = "texto-privado-que-nao-pode-vazar"
@@ -57,7 +59,7 @@ class Pieces(httpx2.AsyncByteStream):
 
 
 def sse(*events: dict) -> bytes:
-    lines = [f"event: {one['type']}\ndata: {json.dumps(one, ensure_ascii=False)}\n\n" for one in events]
+    lines = [f"event: {one.get('type', 'message')}\ndata: {json.dumps(one, ensure_ascii=False)}\n\n" for one in events]
     return ": comentário\n\n".join(["", *lines]).encode()
 
 
@@ -133,8 +135,41 @@ class AnthropicDialect:
     odd = {"type": "message_delta", "delta": {"stop_reason": "schema_enforcement_failed"}, "usage": {}}
 
 
+class GeminiDialect:
+    provider = GeminiProvider
+    header = ("x-goog-api-key", KEY)
+    # A saída inclui o raciocínio: 59 no total, 50 de entrada.
+    counted = {
+        "promptTokenCount": 50, "candidatesTokenCount": 6, "thoughtsTokenCount": 3, "cachedContentTokenCount": 20,
+        "totalTokenCount": 59,
+    }  # fmt: skip
+
+    def _chunk(self, *parts: dict, **more) -> dict:
+        return {"candidates": [{"content": {"role": "model", "parts": list(parts)}, **more}], "responseId": "r"}
+
+    def text(self, value: str) -> dict:
+        return self._chunk({"text": PRIVATE, "thought": True}, {"text": value})
+
+    def tool(self, name: str, arguments: str) -> list[dict]:
+        try:
+            found = json.loads(arguments)
+        except ValueError:  # aqui os argumentos chegam como um objeto: o quebrado é um que não é
+            found = "quebrado"
+        return [self._chunk({"functionCall": {"name": name, "args": found}, "thoughtSignature": "x"})]
+
+    def end(self, finish: Finish) -> list[dict]:
+        reason = {Finish.LENGTH: "MAX_TOKENS", Finish.REFUSED: "SAFETY"}.get(finish, "STOP")
+        return [{**self._chunk({"text": ""}, finishReason=reason), "usageMetadata": self.counted}]
+
+    def failure(self) -> dict:
+        return {"error": {"code": 429, "message": PRIVATE, "status": "RESOURCE_EXHAUSTED"}}
+
+    unknown = {"algoNovo": 1}
+    odd = {"candidates": [{"finishReason": "MALFORMED_FUNCTION_CALL"}]}
+
+
 class ProviderTests(unittest.IsolatedAsyncioTestCase):
-    dialects = (OpenAIDialect, AnthropicDialect)
+    dialects = (OpenAIDialect, AnthropicDialect, GeminiDialect)
 
     def each(self):
         for dialect in self.dialects:
@@ -169,7 +204,7 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
             for size in (1, 5, 10_000):
                 said = (dialect.text("São "), dialect.unknown, dialect.text("Paulo"))
                 events = await self.run_on(dialect, *said, *dialect.end(Finish.COMPLETE), size=size)
-                usage = Usage(50, 9, 20)  # os dois provedores contam a entrada de um jeito; o contrato, de um só
+                usage = Usage(50, 9, 20)  # os provedores contam a entrada de um jeito; o contrato, de um só
                 self.assertEqual(events, [TextDelta("São "), TextDelta("Paulo"), Ended(Finish.COMPLETE, usage)])
 
     async def test_a_proposal_is_whole_or_does_not_exist(self):
@@ -189,7 +224,7 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
                 *_, ended = await self.run_on(dialect, *dialect.end(finish))
                 self.assertEqual(ended.finish, finish)
                 self.assertNotIn(PRIVATE, str(ended))
-            tail = [{"type": "message_stop"}] if dialect.odd["type"] == "message_delta" else []
+            tail = [{"type": "message_stop"}] if dialect.odd.get("type") == "message_delta" else []
             self.assertEqual((await self.fails(dialect, dialect.odd, *tail)).fault, Fault.FORMAT)
 
     async def test_a_cut_stream_is_a_failure_that_may_have_cost(self):
@@ -248,6 +283,8 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(image.needs, {Capability.IMAGES})
         self.assertEqual(PROMPT.needs, {Capability.TOOLS})
         for dialect in self.each():
+            if isinstance(dialect, GeminiDialect):
+                continue  # o próprio teste, abaixo
             await self.run_on(dialect, *dialect.end(Finish.COMPLETE))
             (request,) = self.requests
             sent = json.loads(request.content)
@@ -275,6 +312,73 @@ class ProviderTests(unittest.IsolatedAsyncioTestCase):
     async def test_a_known_event_in_another_shape_is_a_failure(self):
         for event in ({"type": "content_block_delta"}, {"type": "message_delta", "delta": None}):
             self.assertEqual((await self.fails(AnthropicDialect(), event)).fault, Fault.FORMAT)
+
+    async def test_what_is_sent_to_gemini(self):
+        dialect = GeminiDialect()
+        await self.run_on(dialect, *dialect.end(Finish.COMPLETE))
+        (request,) = self.requests
+        sent = json.loads(request.content)
+        self.assertEqual(request.url.path, "/v1beta/models/modelo:streamGenerateContent")
+        self.assertEqual((dict(request.url.params), request.headers["x-goog-api-key"]), ({"alt": "sse"}, KEY))
+        self.assertNotIn(KEY, str(sent) + str(request.url))
+        self.assertIs(sent["store"], False)
+        self.assertEqual(sent["generationConfig"]["maxOutputTokens"], 321)
+        self.assertEqual([one["role"] for one in sent["contents"]], ["user", "model", "user"])
+        self.assertEqual(sent["systemInstruction"], {"parts": [{"text": "Regras"}]})
+        (tool,) = sent["tools"][0]["functionDeclarations"]
+        self.assertEqual(tool["parameters"], {"type": "OBJECT", "properties": {}, "required": []})
+        image = Prompt("Regras", (Message(Speaker.PERSON, "Veja", (Image("image/png", b"\x89PNG"),)),), (), 100)
+        await self.run_on(dialect, *dialect.end(Finish.COMPLETE), prompt=image)
+        sent = json.loads(self.requests[0].content)
+        picture, text = sent["contents"][0]["parts"]
+        self.assertEqual((picture["inlineData"]["mimeType"], text), ("image/png", {"text": "Veja"}))
+        self.assertFalse({"tools", "toolConfig"} & set(sent))
+
+    def test_every_lookup_has_a_translation_and_what_is_unknown_is_an_error(self):
+        for tool in REGISTRY.values():
+            made = str(schema_of(tool.spec.parameters))
+            for gone in ("additionalProperties", "null'", "None"):
+                self.assertNotIn(gone, made)
+        self.assertEqual(
+            schema_of({"type": ["string", "null"], "enum": ["a", None]}),
+            {"type": "STRING", "nullable": True, "enum": ["a"]},
+        )
+        for odd in ({"type": ["string", "integer"]}, {"oneOf": []}, {"type": ["null"]}):
+            with self.assertRaises(ValueError):
+                schema_of(odd)
+
+    async def test_gemini_ends_only_with_a_known_reason(self):
+        dialect = GeminiDialect()
+        blocked = {"promptFeedback": {"blockReason": "PROHIBITED_CONTENT"}, "usageMetadata": dialect.counted}
+        (ended,) = await self.run_on(dialect, blocked)
+        self.assertEqual((ended.finish, ended.usage), (Finish.REFUSED, Usage(50, 9, 20)))
+        for reason in ("RECITATION", "SPII", "BLOCKLIST"):
+            (ended,) = await self.run_on(dialect, dialect._chunk(finishReason=reason))
+            self.assertEqual(ended.finish, Finish.REFUSED)
+        for reason in ("OTHER", "UNEXPECTED_TOOL_CALL", "CONTINUATION", "ALGO_NOVO"):
+            failed = await self.fails(dialect, dialect._chunk({"text": "Um"}, finishReason=reason))
+            self.assertEqual((failed.fault, failed.charged), (Fault.FORMAT, None))
+        for odd in ({"candidates": 1}, {"candidates": [{"content": {"parts": [{"functionCall": {"args": {}}}]}}]},
+                    {"candidates": [{"content": {"parts": [{"text": 1}]}}]}):  # fmt: skip
+            self.assertEqual((await self.fails(dialect, odd)).fault, Fault.FORMAT)
+
+    async def test_gemini_usage_is_unknown_and_never_zero(self):
+        dialect = GeminiDialect()
+        for counted, usage in (
+            ({}, Usage()),
+            ({"promptTokenCount": 50}, Usage()),
+            ({"promptTokenCount": 50, "totalTokenCount": 40}, Usage()),
+            ({"promptTokenCount": 50, "totalTokenCount": 59}, Usage(50, 9, 0)),  # o raciocínio não veio separado
+            ({"promptTokenCount": 50, "totalTokenCount": 55, "candidatesTokenCount": 9}, Usage(50, 9, 0)),
+        ):
+            (ended,) = await self.run_on(dialect, dialect._chunk(finishReason="STOP") | {"usageMetadata": counted})
+            self.assertEqual(ended.usage, usage)
+
+    async def test_two_proposals_reach_the_application_which_refuses_them(self):
+        dialect = GeminiDialect()
+        events = await self.run_on(dialect, *dialect.tool("somar", "{}"), *dialect.tool("somar", "{}"),
+                                   *dialect.end(Finish.COMPLETE))  # fmt: skip
+        self.assertEqual([type(one) for one in events], [ToolProposed, ToolProposed, Ended])
 
     def test_the_key_is_not_shown(self):
         for dialect in self.each():

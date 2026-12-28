@@ -9,4 +9,5 @@ Formato sugerido: identificador permanente, título, data, estado (proposto/acei
 | [0001 · MCP para consultas, REST só para o que ele não faz](0001-conectores-do-bling.md) | Proposta, aguarda o aceite do proprietário |
 | [0002 · Dois provedores de modelo, atrás de um contrato só](0002-provedores-de-modelo.md) | Proposta, aguarda o aceite do proprietário |
 | [0004 · Interpretação estruturada, lida duas vezes](0004-interpretacao-estruturada.md) | Proposta. Só com dados simulados |
+| [0005 · Gemini e modelos locais](0005-gemini-e-modelos-locais.md) | Proposta. Nada foi ligado nem instalado |
 | [0003 · Leitura das conversas de alguém por quem administra](0003-leitura-de-conversas.md) | Proposta. Nada foi habilitado |
