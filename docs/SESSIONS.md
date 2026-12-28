@@ -348,7 +348,8 @@ O cookie é do navegador inteiro; o que uma aba mostra, só dela. Antes, uma aba
 - **`GET /sessao` devolve um `contexto`**: um resumo da sessão, da pessoa, da empresa e dessa contagem. Não é um segredo nem um código de acesso, e sozinho não abre nada.
 - **A aba o apresenta em cada pedido**, no cabeçalho `Teseu-Contexto`. O guard compara antes da permissão, da consulta e de qualquer efeito. Diferente ou ausente: 409, `contexto_mudou`, e a página pergunta de novo onde está.
 - **Cada transação confere outra vez**, na mesma consulta que lê o vínculo (`session_holds`, em `load_access`). Vale para o que demora: uma resposta sendo escrita, uma consulta ao Bling ou uma conexão que esperava o retorno.
-- **A página não mostra** uma resposta que chega depois de ela mudar de empresa.
+- **A página recusa o que é de outra geração**, e não só de outra empresa: ir a B e voltar a A, ou sair e entrar de novo, deixa a pessoa e a empresa iguais. Vale para a resposta, a recusa, a queda da conexão, a transmissão no meio e o envio de um arquivo (`holdContext`, em `app/static/http.js`). O servidor pode ter feito o que foi pedido; por isso a página diz para conferir, e não que falhou.
+- **Uma sessão nova na mesma empresa também é outra geração**, como ao confirmar a senha. O pedido que esperava a senha é repetido na sessão nova. O que estava a caminho é descartado, e a página diz de novo em qual computador está.
 - Avisar as outras abas pelo navegador continua, para a tela mudar logo. **A segurança não depende desse aviso.**
 
 **Rotas sem contexto** são três, cada uma com o motivo em `app/route_rules.py`: `GET /sessao`, que o informa; o conteúdo de um arquivo próprio, que o navegador abre por um link; e a confirmação de um aviso do navegador, que não tem aba. As duas últimas só alcançam o que é da pessoa na empresa atual.

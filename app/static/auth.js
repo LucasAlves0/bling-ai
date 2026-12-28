@@ -326,7 +326,7 @@ export function createAuth({ request, onChange = () => {}, locks, channel, now =
 
   return {
     state,
-    // Entrar em outra empresa muda `place`. Trocar de sessão na mesma empresa muda só `token`.
+    // Cada troca de empresa e cada sessão nova mudam `token`, mesmo quando `place` volta a ser o de antes.
     context: () => ({ token: state.context, place: state.company ? `${state.person.email} ${state.company.id}` : null }),
     factor,
     own,

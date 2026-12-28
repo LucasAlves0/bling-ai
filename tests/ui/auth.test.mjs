@@ -475,14 +475,7 @@ test("cada pedido diz em que empresa a aba está, e uma resposta de outra não a
   late.resolve({ ok: true, status: 200, json: async () => ({ segredo: "da empresa a" }) });
   await assert.rejects(waiting, (failure) => failure.reason === "contexto_mudou" && !/segredo/.test(failure.message));
 
-  // Trocar de sessão na mesma empresa, como ao confirmar a senha, não joga fora o que a pessoa pediu.
-  const same = deferred();
-  reply = same.promise;
-  const kept = request("/x");
-  here = { token: "c3", place: "ana b" };
-  same.resolve({ ok: true, status: 200, json: async () => ({ certo: true }) });
-  assert.deepEqual(await kept, { certo: true });
-
+  // Voltar à mesma pessoa e à mesma empresa em outra geração está em generations.test.mjs.
   assert.deepEqual(sessions, [], "a própria página já sabe que mudou");
   reply = { ok: false, status: 409, json: async () => ({ motivo: "contexto_mudou", detail: "Mudou em outra aba." }) };
   await assert.rejects(request("/x"));

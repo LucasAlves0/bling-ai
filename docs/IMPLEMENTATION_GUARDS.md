@@ -95,6 +95,7 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **O texto de um modelo de verdade nunca aparece**, nem é lido (`model.simulated`, em `engine.py`). Só saem consultas conferidas e os textos de `guidance.py`. Não abra o texto livre com uma expressão regular, um prompt ou outro modelo como juiz. `Speech` só vale para o simulado. Um tema novo é texto nosso, sem preço, saldo, prazo ou "serve".
 
 - **O cookie não diz em que empresa a aba está.** Uma rota nova confere o contexto por padrão; `without_context` exige um motivo escrito. Uma operação que espera algo leva a `Identity` com `mark` e abre outra `company_transaction` depois da espera. `settling()` só serve para fechar o que já foi feito. Não aceite a empresa como parâmetro no lugar disso.
+- **Na página, todo pedido passa por `holdContext`.** Comparar só a pessoa e a empresa aceita o que foi pedido antes de ir e voltar. Um caminho novo que não use `createRequest`, `createStream` ou `createUpload` chama `check` antes de qualquer efeito, também no erro. Quem espera algo além de um pedido, como uma permissão do navegador, confere a própria contagem antes do pedido seguinte.
 
 - **Um período só é inteiro se `pos_covered_spans` o cobrir**, na conexão atual. "Consultado agora há pouco" não prova o passado. Um número novo do painel recebe `coverage` e diz a lacuna.
 

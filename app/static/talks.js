@@ -1,6 +1,6 @@
 // As conversas da pessoa e a resposta que está sendo escrita. Sem acesso à página: o talks-view.js desenha `state`.
 
-import { unreachable } from "./http.js";
+import { STALE, unreachable } from "./http.js";
 
 const LIST = { pinned: [], recent: [], next: null, loading: false, error: null, search: "", archived: false };
 const CUT = "A transmissão caiu antes do fim. Veja abaixo o que ficou guardado.";
@@ -156,6 +156,7 @@ export function createTalks({
     const { signal } = controller;
     let ended = false;
     let began = false;
+    let moved = null; // a sessão mudou no meio: não foi a conexão que caiu
     update({ writing: { turn: asked, text: "", tables: [], stopping: false, answer: null }, draftError: null, note: null });
     try {
       for await (const { kind, data } of stream(path, { body, signal })) {
@@ -183,6 +184,7 @@ export function createTalks({
       }
     } catch (error) {
       if (mine !== current) return false;
+      if (error.reason === STALE) moved = error.message;
       if (!began && error.status) {
         // Recusada antes de guardar a pergunta.
         update({ writing: null, draftError: error.message });
@@ -196,7 +198,7 @@ export function createTalks({
       update({ writing: null, draftError: LOST });
       return false; // o texto volta para a caixa: não há onde relê-lo
     }
-    await reconcile(mine, began ? CUT : unreachable());
+    await reconcile(mine, moved ?? (began ? CUT : unreachable()));
     return true;
   }
 
@@ -254,13 +256,14 @@ export function createTalks({
   // O servidor encerra a transmissão com o que valeu: se a resposta terminou antes, é ela que fica.
   async function stop() {
     const { writing } = state;
+    const mine = current;
     if (!writing?.answer || writing.stopping) return;
     update({ writing: { ...writing, stopping: true } });
     try {
       const place = state.talk.temporary ? "/conversa-temporaria" : "/conversas/respostas";
       await request(`${place}/${writing.answer}/parada`, { method: "POST" });
     } catch (error) {
-      if (state.writing) update({ writing: { ...state.writing, stopping: false }, note: error.message });
+      if (mine === current && state.writing) update({ writing: { ...state.writing, stopping: false }, note: error.message });
     }
   }
 

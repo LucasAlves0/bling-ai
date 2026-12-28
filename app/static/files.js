@@ -1,6 +1,6 @@
 // Os arquivos da conversa aberta: enviar, acompanhar a análise e tirar. Sem acesso à página.
 
-import { contextHeader, STALE } from "./http.js";
+import { holdContext, STALE } from "./http.js";
 
 export const MAX_FILES = 5;
 export const MAX_BYTES = 10 * 1024 * 1024;
@@ -13,18 +13,31 @@ const NOT_STARTED = "Não foi possível começar a conversa para enviar o arquiv
 export function createUpload({ open = () => new XMLHttpRequest(), onSession = () => {}, context = () => ({ token: null }) } = {}) {
   return ({ path, file, headers, signal, onProgress }) => new Promise((resolve, reject) => {
     const sending = open();
+    const held = holdContext(context);
     const fail = (message) => reject(new Error(message));
+    // O que é de uma geração anterior não chega a quem pediu, e o resto do arquivo não é enviado.
+    const current = () => {
+      try {
+        held.check();
+        return true;
+      } catch (error) {
+        reject(error);
+        sending.abort();
+        return false;
+      }
+    };
     sending.open("POST", path);
-    for (const [name, value] of Object.entries({ "Content-Type": "application/octet-stream", ...contextHeader(context()), ...headers })) sending.setRequestHeader(name, value);
-    sending.upload.addEventListener("progress", (event) => { if (event.lengthComputable) onProgress(event.loaded / event.total); });
+    for (const [name, value] of Object.entries({ "Content-Type": "application/octet-stream", ...held.headers, ...headers })) sending.setRequestHeader(name, value);
+    sending.upload.addEventListener("progress", (event) => { if (current() && event.lengthComputable) onProgress(event.loaded / event.total); });
     sending.addEventListener("load", () => {
+      if (!current()) return;
       let data = null;
       try { data = JSON.parse(sending.responseText); } catch { /* fica sem resposta */ }
       if (sending.status === 200 && data) return resolve(data);
       if (sending.status === 401 || data?.motivo === STALE) onSession();
       fail(typeof data?.detail === "string" ? data.detail : "O arquivo não pôde ser enviado. Tente de novo.");
     });
-    sending.addEventListener("error", () => fail("O envio foi interrompido. Confira a conexão e tente de novo."));
+    sending.addEventListener("error", () => current() && fail("O envio foi interrompido. Confira a conexão e tente de novo."));
     sending.addEventListener("abort", () => fail("Envio cancelado."));
     signal.addEventListener("abort", () => sending.abort());
     sending.send(file);
@@ -42,6 +55,7 @@ export function createFiles({
   let visit = 0;
   let watching = false;
   let fresh = 0; // uma lista pedida antes de um envio terminar chegaria sem ele
+  let turn = 0; // muda quando a pessoa ou a empresa muda
 
   function update(changes) {
     Object.assign(state, changes);
@@ -101,6 +115,7 @@ export function createFiles({
     } catch (error) {
       if (mine !== visit) return;
       update({ sending: state.sending.filter(({ key }) => key !== one.key), error: controller.signal.aborted ? null : `${file.name}: ${error.message}` });
+      if (error.reason === STALE) void load(); // o arquivo pode ter chegado: quem diz é o servidor, agora
     }
   }
 
@@ -117,6 +132,13 @@ export function createFiles({
       update({ talk, kept: [], sending: [], error: null });
       return load().then(() => { if (waiting()) void watch(); });
     },
+    // Outra pessoa, outra empresa ou ninguém: o que ainda ia começar também não vale mais.
+    reset() {
+      turn += 1;
+      visit += 1;
+      for (const one of state.sending) one.cancel();
+      update({ talk: null, kept: [], sending: [], error: null });
+    },
     load,
     // `start` cria a conversa, se ainda não houver uma: o arquivo precisa de um lugar.
     async add(files, start) {
@@ -127,7 +149,9 @@ export function createFiles({
       update({ error: wrong.join(" ") || null });
       const good = chosen.filter((file) => !why(file)).slice(0, Math.max(room, 0));
       if (!good.length) return;
+      const mine = turn;
       const talk = await start();
+      if (mine !== turn) return;
       if (!talk) {
         update({ error: NOT_STARTED });
         return;

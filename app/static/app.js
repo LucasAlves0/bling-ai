@@ -195,7 +195,7 @@ function follow(state) {
   followInbox(state);
   followOffers(state);
   followPanel(state);
-  const here = step === "ready" ? `${person.email} ${company.id}` : null;
+  const here = step === "ready" ? `${person.email} ${company.id} ${state.context}` : null;
   if (here !== seated) {
     seated = here;
     if (here) void auth.own.present(); // diz ao servidor em qual computador esta sessão está
@@ -212,6 +212,7 @@ function followTalks(state) {
   if (next !== talker) {
     talker = next;
     talks.reset();
+    files.reset();
     talksView.forget();
     remember.reset();
     rememberView.forget();

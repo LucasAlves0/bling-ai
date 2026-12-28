@@ -125,8 +125,10 @@ export function createOffers({
     pause: (pausada) => act(() => post("pausa", { pausada })),
     allowNotices: () =>
       act(async () => {
+        const mine = visit;
         const made = await notices.subscribe(state.view.navegador.chave);
-        if (made) await post("navegador", made);
+        // O navegador espera a pessoa decidir. Se ela trocou de empresa nesse meio, a permissão era para a outra.
+        if (made && mine === visit) await post("navegador", made);
       }),
     // Primeiro o servidor: se o navegador falhar depois, nada mais é enviado para ele.
     stopNotices: () =>
