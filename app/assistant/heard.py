@@ -53,48 +53,145 @@ _BARE_NAMED = re.compile(rf"\bdias?\s+{_DAY}(?:({_TO}|{_AND}){_DAY})?{_ENDS}")
 _BARE_PAIR = re.compile(rf"\b(?:de|entre)\s+{_DAY}({_TO}|{_AND}){_DAY}{_ENDS}")
 _RANGE = re.compile(rf"{_MARK}{_TO}{_MARK}")
 _BETWEEN = re.compile(rf"\bentre\b\s*(?:\bo?s?\b\s*)?(?:\bdias?\b\s*)?{_MARK}{_AND}{_MARK}")
-_OPEN = re.compile(
-    rf"\b(?:desde|a partir d[eo]|partir de|ate|antes d[eo]|depois d[eo]|apos)\s+(?:o\s+)?(?:dia\s+)?{_MARK}"
-    rf"|{_MARK}\s*(?:em diante|para ca|pra ca|para frente|pra frente|(?:a|ate|e)\s+(?:hoje|ontem|agora|o fim|o final))"
-)
 _NAMED = {
     Relative.TODAY: re.compile(r"\bhoje\b"),
     Relative.WEEK: re.compile(r"\b(?:n?esta|n?essa|desta|dessa) semana\b|\bsemana (?:atual|corrente)\b"),
     Relative.MONTH: re.compile(r"\b(?:n?este|n?esse|deste|desse) mes\b|\bmes (?:atual|corrente)\b"),
 }
-# Um tempo que ninguém definiu. Não vale nada sozinho, e não pode ser trocado em silêncio pelo período anterior.
+# --- o que sobra da frase depois de tirar o período ---
+#
+# Um período só vale se a frase não disser mais nada sobre tempo. Cada lista abaixo é um jeito de dizer, e basta um para
+# a aplicação perguntar. Além delas, as palavras coladas em uma data precisam ser conhecidas (`_BEFORE` e `_AFTER`):
+# o que ninguém previu também vira pergunta, e nunca some.
+
+# Um tempo que ninguém definiu, ou uma parte do dia, que a consulta não separa.
 _UNDEFINED = re.compile(
-    r"\b(?:ontem|anteontem|amanha|semanas?|mes|meses|ano|anos|quinzenas?|bimestre|trimestre|semestre|decada|feriados?|"
-    r"natal|carnaval|pascoa|recentes?|recentemente|ultim[oa]s? (?:\d+ )?(?:dias?|horas?)|dias? uteis|"
-    r"(?:segunda|terca|quarta|quinta|sexta)(?:-feira| feira)|sabado|domingo|"
-    r"desde|a partir de|em diante|dia \d+|dias \d+)\b"
+    r"\b(?:ontem|anteontem|amanha|dias?|semanas?|mes|meses|anos?|decadas?|seculos?|quinzenas?|bimestres?|trimestres?|"
+    r"semestres?|feriad(?:os?|ao)|natal|natalin[oa]s?|reveillon|vesperas?|carnaval|pascoa|finados|corpus christi|"
+    r"black ?friday|cyber monday|ferias|recesso|temporadas?|verao|outono|inverno|primavera|recentes?|recentemente|"
+    r"sempre|antigamente|ultim[oa]s? (?:\d+ )?(?:dias?|horas?)|manha|tarde|noite|madrugada|cedo|horas?|horarios?|"
+    r"expediente|dois mil|mil novecentos|(?:segunda|terca|quarta|quinta|sexta)(?:-feira| feira)|sabados?|domingos?)\b|"
+    rf"\b\d{{1,2}}(?:h(?:\d\d)?|:\d\d)\b|\b(?:{_ANY})\s?[/.' -]\s?'?\d{{2}}(?!\d)"
 )
 # Só ao lado de uma data escrita. Sozinhas, "segunda" e "quarta" também são páginas.
 _WEEKDAY = re.compile(r"\b(?:segunda|terca|quarta|quinta|sexta)\b(?! pagina)")
 # Uma parte de um mês ou de um ano: "a primeira quinzena de dezembro" não é dezembro.
 _PART = re.compile(
-    r"\b(?:semanas?|quinzenas?|metade|inicio|comeco|meados?|fim|final|dezena|bimestre|trimestre|semestre|feriados?|"
-    r"primeir[oa]s?|ultim[oa]s?|uteis)\b"
+    r"\b(?:semanas?|quinzenas?|metade|inicio|comeco|comecinho|meados?|fim|fins|final|finalzinho|dezena|bimestre|trimestre|semestre|"
+    r"feriados?|primeir[oa]s?|ultim[oa]s?|uteis)\b"
 )
-# O mesmo dia, mês ou período em relação a outro: "o período anterior" não é o da consulta anterior.
-_BESIDE = re.compile(
-    r"\b(?:dias?|semanas?|mes|meses|anos?|periodos?|datas?) (?:anterior(?:es)?|passad[oa]s?|seguintes?|que vem)\b|"
-    r"\b(?:proxim|outr)[oa]s? (?:dias?|semanas?|mes|meses|anos?|periodos?|datas?)\b"
+_SOME_ORDERS = re.compile(r"\b(?:primeir|ultim)[oa]s? (?:pedid|vend)\w+")
+# Só uma ponta: o período começa ou termina ali, e a outra ponta não foi dita. "Até 10 pedidos" é um limite.
+_OPEN = re.compile(
+    r"\b(?:desde|a ?partir|partir de|partindo|comecando|comecou|iniciando|iniciad[oa]s?|com inicio|a contar de|"
+    r"em diante|por diante|adiante|(?:para|pra) (?:ca|frente|tras)|antes|depois|apos|pos|pre|"
+    r"(?:anterior|posterior)(?:es|mente)?|seguintes?|proxim[oa]s?|passad[oa]s?|retrasad[oa]s?|que vem|"
+    r"ate(?! \d+ (?:pedid|vend|registr|resultad|linhas|itens)))\b"
 )
-# Compara com alguma coisa. Uma consulta traz um período só, e escolher um deles responderia outra pergunta.
+# Compara, ou separa por partes. Uma consulta traz um período só, somado: escolher um deles responderia outra pergunta.
 _COMPARED = re.compile(
-    r"\b(?:compar\w+|versus|vs|em relacao a|(?:mais|menos|maior|menor|melhor|pior) (?:do )?que|diferencas?|"
-    r"cresc\w+|aument\w+|diminui\w*|ca(?:iu|iram)|subi(?:u|ram))\b"
+    r"\b(?:compar\w+|versus|vs|x|contra|frente a|em relacao a|(?:mais|menos|maior|menor|melhor|pior) (?:do )?que|"
+    r"diferencas?|evolu\w+|variacao|variacoes|variou|variaram|tendencias?|super(?:ou|amos)|melhor(?:ou|amos)|"
+    r"pior(?:ou|amos)|cresc\w+|aument\w+|diminui\w*|ca(?:iu|iram)|subi(?:u|ram)|cada|"
+    r"mensa(?:l|is|lmente)|sema(?:nal|nais|nalmente)|diari\w+|anua(?:l|is|lmente)|bimestra(?:l|is)|trimestra(?:l|is)|"
+    r"semestra(?:l|is)|quinzena(?:l|is))\b"
 )
-_NOT_THIS = (
-    r"\b(?:nao|exceto|menos|fora|tirando|excluindo|sem(?: contar)?|alem|salvo)\s+"
-    r"(?:(?:contar|em|e|foi|d?[eao]s?|n[ao]s?|dias?|mes)\s+){0,3}"
+# Tira alguma coisa do período. Tirar uma situação, um desconto ou nada é outro assunto, que tem a própria leitura.
+_NOT_TIME = (
+    r"(?:(?:contar|conta|incluir|incluindo|os?|as?|d[eao]s?|foi|foram|estao|esteja\w*|sao|quero|ver|tem|ter)\s+){0,4}"
+    r"(?:cancel|desfeit|abert|em aberto|pendent|atendid|finalizad|inclui|fatura|devol|em andamento|em digitacao|"
+    r"verificad|pag[oa]s?\b|enviad|entreg|separ|despachad|descont|frete|filtr|demora|pressa|falta|problema)"
 )
-_EXCLUDED = re.compile(rf"{_NOT_THIS}{_MARK}|{_MARK}\s*,?\s*nao\b")
+_EXCLUDED = re.compile(
+    rf"\b(?:nao(?! (?:sei|entendi|lembro|me lembro|consigo|consegui|achei|encontrei|vi|apareceu)\b)|nem|menos|exceto|"
+    rf"excet\w+|excecao|exclu\w+|fora|afora|tirante|tir(?:ando|ar|e|a)(?! (?:uma?|a|minha) duvida)|retir\w+|remov\w+|"
+    rf"sem|alem|salvo|ressalv\w+|desconsider\w+|descontando|ignor\w+|pul(?:ando|ar|e|a)|subtra\w+)\b(?!\s+{_NOT_TIME})"
+)
+# "Bom dia" não é um dia, a página anterior não é um período, e "nesses dias" é o que já foi dito.
+_OTHER_SENSE = re.compile(
+    r"\b(?:bom dia|boa tarde|boa noite)\b|\b(?:proxima|anterior|seguinte|ultima|primeira) pagina\b|"
+    r"\b(?:pagina|pergunta|consulta|resposta) (?:anterior|seguinte)\b|"
+    r"\b[nd]?(?:ess[ea]s?|est[ea]s|aquel[ea]s?)(?: mesm[oa]s?)? (?:dias?|datas?)\b|"
+    r"\b[nd]?[oa]s? mesm[oa]s? (?:dias?|datas?)\b"
+)
 # "No mês de 12/2026", "na semana de 1 a 7": a palavra só apresenta a data que vem depois.
 _INTRODUCES = re.compile(
-    rf"\b(?:dias?|semana|mes|periodo|ano|data)\s+(?:de\s+|do\s+|entre\s+)?(?:dias?\s+)?(?={_MARK})"
+    rf"\b(?:dias?|semana|mes|periodo|intervalo|ano|data)\s+(?:de\s+|do\s+|entre\s+)?(?:os\s+)?(?:dias?\s+)?(?={_MARK})"
 )
+
+
+def _words(listed: str) -> str:
+    return "|".join(listed.split())
+
+
+# O que pode vir colado antes e depois de uma data. "Vendas tirante 2026" e "2026 afora" não estão aqui, e perguntam.
+_BEFORE = re.compile(
+    r"(?:^|[,.;:?!()\"'“”–—-]|\b(?:"
+    r"(?:referentes?|relativ[oa]s?|respeito|correspondentes?|respectiv[oa]s?)\s+(?:ao?s?)|"
+    r"(?<!cerca )(?<!perto )(?<!volta )(?<!torno )(?<!contar )(?<!diferente )(?<!diferentes )(?<!longe )(?:de|do)|"
+    + _words(
+        """
+        em da dos das no na nos nas durante entre para pra pro por e tambem so somente apenas agora ok sim isso certo
+        venda vendas pedido pedidos total totais resultado resultados faturamento valor quanto quantos quantas
+        vendemos vendeu vendi venderam faturamos faturou foi foram tivemos teve houve seria sao era digo dizer
+        quero queria preciso gostaria ver veja mostre mostra mostrar liste lista listar consulte consulta consultar
+        busque buscar traga traz informe informar diga calcule calcula calcular some soma somar atendidos cancelados
+        cancelamentos abertos aberto pendentes finalizados canceladas atendidas abertas finalizadas
+        """
+    )
+    + r"))\s*(?:\b(?:tod[oa]s?\s+)?[oa]s?\s+|\btod[oa]\s+)?$"
+)
+_AFTER = re.compile(
+    r"\s*(?:$|[,.;:?!()\"'“”–—-]|\b(?:"
+    + _words(
+        """
+        a o as os um uma e eu nos no na nas em de do da dos das por para pra pro com que qual quais quanto quanta
+        quantos quantas como ate foi foram teve tivemos houve vendemos vendeu vendi venderam faturamos faturou deu
+        ficou somou somaram inteiro inteira todo toda todos todas completo completa tambem so somente apenas favor pfv
+        pf obrigado obrigada valeu ok la aqui agora se ja pagina pag limite pedido pedidos venda vendas total totais
+        faturamento resultado valor atendidos atendidas cancelados canceladas abertos abertas pendentes finalizados
+        finalizadas loja lojas unidade empresa mostre mostra liste lista consulte veja quero nao sem
+        """
+    )
+    + r")\b)"
+)
+# "Na Copa", "no balcão da feira", "durante o inventário": um recorte que a consulta não faz, de tempo ou não.
+_WHERE = re.compile(
+    r"\b(?:n[ao]s?|durante)\s+(?!(?:noss[ao]s?\s+|minhas?\s+|tod[ao]s?\s+(?:[ao]s?\s+)?|mesm[ao]s?\s+)?(?:⟦|(?:"
+    + _words(
+        """
+        loja lojas unidade unidades filial filiais empresa bling caixa balcao sistema total geral pagina periodo caso
+        vendemos vendeu vendi tivemos faturamos fizemos temos quero queremos
+        """
+    )
+    + r")\b))"
+)
+# Um número solto ligado ao período pode ser outra data: "hoje e 25", "2026 e 25".
+_LOOSE_NUMBER = re.compile(
+    rf"{_MARK}\s*(?:,\s*)?(?:e|ou|a|ao|x|/)\s*(?:(?:em|de|do|no|o|os)\s+)*'?\d+\b"
+    r"(?! (?:pedid|vend|registr|itens|por ))|"
+    rf"(?<![\w./-])\d+\s*(?:,\s*)?(?:e|ou|x|/)\s*(?:(?:em|de|do|no|o|os)\s+)*{_MARK}"
+)
+_SYMBOL = re.compile(rf"[<>+=&*/~]\s*{_MARK}|{_MARK}\s*[<>+=&*/~]")
+_FOUR_DIGITS = re.compile(r"(?<!\d)(?:19|20)\d{2}(?!\d)")
+
+
+def _more_about_time(rest: str) -> bool:
+    """A frase, já sem o período, fala de tempo: outro momento, uma ponta aberta, uma exclusão, uma comparação."""
+    return any(shape.search(rest) for shape in (_UNDEFINED, _OPEN, _COMPARED, _EXCLUDED))
+
+
+def _alone(rest: str, dated: bool) -> bool:
+    """O período, no lugar de cada marca, é tudo o que a frase diz sobre tempo.
+
+    `dated`: uma data, um mês ou um ano. "Hoje" é solto na frase ("a loja hoje vendeu"), sem palavras certas ao lado.
+    """
+    if _more_about_time(rest) or any(one.search(rest) for one in (_WHERE, _SYMBOL, _LOOSE_NUMBER, _FOUR_DIGITS)):
+        return False
+    marks = re.finditer(_MARK, rest) if dated else ()
+    return all(_BEFORE.search(rest[: one.start()]) and _AFTER.match(rest, one.end()) for one in marks)
+
+
 _CORRECTED = re.compile(r"\b(?:quer dizer|alias|corrigindo|correcao|na verdade|ou melhor|digo|e sim|mas sim)\b")
 _ONLY_YEAR = re.compile(r"(?<![\w./-])(?:19|20)\d{2}(?![\w/-]|\.\d)")
 
@@ -191,53 +288,59 @@ def _known_as_part(known: tuple[date, date] | None) -> _Part:
 
 def read_when(message: str, known: tuple[date, date] | None = None) -> When:
     """O período que a mensagem diz. `known` só completa um ano ou um mês que ela não trouxe."""
-    whole = fold(message)
-    said = after_correction(whole)
+    said = _OTHER_SENSE.sub(" ", after_correction(fold(message)))
     text, parts = _marked(said)
     named = [one for one, shape in _NAMED.items() if shape.search(text)]
-    if _BESIDE.search(text) or ((parts or named) and _COMPARED.search(text)):
-        return When(Time.UNCLEAR)
+    years = _ONLY_YEAR.findall(text)
+    if not (parts or named or years):
+        return When(Time.UNCLEAR if _more_about_time(text) or _FOUR_DIGITS.search(text) else Time.NONE)
+    if named:
+        # Um nome e uma data, um ano ou outro nome: "hoje e em 2025" são dois períodos.
+        one = named[0]
+        rest = _INTRODUCES.sub("", _NAMED[one].sub("⟦0⟧", text))
+        whole = one is not Relative.TODAY and _PART.search(_SOME_ORDERS.sub(" ", rest))
+        alone = len(named) == 1 and not parts and not years and not whole and _alone(rest, dated=False)
+        return When(Time.NAMED, named=one) if alone else When(Time.UNCLEAR)
     if not parts:
-        if len(named) == 1 and _around(_NAMED[named[0]], text):
-            return When(Time.UNCLEAR)
-        if len(named) == 1 and not _UNDEFINED.search(_NAMED[named[0]].sub("", text)):
-            return When(Time.NAMED, named=named[0])
-        if named or _UNDEFINED.search(text) or _ONLY_YEAR.search(text):
-            return _whole_year(text) if not named else When(Time.UNCLEAR)
-        return When(Time.NONE)
-    # Uma data escrita e outro tempo na mesma frase: "ontem e em dezembro de 2026", "sexta, 07/12/2026".
-    left = _INTRODUCES.sub("", text)
-    if named or _EXCLUDED.search(text) or _UNDEFINED.search(left) or _WEEKDAY.search(left):
+        return _whole_year(text)
+    if any(part.day is None for part in parts) and _PART.search(text):
         return When(Time.UNCLEAR)
     spans = [(int(a), int(b)) for a, b in [*_BETWEEN.findall(text), *_RANGE.findall(text)]]
     in_spans = [number for span in spans for number in span]
-    # "De 1 a 7 a 9" usa uma marca em duas ligações; "até o dia 7" e "do dia 1 em diante" têm só uma ponta.
-    if len(set(in_spans)) != len(in_spans) or _OPEN.search(_RANGE.sub("⟦0⟧", _BETWEEN.sub("⟦0⟧", text))):
+    if len(set(in_spans)) != len(in_spans):  # "de 1 a 7 a 9" usa uma marca em duas ligações
         return When(Time.UNCLEAR)
     spans += [(number, number) for number in range(len(parts)) if number not in in_spans]
-    years = {int(one) for one in _ONLY_YEAR.findall(text)}
-    lone = years.pop() if len(years) == 1 else None
+    lone = int(years[0]) if len(set(years)) == 1 else None
     found = {_resolve(parts[first], parts[last], lone, known) for first, last in spans}
-    if len(found) != 1 or None in found:
+    if len(found) != 1 or None in found or len(set(years)) > 1:
         return When(Time.UNCLEAR)
-    (one,) = found
-    if any(year not in (one.start.year, one.end.year) for year in map(int, _ONLY_YEAR.findall(text))):
-        return When(Time.UNCLEAR)  # "dezembro de 2026 e 2025": o segundo ano não pode sumir
-    if any(part.day is None for part in parts) and _PART.search(text):
+    rest = _RANGE.sub("⟦0⟧", _BETWEEN.sub("entre ⟦0⟧", text))
+    if years:
+        # O ano dito à parte completa uma data sem ano. Ligado por um "e", ou junto de uma data completa, é outro.
+        if all(part.year for part in parts) or _AND_YEAR.search(rest):
+            return When(Time.UNCLEAR)
+        rest = _YEAR_APART.sub(" ", rest)
+    # "Na semana de 07/12/2026" é a semana daquele dia, e não o dia.
+    one_day = not in_spans and all(part.day for part in parts)
+    if (one_day and _AROUND_A_DAY.search(rest)) or _WEEKDAY.search(rest):
         return When(Time.UNCLEAR)
-    return one
+    return found.pop() if _alone(_INTRODUCES.sub("", rest), dated=True) else When(Time.UNCLEAR)
 
 
-def _around(shape: re.Pattern, text: str) -> bool:
-    """O nome aparece excluído, ou como a ponta de um período: “até hoje”, “sem contar hoje”, “hoje não”."""
-    marked = shape.sub("⟦0⟧", text)
-    return _EXCLUDED.search(marked) is not None or _OPEN.search(marked) is not None
+_AROUND_A_DAY = re.compile(rf"\b(?:semana|mes|ano)\s+(?:de\s+|do\s+)?(?:dia\s+)?{_MARK}")
+_YEAR_APART = re.compile(rf"(?:\b(?:em|de|do|no|ano)\s+)*{_ONLY_YEAR.pattern}")
+_COORDINATES = r"\s*,?\s*(?:\be\b|\bou\b|\bmais\b|\bcom\b)\s*(?:\b(?:em|de|do|no|o|ano|tambem|mes)\b\s*)*"
+_AND_YEAR = re.compile(rf"{_MARK}{_COORDINATES}{_ONLY_YEAR.pattern}|{_ONLY_YEAR.pattern}{_COORDINATES}{_MARK}")
+_IN_A_YEAR = re.compile(r"\b(?:em|ano(?: de)?|durante) ((?:19|20)\d{2})(?![\w/-])")
 
 
 def _whole_year(text: str) -> When:
     """“Em 2026” é o ano inteiro. Um número de quatro algarismos em outro lugar pode ser um pedido."""
-    found = re.findall(r"\b(?:em|ano(?: de)?|durante) ((?:19|20)\d{2})(?![\w/-])", text)
+    found = _IN_A_YEAR.findall(text)
     if len(set(found)) != 1 or _PART.search(text) or len(_ONLY_YEAR.findall(text)) != len(found):
+        return When(Time.UNCLEAR)
+    rest = _INTRODUCES.sub("", _ONLY_YEAR.sub("⟦0⟧", text))
+    if not _alone(rest, dated=True):
         return When(Time.UNCLEAR)
     year = int(found[0])
     return When(Time.DATES, date(year, 1, 1), date(year, 12, 31))

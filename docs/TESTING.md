@@ -148,6 +148,7 @@ npm audit
 | `integration/test_container.py` | `compose.yaml` real: exposição, persistência, queda e volta do banco |
 | `integration/test_backup.py` | Cópia, restauração, conferência, execuções simultâneas, falhas em cada etapa, recusas de exclusão e isolamento preservado |
 | `test_web.py` | Arquivos servidos, cabeçalhos, fontes locais, nome visível e o que o navegador não pode guardar |
+| `test_one_period_only.py` | O que a pessoa diz a mais sobre tempo vira pergunta, sem consulta, na conversa e no `POST /chat`; e um período só continua aceito |
 | `test_business_rules.py`, `integration/test_rules_storage.py`, `ui/rules.test.mjs` | Regras de negócio em versões: conteúdo, publicação, concorrência e histórico |
 | `test_products.py`, `integration/test_deposits.py`, `ui/products.test.mjs` | Produtos e estoque com fonte simulada, e depósitos por unidade |
 | `integration/test_links.py`, `ui/links.test.mjs`, `ui/integrations.test.mjs` | Vínculos, computadores, destino de um aviso e a tela de integrações |

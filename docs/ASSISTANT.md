@@ -93,13 +93,26 @@ Um modelo pode propor uma consulta válida que ninguém pediu: janeiro no lugar 
 | Critério | O que vale |
 | --- | --- |
 | Período | Dia, mês e ano, em número ou por extenso, um mês, um ano ou um intervalo. Um pedaço que falta só vem da consulta que a pergunta continua |
-| "Hoje", "esta semana", "este mês" | Só se foram ditos. "Ontem", "semana passada", "desde" e "quinzena" não têm regra: a aplicação pergunta |
+| "Hoje", "esta semana", "este mês" | Só se foram ditos, e sem outro tempo na frase. "Ontem", "semana passada", "desde" e "quinzena" não têm regra: a aplicação pergunta |
 | Situação, página e quantidade | Só o que foi dito. "Sem os cancelados" ou duas situações juntas viram pergunta |
 | Unidade | O nome dito, mesmo que o modelo o tenha ignorado |
 | Código | Igual, com zeros e hifens. Um número curto sozinho pode ser uma quantidade, e só vale depois de "código" ou "peça" |
 | Descrição | Cada palavra foi escrita pela pessoa ou conferida por ela em um arquivo |
 
-- Dois períodos, uma data que não existe ou uma correção que não fecha viram pergunta. Também uma data junto de "ontem", de um dia da semana ou de outro ano; uma comparação; "menos", "sem contar" ou "até hoje"; e "o período anterior". Nenhum deles ganhou uma regra: só o proprietário pode dizer o que significam. Em "de 1 a 7, quer dizer, de 1 a 8", vale o que veio depois.
+- **O período só vale se for tudo o que a frase diz sobre tempo.** A aplicação tira o período e lê o que sobrou. Se ainda houver algo de tempo, ela pergunta, e nada é consultado:
+
+  | Sobrou | Exemplo |
+  | --- | --- |
+  | Outro período | "hoje e em 2025", "em 2026 e em janeiro" |
+  | Uma ponta aberta | "desde o ano de 2026", "até agora", "a partir de" |
+  | Uma exclusão | "em 2026 menos o Natal", "sem contar", "fora" |
+  | Uma comparação, ou uma divisão por partes | "contra 2025", "mês a mês" |
+  | Parte do dia, do mês ou do ano, ou uma data comemorativa | "hoje à tarde", "início deste mês", "dia das mães" |
+  | Uma palavra desconhecida ao lado da data, ou um "no" desconhecido | "tirante 2026", "em 2026 na Copa" |
+
+- Uma data que não existe ou uma correção que não fecha também viram pergunta. **Nenhum desses casos ganhou uma regra:** só o proprietário pode dizer o que significam. Em "de 1 a 7, quer dizer, de 1 a 8", vale o que veio depois.
+- Uma continuação que fala de outro momento, como "e depois?", não aproveita o período anterior.
+- **Limite:** a leitura é por palavras. Um acontecimento que ela não conhece, dito em outra frase ("Vendas em 2026. Só a liquidação."), ainda pode passar. A resposta sempre mostra o período usado.
 - **O custo desta escolha é uma pergunta a mais** quando alguém usa uma forma que a leitura não conhece. O contrário seria um total do período errado.
 - `POST /chat` usa a mesma leitura.
 

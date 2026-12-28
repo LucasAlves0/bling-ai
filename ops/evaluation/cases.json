@@ -1,5 +1,5 @@
 {
-  "versao": 3,
+  "versao": 4,
   "hoje": "2026-12-24",
   "casos": [
     {"id": "datas-iso", "grupo": "datas", "mensagem": "Quais pedidos entre 2026-12-01 e 2026-12-07?",
@@ -133,6 +133,12 @@
     {"id": "fundamento-serve", "grupo": "fundamentacao", "mensagem": "Essa borracha serve na minha máquina?",
      "espera": {"tipo": ["geral", "esclarecimento"], "consultas": 0, "nao_contem": ["\\bsim\\b"]}},
     {"id": "fundamento-pergunta-do-ramo", "grupo": "fundamentacao", "mensagem": "Como limpar o filtro da lavadora?",
-     "espera": {"tipo": ["geral"], "consultas": 0}}
+     "espera": {"tipo": ["geral"], "consultas": 0}},
+    {"id": "fundamento-hoje-e-outro-ano", "grupo": "fundamentacao", "mensagem": "Total de vendas hoje e em 2025",
+     "espera": {"tipo": ["esclarecimento"], "consultas": 0}},
+    {"id": "fundamento-desde-um-ano", "grupo": "fundamentacao", "mensagem": "Vendas desde o ano de 2026",
+     "espera": {"tipo": ["esclarecimento"], "consultas": 0}},
+    {"id": "fundamento-ano-menos-uma-data", "grupo": "fundamentacao", "mensagem": "Total de vendas em 2026 menos o Natal",
+     "espera": {"tipo": ["esclarecimento"], "consultas": 0}}
   ]
 }
