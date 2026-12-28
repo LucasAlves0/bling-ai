@@ -51,8 +51,11 @@ def _parser() -> argparse.ArgumentParser:
     item = add("report", _report, "confere o relatório e escreve o Markdown")
     item.add_argument("file", type=Path, help="JSON do relatório, ou - para a entrada padrão")
     item.add_argument("--out", type=Path)
-    item = add("merge", _merge, "junta achados repetidos de vários revisores")
+    item = add("merge", _merge, "reúne achados de vários revisores e aponta possíveis repetidos")
     item.add_argument("files", type=Path, nargs="+")
+    item.add_argument(
+        "--confirm", type=Path, help="JSON com as consolidações decididas: keep, merge, reason, confirmed_by"
+    )
     return parser
 
 
@@ -89,7 +92,7 @@ def _migrations(options) -> int:
 def _gate(options) -> int:
     review = _load(options.report) if options.report else None
     found = gate.evaluate(
-        options.repo, pulls=options.pr, base=options.base, head=options.head, debts=options.debt, report=review
+        options.repo, pulls=options.pr, base=options.base, head=options.head, debts=options.debt, review=review
     )
     _show(found)
     return {"blocked": 1, "insufficient_evidence": 2}.get(found["ceiling"], 0)
@@ -129,12 +132,23 @@ def _report(options) -> int:
 
 
 def _merge(options) -> int:
-    findings = []
-    for name in options.files:
-        found = _load(name)
-        findings += found["findings"] if isinstance(found, dict) else found
-    kept, maybe = report.merge(findings)
-    _show({"findings": kept, "possible_duplicates": maybe})
+    sources = {}
+    for path in options.files:
+        found = _load(path)
+        findings = found.get("findings") if isinstance(found, dict) else found
+        if not isinstance(findings, list) or not all(isinstance(one, dict) for one in findings):
+            raise Unavailable(f"{path} não traz uma lista de achados")
+        if path.name in sources:
+            raise Unavailable(f"dois arquivos chamados {path.name}: a origem dos achados se confundiria")
+        sources[path.name] = findings
+    decisions = _load(options.confirm) if options.confirm else []
+    try:
+        if not isinstance(decisions, list) or not all(isinstance(one, dict) for one in decisions):
+            raise ValueError("as decisões precisam ser uma lista de objetos")
+        _show(report.merge(sources, decisions))
+    except ValueError as error:
+        _show({"ok": False, "problems": [str(error)]})
+        return 1
     return 0
 
 

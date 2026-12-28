@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from tools.teseu import checks, scope
+from tools.teseu import checks, report, scope
 from tools.teseu.shell import Unavailable, git, grep, is_ancestor
 
 # As quatro que o proprietário pediu sempre. As demais entram pelos arquivos da entrega ou por `--debt`.
@@ -10,7 +10,7 @@ ALWAYS = ("DT-27", "DT-52", "DT-54", "DT-55")
 OK, FAIL, UNKNOWN, HUMAN = "ok", "fail", "unknown", "human"
 
 
-def evaluate(repo: Path, *, pulls=(), base=None, head=None, debts=(), report: dict | None = None) -> dict:
+def evaluate(repo: Path, *, pulls=(), base=None, head=None, debts=(), review=None) -> dict:
     found = scope.resolve(repo, mode="standard", base=base, head=head, pulls=pulls)
     sha = found["head_sha"]
     results = [_check("scope", OK, f"{found['merge_base'][:7]}..{sha[:7]}, {len(found['files'])} arquivos")]
@@ -20,7 +20,7 @@ def evaluate(repo: Path, *, pulls=(), base=None, head=None, debts=(), report: di
     results.append(_tests(found["files"]))
     results.append(_documents(found["files"]))
     results.append(_tree(repo, sha))
-    results.append(_report(report, sha))
+    results.append(_report(repo, review, found))
     states = checks.debts(repo, sha, list(dict.fromkeys((*ALWAYS, *found["gates"], *debts))))
     for name, item in states.items():
         # Uma dívida aberta não impede a revisão; impede a ativação que ela guarda, e quem decide é uma pessoa.
@@ -116,11 +116,42 @@ def _tree(repo: Path, sha: str) -> dict:
     return _check("tree", FAIL if problems else OK, "; ".join(problems) or "sem marcas de conflito nem .env")
 
 
-def _report(report: dict | None, sha: str) -> dict:
-    if report is None:
-        return _check("review", UNKNOWN, "nenhum relatório de revisão informado")
-    reviewed = report.get("identification", {}).get("head_sha")
+def _report(repo: Path, given, found: dict) -> dict:
+    """O relatório passa pelo mesmo validador da revisão. `evidence` separa o que falta do que está errado."""
+
+    def result(state: str, evidence: str, detail: str) -> dict:
+        return {**_check("review", state, detail), "evidence": evidence}
+
+    if given is None:
+        return result(UNKNOWN, "absent", "nenhum relatório de revisão informado")
+    sha = found["head_sha"]
+    identity = given.get("identification") if isinstance(given, dict) else None
+    identity = identity if isinstance(identity, dict) else {}
+    reviewed = identity.get("head_sha")
     if reviewed != sha:
-        return _check("review", FAIL, f"o relatório é do commit {str(reviewed)[:7]}, e não do {sha[:7]}")
-    state = (report.get("verdict") or {}).get("state")
-    return _check("review", {"blocked": FAIL, "insufficient_evidence": UNKNOWN}.get(state, OK), f"parecer: {state}")
+        return result(FAIL, "invalid", f"o relatório é do commit {str(reviewed)[:7]}, e não do {sha[:7]}")
+    if identity.get("base_sha") not in (found["base_sha"], found["merge_base"]):
+        return result(
+            FAIL, "invalid", f"o relatório parte de {str(identity.get('base_sha'))[:7]}, e não da base da entrega"
+        )
+    if identity.get("prs") != found["prs"]:
+        return result(FAIL, "invalid", f"o relatório é dos PRs {identity.get('prs')}, e não de {found['prs']}")
+    if identity.get("mode") == "release-gate":
+        return result(FAIL, "invalid", "um parecer do próprio gate não é uma revisão")
+    try:
+        problems = report.validate(given, repo)
+    except Unavailable as error:
+        return result(UNKNOWN, "insufficient", f"não foi possível conferir o relatório: {error}")
+    if problems:
+        more = f" (e mais {len(problems) - 3})" if len(problems) > 3 else ""
+        return result(FAIL, "invalid", "; ".join(problems[:3]) + more)
+    state = given["verdict"]["state"]
+    if "blocked" in (state, report.strongest(given)):
+        # Quem escreveu pode dizer "evidência insuficiente", mas um defeito grave confirmado continua bloqueando.
+        return result(FAIL, "valid", f"parecer: {state}; os achados bloqueiam")
+    if state == "insufficient_evidence":
+        absent = report.missing(given)
+        return result(
+            UNKNOWN, "insufficient", f"parecer: {state}" + (f"; faltou {', '.join(absent)}" if absent else "")
+        )
+    return result(OK, "valid", f"parecer: {state}, modo {identity['mode']}")

@@ -1,7 +1,7 @@
-"""Classificação de risco por caminho e por sinal no diff, e a escolha dos especialistas.
+"""Classificação de risco por caminho e por sinal no diff, o modo recomendado e a escolha dos especialistas.
 
 É uma triagem, não uma prova: ela decide quem olha primeiro. O orquestrador pode acrescentar um especialista, com
-justificativa, e não pode retirar um que a triagem marcou como de risco alto.
+justificativa. Um obrigatório que não atuou impede o parecer favorável (tools/teseu/report.py).
 """
 
 import re
@@ -67,7 +67,7 @@ _SIGNALS = (
     (r"for update|with_for_update|advisory|\block table\b|skip locked", "travas", {"security": 2, "quality": 2}),
     (r"row level security|create policy|bypassrls|security definer|\bgrant\b|\brevoke\b", "RLS", {"security": 3}),
     (r"eventsource|event-stream|streamingresponse", "transmissão", {"security": 2}),
-    (r"\bcompany_id\b|\bunit_id\b|set_config", "empresa e unidade", {"security": 1}),
+    (r"\bcompany_id\b|\bunit_id\b|set_config", "empresa e unidade", {"security": 2}),
     (r"\bprompt\b|\bgrounding\b|tool_call|system_message", "modelo", {"ai": 2}),
     (r"\bbudget\b|\breserve|\bsettle|micro_?usd|max_tokens", "orçamento", {"ai": 2, "quality": 1}),
     (r"asyncio\.(gather|create_task|taskgroup)|\bheartbeat\b|\blease\b", "concorrência", {"quality": 2}),
@@ -99,6 +99,8 @@ _DOCS = (
     ("app/static/*", ("docs/INTERFACE.md",)),
 )
 MAX_DOCS = 5
+# Acima disto, uma mudança de risco baixo já não é pequena, e `quick` deixa de bastar.
+SMALL_DIFF = 400
 # Acima disto, o diff é dividido por assunto em vez de lido de uma vez.
 LARGE_DIFF = 2500
 
@@ -139,17 +141,59 @@ def classify(files: list[str], diff: str = "") -> Triage:
     )
 
 
-def choose(triage: Triage, mode: str) -> list[str]:
-    """Quem é chamado. `quick` não chama ninguém: a própria sessão revisa o diff."""
+def required(triage: Triage, mode: str) -> list[str]:
+    """Quem precisa ter atuado para o parecer poder ser favorável. Não depende do que o relatório declara."""
     if mode not in MODES:
         raise ValueError(f"modo desconhecido: {mode}")
-    if mode == "quick":
-        return []
     if mode == "deep":
         # A qualidade entra sempre: é quem confere testes e regressões da entrega inteira.
-        return sorted({*triage.specialists, "quality"}, key=SPECIALISTS.index)
+        return [name for name in SPECIALISTS if triage.scores[name] >= 2 or name == "quality"]
     high = [name for name in triage.specialists if triage.scores[name] >= 3]
-    return high or triage.specialists[:1]
+    # `quick` não chama ninguém. Se o risco é alto, a falta do especialista fica registrada, e não some.
+    return high if mode == "quick" else high or triage.specialists[:1]
+
+
+def choose(triage: Triage, mode: str) -> list[str]:
+    """Quem é chamado. `quick` não chama ninguém: a própria sessão revisa o diff."""
+    chosen = required(triage, mode)
+    return [] if mode == "quick" else chosen
+
+
+def optional(triage: Triage, mode: str) -> list[str]:
+    """Quem tem um sinal menor. Só é chamado se a leitura do diff mostrar que vale a pena."""
+    return [] if mode == "quick" else [n for n in triage.specialists if n not in required(triage, mode)]
+
+
+def recommend(triage: Triage, lines: int) -> str:
+    """O modo mais barato que ainda serve para este risco (Issue 173)."""
+    if triage.scores["security"] >= 3 or triage.scores["ai"] >= 3:
+        return "deep"
+    if max(triage.scores.values()) >= 2 or lines > SMALL_DIFF and triage.level != "nenhum":
+        return "standard"
+    return "quick"
+
+
+def parts(files: list[str], diff: str, chosen: list[str]) -> dict[str, list[str]]:
+    """Os arquivos do assunto de cada especialista. O que não é de nenhum fica com a sessão, e nunca some."""
+    texts = by_file(diff)
+    found: dict[str, list[str]] = {name: [] for name in (*chosen, "session")}
+    for path in files:
+        scores = classify([path], texts.get(path, "")).scores
+        owners = [name for name in chosen if scores[name]]
+        for name in owners or ["session"]:
+            found[name].append(path)
+    return found
+
+
+def by_file(diff: str) -> dict[str, str]:
+    """O diff de cada arquivo. O nome vem de `+++`, ou de `---` se o arquivo foi apagado."""
+    found: dict[str, str] = {}
+    for piece in re.split(r"(?m)^(?=diff --git )", diff):
+        header = piece.split("\n@@", 1)[0]
+        names = [line[6:].rstrip("\t") for line in header.splitlines() if line.startswith(("+++ b/", "--- a/"))]
+        if names:
+            found[names[-1]] = piece
+    return found
 
 
 def documents(files: list[str]) -> list[str]:

@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from tests.toolkit_support import Repository, review
+from tests.toolkit_support import Repository, finding, frozen, review, specialist
 from tools.teseu import __main__ as cli
 from tools.teseu import checks, gate, hook, scope
 from tools.teseu.shell import Unavailable, run
@@ -106,7 +106,7 @@ class Repo(unittest.TestCase):
             (migration("0003", "0001"), "duas migrações partem"),
             (migration("0003", "0009"), "não existe"),
             (migration("0002", "0001"), "se repete"),
-            ("x = 1\n", "não reconhecida"),
+            ("x = 1\n", "não encontrada"),
         ):
             with self.subTest(expected=expected):
                 found = self.migrations({f"{VERSIONS}/0003_c.py": text})
@@ -187,14 +187,18 @@ class Gate(unittest.TestCase):
         def fake_git(repo, *arguments):
             return f"{tip}\trefs/heads/main\n" if arguments[0] == "ls-remote" else real(repo, *arguments)
 
-        given = {"same": review(found["head_sha"]), "old": review(self.first), "none": None}[report]
+        who = [specialist(name, read=("app/jobs/queue.py",)) for name in ("security", "quality")]
+        readers = {"specialists": who, "read": list(files)}
+        same = review(found["head_sha"], (), "favorable_with_reservations", base=self.first, prs=[7], coverage=readers)
+        given = {"same": same, "old": {**same, "identification": {**same["identification"], "head_sha": self.first}}}
+        given = given.get(report)
         with (
             mock.patch.object(scope, "gh_json", return_value=answer),
             mock.patch.object(scope, "resolve", return_value={**found, "prs": [7]}),
             mock.patch.object(gate, "git", fake_git),
             mock.patch.object(checks, "ci", return_value={"state": ci, "jobs": {}, "detail": ""}),
         ):
-            return gate.evaluate(self.repo.path, pulls=[7], report=given)
+            return gate.evaluate(self.repo.path, pulls=[7], review=given)
 
     def test_the_best_result_still_waits_for_people(self):
         found = self.gate(self.GOOD)
@@ -230,17 +234,97 @@ class Gate(unittest.TestCase):
             with self.subTest(options=options):
                 self.assertEqual(self.gate(self.GOOD, **options)["ceiling"], "insufficient_evidence")
 
+    def reviewed(self, change):
+        """Só a conferência do relatório: o resto do gate é o mesmo em todos os casos, e já foi conferido acima."""
+        found = {**self.deliver(self.GOOD), "prs": [7]}
+        readers = {"specialists": [specialist("quality", read=("app/jobs/queue.py",))], "read": list(self.GOOD)}
+        item = gate._report(
+            self.repo.path, change(review(found["head_sha"], base=self.first, prs=[7], coverage=readers)), found
+        )
+        return item["state"], item["evidence"], gate.ceiling([item, {"state": "human"}])
 
-class ReviewInTheGate(unittest.TestCase):
-    def test_the_verdict_of_the_review_is_carried(self):
-        for state, expected in (
-            ("blocked", "fail"),
-            ("insufficient_evidence", "unknown"),
-            ("favorable_with_reservations", "ok"),
-            ("favorable", "ok"),
+    def test_a_report_that_is_not_valid_never_helps(self):
+        """Os seis casos da auditoria (Issue 165). Nenhum era recusado antes."""
+
+        def changed(part, **values):
+            return lambda same: {**same, part: {**same[part], **values}}
+
+        self.deliver(self.GOOD)
+        frozen(self)
+        serious = finding(severity="critical", locations=[{"file": "app/jobs/queue.py", "line": 1, "quote": "a = 1"}])
+        for name, change in (
+            ("só o SHA", lambda same: {"identification": {"head_sha": same["identification"]["head_sha"]}}),
+            ("sem parecer", lambda same: {**same, "verdict": {}}),
+            ("parecer inexistente", changed("verdict", state="ótimo")),
+            ("favorável com crítico confirmado", lambda same: {**same, "findings": [serious]}),
+            ("outro commit", changed("identification", head_sha=self.first)),
+            ("outra base", changed("identification", base_sha=self.other)),
+            ("outro PR", changed("identification", prs=[8])),
+            ("sem o especialista", changed("coverage", specialists=[])),
+            ("arquivo que ninguém leu", changed("coverage", read=[])),
+            ("o parecer do gate", changed("identification", mode="release-gate")),
+            ("achados que não são lista", lambda same: {**same, "findings": "x"}),
+            ("uma lista", lambda same: [same]),
+            ("um texto", lambda same: "favorable"),
         ):
-            with self.subTest(state=state):
-                self.assertEqual(gate._report(review(SHA, state=state), SHA)["state"], expected)
+            with self.subTest(report=name):
+                self.assertEqual(self.reviewed(change), ("fail", "invalid", "blocked"))
+
+    def test_invalid_insufficient_and_valid_are_told_apart(self):
+        self.deliver(self.GOOD)
+        frozen(self)
+        absent = [specialist("quality", state="timeout")]
+        serious = finding(locations=[{"file": "app/jobs/queue.py", "line": 1, "quote": "a = 1"}])
+
+        def verdict(state, **changes):
+            return lambda same: {**same, **changes, "verdict": {"state": state, "reason": "x"}}
+
+        def waiting(same):
+            coverage = {**same["coverage"], "specialists": absent}
+            return {**same, "coverage": coverage, "verdict": {"state": "insufficient_evidence", "reason": "x"}}
+
+        for change, expected in (
+            (lambda same: same, ("ok", "valid", "favorable_with_reservations")),
+            (verdict("favorable_with_reservations"), ("ok", "valid", "favorable_with_reservations")),
+            (waiting, ("unknown", "insufficient", "insufficient_evidence")),
+            (verdict("blocked", findings=[serious]), ("fail", "valid", "blocked")),
+            # Quem escreveu preferiu não concluir, mas o defeito grave está confirmado.
+            (verdict("insufficient_evidence", findings=[serious]), ("fail", "valid", "blocked")),
+            (lambda same: None, ("unknown", "absent", "insufficient_evidence")),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(self.reviewed(change), expected)
+
+    def test_a_repository_that_does_not_answer_is_not_a_wrong_report(self):
+        with mock.patch.object(gate.report, "planned", side_effect=Unavailable("git: fora do ar")):
+            self.assertEqual(self.reviewed(lambda same: same), ("unknown", "insufficient", "insufficient_evidence"))
+
+    def test_the_command_refuses_the_same_reports(self):
+        """De ponta a ponta, pelo arquivo e pelo código de saída. Só o CI, que exigiria rede, é simulado."""
+        head = self.deliver(self.GOOD)["head_sha"]
+        readers = {"specialists": [specialist("quality", read=("app/jobs/queue.py",))], "read": list(self.GOOD)}
+        good = review(head, base=self.first, coverage=readers)
+        arguments = ["--repo", str(self.repo.path), "gate", "--base", self.first, "--head", head, "--report"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "report.json"
+            for given, state in (
+                (good, "ok"),
+                ({"identification": {"head_sha": head}}, "fail"),
+                ({**good, "verdict": {"state": "ótimo", "reason": "x"}}, "fail"),
+            ):
+                path.write_text(json.dumps(given), encoding="utf-8")
+                out = io.StringIO()
+                answer = {"state": "success", "jobs": {}, "detail": ""}
+                with (
+                    self.subTest(state=state),
+                    redirect_stdout(out),
+                    mock.patch.object(checks, "ci", return_value=answer),
+                ):
+                    code = cli.main([*arguments, str(path)])
+                found = json.loads(out.getvalue())
+                self.assertEqual([c["state"] for c in found["checks"] if c["id"] == "review"], [state])
+                # Sem PR informado, o melhor é "não dá para saber" (2). Um relatório ruim reprova (1).
+                self.assertEqual(code, 2 if state == "ok" else 1)
 
 
 class Hook(unittest.TestCase):

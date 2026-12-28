@@ -3,6 +3,9 @@
 import subprocess
 import tempfile
 from pathlib import Path
+from unittest import mock
+
+from tools.teseu import shell
 
 ZERO = "0" * 40
 
@@ -61,6 +64,23 @@ class Repository:
         return self.git("rev-parse", "HEAD")
 
 
+def frozen(case) -> None:
+    """Enquanto o repositório do teste não muda, a mesma pergunta ao Git é feita uma vez só."""
+    real, known = shell.run, {}
+
+    def run(command, cwd, accept=(0,)):
+        key = (tuple(command), str(cwd), accept)
+        if any("--output=" in part for part in command):
+            return real(command, cwd, accept)  # o resultado é um arquivo, e não a resposta
+        if key not in known:
+            known[key] = real(command, cwd, accept)
+        return known[key]
+
+    patch = mock.patch.object(shell, "run", run)
+    patch.start()
+    (case.addClassCleanup if isinstance(case, type) else case.addCleanup)(patch.stop)
+
+
 def finding(**changes) -> dict:
     return {
         "id": "SEC-01",
@@ -81,17 +101,24 @@ def finding(**changes) -> dict:
     }
 
 
-def review(head=ZERO, findings=(), state="favorable", **validation) -> dict:
+def specialist(name="security", state="completed", required=True, read=("app/x.py",), detail="") -> dict:
+    found = {"name": name, "required": required, "state": state, "read": list(read) if state == "completed" else []}
+    return {**found, "detail": detail or ("" if state == "completed" else "Motivo")}
+
+
+def review(
+    head=ZERO, findings=(), state="favorable", *, base=ZERO, prs=(), mode="standard", coverage=None, **validation
+):
     return {
         "identification": {
             "repository": "exemplo/teste",
-            "base_sha": ZERO,
+            "base_sha": base,
             "head_sha": head,
-            "prs": [],
+            "prs": list(prs),
             "issues": [],
-            "mode": "standard",
-            "specialists": ["security"],
+            "mode": mode,
         },
+        "coverage": {"specialists": [specialist()], "read": [], "not_read": [], **(coverage or {})},
         "findings": list(findings),
         "validation": {
             "ci": "aprovado",

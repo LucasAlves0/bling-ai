@@ -1,9 +1,15 @@
-"""Formato do relatório, evidência conferida, junção de repetidos e coerência do parecer. Sem rede."""
+"""Formato, cobertura, evidência, consolidação e coerência do parecer. Testes determinísticos, sem rede."""
 
 import copy
+import io
+import json
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
 
-from tests.toolkit_support import Repository, finding, review
+from tests.toolkit_support import Repository, finding, frozen, review, specialist
+from tools.teseu import __main__ as cli
 from tools.teseu import report
 
 
@@ -16,7 +22,7 @@ class Format(unittest.TestCase):
         for key in report._TEXTS:
             found = report.validate(review(findings=[finding(**{key: " "})], state="blocked"))
             self.assertEqual(found, [f"SEC-01: {key}: ausente"])
-        for part in ("identification", "validation", "verdict"):
+        for part in ("identification", "coverage", "validation", "verdict"):
             broken = review()
             broken[part] = {}
             self.assertTrue(report.validate(broken), part)
@@ -38,9 +44,31 @@ class Format(unittest.TestCase):
         found = report.validate(review(findings=[finding(), finding()], state="blocked"))
         self.assertTrue(any("repetido" in text for text in found))
 
+    def test_no_malformed_report_becomes_an_exception(self):
+        """Troca cada valor do relatório por lixo, um de cada vez. O validador recusa ou aceita, mas não quebra."""
+        merged = finding(consolidated=[{"finding": finding(id="QUA-01"), "reason": "x", "confirmed_by": "y"}])
+        whole = review(findings=[merged], state="blocked")
+        self.assertEqual(report.validate(whole), [])
+
+        def places(value, path=()):
+            yield path
+            for key in value if isinstance(value, dict) else range(len(value)) if isinstance(value, list) else ():
+                yield from places(value[key], (*path, key))
+
+        for path in places(whole):
+            for junk in (None, 7, "", "x", [], [None], ["x"], {}, {"a": 1}, [[]], [{}]):
+                broken = copy.deepcopy(whole) if path else junk
+                if path:
+                    at = broken
+                    for key in path[:-1]:
+                        at = at[key]
+                    at[path[-1]] = junk
+                with self.subTest(path=path, junk=junk):
+                    self.assertIsInstance(report.validate(broken), list)
+
     def test_the_text_has_every_section_and_does_not_authorize(self):
         text = report.render(review(findings=[finding(regression=True, evidence="visto por @alguem")], state="blocked"))
-        for part in ("## Identificação", "## Achados (1)", "Regressão", "## Validação", "Parecer: Bloqueado"):
+        for part in ("## Identificação", "## Achados (1)", "Regressão", "## Cobertura", "Parecer: Bloqueado"):
             self.assertIn(part, text)
         self.assertIn("não autoriza merge", text)
         self.assertNotIn("@alguem", text)  # uma menção colada notificaria a pessoa
@@ -69,18 +97,126 @@ class Verdict(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertEqual(self.allowed(review(findings=findings)), expected)
 
+    def test_the_gate_never_says_favorable(self):
+        given = review(mode="release-gate", coverage={"specialists": []})
+        self.assertNotIn("favorable", self.allowed(given))
+
     def test_what_was_not_tested_becomes_a_reservation(self):
         self.assertNotIn("favorable", self.allowed(review(tests_not_run=["integração com o banco"])))
 
 
+class Coverage(unittest.TestCase):
+    """Quem precisava olhar, quem olhou e o que ficou sem ler (Issue 166)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repo = Repository(cls)
+        cls.base = cls.repo.commit({"docs/a.md": "a\n"})
+        cls.head = cls.repo.commit({"app/access/x.py": "a = 1\n", "docs/a.md": "b\n"})  # exige segurança
+        cls.repo.git("switch", "-q", "-c", "docs", cls.base)
+        cls.document = cls.repo.commit({"docs/a.md": "c\n"})
+        frozen(cls)
+
+    def problems(self, state="favorable_with_reservations", head=None, mode="deep", **coverage):
+        read = ("app/access/x.py",)
+        both = [specialist(read=read), specialist("quality", read=read)]
+        given = {"specialists": both, "read": ["docs/a.md"], **coverage}
+        return report.validate(
+            review(head or self.head, state=state, base=self.base, mode=mode, coverage=given), self.repo.path
+        )
+
+    def test_a_complete_review_can_be_favorable(self):
+        self.assertEqual(self.problems("favorable"), [])
+        one = [specialist(read=("app/access/x.py",))]
+        self.assertEqual(self.problems(mode="standard", specialists=one), [])
+
+    def test_a_required_specialist_that_did_not_deliver_blocks_a_favorable_verdict(self):
+        for state in ("failed", "timeout", "unavailable", "no_evidence", "not_run"):
+            absent = [specialist(state=state), specialist("quality", read=("app/access/x.py",))]
+            with self.subTest(state=state):
+                for verdict in ("favorable", "favorable_with_reservations"):
+                    self.assertIn("insufficient_evidence", " ".join(self.problems(verdict, specialists=absent)))
+                self.assertEqual(
+                    self.problems("insufficient_evidence", specialists=absent, not_read=["app/access/x.py"]), []
+                )
+
+    def test_what_is_required_is_calculated_and_not_believed(self):
+        for listed in ([], [specialist("quality")], [specialist(required=False), specialist("quality")]):
+            with self.subTest(listed=listed):
+                found = " ".join(self.problems(specialists=listed, read=["docs/a.md", "app/access/x.py"]))
+                self.assertIn("a triagem exige `security`", found)
+
+    def test_each_mode_asks_for_its_own(self):
+        read = ["app/access/x.py", "docs/a.md"]
+        # `quick` não chama ninguém: em um risco alto, a falta fica dita e o parecer não é favorável.
+        waiting = [specialist(state="not_run")]
+        self.assertTrue(self.problems(mode="quick", specialists=waiting, read=read))
+        self.assertEqual(self.problems("insufficient_evidence", mode="quick", specialists=waiting, read=read), [])
+        self.assertIn("quick não chama", " ".join(self.problems(mode="quick")))
+        document = {"head": self.document, "read": ["docs/a.md"], "specialists": []}
+        for mode in ("quick", "standard"):
+            self.assertEqual(self.problems("favorable", mode=mode, **document), [])
+        self.assertIn("exige `quality`", " ".join(self.problems(mode="deep", **document)))
+
+    def test_a_review_shallower_than_the_risk_has_a_reservation(self):
+        one = [specialist(read=("app/access/x.py",))]
+        self.assertIn(
+            "favorable_with_reservations", " ".join(self.problems("favorable", mode="standard", specialists=one))
+        )
+
+    def test_an_optional_specialist_does_not_block_and_its_failure_is_a_reservation(self):
+        read = ("app/access/x.py",)
+        for state, best in (("completed", "favorable"), ("not_run", "favorable"), ("timeout", None)):
+            extra = [
+                specialist(read=read),
+                specialist("quality", read=read),
+                specialist("ai", state=state, required=False, read=read),
+            ]
+            with self.subTest(state=state):
+                self.assertEqual(self.problems("favorable", specialists=extra) == [], best == "favorable")
+                self.assertEqual(self.problems(specialists=extra), [])
+
+    def test_a_file_nobody_mentions_is_noticed(self):
+        self.assertIn("docs/a.md", " ".join(self.problems(read=[])))
+        self.assertEqual(self.problems(read=["docs/"]), [])
+        self.assertEqual(self.problems(read=[], not_read=["docs/a.md"]), [])
+        self.assertTrue(self.problems("favorable", read=[], not_read=["docs/a.md"]))
+
+    def test_incomplete_declarations_are_refused(self):
+        for item in (
+            specialist("marketing"),
+            {**specialist(), "required": "sim"},
+            {**specialist(), "state": "ok"},
+            {**specialist(), "read": []},
+            {**specialist(state="failed"), "detail": " "},
+        ):
+            with self.subTest(item=item):
+                self.assertTrue(
+                    report.validate(review(coverage={"specialists": [item]}, state="insufficient_evidence"))
+                )
+        self.assertTrue(report.validate(review(coverage={"specialists": [specialist(), specialist()]})))
+
+    def test_free_text_does_not_replace_the_structure(self):
+        given = review(limitations=["teseu-security-reviewer não respondeu"])
+        del given["coverage"]
+        self.assertTrue(report.validate(given))
+
+
 class Evidence(unittest.TestCase):
-    def setUp(self):
-        self.repo = Repository(self)
-        self.head = self.repo.commit({"app/x.py": "def read(rows):\n    return rows\n" + "\n" * 30 + "end = 1\n"})
+    @classmethod
+    def setUpClass(cls):
+        cls.repo = Repository(cls)
+        cls.base = cls.repo.commit({"docs/a.md": "a"})
+        cls.head = cls.repo.commit({"app/x.py": "def read(rows):\n    return rows\n" + "\n" * 30 + "end = 1\n"})
+        cls.repo.write({"app/x.py": "outra coisa\n"})  # no disco, e fora do commit: não pode contar
+        frozen(cls)
 
     def problems(self, **place):
         location = {"file": "app/x.py", "line": 2, "quote": "return rows", **place}
-        given = review(self.head, [finding(locations=[location])], "blocked")
+        reader = [specialist("quality")]
+        given = review(
+            self.head, [finding(locations=[location])], "blocked", base=self.base, coverage={"specialists": reader}
+        )
         return report.validate(given, self.repo.path)
 
     def test_a_real_line_passes(self):
@@ -96,46 +232,121 @@ class Evidence(unittest.TestCase):
             ({"quote": "return everything"}, "não contém"),
             ({"quote": "end = 1"}, "não contém"),
             ({"quote": ""}, "sem o trecho"),
-            ({"file": "../../etc/passwd"}, ""),
+            ({"file": "../../etc/passwd"}, "dentro do repositório"),
+            ({"file": "/etc/passwd"}, "dentro do repositório"),
+            ({"file": "C:/x"}, "dentro do repositório"),
+            ({"file": ":(top)app/x.py"}, "dentro do repositório"),
+            ({"file": "app/../app/x.py"}, "dentro do repositório"),
         ):
             with self.subTest(place=place):
                 self.assertTrue(any(expected in text for text in self.problems(**place)))
 
     def test_what_changed_after_the_commit_does_not_count(self):
-        self.repo.write({"app/x.py": "outra coisa\n"})
+        self.assertEqual((self.repo.path / "app/x.py").read_text(encoding="utf-8"), "outra coisa\n")
         self.assertEqual(self.problems(), [])
+        self.assertIn("não contém", " ".join(self.problems(line=1, quote="outra coisa")))
 
 
 class Merge(unittest.TestCase):
-    def test_the_same_defect_from_two_reviewers_becomes_one(self):
-        other = finding(
-            id="QUA-01",
-            severity="medium",
-            title="Consulta não filtra a empresa",
-            locations=[{"file": "app/x.py", "line": 5, "quote": "x"}],
-            reported_by=["quality"],
-        )
-        kept, maybe = report.merge([other, finding()])
-        self.assertEqual(len(kept), 1)
-        self.assertEqual((kept[0]["id"], kept[0]["severity"]), ("SEC-01", "high"))
-        self.assertEqual(kept[0]["reported_by"], ["quality", "security"])
-        self.assertEqual(len(kept[0]["locations"]), 2)
-        self.assertEqual(maybe, [])
+    """Reunir não é concluir: a semelhança sugere, e só uma decisão escrita consolida (Issue 168)."""
 
-    def test_two_defects_in_the_same_place_stay_apart(self):
+    READ = finding(
+        title="Leitura de vendas sem filtro de empresa",
+        root_cause="A consulta de vendas não usa a empresa da sessão",
+        evidence="E1",
+    )
+    WRITE = finding(
+        id="QUA-01",
+        severity="medium",
+        title="Gravação de vendas sem filtro de empresa",
+        root_cause="A gravação de vendas não usa a empresa da sessão",
+        evidence="E2",
+        locations=[{"file": "app/x.py", "line": 9, "quote": "y"}],
+        reported_by=["quality"],
+    )
+
+    def merge(self, *findings, decisions=()):
+        return report.merge({f"r{number}.json": [one] for number, one in enumerate(findings)}, decisions)
+
+    def decision(self, **changes):
+        return {
+            "keep": "SEC-01",
+            "merge": ["QUA-01"],
+            "reason": "A mesma consulta",
+            "confirmed_by": "revisão",
+        } | changes
+
+    def test_similar_words_on_near_lines_do_not_erase_a_defect(self):
+        found = self.merge(self.READ, self.WRITE)
+        self.assertEqual([one["id"] for one in found["findings"]], ["SEC-01", "QUA-01"])
+        self.assertEqual([one["evidence"] for one in found["findings"]], ["E1", "E2"])
+        pair = found["possible_duplicates"][0]
+        self.assertEqual((pair["ids"], pair["lines_apart"]), (["SEC-01", "QUA-01"], 7))
+
+    def test_a_duplicate_is_joined_by_a_decision_and_keeps_everything(self):
+        found = self.merge(self.READ, self.WRITE, decisions=[self.decision()])
+        (kept,) = found["findings"]
+        (inside,) = kept["consolidated"]
+        self.assertEqual((inside["reason"], inside["confirmed_by"]), ("A mesma consulta", "revisão"))
+        for key, value in self.WRITE.items():
+            self.assertEqual(inside["finding"][key], value)
+        self.assertEqual(inside["finding"]["origin"], {"source": "r1.json", "id": "QUA-01"})
+        self.assertEqual(found["possible_duplicates"], [])
+        text = report.render(review(findings=[kept], state="blocked"))
+        for part in ("Consolida QUA-01", "app/x.py:9", "A mesma consulta", "Confirmado por revisão"):
+            self.assertIn(part, text)
+
+    def test_joining_does_not_hide_the_severity(self):
+        kept = self.merge(self.READ, self.WRITE, decisions=[self.decision(keep="QUA-01", merge=["SEC-01"])])["findings"]
+        self.assertEqual(kept[0]["severity"], "medium")
+        self.assertEqual(report.strongest(review(findings=kept)), "blocked")
+        self.assertTrue(report.validate(review(findings=kept, state="favorable_with_reservations")))
+
+    def test_a_decision_that_cannot_be_traced_is_refused(self):
+        for changes in (
+            {"reason": " "},
+            {"confirmed_by": None},
+            {"merge": []},
+            {"merge": ["SEC-01"]},
+            {"merge": ["QUA-09"]},
+            {"keep": "SEC-09"},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                self.merge(self.READ, self.WRITE, decisions=[self.decision(**changes)])
+        with self.assertRaises(ValueError):
+            self.merge(self.READ, self.WRITE, decisions=[self.decision(), self.decision()])
+        kept = self.merge(self.READ, self.WRITE, decisions=[self.decision()])["findings"]
+        del kept[0]["consolidated"][0]["reason"]
+        self.assertIn("sem `reason`", " ".join(report.validate(review(findings=kept, state="blocked"))))
+
+    def test_two_reviewers_may_use_the_same_number(self):
+        found = self.merge(self.READ, {**self.WRITE, "id": "SEC-01"}, {**self.WRITE, "id": "SEC-02"})["findings"]
+        self.assertEqual(len({one["id"] for one in found}), 3)
+        self.assertEqual(sorted(one["origin"]["id"] for one in found), ["SEC-01", "SEC-01", "SEC-02"])
+
+    def test_what_has_nothing_in_common_is_not_suggested(self):
         other = finding(id="QUA-01", title="Laço infinito", root_cause="Nunca termina quando chega vazio")
-        self.assertEqual(len(report.merge([finding(), other])[0]), 2)
-
-    def test_a_far_but_similar_one_is_only_suggested(self):
-        other = finding(id="QUA-01", locations=[{"file": "app/x.py", "line": 200, "quote": "x"}])
-        kept, maybe = report.merge([finding(), other])
-        self.assertEqual((len(kept), maybe), (2, [["SEC-01", "QUA-01"]]))
+        self.assertEqual(self.merge(self.READ, other)["possible_duplicates"], [])
 
     def test_merging_does_not_change_what_was_given(self):
-        given = [finding(), finding(id="QUA-01", reported_by=["quality"])]
-        before = copy.deepcopy(given)
-        report.merge(given)
-        self.assertEqual(given, before)
+        before = copy.deepcopy([self.READ, self.WRITE])
+        self.merge(self.READ, self.WRITE, decisions=[self.decision()])
+        self.assertEqual([self.READ, self.WRITE], before)
+
+    def test_the_command_reads_the_decisions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            names = [str(Path(folder) / name) for name in ("a.json", "b.json", "decisions.json", "bad.json")]
+            for name, value in zip(
+                names,
+                ({"findings": [self.READ]}, [self.WRITE], [self.decision()], [self.decision(reason="")]),
+                strict=True,
+            ):
+                Path(name).write_text(json.dumps(value), encoding="utf-8")
+            for more, code, count in (([], 0, 2), (["--confirm", names[2]], 0, 1), (["--confirm", names[3]], 1, None)):
+                out = io.StringIO()
+                with self.subTest(more=more), redirect_stdout(out):
+                    self.assertEqual(cli.main(["merge", *names[:2], *more]), code)
+                self.assertEqual(len(json.loads(out.getvalue()).get("findings", [])), count or 0)
 
 
 if __name__ == "__main__":

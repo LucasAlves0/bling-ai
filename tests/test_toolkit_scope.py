@@ -1,6 +1,7 @@
 """Escopo, risco e escolha de especialistas do toolkit (tools/teseu). Testes determinísticos, sem rede."""
 
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from tests.toolkit_support import Repository
@@ -67,6 +68,43 @@ class Choice(unittest.TestCase):
 
     def test_many_low_risk_files_do_not_become_a_high_risk(self):
         self.assertEqual(risk.classify([f"tests/test_{n}.py" for n in range(100)]).level, "baixo")
+
+    def test_the_cheapest_mode_that_still_serves_is_recommended(self):
+        """A política da Issue 173: o risco decide, e não o tamanho da entrega."""
+        for files, lines, expected in (
+            (["docs/SALES.md"], 5000, "quick"),
+            (["app/x.py", "tests/test_x.py"], 40, "quick"),
+            (["app/x.py"], risk.SMALL_DIFF + 1, "standard"),
+            (["app/static/sales.js"], 10, "standard"),
+            (["app/routers/sales.py"], 10, "standard"),
+            (["app/jobs/queue.py"], 10, "standard"),
+            (["app/access/sessions.py"], 1, "deep"),
+            (["app/route_rules.py"], 1, "deep"),
+            (["app/database/migrations/versions/0099_x.py"], 1, "deep"),
+            (["app/assistant/tools.py"], 1, "deep"),
+            (["app/integrations/storage.py"], 1, "deep"),
+        ):
+            with self.subTest(files=files, lines=lines):
+                self.assertEqual(risk.recommend(risk.classify(files), lines), expected)
+
+    def test_saving_does_not_drop_who_is_required(self):
+        triage = risk.classify(["app/access/sessions.py", "app/x.py"])
+        for mode in risk.MODES:
+            self.assertIn("security", risk.required(triage, mode))
+        self.assertEqual((risk.choose(triage, "quick"), risk.optional(triage, "standard")), ([], ["quality"]))
+        self.assertEqual(risk.optional(triage, "quick"), [])
+
+    def test_a_weak_signal_does_not_call_another_specialist(self):
+        triage = risk.classify(["app/jobs/queue.py", "requirements.txt"])
+        self.assertEqual(risk.choose(triage, "standard"), ["quality"])
+        self.assertEqual(risk.optional(triage, "standard"), ["security"])
+
+    def test_no_file_is_lost_between_the_parts(self):
+        files = ["app/access/x.py", "app/jobs/q.py", "docs/a.md", "tests/test_q.py"]
+        found = risk.parts(files, "", ["security", "quality"])
+        self.assertEqual(found["security"], ["app/access/x.py"])
+        self.assertEqual(found["session"], ["docs/a.md"])
+        self.assertEqual({name for names in found.values() for name in names}, set(files))
 
     def test_an_unknown_mode_is_refused(self):
         with self.assertRaises(ValueError):
@@ -143,6 +181,28 @@ class Scope(unittest.TestCase):
         self.assertIn("+b = 1", (target / "change.diff").read_text(encoding="utf-8"))
         with self.assertRaises(FileExistsError):
             scope.export(self.repo.path, found, target)
+
+    def test_each_specialist_gets_only_its_part_of_the_diff(self):
+        self.repo.commit({"docs/a.md": "b\n"})
+        found = self.resolve(base="main")
+        target = self.repo.path.parent / "parts"
+        given = scope.export(self.repo.path, found, target)["parts"]
+        quality, session = (Path(given[name]).read_text(encoding="utf-8") for name in ("quality", "session"))
+        self.assertIn("+b = 1", quality)
+        self.assertNotIn("docs/a.md", quality)
+        self.assertIn("docs/a.md", session)
+
+    def test_a_file_that_leaves_a_sensitive_folder_is_still_a_risk(self):
+        self.repo.commit({"app/access/x.py": "a = 1\n" * 30})
+        before = self.repo.git("rev-parse", "HEAD")
+        self.repo.commit({"app/access/x.py": None, "app/other.py": "a = 1\n" * 30})
+        found = self.resolve(base=before)
+        self.assertEqual(found["files"], ["app/access/x.py", "app/other.py"])
+        self.assertIn("security", found["required"])
+
+    def test_a_review_shallower_than_the_risk_is_said(self):
+        self.repo.commit({"app/access/x.py": "a = 1\n"})
+        self.assertIn("o risco pede `deep`", " ".join(self.resolve(base="main", mode="quick")["notes"]))
 
     def test_nothing_is_written_inside_the_repository(self):
         with self.assertRaises(Unavailable):

@@ -36,7 +36,7 @@ def resolve(repo: Path, *, mode="standard", base=None, head=None, pulls=(), issu
         raise Unclear(f"não foi possível provar o escopo: {error}") from error
     if start != base_sha:
         notes.append("a base andou desde que a branch saiu dela: o diff parte do ponto comum")
-    files = [name for name in git(repo, "diff", "-z", "--name-only", start, head_sha).split("\0") if name]
+    files = changed(repo, start, head_sha)
     if not files:
         raise Unclear("nenhum arquivo mudou entre a base e o head")
     checked_out = commit(repo, "HEAD") == head_sha
@@ -47,14 +47,14 @@ def resolve(repo: Path, *, mode="standard", base=None, head=None, pulls=(), issu
         notes.append(
             "há alterações sem commit: elas ficam fora da revisão, e os arquivos abertos podem diferir do head"
         )
-    diff = git(repo, "diff", "--no-color", "--no-ext-diff", start, head_sha)
-    triage = risk.classify(files, diff)
-    lines = sum(1 for line in diff.splitlines() if line[:1] in "+-" and line[:3] not in ("+++", "---"))
-    chosen = risk.choose(triage, mode)
+    found = plan(repo, start, head_sha, mode)
+    lines = found["changed_lines"]
     if lines > risk.LARGE_DIFF:
         notes.append(f"diff grande ({lines} linhas): divida por assunto, em `groups`, e declare o que não foi lido")
+    order = risk.MODES.index
+    if order(mode) < order(found["recommended_mode"]):
+        notes.append(f"o risco pede `{found['recommended_mode']}`: em `{mode}`, o parecer não pode ser favorável")
     return {
-        "mode": mode,
         "base_sha": base_sha,
         "merge_base": start,
         "head_sha": head_sha,
@@ -63,15 +63,37 @@ def resolve(repo: Path, *, mode="standard", base=None, head=None, pulls=(), issu
         "prs": [item["number"] for item in details],
         "issues": sorted({*issues}),
         "files": files,
-        "changed_lines": lines,
+        **found,
         "groups": risk.groups(files),
-        "risk": {"level": triage.level, "scores": triage.scores, "topics": triage.topics, "signals": triage.signals},
-        "specialists": chosen,
-        "agents": [risk.AGENTS[name] for name in chosen],
-        "why": {name: triage.why.get(name, ["cobertura de testes do modo deep"]) for name in chosen},
         "documents": risk.documents(files),
         "gates": gates(files),
         "notes": notes,
+    }
+
+
+def changed(repo: Path, start: str, head_sha: str) -> list[str]:
+    # Sem detectar renomeações: um arquivo que sai de `app/access` continua sendo uma mudança em `app/access`.
+    return [n for n in git(repo, "diff", "-z", "--no-renames", "--name-only", start, head_sha).split("\0") if n]
+
+
+def plan(repo: Path, start: str, head_sha: str, mode: str) -> dict:
+    """O risco, o modo e os especialistas de um intervalo. O gate e o validador refazem esta conta."""
+    files = changed(repo, start, head_sha)
+    diff = git(repo, "diff", "--no-color", "--no-ext-diff", "--no-renames", start, head_sha)
+    triage = risk.classify(files, diff)
+    lines = sum(1 for line in diff.splitlines() if line[:1] in "+-" and line[:3] not in ("+++", "---"))
+    chosen = risk.choose(triage, mode)
+    return {
+        "mode": mode,
+        "changed_lines": lines,
+        "risk": {"level": triage.level, "scores": triage.scores, "topics": triage.topics, "signals": triage.signals},
+        "recommended_mode": risk.recommend(triage, lines),
+        "required": risk.required(triage, mode),
+        "optional": risk.optional(triage, mode),
+        "specialists": chosen,
+        "agents": [risk.AGENTS[name] for name in chosen],
+        "why": {name: triage.why.get(name, ["cobertura de testes do modo deep"]) for name in chosen},
+        "parts": risk.parts(files, diff, chosen),
     }
 
 
@@ -106,13 +128,22 @@ def gates(files: list[str]) -> list[str]:
 
 
 def export(repo: Path, resolved: dict, target: Path) -> dict:
-    """Uma cópia do head, sem histórico, e o diff ao lado. Para ler um commit que não está aberto."""
+    """Uma cópia do head, sem histórico, e o diff ao lado: inteiro, e só com a parte de cada especialista."""
     target.mkdir(parents=True, exist_ok=False)
     tree = target / "head"
     extract(repo, resolved["head_sha"], tree)
-    diff = git(repo, "diff", "--no-color", "--no-ext-diff", resolved["merge_base"], resolved["head_sha"])
+    diff = git(
+        repo, "diff", "--no-color", "--no-ext-diff", "--no-renames", resolved["merge_base"], resolved["head_sha"]
+    )
     (target / "change.diff").write_text(diff, encoding="utf-8", newline="\n")
-    return {"tree": str(tree), "diff": str(target / "change.diff")}
+    texts, diffs = risk.by_file(diff), {}
+    for name, files in resolved["parts"].items():
+        # Quem recebe tudo lê o diff inteiro: uma cópia igual só confundiria.
+        if files and len(files) < len(resolved["files"]):
+            diffs[name] = str(target / f"{name}.diff")
+            text = "".join(texts.get(path, f"(sem texto no diff: {path})\n") for path in files)
+            Path(diffs[name]).write_text(text, encoding="utf-8", newline="\n")
+    return {"tree": str(tree), "diff": str(target / "change.diff"), "parts": diffs}
 
 
 def extract(repo: Path, sha: str, target: Path) -> None:
