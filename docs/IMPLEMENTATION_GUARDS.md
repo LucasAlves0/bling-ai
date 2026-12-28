@@ -99,7 +99,7 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 
 - **Um período só vale se nada mais na frase falar de tempo** (`_alone`, em `app/assistant/heard.py`). Uma forma nova que a leitura aceite entra em `CLEAR`, e uma que ela recuse, em `UNCLEAR`, em `test_one_period_only.py`. Na dúvida, a aplicação pergunta: não dê um significado a "desde", "menos" ou a uma comparação sem a decisão do proprietário.
 
-- **Um período só é inteiro se `pos_covered_spans` o cobrir**, na conexão atual. "Consultado agora há pouco" não prova o passado. Um número novo do painel recebe `coverage` e diz a lacuna.
+- **Um período só é inteiro se `pos_covered_spans` o cobrir**, na conexão atual. "Consultado agora há pouco" não prova o passado. Um número novo do painel recebe `coverage` e diz a lacuna. `uncovered` devolve todas, de qualquer tamanho: `COVERAGE_GAP` escolhe o aviso, e nunca esconde um intervalo.
 
 - **O sinal do worker não prova trabalho.** Um estado novo de saúde olha a idade do que espera e o que terminou. Só reinicie o que estiver comprovadamente preso, e sempre com o limite do supervisor.
 

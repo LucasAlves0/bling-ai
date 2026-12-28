@@ -75,7 +75,8 @@ class OverviewView(BaseModel):
     falta: list[str] = Field(description="Por que as contas de venda podem estar incompletas.")
     cobertura: Coverage = Field(description="Quanto do período foi acompanhado. Só em `completa` um zero é um zero.")
     lacunas: list[HoleView] = Field(
-        description="Os intervalos sem uma procura completa, dos mais antigos para os novos."
+        description="Todos os intervalos sem uma procura completa, dos mais antigos para os novos. O que termina em "
+        "`ate` ainda está em aberto: em geral, são os minutos desde a última procura."
     )
     indicadores: list[Indicator]
     unidades: list[GroupView]

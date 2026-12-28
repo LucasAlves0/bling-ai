@@ -1,6 +1,7 @@
 """O painel pelas rotas, com o banco real: quem vê o quê, o que entra nas somas e o que cada número admite não saber."""
 
 import unittest
+from datetime import datetime, timedelta
 from decimal import Decimal
 
 from access_support import BRUNO, DAVI, ELISA, HUGO
@@ -22,6 +23,10 @@ async def overview(case, person=ANA, company=A, query="") -> dict:
 
 def values(view: dict) -> dict[str, tuple]:
     return {one["id"]: (one["valor"] and Decimal(one["valor"]), one["natureza"]) for one in view["indicadores"]}
+
+
+# Prova do período todo, até depois da leitura. Na loja, sempre falta conferir os últimos minutos.
+PROVEN = "UPDATE pos_covered_spans SET began_at = now() - interval '8 days', ended_at = now() + interval '1 hour'"
 
 
 class OverviewTests(OperationsTestCase):
@@ -56,7 +61,7 @@ class OverviewTests(OperationsTestCase):
         await self.link_everything()
         await self.sell(1, status=DONE)
         await self.projection.find_missing()
-        self.query("UPDATE pos_covered_spans SET began_at = now() - interval '8 days'")
+        self.query(PROVEN)
         view = await overview(self)
         self.assertEqual(view["falta"], [])
         self.assertEqual({one["natureza"] for one in view["indicadores"][:4]}, {Nature.FACT})
@@ -138,7 +143,8 @@ class CoverageTests(OperationsTestCase):
         await self.search()
         view = await overview(self)
         self.assertEqual(view["cobertura"], "parcial")
-        self.assertEqual([one["desde"] for one in view["lacunas"]], [view["desde"]])
+        self.assertEqual((view["lacunas"][0]["desde"], view["lacunas"][-1]["ate"]), (view["desde"], view["ate"]))
+        self.assertEqual(len(view["lacunas"]), 2)  # antes da primeira procura, e depois dela
         self.assertTrue(any("não acompanhou a loja o tempo todo" in gap for gap in view["falta"]), view["falta"])
         self.assertEqual(values(view)["finalizadas"], (1, "incompleto"))
 
@@ -148,7 +154,7 @@ class CoverageTests(OperationsTestCase):
         await self.search()
         for _ in range(2):  # as procuras seguintes aumentam o intervalo novo, e o buraco não some
             view = await overview(self)
-            self.assertEqual((view["cobertura"], len(view["lacunas"])), ("parcial", 2))
+            self.assertEqual((view["cobertura"], len(view["lacunas"])), ("parcial", 3))  # e o fim
             await self.search()
         self.assertEqual(len(self.spans()), 2)
 
@@ -160,10 +166,38 @@ class CoverageTests(OperationsTestCase):
         self.assertEqual((await overview(self))["cobertura"], "parcial")
         await self.search()
         view = await overview(self)
-        self.assertEqual(
-            (view["cobertura"], view["lacunas"], view["falta"], len(self.spans())), ("completa", [], [], 1)
-        )
+        self.assertEqual(([one["ate"] for one in view["lacunas"]], len(self.spans())), ([view["ate"]], 1))
+        self.query(PROVEN)
+        view = await overview(self)
+        self.assertEqual((view["cobertura"], view["lacunas"], view["falta"]), ("completa", [], []))
         self.assertEqual(values(view)["finalizadas"], (0, "fato"))  # agora, zero é zero
+
+    async def test_the_end_without_proof_is_shown_whatever_its_size(self):
+        """AUD-03-03: com até uma hora sem prova no fim, o painel dizia "completa" e "Fato"."""
+        await self.sell(1, status=DONE)
+        await self.search()
+        for minutes, said in ((1, "O fim"), (59, "O fim"), (60, "o tempo todo"), (61, "o tempo todo")):
+            with self.subTest(minutes=minutes):
+                self.query(
+                    "UPDATE pos_covered_spans SET began_at = now() - interval '8 days', "
+                    "ended_at = now() - make_interval(mins => %s)", minutes
+                )  # fmt: skip
+                view = await overview(self)
+                self.assertEqual((view["cobertura"], values(view)["finalizadas"]), ("parcial", (1, "incompleto")))
+                [hole] = view["lacunas"]
+                missing = datetime.fromisoformat(hole["ate"]) - datetime.fromisoformat(hole["desde"])
+                self.assertEqual((hole["ate"], missing // timedelta(minutes=1)), (view["ate"], minutes))
+                [gap] = view["falta"]
+                self.assertIn(said, gap)  # 60 minutos e alguns instantes já passam do limite
+
+    async def test_the_end_without_proof_belongs_to_one_connection_and_one_company(self):
+        await self.search()
+        self.query(PROVEN)
+        self.assertEqual((await overview(self))["cobertura"], "completa")
+        self.assertEqual((await overview(self, DAVI, B))["cobertura"], "nenhuma")
+        self.reconnect()
+        view = await overview(self)
+        self.assertEqual((view["cobertura"], len(view["lacunas"])), ("nenhuma", 1))
 
     async def test_nothing_followed_is_not_zero_sales(self):
         view = await overview(self)

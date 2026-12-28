@@ -67,6 +67,25 @@ test("o que não foi acompanhado aparece com data, e nunca como falta de vendas"
   assert.doesNotMatch(report(), /Nenhuma venda acompanhada/);
 });
 
+test("o fim que falta conferir aparece como aberto, junto com as paradas", async () => {
+  const [parada, fim] = [{ desde: "2026-12-20T10:00:00Z", ate: "2026-12-20T18:00:00Z" }, { desde: "2026-12-25T11:51:00Z", ate: "2026-12-25T12:00:00Z" }];
+  const incompleta = { cobertura: "parcial", falta: ["O fim do período ainda não foi conferido."], indicadores: [one("Finalizadas", "0", { natureza: "incompleto", motivo: "Veja o que falta, acima." })] };
+  const listed = () => [...$("panel-report").querySelectorAll(".message div li")].map((item) => item.textContent);
+  answer = () => overview({ ...incompleta, lacunas: [parada, fim] });
+  await panel.start();
+  assert.equal(listed().length, 2);
+  assert.match(listed()[0], /^De 25\/12.* até agora, ainda sem conferência$/);
+  assert.match(listed()[1], /^De 20\/12.* a 20\/12/);
+  answer = () => overview({ ...incompleta, lacunas: [fim] });
+  await panel.filter({ dias: 1 });
+  assert.equal(listed().length, 1);
+  assert.equal($("panel-report").querySelector(".tile .status-tag").textContent, "Incompleto");
+  answer = () => overview();
+  await panel.filter({ dias: 7 });
+  assert.equal($("panel-report").querySelector(".message"), null);
+  assert.equal($("panel-report").querySelector(".tile .status-tag").textContent, "Fato");
+});
+
 const spent = (nome, more = {}) => ({ nome, chamadas: 3, recusadas: 0, sem_contagem: 1, contagem_invalida: 0, acima_da_reserva: 0, estimado: "0.0012", reservado: "0.01", tokens_entrada: 1000, tokens_saida: 200, natureza: "incompleto", ...more });
 const used = (more = {}) => ({
   dias: 30, moeda: "USD", total: spent("Total"), por_provedor: [spent("simulado")], por_modelo: [spent("Simulado")], por_recurso: [spent("Conversas")], por_pessoa: [spent(HOSTILE)],

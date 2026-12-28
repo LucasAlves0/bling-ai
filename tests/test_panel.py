@@ -82,7 +82,7 @@ class GapTests(unittest.TestCase):
         for spans, holes in (
             ([], [(since, NOW)]),
             ([(at(200), NOW)], []),
-            ([(at(200), at(0.5))], []),  # o último minuto é sempre da procura seguinte
+            ([(at(200), at(0.5))], [(at(0.5), NOW)]),  # AUD-03-03: pouco tempo sem prova é tempo sem prova
             ([(at(200), at(2))], [(at(2), NOW)]),
             ([(at(30), NOW)], [(since, at(30))]),  # a primeira procura
             ([(at(200), at(90)), (at(40), at(20)), (at(20), NOW)], [(at(90), at(40))]),
@@ -91,6 +91,50 @@ class GapTests(unittest.TestCase):
         ):
             with self.subTest(spans=spans):
                 self.assertEqual(uncovered(spans, since, NOW), holes)
+
+    def test_no_final_stretch_is_too_short_to_show(self):
+        """AUD-03-03: das 8h às 10h, com prova até as 9h01, faltam 59 minutos, e eles sumiam."""
+        since = NOW - timedelta(hours=2)
+        for minutes in (1, 59, 60, 61):
+            reached = NOW - timedelta(minutes=minutes)
+            for spans in (
+                [(since, reached)],
+                [(since - WEEK, reached)],
+                [(since, reached - timedelta(minutes=30)), (reached - timedelta(minutes=30), reached)],  # encostados
+                [(since, reached), (since, reached - timedelta(minutes=30))],  # um dentro do outro
+            ):
+                with self.subTest(minutes=minutes, spans=spans):
+                    self.assertEqual(uncovered(spans, since, NOW), [(reached, NOW)])
+        for spans in ([(since, NOW)], [(since - WEEK, NOW + WEEK)]):
+            self.assertEqual(uncovered(spans, since, NOW), [])
+
+    def test_the_holes_and_the_proof_add_up_to_the_period(self):
+        """Qualquer combinação de intervalos: cada minuto está em um buraco ou em uma procura, e nunca some."""
+        since = NOW - timedelta(minutes=12)
+        minute = lambda one: since + timedelta(minutes=one)  # noqa: E731
+        edges = [(began, ended) for began in range(-2, 13, 2) for ended in range(began + 1, 15, 3)]
+        for first in edges:
+            for second in edges:
+                spans = [(minute(began), minute(ended)) for began, ended in sorted((first, second))]
+                holes = uncovered(spans, since, NOW)
+                for one in range(12):
+                    proven = any(began <= minute(one) < ended for began, ended in spans)
+                    missing = sum(began <= minute(one) < ended for began, ended in holes)
+                    self.assertEqual(missing, 0 if proven else 1, (first, second, one))
+
+    def test_a_recent_end_is_not_told_as_an_outage(self):
+        """O que falta ser procurado e uma parada são ditos de modos diferentes, e nenhum dos dois é calado."""
+        recent = (NOW - timedelta(minutes=9), NOW)
+        outage = (NOW - timedelta(days=3), NOW - timedelta(days=2))
+        [gap] = self.gaps(holes=[recent])
+        self.assertIn("O fim do período ainda não foi conferido", gap)
+        [first, second] = self.gaps(holes=[outage, recent])
+        self.assertIn("não acompanhou a loja o tempo todo", first)
+        self.assertIn("O fim do período ainda não foi conferido", second)
+        [gap] = self.gaps(holes=[(NOW - timedelta(minutes=61), NOW)])
+        self.assertIn("não acompanhou a loja o tempo todo", gap)
+        [gap] = self.gaps(holes=[(NOW - timedelta(minutes=50), NOW - timedelta(minutes=20))])
+        self.assertIn("não acompanhou a loja o tempo todo", gap)  # curta, mas já passou: não vai ser procurada
 
     def test_a_period_nobody_followed_has_no_zero(self):
         found = _of_sales(Sales(), True, seen=False)

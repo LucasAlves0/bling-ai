@@ -23,7 +23,9 @@ from app.pos.projection import Stage
 
 LIMIT = 20_000
 SMALL = 20  # com menos casos, um a mais mudaria muito uma proporção
-COVERAGE_GAP = timedelta(hours=1)  # a procura pelas vendas do dia termina a cada poucos minutos quando tudo vai bem
+# Até aqui, um fim sem prova é só a procura seguinte, que se repete a cada poucos minutos. Isto escolhe o aviso: nunca
+# esconde o intervalo nem completa o período.
+COVERAGE_GAP = timedelta(hours=1)
 
 Span = tuple[datetime, datetime]
 
@@ -140,7 +142,7 @@ def _seller(one: Sale) -> tuple[uuid.UUID | None, str]:
 
 
 def uncovered(spans: Sequence[Span], since: datetime, until: datetime) -> list[Span]:
-    """O que sobra do período sem nenhum dos intervalos, que vêm em ordem."""
+    """O que sobra do período sem nenhum dos intervalos, que vêm em ordem. Nada é pequeno demais para aparecer."""
     holes, reached = [], since
     for began, ended in spans:
         if began > reached:
@@ -148,8 +150,7 @@ def uncovered(spans: Sequence[Span], since: datetime, until: datetime) -> list[S
         reached = max(reached, ended)
         if reached >= until:
             return holes
-    # A procura mais nova ainda não chegou ao último minuto, e isso é o normal.
-    return holes if spans and until - reached <= COVERAGE_GAP else [*holes, (reached, until)]
+    return [*holes, (reached, until)]
 
 
 def _gaps(
@@ -167,11 +168,14 @@ def _gaps(
             gaps.append("A última procura por vendas sem aviso não terminou há pouco.")
         elif not coverage.covered_whole:
             gaps.append("Há mais vendas em um dia do que o Teseu consegue procurar.")
-    if holes:
+    recent = [one for one in holes if one[1] == until and until - one[0] <= COVERAGE_GAP]
+    if len(holes) > len(recent):
         gaps.append(
             "O Teseu não acompanhou a loja o tempo todo. Uma venda feita nos intervalos abaixo pode não aparecer, e "
             "uma encontrada depois conta na hora em que foi encontrada."
         )
+    if recent:
+        gaps.append("O fim do período ainda não foi conferido. Uma venda feita nele pode ainda não aparecer.")
     if any(not one.settled for one in sales):
         gaps.append("Há vendas sem confirmação do Bling. Elas ficam fora das somas.")
     if len({one.rules for one in sales if one.rules is not None}) > 1:
