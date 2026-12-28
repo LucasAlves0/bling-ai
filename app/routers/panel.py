@@ -132,6 +132,12 @@ def _of_sales(sales: Sales, partial: bool, seen: bool = True) -> list[Indicator]
         ticket = ticket.model_copy(
             update={"natureza": Nature.UNCLEAR, "motivo": "Nenhuma venda finalizada com valor no período."}
         )
+    unsettled = one(
+        "sem_confirmacao", "Sem confirmação", sales.unsettled, Unit.COUNT,
+        "Vendas em que a última consulta falhou, está atrasada ou trouxe uma situação sem regra.",
+    )  # fmt: skip
+    if seen and sales.unsettled:
+        unsettled = unsettled.model_copy(update={"natureza": Nature.UNCLEAR, "motivo": "Não se sabe como terminaram."})
     return [
         one("finalizadas", "Vendas finalizadas", sales.finished, Unit.COUNT,
             "Vendas do caixa que as regras da empresa dão como finalizadas."),
@@ -141,12 +147,7 @@ def _of_sales(sales: Sales, partial: bool, seen: bool = True) -> list[Indicator]
         one("canceladas", "Canceladas ou excluídas", sales.cancelled, Unit.COUNT,
             "Vendas que o Bling mostra como canceladas ou que foram excluídas."),
         one("abertas", "Ainda abertas", sales.open, Unit.COUNT, "Como estão agora, e não como estavam no período."),
-        Indicator(
-            id="sem_confirmacao", nome="Sem confirmação", valor=sales.unsettled if seen else None, unidade=Unit.COUNT,
-            natureza=Nature.UNCLEAR if sales.unsettled or not seen else Nature.FACT,
-            criterio="Vendas em que a última consulta falhou, está atrasada ou trouxe uma situação sem regra.",
-            motivo="Não se sabe como terminaram." if sales.unsettled else None if seen else UNSEEN,
-        ),
+        unsettled,
     ]  # fmt: skip
 
 

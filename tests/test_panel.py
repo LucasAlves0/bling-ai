@@ -43,6 +43,7 @@ class SalesTests(unittest.TestCase):
         whole = Sales.of([sold()])
         self.assertEqual(set(natures(whole, False).values()), {Nature.FACT})
         self.assertEqual(natures(whole, True)["total"], Nature.PARTIAL)
+        self.assertEqual(set(natures(whole, True).values()), {Nature.PARTIAL})  # nem "sem confirmação: 0" é um fato
         self.assertEqual(natures(Sales.of([sold(), sold(None)]), False)["total"], Nature.PARTIAL)
         self.assertEqual(natures(Sales(), False)["ticket_medio"], Nature.UNCLEAR)
         self.assertEqual(natures(Sales.of([sold(doubt=True)]), True)["sem_confirmacao"], Nature.UNCLEAR)

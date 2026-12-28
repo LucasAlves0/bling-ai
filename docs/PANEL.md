@@ -47,6 +47,7 @@ Uma procura que terminou há um minuto não diz nada sobre os dias de antes: ela
 | `nenhuma` | Nada do período foi coberto | Sem vendas conhecidas, "Sem dados" no lugar de zero |
 
 - **Nenhum intervalo é pequeno demais para aparecer.** A procura se repete a cada 10 minutos, mais ou menos, e só prova o que veio antes de ela começar. Por isso, com a loja funcionando bem, quase sempre faltam os últimos minutos: a cobertura é `parcial`, os indicadores de venda dizem "Incompleto", e a tela mostra desde que horas ("até agora, ainda sem conferência").
+- **Enquanto falta alguma coisa, nenhum indicador de venda é "Fato"**, nem "Sem confirmação: 0": uma venda que ninguém viu também pode estar sem confirmação.
 - **Passado e atraso são avisos diferentes.** Até 1 hora sem prova no fim, a tela diz que o fim ainda não foi conferido. Um buraco no meio, ou um fim maior do que isso, é dito como tempo em que o Teseu não acompanhou a loja. Se a última procura terminou há mais de 1 hora, há também o aviso de atraso. A hora escolhe o texto: ela nunca esconde o intervalo.
 - **Um buraco não some.** Se a loja ficou parada por mais tempo do que a procura alcança, as vendas daqueles dias não são buscadas depois, e o período continua incompleto enquanto as incluir.
 - O período usa a data em que o Teseu soube da venda. Uma venda feita durante uma queda e encontrada depois conta na hora em que foi encontrada. A tela diz isso quando há um buraco.
