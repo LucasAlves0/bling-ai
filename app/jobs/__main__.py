@@ -5,31 +5,54 @@ import asyncio
 import logging
 import signal
 import sys
+import threading
 import uuid
 from collections.abc import Callable
 
 from procrastinate import App
 from sqlalchemy import text
 
+from app.assistant.retention import retention_chores, usage_chore
+from app.attachments.cleaning import cleaning_chore
 from app.config import (
     AccessConfigurationError,
     ApiDatabase,
+    BlingConfigurationError,
+    ChatConfigurationError,
     DatabaseConfigurationError,
     DatabaseSettings,
     MailConfigurationError,
+    PosConfigurationError,
     WorkerDatabase,
     load_access_settings,
+    load_bling_settings,
+    load_chat_settings,
     load_mail_settings,
+    load_pos_settings,
     require_database_settings,
 )
 from app.database.engine import Database
 from app.database.errors import DatabaseError, DatabaseFailure
+from app.insights.alerts import alert_chore
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.mail import register_mail_tasks
 from app.jobs.queue import create_queue, enqueue
-from app.jobs.worker import Worker, WorkerOptions
+from app.jobs.supervisor import (
+    MARGIN_SECONDS,
+    PULSE_SECONDS,
+    STUCK,
+    GaveUp,
+    leave_after,
+    pulse_line,
+    supervise,
+    when_released,
+    worker_process,
+)
+from app.jobs.worker import Stuck, Worker, WorkerOptions
 from app.log_safety import install_sdk_log_redaction
 from app.mail import SmtpMailer
+from app.offers.push import OfferPusher, push_transport
+from app.pos.worker import offer_evaluator, pos_chores, pos_projection, register_pos_tasks, service_connections
 from app.runtime import run
 
 _SIGNALS = [signal.SIGINT, signal.SIGTERM, *([signal.SIGBREAK] if sys.platform == "win32" else [])]
@@ -45,15 +68,48 @@ ORDER BY id DESC LIMIT 10
 """
 
 
+WORKER_SILENCE = 60  # segundos; o worker dá sinal a cada 10
+_CHECK = """
+SELECT EXISTS (SELECT FROM fila.procrastinate_workers
+               WHERE last_heartbeat > now() - make_interval(secs => :silence)) AS alive,
+       (SELECT count(*) FROM fila.procrastinate_jobs j WHERE j.status = 'todo'
+            AND coalesce(j.scheduled_at, (SELECT min(at) FROM fila.procrastinate_events e WHERE e.job_id = j.id))
+                < now() - interval '5 minutes') AS late,
+       (SELECT count(*) FROM fila.procrastinate_jobs f WHERE f.status = 'failed' AND EXISTS (
+            SELECT FROM fila.procrastinate_events e WHERE e.job_id = f.id AND e.type = 'failed'
+                AND e.at > now() - interval '24 hours')) AS failed
+"""
+
+
 def _queue(settings: DatabaseSettings, *registrars: Callable[[App], None], connections: int = 4) -> App:
     demo = [] if settings.environment == "production" else [register_demo_tasks]
     return create_queue(settings, *demo, *registrars, max_connections=connections)
 
 
-async def work(settings: DatabaseSettings, database: Database, options: WorkerOptions) -> None:
+async def work(
+    settings: DatabaseSettings, database: Database, options: WorkerOptions, supervised: bool = False
+) -> None:
     # Antes de pegar qualquer tarefa: sem um envio válido, o worker não inicia, em vez de perder convites.
-    mail = register_mail_tasks(database, SmtpMailer(load_mail_settings()), load_access_settings().public_url)
-    worker = Worker(database, _queue(settings, mail, connections=options.concurrency + 3), options)
+    access, bling, pos = load_access_settings(), load_bling_settings(), load_pos_settings()
+    bling.check(access)
+    pos.check(access)
+    chat = load_chat_settings()
+    mail = register_mail_tasks(database, SmtpMailer(load_mail_settings()), access.public_url)
+    connections = service_connections(database, access, bling)
+    # Nenhuma fonte de produtos foi comprovada no Bling real: sem ela, a avaliação registra que não consultou.
+    pusher = OfferPusher(database, access, bling.keys(), push_transport(pos), live=pos.offers)
+    offers = offer_evaluator(database, access, connections, live=pos.offers, pusher=pusher)
+    projection = pos_projection(database, connections, offers)
+    queue = _queue(settings, mail, register_pos_tasks(projection), connections=options.concurrency + 3)
+    chores = (
+        *pos_chores(projection, offers, pusher),
+        *retention_chores(chat.retention_days),
+        usage_chore(),
+        cleaning_chore(chat.file_retention_days),
+        alert_chore(),
+    )
+    leaving = threading.Thread(target=leave_after, args=(options.grace_seconds + MARGIN_SECONDS,), daemon=True)
+    worker = Worker(database, queue, options, chores, on_stuck=leaving.start)
     stopped = False
 
     def stop(*_: object) -> None:
@@ -69,11 +125,26 @@ async def work(settings: DatabaseSettings, database: Database, options: WorkerOp
 
     for number in _SIGNALS:
         signal.signal(number, stop)
-    watcher = asyncio.create_task(watch())
+
+    async def pulse(beat: Callable[[], None]) -> None:
+        while True:
+            beat()
+            await asyncio.sleep(PULSE_SECONDS)
+
+    helpers = [watch()]
+    if supervised:  # o supervisor também tem um prazo, um pouco menor: este só vale se ele não existir mais
+        when_released(stop, options.grace_seconds + 2 * MARGIN_SECONDS)
+        helpers.append(pulse(pulse_line()))
+    running = [asyncio.create_task(helper) for helper in helpers]
     try:
         await worker.run()
+    except Stuck:
+        logging.getLogger("app.jobs").error("Há tarefas na hora e lugar para elas, e nenhuma começa. Encerrando.")
+        raise SystemExit(STUCK) from None
     finally:
-        watcher.cancel()
+        for helper in running:
+            helper.cancel()
+        await connections.close()  # uma renovação em andamento já gastou o código anterior
 
 
 async def status(database: Database, job_id: int | None) -> None:
@@ -88,6 +159,40 @@ async def status(database: Database, job_id: int | None) -> None:
         if job.status == "todo" and job.scheduled_at:
             line += f" próxima={job.scheduled_at:%H:%M:%S}Z"
         print(line)
+
+
+async def check(database: Database) -> None:
+    """Para um agendador do computador: o código de saída diz se alguém precisa olhar."""
+    async with database.transaction() as session:
+        found = (await session.execute(text(_CHECK), {"silence": WORKER_SILENCE})).one()
+    problems = [
+        said
+        for wrong, said in (
+            (not found.alive, "nenhum worker em execução"),
+            (found.late, f"{found.late} tarefas esperando há mais de cinco minutos"),
+            (found.failed, f"{found.failed} tarefas falharam de vez nas últimas 24 horas"),
+        )
+        if wrong
+    ]
+    if problems:
+        raise SystemExit("Atenção: " + "; ".join(problems) + ".")
+    print("Tudo certo: worker em execução, sem atraso e sem falhas nas últimas 24 horas.")
+
+
+def keep_running(options: argparse.Namespace) -> None:
+    stopped = False
+
+    def stop(*_: object) -> None:
+        nonlocal stopped
+        stopped = True
+
+    for number in _SIGNALS:
+        signal.signal(number, stop)
+    limits = [f"--concurrency={options.concurrency}", f"--grace={options.grace}", f"--stalled={options.stalled}"]
+    try:
+        supervise(worker_process(limits), lambda: stopped, options.grace + MARGIN_SECONDS)
+    except GaveUp:
+        raise SystemExit("O worker cai ou trava seguidas vezes. O motivo está nas mensagens acima.") from None
 
 
 async def demo(settings: DatabaseSettings, database: Database, options: argparse.Namespace) -> None:
@@ -123,10 +228,17 @@ async def retry(database: Database, job_id: int) -> None:
 def parse(arguments: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="python -m app.jobs", description="Fila de tarefas em segundo plano.")
     commands = parser.add_subparsers(dest="command", required=True)
-    worker = commands.add_parser("worker", help="executa as tarefas até Ctrl+C")
-    worker.add_argument("--concurrency", type=int, default=WorkerOptions.concurrency, choices=range(1, 11))
-    worker.add_argument("--grace", type=float, default=WorkerOptions.grace_seconds, metavar="SEGUNDOS")
-    worker.add_argument("--stalled", type=float, default=WorkerOptions.stalled_seconds, metavar="SEGUNDOS")
+    for name, about in (
+        ("worker", "executa as tarefas até Ctrl+C"),
+        ("supervise", "o mesmo, e recomeça o worker se ele cair"),
+    ):
+        worker = commands.add_parser(name, help=about)
+        worker.add_argument("--concurrency", type=int, default=WorkerOptions.concurrency, choices=range(1, 11))
+        worker.add_argument("--grace", type=float, default=WorkerOptions.grace_seconds, metavar="SEGUNDOS")
+        worker.add_argument("--stalled", type=float, default=WorkerOptions.stalled_seconds, metavar="SEGUNDOS")
+        if name == "worker":
+            worker.add_argument("--supervised", action="store_true", help=argparse.SUPPRESS)  # só o supervisor usa
+    commands.add_parser("check", help="termina com erro se o worker parou, a fila atrasou ou algo falhou de vez")
     show = commands.add_parser("status", help="totais e últimas tarefas, sem os argumentos")
     show.add_argument("id", type=int, nargs="?")
     again = commands.add_parser("retry", help="repete uma tarefa que falhou de vez")
@@ -146,7 +258,9 @@ async def execute(settings: DatabaseSettings, options: argparse.Namespace) -> No
     try:
         if options.command == "worker":
             limits = WorkerOptions(options.concurrency, options.grace, options.stalled)
-            await work(settings, database, limits)
+            await work(settings, database, limits, options.supervised)
+        elif options.command == "check":
+            await check(database)
         elif options.command == "status":
             await status(database, options.id)
         elif options.command == "retry":
@@ -161,14 +275,22 @@ def main(arguments: list[str] | None = None) -> None:
     options = parse(arguments)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     install_sdk_log_redaction()
+    if options.command == "supervise":
+        return keep_running(options)
     try:
         # Quem enfileira tem o acesso da API; quem executa ou acompanha, o do worker.
         settings = require_database_settings(ApiDatabase if options.command == "demo" else WorkerDatabase)
         run(execute(settings, options))
     except DatabaseConfigurationError as exc:
         raise SystemExit(f"Banco de dados: {exc}") from None
-    except (AccessConfigurationError, MailConfigurationError) as exc:
-        raise SystemExit(f"Envio de e-mails: {exc}") from None
+    except (
+        AccessConfigurationError,
+        BlingConfigurationError,
+        ChatConfigurationError,
+        MailConfigurationError,
+        PosConfigurationError,
+    ) as exc:
+        raise SystemExit(f"Configuração: {exc}") from None
     except DatabaseError as exc:
         hint = ""
         if isinstance(exc, DatabaseFailure) and exc.needs_setup:

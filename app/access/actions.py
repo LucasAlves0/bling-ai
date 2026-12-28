@@ -18,6 +18,19 @@ class Resource(StrEnum):
     INVITATION = "invitation"
     MEMBERSHIP = "membership"
     ACCOUNT = "account"
+    CONNECTION = "connection"  # com um sistema de fora, como o Bling
+    STORE_LINK = "store_link"  # uma loja do Bling e uma unidade
+    DEPOSIT_LINK = "deposit_link"  # um depósito do Bling e uma unidade
+    PERSON_LINK = "person_link"  # um vendedor ou operador do Bling e uma pessoa
+    BUSINESS_RULES = "business_rules"  # uma versão das regras de negócio
+    POS_SETTINGS = "pos_settings"  # como as vendas do caixa são acompanhadas; o registro é o da empresa
+    OFFER_RULE = "offer_rule"  # quem leva X pode precisar de Y
+    OFFER_SETTINGS = "offer_settings"  # se as vendas são avaliadas; o registro é o da empresa
+    ASSISTANT_SETTINGS = "assistant_settings"  # os modelos aprovados; o registro é o da empresa
+    ALERT_RULE = "alert_rule"  # quando avisar quem acompanha a loja
+    ALERT_SETTINGS = "alert_settings"  # se a loja recebe alertas; o registro é o da empresa
+    EVENT_SOURCE = "event_source"  # por onde chegam os avisos de venda do Bling
+    COMPUTER = "computer"  # onde uma pessoa atua, autorizado por quem administra
 
 
 class Action(StrEnum):
@@ -44,6 +57,34 @@ class Action(StrEnum):
     MEMBERSHIP_PERMISSIONS_CHANGED = "membership.permissions_changed"  # custos ou curadoria
     MEMBERSHIP_SESSIONS_CLOSED = "membership.sessions_closed"  # por quem administra, só nesta empresa
     ACCOUNT_ACTIVATED = "account.activated"  # primeira senha definida pelo procedimento local
+    CONNECTION_ESTABLISHED = "connection.established"
+    CONNECTION_REVOKED = "connection.revoked"
+    STORE_LINK_CONFIRMED = "store_link.confirmed"
+    STORE_LINK_REMOVED = "store_link.removed"
+    DEPOSIT_LINK_CONFIRMED = "deposit_link.confirmed"
+    DEPOSIT_LINK_REMOVED = "deposit_link.removed"
+    PERSON_LINK_CONFIRMED = "person_link.confirmed"
+    PERSON_LINK_REMOVED = "person_link.removed"
+    COMPUTER_AUTHORIZED = "computer.authorized"
+    COMPUTER_REMOVED = "computer.removed"
+    RULES_SAVED = "business_rules.saved"  # o rascunho
+    RULES_PUBLISHED = "business_rules.published"
+    RULES_DISCARDED = "business_rules.discarded"
+    EVENT_SOURCE_REGISTERED = "event_source.registered"
+    EVENT_SOURCE_REMOVED = "event_source.removed"
+    POS_SETTINGS_CHANGED = "pos_settings.changed"
+    OFFER_RULE_SAVED = "offer_rule.saved"  # o rascunho
+    OFFER_RULE_PUBLISHED = "offer_rule.published"
+    OFFER_RULE_PAUSED = "offer_rule.paused"
+    OFFER_RULE_RESUMED = "offer_rule.resumed"
+    OFFER_RULE_ARCHIVED = "offer_rule.archived"
+    OFFER_SETTINGS_CHANGED = "offer_settings.changed"
+    ASSISTANT_SETTINGS_CHANGED = "assistant_settings.changed"
+    ALERT_RULE_SAVED = "alert_rule.saved"  # uma versão nova, ainda parada
+    ALERT_RULE_ACTIVATED = "alert_rule.activated"
+    ALERT_RULE_PAUSED = "alert_rule.paused"
+    ALERT_RULE_ARCHIVED = "alert_rule.archived"
+    ALERT_SETTINGS_CHANGED = "alert_settings.changed"
 
     @property
     def resource(self) -> Resource:

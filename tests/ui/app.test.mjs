@@ -92,6 +92,24 @@ test("ao abrir sem conexão, a página orienta a conectar", () => {
   assert.deepEqual(initial, { connection: "Bling não conectado", button: "Conectar ao Bling", askDisabled: true });
 });
 
+test("autorizar é um link do Bling, com o foco, e dá para desistir", async () => {
+  await disconnect();
+  const url = "https://www.bling.com.br/autorizar?state=ficticio";
+  routes.set("POST /auth/bling/connect", { status: "running" });
+  routes.set("GET /auth/bling/status", { status: "running", authorization_url: url });
+  $("connect").focus();
+  await click($("connect"));
+  const link = $("open-bling");
+  assert.deepEqual([link.hidden, link.getAttribute("href"), link.target, link.rel], [false, url, "_blank", "noopener noreferrer"]);
+  assert.match(text("connection-help"), /entre na conta da empresa/);
+
+  routes.set("POST /auth/bling/cancel", {});
+  routes.set("GET /auth/bling/status", { status: "idle", error: null });
+  await click($("cancel-connection"));
+  assert.deepEqual([link.hidden, link.hasAttribute("href"), $("cancel-connection").hidden], [true, false, true]);
+  assert.equal(text("connect"), "Conectar ao Bling");
+});
+
 test("sem conexão não é possível perguntar, e a falha ao conectar é explicada", async () => {
   await disconnect();
   const before = calls.length;
@@ -149,7 +167,7 @@ test("total completo e total incompleto são visualmente distintos", async () =>
   await connect();
   routes.set("POST /chat", { tipo: "total", resposta: "ok", consulta: null, total: TOTAL });
   await ask("pergunta");
-  assert.match(text("results"), /Total do período.*R\$ 1\.234,50.*1 pedido atendido de 3 consultados.*Atendido/);
+  assert.match(text("results"), /Total do período.*R\$ 1\.234,50.*1 pedido de 3 consultados.*Atendido/);
 
   routes.set("POST /chat", {
     tipo: "total", resposta: "ok", consulta: null,
@@ -266,4 +284,20 @@ test("a tabela pode ser alcançada pelo teclado e tem nome", () => {
   const region = document.querySelector("#results .table");
   assert.deepEqual([region.getAttribute("role"), region.tabIndex], ["region", 0]);
   for (const head of region.querySelectorAll("th")) assert.ok(head.textContent.trim() && head.scope === "col");
+});
+
+test("uma aba parada em outra empresa não age: a recusa e a volta à aba perguntam de novo onde ela está", async () => {
+  await connect();
+  const here = await routes.get("GET /sessao");
+  const known = () => calls.filter(({ path }) => path === "/sessao").length;
+  let before = known();
+  routes.set("POST /chat", { httpStatus: 409, motivo: "contexto_mudou", detail: "A empresa mudou em outra aba." });
+  await ask("Pedidos de 01/12/2026");
+  assert.equal(known(), before + 1);
+
+  before = known();
+  document.dispatchEvent(new window.Event("visibilitychange"));
+  await settle();
+  assert.equal(known(), document.visibilityState === "visible" ? before + 1 : before);
+  routes.set("GET /sessao", here);
 });

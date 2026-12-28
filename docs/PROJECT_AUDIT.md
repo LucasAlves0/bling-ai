@@ -21,17 +21,28 @@ A arquitetura é adequada para continuar. O monólito tem responsabilidades sepa
 | Renovação do acesso | interna | `bling_mcp.py` | Auto | Implementado e parcialmente validado | Nunca observada com o Bling real |
 | Catálogo de ferramentas MCP | `GET /auth/bling/tools` | `bling_mcp.py` | Auto, Real | Implementado e validado | Lido só ao conectar |
 | Restrição a ferramentas de leitura | interna | `bling_mcp.py` | Auto | Implementado e validado | O token ainda permite escrita (DT-07) |
-| Pedidos por período, com paginação | `GET /pedidos/vendas` | `sales_orders.py`, `routers/sales_orders.py` | Auto, Navegador, Real | Implementado e validado | Filtra só por data |
+| Pedidos por período, com paginação | `GET /pedidos/vendas` | `sales_orders.py`, `sales_service.py` | Auto, Navegador, Real | Implementado e validado | O filtro por situação (7.2) só com o Bling simulado (DT-48) |
 | Detalhe do pedido | `GET /pedidos/vendas/{id}` | os mesmos | Auto, Navegador, Real | Implementado e validado | Busca pelo ID interno |
 | Situações | `GET /pedidos/vendas/situacoes` | os mesmos | Auto, Navegador, Real | Implementado e validado | Situação sem transição não aparece (DT-09) |
-| Totais por período | `GET /pedidos/vendas/total` | `sales_totals.py`, `routers/sales_orders.py` | Auto, Navegador, Real | Implementado e validado | Períodos longos ainda não medidos (DT-05) |
+| Totais por período | `GET /pedidos/vendas/total` | `sales_totals.py`, `sales_service.py` | Auto, Navegador, Real | Implementado e validado | Valor médio e cobertura (7.3) só com o Bling simulado. Períodos longos não medidos (DT-05) |
+| Comparação de períodos e datas relativas | `/pedidos/vendas/comparacao`, `/pedidos/vendas/periodos` | `sales_service.py` | Auto | Implementado, em revisão (7.3) | As datas relativas esperam a definição do proprietário |
+| Produtos, preço e estoque por unidade | `/produtos`, `/equipe/vinculos/depositos` | `app/products/`, migração `0027` | Auto, com fonte simulada | Implementado, em revisão (7.4); **sem ligação com o Bling** | Nenhum contrato real lido (DT-49) |
+| Vendas do caixa | `/eventos/bling/{origem}`, `/operacoes` | `app/pos/`, `routers/events.py`, `routers/operations.py`, migrações `0028` a `0031` | Auto, Navegador (demonstração) | Implementado, em revisão (8.1 a 8.4) | Só com avisos simulados. Falta a 8.5 |
+| Sugestões de venda | `/sugestoes`, `/sugestoes/regras` | `app/offers/`, `routers/offers.py`, `routers/offer_rules.py`, migrações `0032` a `0036` | Auto, Navegador (demonstração) | Implementado, em revisão (9.1 a 9.5) | Avisos do navegador nunca testados com o Chrome real (DT-50). Falta a 9.6 |
+| Conversas, memória e resposta em partes | `/conversas`, `/memoria`, `/conversa-temporaria` | `assistant/`, `routers/conversations.py`, migrações `0041` e `0042` | Auto, Navegador (demonstração) | Implementado, em revisão (10.1 a 10.5) | Nenhum modelo real. O prazo de guarda é uma decisão pendente |
+| Provedores, modelos e orçamento | `/assistente/…` | `assistant/`, `routers/assistant.py`, migrações `0043`, `0044`, `0055` e `0056` | Auto, com provedores simulados | Implementado, em revisão (11.1 a 11.4) | Preços e qualidade nunca conferidos com um provedor real |
+| Fotos e documentos | `/conversas/{id}/anexos`, `/anexos/{id}/…` | `attachments/`, `routers/attachments.py`, migrações `0045` a `0048` | Auto, Navegador (demonstração) | Implementado, em revisão (12.1 a 12.4) | Desligados: faltam um analisador de ameaças e o isolamento na hospedagem (DT-52) e um leitor de imagens (DT-53) |
+| Painel, alertas e controles | `/painel/…` | `insights/`, `routers/panel.py`, `routers/alerts.py`, migrações `0049` a `0054` | Auto, Navegador (demonstração) | Implementado, em revisão (14.1 a 14.5) | Metas, queda de vendas e estoque baixo dependem de decisões ou de uma fonte |
 | Chat: listar pedidos | `POST /chat` | `chat_model.py`, `routers/chat.py` | Auto, Navegador, Real (poucas perguntas) | Implementado e parcialmente validado | Sem histórico nem períodos relativos |
 | Chat: total do período | `POST /chat` | os mesmos | Auto, Navegador, Real (uma pergunta) | Implementado e parcialmente validado | Falta um conjunto variado de perguntas (DT-11) |
 | Interface do navegador | `GET /` | `web.py`, `static/` | Auto, Navegador, Real | Implementado e validado | Uma pessoa, uso local |
 | Logs sem segredos | interna | `log_safety.py` | Auto | Implementado e validado | Sem métricas (DT-17) |
 | Proteção de Host e origem | todas as rotas | `http_security.py` | Auto, Navegador | Implementado e validado | Não substitui login |
 | Integração REST com o Bling | — | `config.py` | — | Não implementado | Restaram só variáveis sem uso (DT-15). O teste no Postman foi externo à aplicação |
-| Persistência de tokens | — | — | — | Não implementado | DT-02 |
+| Vínculos com o Bling e computadores | `/equipe/vinculos`, `/equipe/computadores`, `/sessao/computador` | `access/links.py`, `access/computers.py`, `integrations/destination.py`, migração `0023` | Auto | Implementado, em revisão (6.3) | Nenhum código real conferido. Pedidos por unidade bloqueados (DT-45) |
+| Persistência de tokens | `/auth/bling/disconnect` | `integrations/`, migração `0022` | Auto | Implementado, em revisão (6.2) | Só com o Bling simulado |
+| Regras de negócio em versões | `/regras` | `business_rules/`, `routers/business_rules.py`, migração `0026` | Auto | Implementado, em revisão (7.1) | Pedidos em aberto e períodos relativos esperam a decisão do proprietário |
+| Situação das integrações, novas tentativas, ritmo e contrato | `/integracoes`, `/integracoes/bling/verificacao` | `routers/integrations.py`, `integrations/catalog.py`, `integrations/resilience.py`, migração `0024` | Auto | Implementado, em revisão (6.4) | Só com o Bling simulado. Limite real não medido (DT-19) |
 
 Nenhuma funcionalidade ficou com defeito confirmado em aberto.
 

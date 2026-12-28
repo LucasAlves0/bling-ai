@@ -20,8 +20,9 @@ from app.access.factor_codes import (
     new_secret,
     read_code,
 )
-from app.access.factor_keys import FactorKeys, FactorUnavailable, parse_keys
+from app.access.factor_keys import FactorKeys, FactorUnavailable
 from app.config import AccessConfigurationError, AccessSettings, load_access_settings
+from app.keyring import parse_keys
 
 # Do apêndice B da RFC 6238, com os seis últimos dígitos: (hora em segundos, código).
 RFC_SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"

@@ -1,21 +1,15 @@
+import re
 from pathlib import Path
 from typing import ClassVar, Literal, Self
 from urllib.parse import urlsplit
-from uuid import UUID
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
-from app.access.factor_keys import FactorKeys, parse_keys
-
-
-class Settings(BaseSettings):
-    bling_base_url: str
-    bling_access_token: str
-
-    # O mesmo .env guarda variáveis de outras classes; sem "ignore", elas seriam um erro.
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+from app.access.factor_keys import FactorKeys
+from app.integrations.secrets import ConnectionKeys
+from app.keyring import parse_keys, read_keys
 
 
 class ModelSettings(BaseSettings):
@@ -24,6 +18,7 @@ class ModelSettings(BaseSettings):
     openai_api_key: SecretStr = Field(min_length=1)
     openai_model: str = Field(min_length=1)
 
+    # O mesmo .env guarda variáveis de outras classes; sem "ignore", elas seriam um erro.
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
 
@@ -35,12 +30,72 @@ def load_model_settings(env_file: str | Path | None = ".env") -> ModelSettings |
         return None
 
 
+class BlingConfigurationError(Exception):
+    """Diz qual variável está errada."""
+
+
+CALLBACK_PATH = "/auth/bling/callback"
+
+
+class BlingSettings(BaseSettings):
+    """Como a aplicação se conecta ao Bling. Vale para todas as empresas; a autorização é de cada uma."""
+
+    # Para onde o Bling devolve a pessoa. Vem só daqui: um endereço enviado pelo navegador levaria o código a outro
+    # lugar. Em 127.0.0.1 serve ao uso neste computador; hospedado, precisa ser o mesmo endereço da página.
+    callback_url: str = Field(
+        f"http://127.0.0.1:8000{CALLBACK_PATH}",
+        pattern=rf"^(https://[a-z0-9.-]+(:\d+)?|http://127\.0\.0\.1:\d+){CALLBACK_PATH}$",
+    )
+    # "read_write" aceita também a permissão de escrita, se o Bling não separar as duas (DT-07). READ_TOOLS continua
+    # impedindo a escrita, mas o acesso guardado passa a permiti-la: é uma decisão, não um padrão.
+    scope: Literal["read", "read_write"] = "read"
+    # As chaves que cifram o acesso de cada empresa, como versão:chave. Sem elas, nenhuma empresa conecta.
+    token_keys: SecretStr = SecretStr("")
+
+    model_config = SettingsConfigDict(
+        env_prefix="BLING_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
+    )
+
+    @field_validator("token_keys")
+    @classmethod
+    def _readable_keys(cls, value: SecretStr) -> SecretStr:
+        parse_keys(value.get_secret_value())
+        return value
+
+    def keys(self) -> ConnectionKeys:
+        return ConnectionKeys(parse_keys(self.token_keys.get_secret_value()))
+
+    def check(self, access: "AccessSettings") -> None:
+        """O retorno é deste computador ou da própria página, e em produção só da página. E cada chave tem um uso."""
+        mine, others = (read_keys(text.get_secret_value()) for text in (self.token_keys, access.factor_keys))
+        if set(mine.values()) & set(others.values()):
+            raise BlingConfigurationError("BLING_TOKEN_KEYS não pode repetir uma chave de ACCESS_FACTOR_KEYS.")
+        local = self.callback_url.startswith("http://")
+        if local and access.environment != "production":
+            return
+        if self.callback_url != access.public_url + CALLBACK_PATH:
+            raise BlingConfigurationError("BLING_CALLBACK_URL precisa usar o endereço de ACCESS_PUBLIC_URL.")
+
+
+def load_bling_settings(env_file: str | Path | None = ".env") -> BlingSettings:
+    try:
+        return BlingSettings(_env_file=env_file)
+    except ValidationError as exc:
+        names = sorted({f"BLING_{str(error['loc'][0]).upper()}" for error in exc.errors(include_input=False)})
+    raise BlingConfigurationError(f"configuração inválida ({', '.join(names)}).")
+
+
 class AccessConfigurationError(Exception):
     """Diz qual variável está errada."""
 
 
 class AccessSettings(BaseSettings):
-    """Prazos dos convites e das sessões, o endereço da página e a empresa ligada ao Bling."""
+    """Prazos dos convites e das sessões e o endereço da página."""
 
     activation_hours: int = Field(24, ge=1, le=168)
     invitation_hours: int = Field(72, ge=1, le=720)
@@ -53,8 +108,6 @@ class AccessSettings(BaseSettings):
     public_url: str = Field(
         "http://bling-ai.localhost:8000", pattern=r"^(https://[a-z0-9.-]+|http://[a-z0-9-]+\.localhost)(:\d+)?$"
     )
-    # Até a entrega 6, só esta empresa usa a conexão com o Bling. Sem ela, ninguém usa.
-    bling_company: UUID | None = None
     # Validade do link que comprova o e-mail de quem já tem conta.
     email_link_hours: int = Field(24, ge=1, le=24)
     # As chaves que cifram os segredos do segundo fator, como versão:chave. Sem elas, ninguém o cadastra nem o usa.
@@ -99,6 +152,88 @@ def load_access_settings(env_file: str | Path | None = ".env") -> AccessSettings
         fields = {str(error["loc"][0]) for error in exc.errors(include_input=False)}
         names = sorted(name if name.isupper() else f"ACCESS_{name.upper()}" for name in fields)
     raise AccessConfigurationError(f"configuração inválida ({', '.join(names)}).")
+
+
+class PosConfigurationError(Exception):
+    """Diz qual variável está errada."""
+
+
+class PosSettings(BaseSettings):
+    """O que está ligado do Frente de Caixa. Tudo começa desligado."""
+
+    # A entrada dos avisos de venda. Só com o Bling simulado, até a validação real (entrega 8.5).
+    events: bool = False
+    # Avisar pessoas de verdade sobre uma sugestão. A empresa também precisa escolher. Só com dados fictícios.
+    offers: bool = False
+    # Avisar também pelo navegador (Web Push). Passa por um serviço externo: nunca com pessoas de verdade ainda.
+    push: bool = False
+    push_key: SecretStr = SecretStr("")  # python -m ops.push new-key
+    push_contact: str = Field("", pattern=r"^(|mailto:[^@\s]+@[^@\s]+|https://\S+)$")  # o serviço o exige
+
+    model_config = SettingsConfigDict(
+        env_prefix="PDV_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
+    )
+
+    @field_validator("push_key")
+    @classmethod
+    def _readable_key(cls, value: SecretStr) -> SecretStr:
+        """32 bytes em base64url, sem o valor no erro."""
+        if (key := value.get_secret_value()) and not re.fullmatch(r"[A-Za-z0-9_-]{43}=?", key):
+            raise ValueError("use a chave gerada pelo comando new-key")
+        return value
+
+    def check(self, access: AccessSettings) -> None:
+        if self.events and access.environment == "production":
+            raise PosConfigurationError("PDV_EVENTS ainda não pode ser ligada em produção: falta a validação real.")
+        if self.offers and access.environment == "production":
+            raise PosConfigurationError("PDV_OFFERS ainda não pode ser ligada em produção: falta a validação real.")
+        if self.push and not self.offers:
+            raise PosConfigurationError("PDV_PUSH só funciona com PDV_OFFERS, que é recusada em produção.")
+        if self.push and not (self.push_key.get_secret_value() and self.push_contact):
+            raise PosConfigurationError("PDV_PUSH precisa de PDV_PUSH_KEY e PDV_PUSH_CONTACT.")
+
+
+def load_pos_settings(env_file: str | Path | None = ".env") -> PosSettings:
+    try:
+        return PosSettings(_env_file=env_file)
+    except ValidationError as exc:
+        names = sorted({f"PDV_{str(error['loc'][0]).upper()}" for error in exc.errors(include_input=False)})
+    raise PosConfigurationError(f"configuração inválida ({', '.join(names)}).")
+
+
+class ChatConfigurationError(Exception):
+    """Mensagem sem valores."""
+
+
+class ChatSettings(BaseSettings):
+    """As conversas com o assistente. O que falta decidir fica sem valor, e nada é presumido."""
+
+    # Dias sem uso até uma conversa ser apagada. Vazio: fica até a pessoa apagar. Decisão pendente do proprietário.
+    retention_days: int | None = Field(None, ge=30, le=3650)
+    # O mesmo para os arquivos já usados em uma pergunta. Os que ninguém usou saem em 24 horas, sempre.
+    file_retention_days: int | None = Field(None, ge=30, le=3650)
+
+    model_config = SettingsConfigDict(
+        env_prefix="CHAT_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
+    )
+
+
+def load_chat_settings(env_file: str | Path | None = ".env") -> ChatSettings:
+    try:
+        return ChatSettings(_env_file=env_file)
+    except ValidationError as exc:
+        names = sorted({f"CHAT_{str(error['loc'][0]).upper()}" for error in exc.errors(include_input=False)})
+    raise ChatConfigurationError(f"configuração inválida ({', '.join(names)}).")
 
 
 class MailConfigurationError(Exception):

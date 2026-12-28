@@ -4,6 +4,7 @@
 da aplicação. A leitura da sessão é simulada; com o banco, em tests/integration/test_session_routes.py.
 """
 
+import dataclasses
 import re
 import unittest
 import uuid
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import httpx
-from app_support import BASE, COMPANY, SETTINGS, access_of, client, session, sign_in
+from app_support import BASE, COMPANY, SETTINGS, access_of, client, present_context, session, sign_in
 from app_support import app as real_app
 from fastapi import APIRouter, Depends, FastAPI, Request
 from isolation import block_external_access
@@ -20,7 +21,7 @@ from starlette.responses import Response
 from app.access.permissions import Access, Permission, Role
 from app.access.sessions import CurrentSession, SessionIncomplete, Step, read_session
 from app.database.engine import install_database
-from app.http_security import SESSION_COOKIE, install_http_security
+from app.http_security import CONTEXT_HEADER, SESSION_COOKIE, install_http_security
 from app.route_rules import RULES as REAL_RULES
 from app.route_rules import RouteAccess, Rule, check_routes
 from app.routers import guard
@@ -42,7 +43,7 @@ RULES = {
     "GET /aberta": Rule(RouteAccess.PUBLIC, "Teste"),
     "GET /dev": Rule(RouteAccess.DEVELOPMENT, "Teste"),
     "POST /sair": Rule(RouteAccess.LEAVING, "Teste"),
-    "GET /entrada": Rule(RouteAccess.ANY_SESSION, "Teste", steps=frozenset(LIVE)),
+    "GET /entrada": Rule(RouteAccess.ANY_SESSION, "Teste", steps=frozenset(LIVE), without_context="Teste"),
     "POST /email": Rule(RouteAccess.ANY_SESSION, "Teste", steps=frozenset({Step.EMAIL})),
     "GET /conta": Rule(RouteAccess.READY, "Teste"),
     "GET /situacao": Rule(RouteAccess.READY, "Teste", activity=False),
@@ -78,7 +79,9 @@ class GuardTestCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(access.stop)
         self.addCleanup(self.read.stop)
         self.http = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app, raise_app_exceptions=False), base_url="https://127.0.0.1"
+            transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="https://127.0.0.1",
+            event_hooks={"request": [present_context]},
         )
         self.addAsyncCleanup(self.http.aclose)
 
@@ -127,6 +130,28 @@ class GuardTests(GuardTestCase):
         self.reading.assert_not_awaited()
         self.assertEqual(self.identified, [False])  # chegou uma vez, e sem sessão nem identidade
 
+    async def test_a_page_left_in_another_context_reaches_nothing(self):
+        """A sessão é boa e a pessoa pode; quem ficou para trás é a aba."""
+        current = session(Step.READY)
+        moved = dataclasses.replace(current, epoch=current.epoch + 1)
+        protected = [name for name, rule in RULES.items() if rule.needs_session and rule.access != RouteAccess.LEAVING]
+        for name in protected:
+            ready = current if RULES[name].access is not RouteAccess.ANY_SESSION else session(Step.EMAIL)
+            for said in ("", moved.context, ready.context[:-1]):
+                with self.subTest(route=name, said=said):
+                    expected = 200 if RULES[name].without_context else 409
+                    self.assertEqual(await self.status(name, ready, headers={CONTEXT_HEADER: said}), expected)
+        self.reading.return_value = current
+        answer = await self.http.get("/conta", headers={CONTEXT_HEADER: moved.context})
+        self.assertEqual(answer.json()["motivo"], "contexto_mudou")
+        self.assertNotIn(current.context, answer.text)
+
+    async def test_an_old_page_is_told_so_before_being_told_about_permissions(self):
+        """Uma permissão que falta na empresa nova não é notícia para quem perguntou na antiga."""
+        seller = session(role=Role.SELLER)
+        self.assertEqual(await self.status("GET /loja/pedidos/{numero}", seller, headers={CONTEXT_HEADER: "x"}), 409)
+        self.access.assert_not_awaited()
+
     async def test_unknown_step_is_no_session(self):
         self.assertIs(Step("etapa_futura"), Step.NONE)
         self.assertEqual(await self.status("GET /conta", session(Step("etapa_futura"))), 401)
@@ -139,7 +164,6 @@ class GuardTests(GuardTestCase):
             whole_company = role in (Role.OWNER, Role.ADMIN)
             self.assertEqual(await self.status(orders, current), 200 if whole_company else 403, role)
             self.assertEqual(await self.status("GET /conta", current), 200)
-        self.assertEqual(await self.status(orders, session(company=uuid.uuid4())), 403)
 
     async def test_what_counts_is_the_access_read_now(self):
         """A sessão diz proprietário, mas o banco, perguntado em seguida, diz outra coisa."""
@@ -149,11 +173,6 @@ class GuardTests(GuardTestCase):
         self.assertEqual(await self.status(orders, session()), 403)
         self.access.return_value = None
         self.assertEqual(await self.status(orders, session()), 401)
-
-    async def test_no_company_is_commercial_until_the_server_says_which(self):
-        open_settings = SETTINGS.model_copy(update={"bling_company": None})
-        self.app.state.guard = SessionGuard(check_routes(self.app, RULES, {}), open_settings)
-        self.assertEqual(await self.status("GET /loja/pedidos/{numero}", session()), 403)
 
     async def test_refusals_tell_the_page_what_to_do(self):
         cases = (
@@ -226,6 +245,39 @@ class IdentityTests(unittest.TestCase):
             CurrentSession(Step.READY, user_id=uuid.uuid4()).identity()  # sem empresa, mesmo que diga estar pronta
 
 
+class ContextTests(unittest.TestCase):
+    def test_every_change_is_another_context_and_none_tells_the_session(self):
+        base = session(Step.READY)
+        others = [
+            dataclasses.replace(base, epoch=base.epoch + 1),
+            dataclasses.replace(base, company_id=uuid.uuid4()),
+            dataclasses.replace(base, user_id=uuid.uuid4()),
+            dataclasses.replace(base, session_id=uuid.uuid4()),
+        ]
+        self.assertEqual(len({base.context, *(one.context for one in others)}), 5)
+        self.assertEqual(base.context, dataclasses.replace(base).context)
+        for known in (base.session_id, base.user_id, base.company_id):
+            self.assertNotIn(known.hex[:8], base.context)
+        self.assertEqual(CurrentSession(Step.NONE).context, "")
+
+    def test_the_routes_that_do_not_ask_for_it_are_these(self):
+        """Uma exceção nova precisa ser pensada: sem o contexto, uma aba parada age na empresa em que outra entrou."""
+        free = {name for name, rule in REAL_RULES.items() if rule.without_context}
+        self.assertEqual(
+            free,
+            {
+                "GET /sessao",
+                "GET /anexos/{id_anexo}/conteudo",
+                "POST /sugestoes/navegador/{id_aviso}/recebimento",
+            },
+        )
+
+    def test_only_a_route_that_reads_the_session_can_be_an_exception(self):
+        for access in (RouteAccess.PUBLIC, RouteAccess.LEAVING):
+            with self.assertRaises(ValueError):
+                Rule(access, "Teste", without_context="Teste")
+
+
 class CookieTests(unittest.IsolatedAsyncioTestCase):
     """Os mesmos textos foram conferidos no Chrome em http://bling-ai.localhost:8000 (docs/SESSIONS.md)."""
 
@@ -268,7 +320,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 43
+PRIVATE_ROUTES = 135
 SOMEONE = str(uuid.uuid4())
 
 
@@ -318,29 +370,93 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_matrix_on_every_company_route(self):
         """Repetida por extenso: a tabela de permissões não pode ser a única a dizer o que está certo."""
-        bling = {"/auth/bling/connect", "/auth/bling/status", "/auth/bling/tools"}
-        orders = {"/pedidos/vendas", "/pedidos/vendas/situacoes", "/pedidos/vendas/1001", "/pedidos/vendas/total"}
+        bling = {f"/auth/bling/{name}" for name in ("connect", "cancel", "disconnect", "status", "tools")}
+        bling |= {"/integracoes", "/integracoes/bling/verificacao"}
+        orders = {"/pedidos/vendas", *(f"/pedidos/vendas/{name}" for name in ("situacoes", "1001", "total"))}
+        orders |= {"/pedidos/vendas/comparacao", "/pedidos/vendas/periodos"}
         reading = sign_in(self, session(Step.COMPANY))
         business = self.routes(RouteAccess.COMPANY)
         team = {path for _, path in business if path.startswith("/equipe/")}
-        self.assertEqual({path for _, path in business}, bling | orders | team | {"/chat"})
-        self.assertEqual(len([path for _, path in business if path in team]), 14)
-        units = [route for route in business if route[0] == "POST" and route[1].startswith("/equipe/unidades")]
-        self.assertEqual(len(units), 3)
+        rules = {path for _, path in business if path.startswith("/regras")}
+        # Cada pessoa alcança o estoque das próprias unidades; quais são, quem decide é o banco.
+        products = {"/produtos", "/produtos/situacao"}
+        self.assertEqual(len(rules), 6)
+        # As vendas acompanhadas, também: a regra está na leitura da tabela. Todas dependem do banco.
+        sales = {"/operacoes", "/operacoes/atualizacoes", f"/operacoes/{SOMEONE}/conferencia"}
+        # Só com a curadoria, que ninguém além do proprietário tem pelo perfil.
+        curating = {path for _, path in business if path.startswith("/sugestoes/regras")}
+        self.assertEqual(len(curating), 6)
+        # Qualquer um sabe se a avaliação está ligada. Ligar é só do proprietário, e os números, de quem administra.
+        settings = {"/operacoes/inatividade", "/sugestoes/modo", "/assistente/desligamento"}
+        settings |= {"/painel/controles/avisos/desligamento"}
+        assistant = {"/assistente/configuracao", "/assistente/consumo", "/painel/uso", "/painel/uso/aviso"}
+        # As regras de alerta e a ligação deles também são só do proprietário.
+        alert_rules = ("/regras", "/regras/simulacao", "/regras/ativacao", "/ligacao")
+        alert_rules += (f"/regras/{SOMEONE}/pausa", f"/regras/{SOMEONE}/arquivamento")
+        assistant |= {f"/painel/alertas{path}" for path in alert_rules}
+        numbers = {"/sugestoes/avaliacao", "/painel/saude", "/painel/controles"}
+        # A caixa é da própria pessoa: o perfil não muda o que ela alcança, e a sessão diz qual é o computador.
+        inbox = {f"/sugestoes{path}" for path in ("", "/vistas", "/pausa", "/navegador", "/navegador/desligamento")}
+        inbox |= {f"/sugestoes/navegador/{SOMEONE}/recebimento", f"/sugestoes/{SOMEONE}/resposta"}
+        results = {"/sugestoes/resultados", "/painel/visao", "/painel/alertas", "/painel/alertas/vistos"}
+        # As conversas também são só da própria pessoa, em qualquer perfil. Quem garante é o banco.
+        talks = {path for _, path in business if path.startswith(("/conversa", "/memoria", "/anexos"))} | {
+            "/assistente/modelos"
+        }
+        self.assertEqual(
+            {path for _, path in business},
+            bling
+            | orders
+            | team
+            | rules
+            | products
+            | sales
+            | curating
+            | settings
+            | assistant
+            | numbers
+            | inbox
+            | results
+            | talks
+            | {"/chat"},
+        )
+        self.assertEqual(len([path for _, path in business if path in team]), 24)
+        only_owner = "/equipe/unidades", "/equipe/vinculos/lojas", "/equipe/vinculos/depositos"
+        units = [route for route in business if route[0] == "POST" and route[1].startswith(only_owner)]
+        self.assertEqual(len(units), 7)
+        changing = [route for route in business if route[0] == "POST" and route[1] in rules]
+        self.assertEqual(len(changing), 5)
+        changing += [["POST", path] for path in sorted(settings)]
+        changing += [route for route in business if route[1] in curating | assistant]
         await self.refused(business, 403, "escolher_empresa")
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)
-            await self.refused([route for route in business if route[1] != "/chat"], 403, "sem_permissao")
-        # A proprietária de uma empresa sem o Bling: a equipe é dela, e os pedidos não.
-        reading.return_value = session(company=uuid.uuid4())
-        await self.refused([route for route in business if route[1] in bling | orders], 403, "sem_permissao")
+            seen = products | sales | inbox | talks | {"/chat"} | (results if role is Role.MANAGER else set())
+            closed = [route for route in business if route[1] not in seen and route != ["GET", "/sugestoes/modo"]]
+            await self.refused(closed, 403, "sem_permissao")
         reading.return_value = session(role=Role.ADMIN)
-        await self.refused(units, 403, "sem_permissao")
+        await self.refused(units + changing, 403, "sem_permissao")
         for role in (Role.OWNER, Role.ADMIN):
             reading.return_value = session(role=role)
             for method, path in business:
                 # Os outros fazem algo, e têm testes próprios.
-                if path not in team | {"/auth/bling/connect", "/chat"}:
+                if (
+                    path
+                    not in team
+                    | rules
+                    | sales
+                    | curating
+                    | settings
+                    | assistant
+                    | numbers
+                    | inbox
+                    | results
+                    | talks
+                    | {
+                        "/auth/bling/connect",
+                        "/chat",
+                    }
+                ):
                     answer = await self.http.request(method, path)
                     self.assertNotIn(answer.status_code, (401, 403), path)
 

@@ -17,12 +17,13 @@ const LINK_OPEN = "Você abriu o link recebido. Falta só confirmar que este end
 
 const PANELS = [
   "checking", "unavailable", "sign-in", "email-proof", "second-factor", "enrollment", "recovery-codes", "company",
-  "use-email", "leaving", "blocked", "chat", "sales", "team",
+  "use-email", "leaving", "blocked", "talks", "chat", "sales", "operations", "products", "offers", "panel", "team",
 ];
-// As áreas da lateral e o que o servidor precisa permitir para cada uma. Uma área nova entra aqui e no HTML.
-const AREAS = { chat: "pedidos", sales: "pedidos", team: "pessoas" };
+// As áreas da lateral e o que o servidor precisa permitir para cada uma: uma das citadas basta. Uma área nova entra aqui e no HTML.
+// O chat de uma pergunta por vez fica para a instalação em que o assistente com conversas não está ativado.
+const AREAS = { talks: "conversas", chat: "pedidos", sales: "pedidos", operations: "operacoes", products: "estoque", offers: "sugestoes curadoria auditoria", panel: "resultados auditoria assistente", team: "pessoas" };
 // O título da aba, sem dizer quem está dentro.
-const NAMES = { chat: "Chat", sales: "Vendas", team: "Administração" };
+const NAMES = { talks: "Conversas", chat: "Chat", sales: "Vendas", operations: "Operações", products: "Produtos", offers: "Sugestões", panel: "Painel", team: "Administração" };
 const INCOMPLETE = new Set(["email", "second_factor", "enrollment"]);
 
 function places(units) {
@@ -30,9 +31,11 @@ function places(units) {
   return `${units.length === 1 ? "Sua unidade" : "Suas unidades"}: ${units.join(", ")}`;
 }
 
+export const opens = (name, can) => !(name === "chat" && can.includes(AREAS.talks)) && AREAS[name].split(" ").some((one) => can.includes(one));
+
 // Quem não consulta pedidos aqui, mas administra, começa pela equipe.
-function areaOf({ can, area }) {
-  const allowed = Object.keys(AREAS).filter((name) => can.includes(AREAS[name]));
+export function areaOf({ can, area }) {
+  const allowed = Object.keys(AREAS).filter((name) => opens(name, can));
   return allowed.includes(area) ? area : allowed[0];
 }
 
@@ -85,16 +88,16 @@ export function installAuthView(auth) {
     if ($("account").parentElement !== home) home.append($("account"));
     $("where").hidden = !inside;
     // Os códigos de emergência aparecem uma vez só: nada convida a sair dali antes de guardá-los.
-    $("areas").hidden = Boolean(codes) || !Object.values(AREAS).some((needed) => can.includes(needed));
-    $("new-question").hidden = Boolean(codes) || !can.includes(AREAS.chat);
-    for (const [area, needed] of Object.entries(AREAS)) {
-      $(`area-${area}`).hidden = !can.includes(needed);
+    $("areas").hidden = Boolean(codes) || !Object.keys(AREAS).some((name) => opens(name, can));
+    $("new-question").hidden = Boolean(codes) || !["talks", "chat"].some((name) => opens(name, can));
+    for (const area of Object.keys(AREAS)) {
+      $(`area-${area}`).hidden = !opens(area, can);
       if (area === panel) $(`area-${area}`).setAttribute("aria-current", "page");
       else $(`area-${area}`).removeAttribute("aria-current");
     }
-    const selling = panel === "chat" || panel === "sales";
-    $("connection").hidden = !selling || !can.includes("bling");
-    $("connection-help").hidden = !selling || !$("connection-help").textContent;
+    const working = inside && panel !== "settings";
+    $("connection").hidden = !working || !can.includes("bling");
+    $("connection-help").hidden = !working || !$("connection-help").textContent;
   }
 
   function renderAccount({ step, person, company, companies, units, busy: working }) {

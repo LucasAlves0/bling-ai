@@ -2,7 +2,8 @@
 
 import asyncio
 import logging
-from collections.abc import Sequence
+import os
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -20,6 +21,7 @@ logger = logging.getLogger("app.jobs")
 
 _RECOVERY_LOCK = 7_303_002
 REPORT_MARGIN_SECONDS = 60
+STUCK_LOOKS = 3  # seguidas: depois de o computador dormir, a primeira ainda vê a fila de antes
 _UNREPORTED = text("""
 SELECT job.id, job.task_name, job.attempts
 FROM fila.procrastinate_jobs AS job
@@ -29,6 +31,20 @@ WHERE job.status = 'doing' AND (
 ) < now() - make_interval(secs => lim.seconds)
 """)
 
+# Há trabalho na hora, há lugar para ele, e ninguém pega nada. Com todos os lugares ocupados, a fila só está cheia.
+_STUCK = text("""
+SELECT EXISTS (SELECT FROM fila.procrastinate_jobs j WHERE j.status = 'todo' AND coalesce(j.scheduled_at,
+           (SELECT min(e.at) FROM fila.procrastinate_events e WHERE e.job_id = j.id))
+           < clock_timestamp() - make_interval(secs => :seconds))
+   AND NOT EXISTS (SELECT FROM fila.procrastinate_events e WHERE e.type = 'started'
+           AND e.at > clock_timestamp() - make_interval(secs => :seconds))
+   AND (SELECT count(*) FROM fila.procrastinate_jobs j WHERE j.status = 'doing') < :places
+""")
+
+
+class Stuck(Exception):
+    """O worker dá sinal, e não pega o que espera. Só um processo novo resolve."""
+
 
 @dataclass(frozen=True)
 class WorkerOptions:
@@ -36,6 +52,7 @@ class WorkerOptions:
     grace_seconds: float = 20  # espera pelas tarefas em andamento ao encerrar
     stalled_seconds: float = 30  # sem sinal de vida por esse tempo, o worker é dado como morto
     reconnect_seconds: float = 2
+    stuck_seconds: float = 120  # tarefas na hora, lugar para elas e nenhuma começando: a fila travou
     poll_seconds: float = 5  # tarefas novas avisam na hora; isto vale para as que esperam nova tentativa
 
 
@@ -79,9 +96,27 @@ async def _unreported(session: AsyncSession, queue: App) -> Sequence[Row]:
     return (await session.execute(_UNREPORTED, {"names": names, "seconds": seconds})).all()
 
 
+@dataclass(frozen=True)
+class Chore:
+    """Algo que o worker faz de tempos em tempos. Outro worker pode fazer o mesmo ao mesmo tempo: precisa ser seguro."""
+
+    name: str
+    every_seconds: float
+    do: Callable[[Database], Awaitable[None]]
+    limit_seconds: float = 300  # uma volta presa não impede todas as seguintes
+
+
 class Worker:
-    def __init__(self, database: Database, queue: App, options: WorkerOptions | None = None) -> None:
-        self._database, self._queue = database, queue
+    def __init__(
+        self,
+        database: Database,
+        queue: App,
+        options: WorkerOptions | None = None,
+        chores: Sequence[Chore] = (),
+        on_stuck: Callable[[], None] = lambda: None,
+    ) -> None:
+        self._on_stuck = on_stuck  # chamado antes de tentar encerrar: quem travou pode não conseguir
+        self._database, self._queue, self._chores = database, queue, chores
         self._options = options or WorkerOptions()
         self._stopping = asyncio.Event()
 
@@ -137,16 +172,46 @@ class Worker:
             )
             recovery = asyncio.create_task(self._recover_forever())
             stopping = asyncio.create_task(self._stopping.wait())
-            logger.info("Worker pronto: até %d tarefas ao mesmo tempo.", options.concurrency)
+            watching = asyncio.create_task(self._watch_progress())
+            chores = [asyncio.create_task(self._repeat(chore)) for chore in self._chores]
+            logger.info("Worker pronto: até %d tarefas ao mesmo tempo. PID %d", options.concurrency, os.getpid())
             try:
-                await asyncio.wait({jobs, recovery, stopping}, return_when=asyncio.FIRST_COMPLETED)
+                await asyncio.wait({jobs, recovery, stopping, watching}, return_when=asyncio.FIRST_COMPLETED)
             finally:
-                for task in (jobs, recovery, stopping):
+                for task in (jobs, recovery, stopping, watching, *chores):
                     task.cancel()  # para `jobs`, cancelar é pedir o encerramento gracioso
-                results = await asyncio.gather(jobs, recovery, stopping, return_exceptions=True)
+                await asyncio.gather(*chores, return_exceptions=True)
+                results = await asyncio.gather(jobs, recovery, stopping, watching, return_exceptions=True)
         for error in results:
             if isinstance(error, Exception):
                 raise error
+
+    async def _watch_progress(self) -> None:
+        """Termina com `Stuck` só com prova: uma tarefa longa, a fila cheia e o banco fora do ar não são uma trava."""
+        seconds, seen = self._options.stuck_seconds, 0
+        await asyncio.sleep(seconds)
+        while True:
+            try:
+                async with self._database.transaction() as session:
+                    asked = {"seconds": seconds, "places": self._options.concurrency}
+                    seen = seen + 1 if await session.scalar(_STUCK, asked) else 0
+            except DatabaseError:
+                seen = 0
+            if seen >= STUCK_LOOKS:
+                self._on_stuck()
+                raise Stuck()
+            await asyncio.sleep(seconds / 8)
+
+    async def _repeat(self, chore: Chore) -> None:
+        """Uma falha aqui não derruba o worker: as tarefas da fila continuam, e a próxima vez tenta de novo."""
+        while True:
+            try:
+                async with asyncio.timeout(chore.limit_seconds):
+                    await chore.do(self._database)
+            except Exception as exc:
+                reason = exc.diagnosis if isinstance(exc, DatabaseError) else type(exc).__name__
+                logger.warning("Rotina adiada: %s erro=%s", chore.name, reason)
+            await asyncio.sleep(chore.every_seconds)
 
     async def _recover_forever(self) -> None:
         while True:

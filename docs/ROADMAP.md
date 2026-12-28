@@ -4,7 +4,7 @@
 
 ## Estado de progresso
 
-Atualizado em 24/12/2026. "Adiantado" indica código que já existe, mas ainda não passou pelo aceite do tópico. Evidências em [PROJECT_AUDIT.md](PROJECT_AUDIT.md); pendências em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+Atualizado em 25/12/2026. "Adiantado" indica código que já existe, mas ainda não passou pelo aceite do tópico. Evidências em [PROJECT_AUDIT.md](PROJECT_AUDIT.md); pendências em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 | Entrega | Estado | O que já existe |
 | --- | --- | --- |
@@ -13,12 +13,16 @@ Atualizado em 24/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 3 | **Concluída**, aceita em 23/12/2026 | [Banco, migrações e papéis](DATABASE.md), [fila e worker](WORKER.md), [backup e restauração](BACKUP.md), validados com dados fictícios |
 | 4 | **Concluída**, aceita em 24/12/2026 | [Perfis, isolamento, trilha e convites](ACCESS.md), [entrada, saída e proteção das rotas](AUTHENTICATION.md), [segundo fator e recuperação](ACCOUNT_SECURITY.md) e [gestão da equipe](TEAM.md), validados com dados fictícios |
 | 5 | **Concluída**, aceita em 24/12/2026 com pendências de validação | Identidade Teseu, navegação, perfil e experiência de uso, com dados fictícios. [Aceite e limites](#5-interface-moderna-e-perfil-pessoal) |
-| 6 | Adiantada em parte | OAuth e leitura pelo MCP, com autorização só em memória |
-| 7 | Adiantada em parte | Regras confirmadas, pedidos, detalhe, situações e totais, com um período conferido no Bling; faltam produtos e estoque |
-| 8 e 9 | Não iniciadas | — |
-| 10 | Adiantada em parte | Perguntas independentes sobre pedidos e totais, sem histórico |
-| 11 | Adiantada em parte | Um provedor, sem medição de consumo |
-| 12 a 17 | Não iniciadas | — |
+| 6 | Implementada, **em revisão** | [Conexão por empresa](BLING.md), [vínculos e computadores](LINKS.md) e [situação das integrações](INTEGRATIONS.md), com o Bling simulado |
+| 7 | Implementada, **em revisão** | [Regras em versões](RULES.md), [pedidos, totais e comparações](SALES.md) e [produtos e estoque](PRODUCTS.md). Produtos só com catálogo simulado |
+| 8 | 8.1 a 8.4 implementadas, **em revisão** | [Entrada dos avisos](POS_EVENTS.md) e [Central de Operações](OPERATIONS.md), com avisos simulados. Falta a 8.5, na loja |
+| 9 | 9.1 a 9.5 implementadas, **em revisão** | [Regras, motor, avisos e resultados](OFFERS.md), com tudo simulado. Falta a 9.6, na loja |
+| 10 | Implementada, **em revisão** | [Conversas privadas, transmissão, consultas, contexto e memória](ASSISTANT.md), com modelo e Bling simulados. O chat de uma pergunta por vez continua |
+| 11 | Implementada, **em revisão** | [Provedores, modelos e orçamento](ASSISTANT.md#provedores-de-modelo) e [avaliação](EVALUATION.md). Nenhum modelo real foi chamado |
+| 12 | Implementada, **em revisão** | [Anexos](ATTACHMENTS.md), com arquivos inventados. Desligados fora da demonstração, por falta de um analisador de ameaças |
+| 13 | Em trabalho separado | — |
+| 14 | Implementada, **em revisão** | [Painel, alertas e controles](PANEL.md), com dados fictícios |
+| 15 a 17 | Não iniciadas | — |
 
 As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
@@ -140,7 +144,7 @@ As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
 As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs empilhados e integradas na ordem 22, 24, 25 e 26. Lucas aprovou a revisão visual e autorizou os merges. As caixas registram esse aceite, não que todos os testes físicos foram feitos; veja as exceções abaixo.
 
-| Etapa | Estado |
+| Subentrega | Situação |
 | --- | --- |
 | 5.1 | Aceita e integrada. [Sistema visual](design/README.md) |
 | 5.2 | Aceita e integrada. [Navegação](INTERFACE.md#navegação). O seletor de unidade ficou para a 6.3: até lá, o Bling não informa a unidade de um pedido, e um seletor não filtraria nada |
@@ -167,6 +171,15 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **6.3 · Vínculo de vendedores** — Mapear usuário do app, vendedor ou operador confirmado no Bling, unidade e dispositivo autorizado. Impedir encaminhamento em caso de ambiguidade. Com o vínculo entre unidade e loja, entregar o seletor de unidade que ficou da 5.2.
 - [ ] **6.4 · Tela de integrações** — Exibir última comunicação, estado das conexões, permissões, falhas tratadas e ações de reconexão. Testar indisponibilidade sem afetar o uso do caixa.
 
+**Andamento** — Autorizada pelo proprietário em 24/12/2026, com um PR por etapa e aceite integrado na [Issue 27](https://github.com/LucasAlves0/bling-ai/issues/27). Nada foi aceito ainda.
+
+| Subentrega | Situação |
+| --- | --- |
+| 6.1 | Implementada e em revisão, só com o Bling simulado. [Conexões](BLING.md) e [decisão 0001](decisions/0001-conectores-do-bling.md), que aguarda aceite |
+| 6.2 | Implementada e em revisão, só com o Bling simulado. [Onde o acesso fica](BLING.md#onde-o-acesso-fica) |
+| 6.3 | Implementada e em revisão, só com dados fictícios. [Vínculos e computadores](LINKS.md). Os pedidos por unidade continuam bloqueados: o MCP não tem filtro de loja |
+| 6.4 | Implementada e em revisão, só com o Bling simulado. [Situação, falhas e ritmo](INTEGRATIONS.md) e [roteiro de validação](INTEGRATIONS.md#roteiro-de-validação-da-entrega-6) da entrega inteira. O limite real de consultas não foi medido (DT-19) |
+
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
 ## 7. Vendas, produtos e estoque confiáveis
@@ -179,6 +192,15 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **7.2 · Consulta de pedidos** — Validar ou completar filtros, paginação, detalhes, itens e situações. Mostrar nomes do catálogo da conta e tratar datas ausentes, inclusive 0000-00-00.
 - [ ] **7.3 · Totais e comparações** — Calcular em Python com Decimal e todas as páginas, sem duplicidade. Reconciliar com o ERP e evitar apresentar uma soma parcial como definitiva.
 - [ ] **7.4 · Catálogo e estoque** — Consultar código, descrição, preço permitido e saldo por unidade ou depósito. Mostrar horário de atualização e distinguir saldo zero de informação indisponível.
+
+**Andamento** — Autorizada pelo proprietário em 24/12/2026, com aceite integrado na [Issue 35](https://github.com/LucasAlves0/bling-ai/issues/35). Nada foi aceito ainda.
+
+| Subentrega | Situação |
+| --- | --- |
+| 7.1 | Implementada e em revisão. [Regras em versões](RULES.md). Pedidos em aberto, fuso e períodos relativos esperam a decisão do proprietário |
+| 7.2 | Implementada e em revisão. [Pedidos](SALES.md). O filtro por situação nunca foi observado no Bling real (DT-48) |
+| 7.3 | Implementada e em revisão. [Totais e comparações](SALES.md). Falta reconciliar com o ERP real |
+| 7.4 | Implementada e em revisão, **só com catálogo simulado**. [Produtos e estoque](PRODUCTS.md). Nenhum contrato real lido (DT-49) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
@@ -193,6 +215,16 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **8.3 · Tela de operações** — Exibir pedidos ativos, unidades, vendedor quando identificado, duração, itens, valores permitidos e última sincronização. Usar 20 minutos como inatividade configurável.
 - [ ] **8.4 · Atualização da tela e recuperação** — Atualizar sem recarregar, recuperar lacunas após reconexão e sinalizar defasagem. Se 2 não confirmar venda em andamento, mostrar apenas os estados observados.
 - [ ] **8.5 · Cenários de venda que a prova não cobriu** — No Bling real, com autorização, repetir os cenários controlados e executar os que faltaram: desconto, troca de cliente e de vendedor, venda parada, finalização e cancelamento. Medir o tempo entre identificar a oportunidade e o último momento em que ainda dá para oferecer o produto.
+
+**Andamento** — Autorizada pelo proprietário em 24/12/2026, com aceite integrado na [Issue 40](https://github.com/LucasAlves0/bling-ai/issues/40). Nada foi aceito ainda.
+
+| Subentrega | Situação |
+| --- | --- |
+| 8.1 | Implementada e em revisão, só com avisos simulados. [Entrada](POS_EVENTS.md#entrada) |
+| 8.2 | Implementada e em revisão, só com o Bling simulado. [O que é guardado](POS_EVENTS.md#o-que-o-teseu-guarda-de-cada-venda) |
+| 8.3 | Implementada e em revisão. [Central de Operações](OPERATIONS.md) |
+| 8.4 | Implementada e em revisão. [Atualização sozinha](OPERATIONS.md#atualização-sozinha) |
+| 8.5 | **Não executada.** [Roteiro pronto](REAL_VALIDATION.md#85--vendas), à espera de autorização |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
@@ -209,6 +241,17 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **9.5 · Resultado da oferta** — Registrar “Já ofereci”, “Dispensar” e “Incompatível”. Identificar inclusão posterior e permanência do item na venda finalizada, separando essas etapas.
 - [ ] **9.6 · Vendedor e aviso no caixa real** — Antes de ligar avisos: verificar se um login ligado ao cadastro de vendedor preenche o campo desde o primeiro produto; confirmar o aviso com o Frente de Caixa em primeiro plano, a partir de uma venda real; e provar que, em dois computadores, cada vendedor recebe só o seu. Sem isso, não há avisos ao vivo.
 
+**Andamento** — Autorizada pelo proprietário em 24/12/2026, com aceite integrado na [Issue 45](https://github.com/LucasAlves0/bling-ai/issues/45). Nada foi aceito ainda. A [demonstração local](DEMO.md) percorre as entregas 6 a 9.
+
+| Subentrega | Situação |
+| --- | --- |
+| 9.1 | Implementada e em revisão. [Regras](OFFERS.md#regras). Faltam os pares aprovados pela equipe |
+| 9.2 | Implementada e em revisão. [Como a decisão é tomada](OFFERS.md#como-a-decisão-é-tomada) |
+| 9.3 | Implementada e em revisão, com 1 a 50 vendedores simulados. [Desempenho medido](OFFERS.md#desempenho-medido) |
+| 9.4 | Implementada e em revisão, com o serviço de avisos simulado. [Como a pessoa recebe](OFFERS.md#como-a-pessoa-recebe) |
+| 9.5 | Implementada e em revisão. [Como os resultados são contados](OFFERS.md#como-os-resultados-são-contados) |
+| 9.6 | **Não executada.** [Roteiro pronto](REAL_VALIDATION.md#96--avisos), à espera de autorização |
+
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
 ## 10. Chat com histórico e memória
@@ -223,6 +266,14 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **10.4 · Continuidade da conversa** — Preservar período, loja, peça e filtros para pedidos como “agora só os cancelados” e “e na outra unidade?”. Confirmar referências ambíguas e revalidar acesso.
 - [ ] **10.5 · Memória controlada** — Separar histórico, preferências pessoais e conhecimento aprovado da loja. Permitir ver, corrigir, desligar e apagar memórias. Incluir conversa temporária e informar limites de retenção.
 
+| Subentrega | Situação |
+| --- | --- |
+| 10.1 | Implementada e em revisão. [De quem é uma conversa](ASSISTANT.md#de-quem-é-uma-conversa) |
+| 10.2 | Implementada e em revisão, com um assistente simulado. [Como a resposta chega](ASSISTANT.md#como-a-resposta-chega) |
+| 10.3 | Implementada e em revisão, com provedor, Bling e catálogo simulados. [Quem decide o quê](ASSISTANT.md#quem-decide-o-quê) |
+| 10.4 | Implementada e em revisão, com provedor, Bling e catálogo simulados. [O que uma pergunta aproveita](ASSISTANT.md#o-que-uma-pergunta-aproveita-da-anterior) |
+| 10.5 | Implementada e em revisão. O prazo de guarda espera uma decisão. [Memória](ASSISTANT.md#memória), [conversa temporária](ASSISTANT.md#conversa-temporária) e [prazo](ASSISTANT.md#por-quanto-tempo) |
+
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
 ## 11. Múltiplas IAs e controle de custos
@@ -236,6 +287,15 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **11.3 · Orçamento e otimização** — Limitar tokens, tempo e chamadas por tarefa, usuário e empresa. Resumir histórico, selecionar contexto relevante, reutilizar resultados válidos e paginar dados extensos.
 - [ ] **11.4 · Comparativo de qualidade** — Rodar casos fictícios iguais por modelo e comparar acerto, fontes, latência, tokens e custo estimado por tarefa resolvida. Registrar a justificativa do padrão escolhido.
 
+| Subentrega | Situação |
+| --- | --- |
+| 11.1 | Implementada e em revisão, sem nenhuma chamada real. [Provedores de modelo](ASSISTANT.md#provedores-de-modelo) |
+| 11.2 | Implementada e em revisão, só com modelos simulados. [Qual modelo responde](ASSISTANT.md#qual-modelo-responde) |
+| 11.3 | Implementada e em revisão, só com preços e modelos simulados nos testes. Os valores do [orçamento](ASSISTANT.md#orçamento) são uma decisão pendente |
+| 11.4 | Implementada e em revisão, só com modelos simulados. Nenhum modelo real foi avaliado nem escolhido. [Avaliação](EVALUATION.md) |
+
+**Evolução 10.E + 11.E** (Issue [#188](https://github.com/LucasAlves0/bling-ai/issues/188)) — em revisão desde 28/12/2026, em PRs Draft empilhados do [203](https://github.com/LucasAlves0/bling-ai/pull/203) em diante, só com dados fictícios: análises de produtos em vários passos, adaptador do Google, escolha do modelo pelo que ele aguenta, versões de uma resposta e avaliação com conjunto reservado. Nada foi aceito nem ligado a um serviço real.
+
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
 ## 12. Fotos e documentos no chat
@@ -248,6 +308,13 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **12.2 · Processamento seguro** — Usar armazenamento privado, quarentena, análise de arquivos e extração isolada. Bloquear formatos indevidos e remover metadados desnecessários.
 - [ ] **12.3 · Leitura de etiquetas e manuais** — Extrair texto, marca, código, modelo completo, revisão e tensão com OCR ou visão. Mostrar a origem, pedir confirmação de campos incertos e preservar zeros à esquerda.
 - [ ] **12.4 · Ciclo de vida dos anexos** — Restringir visualização e exclusão ao escopo correto. Remover derivados conforme a política e impedir inclusão automática de um documento privado na biblioteca coletiva.
+
+| Subentrega | Situação |
+| --- | --- |
+| 12.1 | Implementada e em revisão, com arquivos inventados. [Anexos](ATTACHMENTS.md) |
+| 12.2 | Implementada e em revisão, com arquivos inventados. Falta um analisador de ameaças de verdade, e sem ele os anexos ficam desligados. [Análise](ATTACHMENTS.md#como-o-arquivo-é-analisado) |
+| 12.3 | Implementada e em revisão, com arquivos inventados. PDFs são lidos por regras; falta um leitor de imagens de verdade. [Leitura](ATTACHMENTS.md#o-que-é-lido-do-arquivo) |
+| 12.4 | Implementada e em revisão, com arquivos inventados. O prazo dos arquivos usados é uma decisão pendente. [Fim de um arquivo](ATTACHMENTS.md#como-um-arquivo-termina) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
@@ -276,6 +343,14 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **14.3 · Uso e despesas** — Detalhar consumo por usuário, provedor, modelo e recurso. Separar estimativas de custo, mostrar gasto por mil sugestões e alertar antes de exceder o orçamento.
 - [ ] **14.4 · Regras de alertas** — Configurar nova venda, cancelamento, valor alto, pedido parado, estoque baixo, meta e queda de vendas. Definir condições, destinatários, horários e limites de repetição.
 - [ ] **14.5 · Auditoria e controles** — Disponibilizar histórico de alterações, sessões, bloqueios e falhas de acesso. Centralizar suspensão de integrações, modelos e recomendações sem exibir chaves ou conversas privadas por padrão.
+
+| Etapa | Situação |
+| --- | --- |
+| 14.1 | Implementada e em revisão, com dados fictícios. Metas e devoluções dependem de decisões do proprietário. [Painel](PANEL.md) |
+| 14.2 | Implementada e em revisão, com dados fictícios. [Saúde](PANEL.md#saúde) |
+| 14.3 | Implementada e em revisão, com provedores simulados. Os valores dos limites dependem do proprietário. [Uso da IA](PANEL.md#uso-da-ia) |
+| 14.4 | Implementada e em revisão, só dentro do Teseu e desligada até o proprietário ligar. Quatro tipos bloqueados por falta de fonte ou decisão. [Alertas](PANEL.md#alertas) |
+| 14.5 | Implementada e em revisão, com dados fictícios. Ninguém lê a conversa de outra pessoa; a [política](decisions/0003-leitura-de-conversas.md) espera uma decisão. [Controles](PANEL.md#controles) |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

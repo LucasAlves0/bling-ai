@@ -6,18 +6,27 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 import httpx
+from connection_store import MemoryConnections
 
+from app.access.context import Identity
 from app.access.permissions import Access, Role
 from app.access.sessions import CurrentSession, Step
 from app.application import create_app
-from app.config import AccessSettings
+from app.bling_mcp import BlingConnections
+from app.business_rules.policy import INITIAL
+from app.business_rules.versions import RulesVersion
+from app.config import AccessSettings, BlingSettings
+from app.http_security import CONTEXT_HEADER
+from app.routers import guard
 
 PERSON, COMPANY = uuid.uuid4(), uuid.uuid4()
-SETTINGS = AccessSettings(_env_file=None, bling_company=COMPANY)
+OWNER = Identity(PERSON, COMPANY)
+SETTINGS = AccessSettings(_env_file=None)
 BASE = SETTINGS.public_url
 CALLBACK_BASE = "http://127.0.0.1:8000"  # só para a volta do Bling e as verificações
 
-app = create_app(SETTINGS)
+BLING = BlingSettings(_env_file=None)
+app = create_app(SETTINGS, BLING)
 
 
 def session(
@@ -38,8 +47,16 @@ async def access_of(_database, _settings, current: CurrentSession) -> Access | N
     return Access(current.user_id, current.company_id, current.role)
 
 
+async def present_context(request: httpx.Request) -> None:
+    """Como a página: diz em que sessão e empresa está. Aqui, a sessão é a que o teste simulou."""
+    current = getattr(guard.read_session, "return_value", None)
+    if isinstance(current, CurrentSession):
+        request.headers.setdefault(CONTEXT_HEADER, current.context)
+
+
 def client(**options) -> httpx.AsyncClient:
-    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE, **options)
+    hooks = {"request": [present_context]}
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url=BASE, event_hooks=hooks, **options)
 
 
 def sign_in(case: unittest.TestCase, current: CurrentSession | None = None) -> AsyncMock:
@@ -49,8 +66,14 @@ def sign_in(case: unittest.TestCase, current: CurrentSession | None = None) -> A
     """
     reading = AsyncMock(return_value=current or session())
     case.access = AsyncMock(side_effect=access_of)  # para um teste mudar o perfil no meio de uma operação
+    connections = app.state.bling
+    if not isinstance(connections.store, MemoryConnections):  # sem banco, as conexões também são simuladas
+        connections = BlingConnections(BLING, MemoryConnections())
+    case.rules = AsyncMock(return_value=RulesVersion(INITIAL))  # sem banco, vale a regra inicial
     for changed in (
+        patch("app.routers.guard.current_rules", case.rules),
         patch.object(app.state, "database", object()),
+        patch.object(app.state, "bling", connections),
         patch("app.routers.guard.read_session", reading),
         patch("app.routers.guard.current_access", case.access),
     ):

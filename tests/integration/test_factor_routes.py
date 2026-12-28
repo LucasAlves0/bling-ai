@@ -13,6 +13,7 @@ from test_session_routes import ORDERS, Browser, SessionRouteTestCase
 
 from app.access.permissions import Role
 from app.config import AccessSettings, MigrationDatabase
+from app.keyring import new_key
 from ops import factors as local
 from ops.server import connect
 
@@ -25,7 +26,6 @@ class FactorRouteTests(SessionRouteTestCase, FactorTestCase):
         self.use(SETTINGS)
 
     def use(self, settings: AccessSettings) -> None:
-        settings = settings.model_copy(update={"bling_company": A})
         for target, name in ((app.state, "access"), (app.state.guard, "_settings")):
             changed = patch.object(target, name, settings)
             changed.start()
@@ -154,7 +154,7 @@ class FactorRouteTests(SessionRouteTestCase, FactorTestCase):
             self.assertEqual(local.check(connection, SETTINGS.keys()), {1: (1, 1)})
             with self.assertLogs("app.access", "ERROR"):
                 self.assertEqual(local.check(connection, AccessSettings(_env_file=None).keys()), {1: (1, 0)})
-        self.assertRegex(local.new_key(SETTINGS.keys()), r"^2:[\w-]{43}=$")
+        self.assertRegex(new_key(SETTINGS.keys().newest), r"^2:[\w-]{43}=$")
 
 
 if __name__ == "__main__":

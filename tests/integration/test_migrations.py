@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0021"
+HEAD = "0062"
 # Uma sessão como a API abriria na versão atual.
 OPENED = (
     "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), NULL, false, "
@@ -68,7 +68,7 @@ class MigrationTests(DatabaseTestCase):
         command.check(alembic_config(self.settings(MigrationDatabase)))
         tables = "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'fila')"
         functions = "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
-        self.assertEqual(self.value(tables), 23)
+        self.assertEqual(self.value(tables), 63)
         command.downgrade(self.config, "base")
         # Sobra só a tabela de controle, vazia.
         self.assertEqual((self.value(tables), self.value(functions)), (1, 0))
@@ -371,7 +371,8 @@ class MigrationTests(DatabaseTestCase):
         command.downgrade(self.config, "0013")
         self.assertEqual(self.value("SELECT count(DISTINCT token_hash) FROM invitations"), 2)
         command.upgrade(self.config, HEAD)
-        self.assertEqual(differences(before, self.snapshot()), [])
+        # Um diário refeito é outro diário, porque não sabe do que foi apagado enquanto não existia.
+        self.assertEqual(differences(before, self.snapshot()), ["tabelas: public.erasures"])
 
     async def test_reversal_that_would_forget_proven_emails_is_refused(self):
         command.upgrade(self.config, HEAD)
@@ -403,7 +404,20 @@ class MigrationTests(DatabaseTestCase):
         """Quem parou em qualquer versão da entrega 4 chega à atual e, se nada novo foi gravado, volta igual."""
         command.upgrade(self.config, "0012")
         self.query(FORMER_RECORDS)
-        for revision in ("0014", "0015", "0016", "0017", "0018", "0019", "0020"):
+        for revision in (
+            "0014",
+            "0015",
+            "0016",
+            "0017",
+            "0018",
+            "0019",
+            "0020",
+            "0021",
+            "0022",
+            "0023",
+            "0024",
+            "0025",
+        ):
             with self.subTest(revision=revision):
                 command.upgrade(self.config, revision)
                 before = self.snapshot()
@@ -411,6 +425,56 @@ class MigrationTests(DatabaseTestCase):
                 self.assertEqual(self.value("SELECT count(*) FROM company_memberships"), 4)
                 command.downgrade(self.config, revision)
                 self.assertEqual((self.version(), differences(before, self.snapshot())), (revision, []))
+
+    async def test_what_was_spent_is_kept_and_goes_to_the_question(self):
+        """Antes da 0056, cada tentativa apontava para a própria resposta. Uma, aqui, é de uma conversa já apagada."""
+        command.upgrade(self.config, "0055")
+        self.query(FORMER_RECORDS)
+        self.query("""
+            SET session_replication_role = replica;
+            WITH who AS (SELECT company_id, user_id FROM company_memberships LIMIT 1),
+                 talk AS (INSERT INTO conversations (company_id, user_id, request_key)
+                          SELECT company_id, user_id, gen_random_uuid() FROM who RETURNING *),
+                 asked AS (INSERT INTO chat_questions (company_id, user_id, conversation_id, request_key, number, body)
+                           SELECT company_id, user_id, id, gen_random_uuid(), 1, 'Oi' FROM talk RETURNING *),
+                 tries AS (INSERT INTO chat_answers (company_id, user_id, question_id, conversation_id, attempt, state,
+                                                     started_at, deadline_at, ended_at, failure)
+                           SELECT company_id, user_id, id, conversation_id, n, 'failed', now(), now(), now(), 'interno'
+                           FROM asked, generate_series(1, 2) n RETURNING *)
+            INSERT INTO ai_usage (id, company_id, user_id, feature, origin_id, provider, model, price_version,
+                                  simulated, state, reserved, cost, input_tokens, output_tokens, cached_tokens,
+                                  created_at, expires_at, ended_at)
+            SELECT gen_random_uuid(), company_id, user_id, 'conversation', origin, 'simulado', 'simulado', 'v1',
+                   true, 'settled', 9, 7, 1, 1, 0, now(), now(), now()
+            FROM who, (SELECT id FROM tries UNION ALL SELECT gen_random_uuid()) AS made (origin);
+            SET session_replication_role = DEFAULT
+        """)
+        kept = "SELECT id, cost, counted, origin_id FROM ai_usage ORDER BY id"
+        before = self.query(kept)
+        command.upgrade(self.config, "0056")
+        after = self.query("SELECT id, cost, counted, attempt_id FROM ai_usage ORDER BY id")
+        self.assertEqual(after, before)
+        found = self.query(
+            "SELECT count(*), count(DISTINCT u.origin_id) FROM ai_usage u JOIN chat_questions q ON q.id = u.origin_id"
+        )
+        self.assertEqual(found, [(2, 1)])  # as duas tentativas são da mesma pergunta
+        self.assertEqual(self.value("SELECT count(*) FROM ai_usage WHERE origin_id = attempt_id"), 1)
+        command.downgrade(self.config, "0055")
+        self.assertEqual(self.query(kept), before)
+
+    async def test_a_session_already_open_starts_to_be_counted(self):
+        """Quem estava dentro continua, e a primeira troca depois da 0057 já é outro contexto."""
+        command.upgrade(self.config, "0056")
+        self.query(FORMER_RECORDS)
+        self.query(OPENED + " = 'Ana'")
+        command.upgrade(self.config, "0057")
+        epoch = "SELECT epoch FROM sessions"
+        self.assertEqual(self.value(epoch), 1)
+        self.query("UPDATE sessions SET company_id = NULL")  # só há uma empresa, e a sessão já nasceu nela
+        self.assertEqual(self.value(epoch), 2)
+        command.downgrade(self.config, "0056")
+        command.upgrade(self.config, "0057")
+        self.assertEqual(self.value(epoch), 1)
 
     async def test_reversal_waits_for_whoever_is_writing(self):
         """Sem o bloqueio antes da pergunta, a reversão não veria o registro e o apagaria."""

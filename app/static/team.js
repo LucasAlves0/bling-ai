@@ -4,20 +4,27 @@
 // certo, o servidor recusa o segundo e nada acontece duas vezes.
 
 const SECONDS = 20;
+const VERIFY_SECONDS = 75; // o servidor insiste por até 60
 const UNSURE = "Não sabemos se a mudança foi feita, porque a resposta não chegou. Confira a situação atual antes de repetir.";
 
 const FILTER = { busca: "", perfil: "", situacao: "active", unidade: "" };
 const TRAIL = { de: "", ate: "", acao: "", resultado: "" };
 const EMPTY = {
-  section: "people", // people | invitations | units | trail
+  section: "people", // people | invitations | units | links | computers | integrations | rules | assistant | trail
   people: null, // a resposta do servidor: pessoas, página e o que esta pessoa concede
   filter: FILTER,
   page: 1,
   invitations: null,
   units: null,
+  links: null, // as lojas e pessoas ligadas ao Bling, e a conexão em que foram vistas
+  computers: null,
+  integrations: null, // a situação de cada conector
+  rules: null, // a regra em vigor, o rascunho, as antigas e as situações da conta
+  simulation: null,
+  assistant: null, // os modelos conhecidos, os aprovados e se está ligado
   trail: null, // { registros, continua }
   trailFilter: TRAIL,
-  dialog: null, // { kind: "access" | "invite" | "rename" | "confirm", … }
+  dialog: null, // { kind: "access" | "invite" | "rename" | "authorize" | "confirm", … }
   loading: false,
   failed: null, // a lista não pôde ser lida
   busy: null, // a mudança em andamento
@@ -34,7 +41,7 @@ export function startOfDay(day, days = 0) {
 
 const filled = (values) => Object.fromEntries(Object.entries(values).filter(([, value]) => value));
 
-export function createTeam({ request, askProof, onChange = () => {} }) {
+export function createTeam({ request, askProof, onChange = () => {}, onDisconnect = () => {} }) {
   const state = { ...EMPTY, open: false };
   let turn = 0; // muda quando a pessoa ou a empresa muda: respostas do turno anterior são ignoradas
   let reading = 0;
@@ -63,6 +70,24 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
       return { invitations, units, people };
     },
     units: async () => ({ units: await request("/equipe/unidades", { seconds: SECONDS }) }),
+    links: async () => ({ links: await request("/equipe/vinculos", { seconds: SECONDS }) }),
+    computers: async () => ({ computers: await request("/equipe/computadores", { seconds: SECONDS }) }),
+    integrations: async () => ({ integrations: await request("/integracoes", { seconds: SECONDS }) }),
+    // Sem o Bling, a regra ainda pode ser lida: as situações da conta só completam o formulário.
+    async rules() {
+      const [rules, catalog] = await Promise.all([
+        request("/regras", { seconds: SECONDS }),
+        request("/pedidos/vendas/situacoes", { seconds: VERIFY_SECONDS }).catch(() => null),
+      ]);
+      return { rules: { ...rules, situacoes: catalog?.situacoes ?? null }, simulation: null };
+    },
+    async assistant() {
+      const [found, consumo] = await Promise.all([
+        request("/assistente/configuracao", { seconds: SECONDS }),
+        request("/assistente/consumo", { seconds: SECONDS }),
+      ]);
+      return { assistant: { ...found, consumo } };
+    },
     trail: async () => ({ trail: await readTrail() }),
   };
 
@@ -111,6 +136,33 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
     return load();
   }
 
+  // Não muda nada: se falhar, a frase do servidor basta, e a situação lida em seguida mostra a falha anotada.
+  async function verify() {
+    if (state.busy) return;
+    const current = turn;
+    update({ busy: "verifying", error: null, notice: null });
+    try {
+      const integrations = await request("/integracoes/bling/verificacao", { method: "POST", seconds: VERIFY_SECONDS });
+      if (current === turn) update({ busy: null, integrations, notice: "O Bling respondeu agora." });
+    } catch (failure) {
+      if (current !== turn) return;
+      update({ busy: null, error: failure.message });
+      await load();
+    }
+  }
+
+  async function simulateRules(period) {
+    if (state.busy) return;
+    const current = turn;
+    update({ busy: "simulating", error: null, notice: null, simulation: null });
+    try {
+      const found = await request("/regras/rascunho/simulacao", { method: "POST", body: period, seconds: VERIFY_SECONDS });
+      if (current === turn) update({ busy: null, simulation: { ...found, periodo: period } });
+    } catch (failure) {
+      if (current === turn) update({ busy: null, error: failure.message });
+    }
+  }
+
   function show(section) {
     update({ section, notice: null, error: null, dialog: null });
     return load();
@@ -129,6 +181,9 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
   const open = (dialog) => update({ dialog, error: null, notice: null });
   const close = () => state.busy || update({ dialog: null, error: null });
   const done = (text) => () => text;
+  const draft = () => ({ id: state.rules.rascunho.id, versao: state.rules.rascunho.versao });
+  // A geração é a da conexão que está na tela: se a empresa conectou de novo, o servidor recusa.
+  const seen = (wanted) => ({ ...wanted, geracao: state.links.conexao.geracao });
 
   return {
     state,
@@ -164,6 +219,18 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
         if (mine === reading && current === turn) update({ failed: failure.message, loading: false });
       }
     },
+    verify,
+    simulateRules,
+    saveRules: (regra) => act("saving", "/regras/rascunho", { versao: state.rules.rascunho?.versao ?? null, regra }, done("Rascunho gravado. Simule e publique quando estiver pronto.")),
+    discardRules: () => act("confirming", "/regras/rascunho/descarte", draft(), done("Rascunho descartado.")),
+    publishRules: () => act("confirming", "/regras/rascunho/publicacao", { ...draft(), ativa: state.rules.ativa.id }, done("Regra publicada. Ela vale para as próximas consultas.")),
+    restoreRules: ({ id, numero }) => act("confirming", `/regras/${id}/restauracao`, { versao: state.rules.rascunho?.versao ?? null }, done(`Versão ${numero} copiada para o rascunho.`)),
+    saveAssistant: (wanted) => act("saving", "/assistente/configuracao", wanted, done("Configuração do assistente gravada.")),
+    turnAssistantOff: () => act("confirming", "/assistente/desligamento", undefined, done("Assistente desligado.")),
+    disconnect: () => act("confirming", "/auth/bling/disconnect", undefined, () => {
+      onDisconnect(); // os pedidos na tela eram da conexão que acabou
+      return "A empresa foi desconectada do Bling.";
+    }),
     changeAccess: ({ id, nome, versao }, wanted) =>
       act("saving", `/equipe/pessoas/${id}/acesso`, { versao, ...wanted }, done(`Acesso de ${nome} atualizado.`)),
     dismiss: ({ id, nome, versao }) =>
@@ -177,5 +244,17 @@ export function createTeam({ request, askProof, onChange = () => {} }) {
     addUnit: (nome) => act("adding", "/equipe/unidades", { nome }, done(`Unidade ${nome} criada.`)),
     renameUnit: ({ id, versao }, nome) => act("saving", `/equipe/unidades/${id}/nome`, { nome, versao }, done(`Unidade renomeada para ${nome}.`)),
     closeUnit: ({ id, nome, versao }) => act("confirming", `/equipe/unidades/${id}/desativacao`, { versao }, done(`Unidade ${nome} desativada.`)),
+    linkStore: (codigo, unidade) =>
+      act("linking", "/equipe/vinculos/lojas", seen({ codigo, id_unidade: unidade.id }), done(`Loja ${codigo} ligada a ${unidade.nome}.`)),
+    linkDeposit: (codigo, unidade) =>
+      act("linking", "/equipe/vinculos/depositos", seen({ codigo, id_unidade: unidade.id }), done(`Depósito ${codigo} ligado a ${unidade.nome}.`)),
+    linkPerson: (tipo, codigo, person) =>
+      act("linking", "/equipe/vinculos/pessoas", seen({ tipo, codigo, id_pessoa: person.id }), done(`Código ${codigo} ligado a ${person.nome}.`)),
+    unlink: (kind, { id, codigo }) =>
+      act("confirming", `/equipe/vinculos/${kind}/${id}/remocao`, undefined, done(`Código ${codigo} desligado.`)),
+    authorize: ({ id, nome }, unidade) =>
+      act("saving", `/equipe/computadores/${id}/autorizacao`, { id_unidade: unidade }, done(`${nome} autorizado.`)),
+    removeComputer: ({ id, nome }) =>
+      act("confirming", `/equipe/computadores/${id}/remocao`, undefined, done(`${nome} não está mais autorizado.`)),
   };
 }

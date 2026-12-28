@@ -5,6 +5,9 @@ export const ROLES = { owner: "Proprietário", admin: "Administrador", manager: 
 const MOMENT = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
 export const moment = (value) => MOMENT.format(new Date(value));
 
+// O número de conferência em dois grupos: é lido em voz alta de uma tela para outra.
+export const spaced = (digits) => digits?.replace(/^(\d{3})(\d{3})$/, "$1 $2") ?? "";
+
 export const $ = (id) => document.getElementById(id);
 
 // Os textos do servidor e do Bling entram sempre como texto, nunca como HTML.
@@ -13,6 +16,10 @@ export function el(tag, props = {}, ...children) {
   node.append(...children.filter((child) => child !== null));
   return node;
 }
+
+// O que uma tela não tem como mostrar, e por quê.
+export const missing = (reasons) => el("details", {}, el("summary", { textContent: "O que esta tela não mostra" }),
+  el("dl", {}, ...Object.entries(reasons).flatMap(([name, why]) => [el("dt", { textContent: name }), el("dd", { textContent: why })])));
 
 const SVG = "http://www.w3.org/2000/svg";
 

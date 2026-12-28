@@ -20,11 +20,21 @@ EVERYONE = {P.USE_CHAT, P.RECEIVE_RECOMMENDATIONS}
 MATRIX = {
     Role.OWNER: (set(Permission), set()),
     Role.ADMIN: (
-        EVERYONE | {P.MANAGE_PEOPLE, P.MANAGE_BLING, P.VIEW_AUDIT, P.VIEW_ORDERS, P.VIEW_STOCK, P.VIEW_REVENUE},
+        EVERYONE
+        | {
+            P.MANAGE_PEOPLE,
+            P.MANAGE_BLING,
+            P.VIEW_AUDIT,
+            P.VIEW_ORDERS,
+            P.VIEW_STOCK,
+            P.VIEW_REVENUE,
+            P.VIEW_OPERATIONS,
+            P.VIEW_OFFER_RESULTS,
+        },
         set(),
     ),
-    Role.MANAGER: (EVERYONE, {P.VIEW_ORDERS, P.VIEW_STOCK, P.VIEW_REVENUE}),
-    Role.SELLER: (EVERYONE, {P.VIEW_ORDERS, P.VIEW_STOCK}),
+    Role.MANAGER: (EVERYONE, {P.VIEW_ORDERS, P.VIEW_STOCK, P.VIEW_REVENUE, P.VIEW_OPERATIONS, P.VIEW_OFFER_RESULTS}),
+    Role.SELLER: (EVERYONE, {P.VIEW_ORDERS, P.VIEW_STOCK, P.VIEW_OPERATIONS}),
 }
 
 
@@ -70,18 +80,28 @@ class MatrixTests(unittest.TestCase):
     def test_what_the_page_offers_follows_the_matrix(self):
         """Escrito por extenso: o Bling serve só à empresa ligada, e só a quem alcança a empresa toda."""
         local = {
-            Role.OWNER: {"chat", "pessoas", "unidades", "auditoria"},
-            Role.ADMIN: {"chat", "pessoas", "auditoria"},
-            Role.MANAGER: {"chat"},
-            Role.SELLER: {"chat"},
+            Role.OWNER: {
+                "chat",
+                "estoque",
+                "operacoes",
+                "sugestoes",
+                "pessoas",
+                "unidades",
+                "auditoria",
+                "regras",
+                "assistente",
+                "curadoria",
+                "resultados",
+            },
+            Role.ADMIN: {"chat", "estoque", "operacoes", "sugestoes", "resultados", "pessoas", "auditoria"},
+            Role.MANAGER: {"chat", "estoque", "operacoes", "sugestoes", "resultados"},
+            Role.SELLER: {"chat", "estoque", "operacoes", "sugestoes"},
         }
         bling = {"bling", "pedidos", "faturamento"}
         for role, expected in local.items():
             person = access(role)
             whole = bling if role in (Role.OWNER, Role.ADMIN) else set()
-            self.assertEqual(set(capabilities(person, person.company_id)), expected | whole, role)
-            for other in (None, uuid.uuid4()):
-                self.assertEqual(set(capabilities(person, other)), expected, role)
+            self.assertEqual(set(capabilities(person)), expected | whole, role)
 
     def test_refusal_does_not_explain_what_exists(self):
         access(Role.SELLER).require(P.VIEW_ORDERS, MINE)

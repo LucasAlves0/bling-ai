@@ -9,7 +9,7 @@ O repositório se chama `bling-ai`; Teseu é o nome do produto.
 
 Assistente de IA para consultar informações do ERP Bling em português. Está sendo construído para uma loja de peças de eletrodomésticos e também serve como projeto de estudo em IA aplicada.
 
-**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 5 do [roadmap](docs/ROADMAP.md) estão aceitas e integradas. A entrega 5 foi validada com dados fictícios; ainda faltam testes com leitor de tela real, computador de um vendedor e celular físico.
+**Estado:** uso local, só para consulta e só com pessoas fictícias. As entregas 1 a 5 do [roadmap](docs/ROADMAP.md) estão aceitas e integradas. As entregas 6 a 12 e a 14 estão implementadas e em revisão, só com o Bling e os modelos de IA simulados: veja-as na [demonstração local](docs/DEMO.md). A entrega 5 foi validada com dados fictícios; ainda faltam testes com leitor de tela real, computador de um vendedor e celular físico.
 
 ## O que já faz
 
@@ -20,6 +20,10 @@ Assistente de IA para consultar informações do ERP Bling em português. Está 
 - Oferece tudo isso em uma página no navegador e em uma API, só para quem entrou.
 - Cadastra empresa, unidades e equipe por convites individuais, enviados por e-mail, com perfis.
 - Tem login próprio, com segundo fator, recuperação de senha, troca de empresa e saída de todos os aparelhos.
+- Conecta uma conta do Bling por empresa, com o acesso cifrado, e mostra a situação da integração.
+- Guarda as regras de cálculo em versões e compara períodos.
+- Acompanha as vendas do caixa e sugere uma peça que costuma faltar, por regras da equipe e sem IA. **Desligado por padrão:** só foi testado com avisos simulados.
+- Mostra produtos e estoque por unidade. **Ainda sem ligação com o Bling:** só com um catálogo simulado.
 - Permite ao proprietário e aos administradores cuidar de pessoas, convites e unidades pela página, com registro do que foi feito.
 
 A aplicação nunca cria nem altera registros no Bling.
@@ -63,7 +67,9 @@ if (Test-Path .env) { "O .env ja existe e foi mantido." } else { Copy-Item .env.
 Abra o `.env` no editor e preencha as variáveis. Se o arquivo já existia, acrescente só as que faltarem, sem apagar as outras. Ele não vai para o Git.
 
 - `OPENAI_API_KEY`: chave da API. Cada pergunta é cobrada pela OpenAI.
-- `OPENAI_MODEL`: modelo com suporte a ferramentas, disponível para a chave.
+- `OPENAI_MODEL`: o nome de um modelo do [catálogo](app/assistant/catalog.py), com preço conferido, como `gpt-6-luna`. Fora dele, a pergunta é recusada.
+
+A chave não basta: o proprietário também aprova o modelo, define os [limites de uso](docs/ASSISTANT.md#orçamento) e liga o assistente em Administração > Assistente.
 
 Evite escrever dados de clientes nas perguntas: o texto digitado é enviado à OpenAI.
 
@@ -117,26 +123,30 @@ Em um terceiro PowerShell:
 
 4. A pessoa recebe o link no simulador. Ele vale 72 horas e funciona uma vez. Em **Convites**, dá para acompanhar o envio, reenviar e cancelar, mas nunca ver o link.
 
-5. Diga à aplicação de qual empresa são os pedidos do Bling. O comando mostra o identificador; copie-o para `ACCESS_BLING_COMPANY`, no `.env`, e reinicie a API. Sem isso, todos entram, mas ninguém vê pedidos:
-
-   ```powershell
-   .\.venv\Scripts\python.exe -m ops.access companies
-   ```
-
 Nome, tema, Enviar com Enter e sessões abertas ficam em **Configurações**, no menu da conta, e acompanham a pessoa em qualquer aparelho.
 
 O mesmo cadastro da equipe pode ser feito pelo terminal, com `python -m app.access`. Os comandos, e quem pode convidar quem, estão em [docs/ACCESS.md](docs/ACCESS.md#cadastrar-a-equipe).
 
+## Preparar a conexão com o Bling
+
+O acesso de cada empresa ao Bling fica no banco, cifrado com outra chave sua. Gere a linha, coloque-a em `BLING_TOKEN_KEYS`, no `.env`, guarde uma cópia em outro lugar e reinicie a API:
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.bling new-key
+```
+
+Não use a mesma chave do segundo fator. Trocar, conferir e o que fazer se ela se perder estão em [docs/BLING.md](docs/BLING.md#a-chave).
+
 ## Usar
 
 1. Abra <http://bling-ai.localhost:8000/> e entre como proprietário. São dois acessos diferentes: este, da aplicação, e o do Bling, no próximo passo.
-2. Clique em **Conectar ao Bling** e conclua o login e o consentimento em até 5 minutos.
+2. Clique em **Conectar ao Bling** e depois em **Abrir o Bling**. Conclua o login e o consentimento em até 5 minutos, na outra aba. Cada empresa conecta a sua conta, e **Cancelar** desiste da tentativa.
 3. Pergunte, por exemplo, "Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?". Informe as datas com o ano.
 4. Use **Próxima página**, **Ver detalhe** e **Calcular total do período**.
 5. Em **Vendas**, a mesma consulta é feita pelas datas, sem passar pela IA e sem custo.
 6. Para sair, abra o menu com o seu nome, na lateral. A sessão também termina depois de 30 minutos sem uso, ou 60 para vendedores, e no máximo em 12 horas.
 
-**O consentimento do Bling pede leitura e escrita**, embora a aplicação só consulte. Prefira uma conta com permissões restritas. A autorização fica em memória: reiniciar o servidor exige conectar de novo ao Bling, mas não entrar de novo na aplicação.
+**A aplicação pede só leitura ao Bling.** Isso ainda não foi provado com o Bling real: se ele não oferecer, a conexão falha com um aviso, e a saída está em [docs/BLING.md](docs/BLING.md#só-leitura). Prefira uma conta com permissões restritas. Reiniciar o servidor não exige conectar de novo. Para encerrar o acesso, veja [como desconectar](docs/BLING.md#desconectar).
 
 **O total** soma o campo `total` dos pedidos na situação **Atendido**, pela data do pedido, com todas as lojas juntas. Não é valor faturado nem recebido. Se uma página falhar no meio do cálculo, o resultado aparece como incompleto.
 
@@ -148,7 +158,7 @@ O mesmo cadastro da equipe pode ser feito pelo terminal, com `python -m app.acce
 
 ## Usar pela API
 
-Entre pela página e abra <http://bling-ai.localhost:8000/docs> no mesmo navegador. O **Try it out** de cada rota usa a sua sessão. A ordem é a mesma da página: `POST /auth/bling/connect`, `GET /auth/bling/status` até `succeeded`, e as consultas.
+Entre pela página e abra <http://bling-ai.localhost:8000/docs> no mesmo navegador. Execute `GET /sessao`, copie o valor de `contexto` e cole em **Authorize**: ele diz em que empresa você está, e sem ele as rotas respondem 409. Copie de novo depois de trocar de empresa. O **Try it out** de cada rota usa a sua sessão. A ordem é a mesma da página: `POST /auth/bling/connect`, `GET /auth/bling/status` até `succeeded`, e as consultas.
 
 Para continuar uma listagem, repita a chamada com `pagina` igual a `proxima_pagina`. O detalhe usa o `id` da listagem, não o `numero` do pedido. As respostas 401 e 403 dizem o que falta na sua sessão; 409 pede para conectar de novo ao Bling.
 
@@ -167,7 +177,7 @@ Os testes usam dados fictícios e não acessam a rede. Os de integração usam u
 .\.venv\Scripts\python.exe -m ruff check .
 .\.venv\Scripts\python.exe -m ruff format --check .
 .\.venv\Scripts\python.exe -m coverage run -m unittest discover -s tests
-.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/routers/invitations.py,app/routers/own_account.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,app/database/*,app/jobs/*,ops/*"
+.\.venv\Scripts\python.exe -m coverage report --omit="app/access/__main__.py,app/access/accounts.py,app/access/audit.py,app/access/computers.py,app/access/context.py,app/access/email_proof.py,app/access/factors.py,app/access/invitations.py,app/access/links.py,app/access/origins.py,app/access/own_account.py,app/access/recovery.py,app/access/sessions.py,app/access/team.py,app/access/trail.py,app/access/units.py,app/assistant/context.py,app/assistant/conversations.py,app/assistant/ledger.py,app/assistant/memory.py,app/assistant/retention.py,app/assistant/settings.py,app/assistant/streaming.py,app/assistant/temporary.py,app/assistant/usage.py,app/attachments/cleaning.py,app/attachments/processing.py,app/attachments/store.py,app/attachments/windows_job.py,app/business_rules/versions.py,app/database/*,app/insights/alerts.py,app/insights/controls.py,app/insights/health.py,app/insights/overview.py,app/insights/spending.py,app/integrations/destination.py,app/integrations/storage.py,app/jobs/*,app/offers/evaluation.py,app/offers/inbox.py,app/offers/metrics.py,app/offers/rules.py,app/offers/settings.py,app/pos/intake.py,app/pos/operations.py,app/pos/projection.py,app/pos/worker.py,app/routers/alerts.py,app/routers/assistant.py,app/routers/attachments.py,app/routers/conversations.py,app/routers/invitations.py,app/routers/links.py,app/routers/memory.py,app/routers/offer_rules.py,app/routers/operations.py,app/routers/own_account.py,app/routers/panel.py,app/routers/passwords.py,app/routers/sessions.py,app/routers/team.py,ops/*"
 npm ci --ignore-scripts
 npm run lint
 npm run test:coverage
@@ -181,11 +191,11 @@ Um programa separado, desligado por padrão, verifica se é possível avisar o v
 
 ## Limitações
 
-- Só o proprietário e os administradores da empresa configurada consultam pedidos. Gerentes e vendedores dependem de ligar cada unidade à loja do Bling.
-- Uma conta do Bling por vez.
+- Só proprietários e administradores consultam pedidos. Gerentes e vendedores dependem de um filtro de loja que o Bling não oferece por este caminho.
+- Uma conta do Bling por empresa.
 - Quem perder o celular e todos os códigos de emergência não tem como recuperar a conta.
 - Cada pergunta é independente; "hoje" e "esta semana" ainda não funcionam.
-- Pedidos são filtrados só por data. Não há consulta de produtos nem de estoque.
+- Produtos, estoque, vendas do caixa e sugestões ainda não foram validados com o Bling real. O [roteiro](docs/REAL_VALIDATION.md) está pronto e não foi executado.
 - O total percorre todas as páginas, então períodos longos demoram.
 
 A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
@@ -199,10 +209,16 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 
 - [Roadmap](docs/ROADMAP.md): as 17 entregas e o progresso
 - [Arquitetura](docs/ARCHITECTURE.md)
+- [Conexão com o Bling](docs/BLING.md)
+- [Vínculos com o Bling e computadores](docs/LINKS.md)
+- [Situação das integrações, falhas e ritmo](docs/INTEGRATIONS.md)
 - [Acesso, convites, perfis, isolamento e auditoria](docs/ACCESS.md)
 - [Gestão da equipe, das próprias sessões e do próprio e-mail](docs/TEAM.md)
 - [Entrada, saída e proteção das rotas](docs/AUTHENTICATION.md)
 - [Sessões, cookie e classificação das rotas](docs/SESSIONS.md)
+- [Regras de cálculo](docs/RULES.md), [pedidos e totais](docs/SALES.md) e [produtos e estoque](docs/PRODUCTS.md)
+- [Avisos do caixa](docs/POS_EVENTS.md), [Central de Operações](docs/OPERATIONS.md) e [sugestões de venda](docs/OFFERS.md)
+- [Demonstração local](docs/DEMO.md) e [roteiro da validação na loja](docs/REAL_VALIDATION.md)
 - [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)
 - [Testes](docs/TESTING.md)
 - [Fluxo de Git](docs/GIT_WORKFLOW.md)

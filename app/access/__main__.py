@@ -33,13 +33,17 @@ from app.config import (
     AccessConfigurationError,
     AccessSettings,
     ApiDatabase,
+    BlingConfigurationError,
     DatabaseConfigurationError,
     load_access_settings,
+    load_bling_settings,
     require_database_settings,
 )
 from app.database.engine import Database
 from app.database.errors import DatabaseError
+from app.integrations.codes import Connector, SecretsUnavailable
 from app.log_safety import install_sdk_log_redaction
+from app.pos.intake import SourceChanged, register_source, remove_source
 from app.runtime import run
 
 ROLE_NAMES = {
@@ -139,6 +143,15 @@ async def _perform(
     elif options.command == "cancel":
         await invitations.cancel(database, identity, options.email)
         print("Convite cancelado.")
+    elif options.command == "register-events":
+        secret = ask_password("Segredo do aplicativo do Bling (client secret)")
+        keys = load_bling_settings().keys()
+        source = await register_source(database, keys, identity, Connector.BLING_MCP, options.account, secret)
+        print(f"Avisos cadastrados. O caminho para o Bling é /eventos/bling/{source}")
+        print("Ele só responde com PDV_EVENTS=true. Se a empresa conectar de novo ao Bling, cadastre outra vez.")
+    elif options.command == "remove-events":
+        await remove_source(database, identity, Connector.BLING_MCP)
+        print("Avisos retirados. O caminho anterior deixou de responder.")
     else:
         rows = await invitations.list_pending(database, identity)
         for row in rows:
@@ -165,6 +178,9 @@ def parse(arguments: list[str] | None) -> argparse.Namespace:
     commands.add_parser("pending", help="lista os convites pendentes e a situação do envio")
     commands.add_parser("cancel", help="cancela um convite pendente").add_argument("email")
     commands.add_parser("reissue", help="envia outro link e inutiliza o anterior").add_argument("email")
+    events = commands.add_parser("register-events", help="liga os avisos de venda do Bling (só o proprietário)")
+    events.add_argument("account", metavar="CONTA", help="o companyId que o Bling envia nos avisos")
+    commands.add_parser("remove-events", help="desliga os avisos de venda do Bling")
     return parser.parse_args(arguments)
 
 
@@ -182,7 +198,7 @@ def main(arguments: list[str] | None = None) -> None:
     install_sdk_log_redaction()
     try:
         run(_main(options))
-    except (AccessConfigurationError, DatabaseConfigurationError) as exc:
+    except (AccessConfigurationError, BlingConfigurationError, DatabaseConfigurationError) as exc:
         raise SystemExit(f"Configuração: {exc}") from None
     except (
         AccessDenied,
@@ -194,8 +210,10 @@ def main(arguments: list[str] | None = None) -> None:
         InvitationRefused,
         PasswordsBusy,
         PromptRefused,
+        SecretsUnavailable,
         SessionIncomplete,
         SignInRefused,
+        SourceChanged,
         TooManyAttempts,
         UnitRefused,
     ) as exc:

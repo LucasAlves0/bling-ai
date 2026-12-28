@@ -20,6 +20,7 @@ HTML, CSS e JavaScript sem framework e sem etapa de compilação. As telas não 
 | Nome e preferências | `profile.js` | `settings-view.js`, que também abre a janela de configurações |
 | Próprias sessões e e-mail | `own.js` | `own-view.js` |
 | Pedidos, total e chat | `sales.js` | `sales-view.js` |
+| Vendas do caixa | `operations.js` | `operations-view.js` |
 | Equipe | `team.js` | `team-view.js` |
 | Convite e recuperação | `link.js`, em comum | `invitation.js`, `password.js` |
 | Base | `http.js`, `app.js` | `ui.js`, `menu.js`, `sidebar.js`, `theme.js`, `theme-control.js` |
@@ -33,13 +34,13 @@ A lateral só existe para quem terminou de entrar. Antes disso, o menu da conta 
 | Destino | Quem vê | O que faz |
 | --- | --- | --- |
 | Chat | Quem tem `pedidos` | Uma pergunta por vez, com a resposta e os dados |
-| Vendas | Quem tem `pedidos`; o total exige `faturamento` | Consulta direta por data, sem passar pelo modelo |
-| Administração | Quem tem `pessoas` | [Pessoas, convites, unidades e registro](TEAM.md) |
-| Conectar ao Bling | Quem tem `bling` | No topo do chat e de vendas |
+| Vendas | Quem tem `pedidos`; o total exige `faturamento` | [Consulta direta](SALES.md) por data e situação, total e comparação de períodos, sem passar pelo modelo |
+| Administração | Quem tem `pessoas` | [Pessoas, convites, unidades e registro](TEAM.md). [Integrações](INTEGRATIONS.md#a-tela), só com `bling`, e [Regras](RULES.md), só com `faturamento` |
+| Conectar ao Bling, abrir e cancelar | Quem tem `bling` | No topo de todas as áreas |
 
 - **Uma área nova** entra em `AREAS`, no `auth-view.js`, com a permissão que exige, e ganha um botão e um painel no HTML. Só depois de existir no servidor: nada de botões para o que ainda não funciona.
 - **Acima de 1000 px**, a lateral é fixa e pode ser recolhida. **Até 1000 px**, ela abre por cima: a página atrás fica inerte, e Escape, o botão, um clique fora ou a escolha de um destino a fecham. O foco volta ao botão que a abriu, ou vai ao título do destino.
-- **Empresa e unidades** aparecem no topo, como informação. A troca de empresa continua no menu da conta. Um seletor de unidade depende da entrega 6: sem o vínculo entre unidade e loja do Bling, ele prometeria um filtro que não existe.
+- **Empresa e unidades** aparecem no topo, como informação. A troca de empresa continua no menu da conta. O seletor de unidade só aparece se `recorte.unidades`, de `GET /sessao`, tiver itens; hoje vem vazio, porque o Bling não filtra por loja ([por quê](LINKS.md#pedidos-por-unidade)), e um aviso em Vendas diz isso. Trocar de unidade limpa os resultados e descarta as respostas que ainda iam chegar.
 
 **O chat não guarda conversa.** Cada pergunta é independente e toma o lugar da anterior. A pergunta só sai do campo quando a resposta chega; em uma falha, ela continua ali, e quem tenta de novo é a pessoa. Enter envia, a menos que a pessoa tenha [preferido o contrário](PROFILE.md). Shift + Enter pula linha, e o Enter que aceita um caractere em composição não envia.
 
@@ -73,7 +74,7 @@ Uma janela sobre a página, com as categorias à esquerda. Até 700 px, ela ocup
 
 - **"Tentar de novo" só aparece quando repetir pode dar certo:** sem resposta, limite de uso ou erro 5xx. Uma data inválida não melhora com insistência. `again`, em `sales.js`, repete a mesma consulta, e só com um clique.
 - **Quando a rede volta, a página confere a sessão e mais nada.** Nenhuma pergunta é reenviada: ela custa dinheiro, e a pessoa pode já ter mudado de ideia.
-- **Uma falha tem dois textos.** O log recebe a etapa e o código, para quem investiga. A pessoa recebe uma frase que ela pode usar. No servidor, são `message` e `shown`, em `app/bling_mcp.py` e `app/chat_model.py`.
+- **Uma falha tem dois textos.** O log recebe a etapa e o código, para quem investiga. A pessoa recebe uma frase que ela pode usar. No servidor, são `message` e `shown`, em `app/bling_failures.py` e `app/chat_model.py`.
 
 ## Acessibilidade
 

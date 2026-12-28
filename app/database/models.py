@@ -6,22 +6,27 @@ e as permissões não aparecem nos modelos: estão nas migrações 0004, 0005 e 
 """
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
     LargeBinary,
     MetaData,
+    Numeric,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
+    Uuid,
     func,
     text,
     true,
@@ -31,6 +36,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.access.actions import AccountAction, Action
 from app.access.permissions import Role
+from app.integrations.codes import Connector, FailureCode
 
 
 class Base(DeclarativeBase):
@@ -471,6 +477,7 @@ class Session(Base):
     # Quando a conferência da senha começou, e não quando a sessão foi gravada.
     password_confirmed_at: Mapped[datetime]
     factor_confirmed_at: Mapped[datetime | None]  # quando a pessoa apresentou o segundo fator, se o fez
+    epoch: Mapped[int] = mapped_column(server_default=text("1"))  # quantas empresas já passaram; só o gatilho o muda
     ended_at: Mapped[datetime | None]
     end_reason: Mapped[str | None] = mapped_column(String(20))
     # Os códigos anteriores e a hora em que cada um foi trocado, na mesma ordem. Por dois minutos, servem
@@ -566,3 +573,1348 @@ class TaskResult(Base):
     key: Mapped[str] = mapped_column(String(200), primary_key=True)
     result: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     completed_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+_CONNECTORS = f"connector::text IN ({', '.join(repr(item.value) for item in Connector)})"
+
+
+class BlingConnection(Base):
+    """A conexão de uma empresa com o Bling, sem nenhum segredo. A API só lê; quem muda são as funções da 0022."""
+
+    __tablename__ = "bling_connections"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connected_by"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(_CONNECTORS, name="connector_known"),
+        CheckConstraint("status::text IN ('active', 'reconnect', 'disconnected')", name="status_known"),
+        CheckConstraint("generation > 0 AND version >= 0", name="counts_forward"),
+        CheckConstraint("(status::text = 'active') = (ended_at IS NULL)", name="ended_has_date"),
+        CheckConstraint(
+            "CASE WHEN status::text = 'disconnected' THEN remote_revocation::text IN ('pending', 'done') "
+            "ELSE remote_revocation IS NULL END",
+            name="revocation_known",
+        ),
+        CheckConstraint(
+            "(renewal_id IS NULL) = (renewal_until IS NULL) AND (renewal_id IS NULL OR status::text = 'active')",
+            name="renewal_whole",
+        ),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
+    connector: Mapped[str] = mapped_column(String(20), primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        server_default=text("uuidv7()"), unique=True
+    )  # para a trilha, que não guarda o nome do conector
+    status: Mapped[str] = mapped_column(String(20))
+    generation: Mapped[int]
+    version: Mapped[int] = mapped_column(server_default="0")
+    account_id: Mapped[str | None] = mapped_column(String(200))  # só se o próprio conector a informar
+    scopes: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    token_endpoint: Mapped[str] = mapped_column(String(500))
+    revocation_endpoint: Mapped[str | None] = mapped_column(String(500))
+    resource: Mapped[str] = mapped_column(String(500))
+    expires_at: Mapped[datetime | None]
+    connected_by: Mapped[uuid.UUID]
+    connected_at: Mapped[datetime]
+    renewed_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+    remote_revocation: Mapped[str | None] = mapped_column(String(10))
+    # A renovação que a desconexão interrompeu: o código que ela recebeu ainda precisa ser desligado no Bling.
+    interrupted_renewal: Mapped[uuid.UUID | None]
+    # Quem está renovando, e até quando os outros esperam por ele.
+    renewal_id: Mapped[uuid.UUID | None] = mapped_column(unique=True)
+    renewal_until: Mapped[datetime | None]
+
+
+class BlingHealth(Base):
+    """Como anda a comunicação: horários, motivos e o resumo do contrato. Nada do que foi consultado."""
+
+    __tablename__ = "bling_health"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("octet_length(fingerprint) = 32", name="fingerprint_is_hash"),
+        CheckConstraint("duration_ms >= 0 AND attempts >= 0", name="counts_forward"),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    connector: Mapped[str] = mapped_column(String(20), primary_key=True)
+    generation: Mapped[int]  # as linhas de uma conexão anterior não dizem nada da atual
+    answered_at: Mapped[datetime | None]
+    duration_ms: Mapped[int | None]
+    attempts: Mapped[int | None] = mapped_column(SmallInteger)
+    failure: Mapped[str | None] = mapped_column(String(40))
+    failed_at: Mapped[datetime | None]
+    limited_at: Mapped[datetime | None]
+    fingerprint: Mapped[bytes | None]
+    tools: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    broken: Mapped[list[str] | None] = mapped_column(ARRAY(Text))
+    checked_at: Mapped[datetime | None]
+    changed_at: Mapped[datetime | None]
+
+
+class BlingTurn(Base):
+    """De quando é a próxima vez de cada fila. Sem acesso para ninguém: só as funções da 0024 e da 0025."""
+
+    __tablename__ = "bling_turns"
+    __table_args__ = (CheckConstraint("lane::text IN ('common', 'urgent')", name="lane_known"),)
+
+    queue: Mapped[str] = mapped_column(String(80), primary_key=True)
+    lane: Mapped[str] = mapped_column(String(10), primary_key=True)
+    next_at: Mapped[datetime]
+    held_until: Mapped[datetime | None]  # a pausa que o Bling pediu, que vale também para quem já tinha a vez
+
+
+class BlingCredential(Base):
+    """Os segredos de uma conexão, cifrados pela aplicação (app/integrations/secrets.py). Ficam fora do backup."""
+
+    __tablename__ = "bling_credentials"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="CASCADE",
+        ),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    connector: Mapped[str] = mapped_column(String(20), primary_key=True)
+    key_version: Mapped[int] = mapped_column(SmallInteger)
+    access: Mapped[bytes]
+    refresh: Mapped[bytes | None]
+    client: Mapped[bytes]
+
+
+class BlingAttempt(Base):
+    """A última tentativa de conectar. A API só a alcança pelas funções da 0022. Fica fora do backup."""
+
+    __tablename__ = "bling_attempts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "user_id"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(_CONNECTORS, name="connector_known"),
+        CheckConstraint(
+            f"failure::text IN ({', '.join(repr(code.value) for code in FailureCode)})", name="failure_known"
+        ),
+        CheckConstraint("octet_length(state_hash) = 32", name="state_is_hashed"),
+        CheckConstraint(
+            "ended_at IS NULL OR num_nonnulls(state_hash, key_version, url, answer) = 0", name="ended_keeps_nothing"
+        ),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    connector: Mapped[str] = mapped_column(String(20), primary_key=True)
+    id: Mapped[uuid.UUID] = mapped_column(unique=True)
+    user_id: Mapped[uuid.UUID]
+    session_id: Mapped[uuid.UUID]  # sem chave estrangeira: as sessões são temporárias
+    session_epoch: Mapped[int]  # voltar à empresa não devolve a tentativa
+    base_generation: Mapped[int]
+    started_at: Mapped[datetime]
+    seen_at: Mapped[datetime]  # o último sinal do processo que a conduz
+    expires_at: Mapped[datetime]
+    answered_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+    failure: Mapped[str | None] = mapped_column(String(40))
+    state_hash: Mapped[bytes | None] = mapped_column(unique=True)
+    key_version: Mapped[int | None] = mapped_column(SmallInteger)
+    url: Mapped[bytes | None]
+    answer: Mapped[bytes | None]
+
+
+def _reasons(*names: str) -> CheckConstraint:
+    return CheckConstraint(f"end_reason::text IN ({', '.join(map(repr, names))})", name="end_reason_known")
+
+
+def _member(column: str, name: str | None = None) -> ForeignKeyConstraint:
+    parent = ["company_memberships.company_id", "company_memberships.user_id"]
+    return ForeignKeyConstraint(["company_id", column], parent, name=name, ondelete="RESTRICT")
+
+
+def _link_rules() -> tuple[ForeignKeyConstraint | CheckConstraint, ...]:
+    return (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(_CONNECTORS, name="connector_known"),
+        CheckConstraint("external_id ~ '^[!-~]+$'", name="external_plain"),
+        CheckConstraint("(ended_at IS NULL) = (end_reason IS NULL)", name="ended_with_reason"),
+    )
+
+
+class _BlingLink:
+    """Um código do Bling, opaco, e a conexão em que alguém o confirmou. A API só lê; as funções da 0023 gravam."""
+
+    company_id: Mapped[uuid.UUID]
+    connector: Mapped[str] = mapped_column(String(20))
+    external_id: Mapped[str] = mapped_column(String(64))
+    generation: Mapped[int]
+    account_id: Mapped[str | None] = mapped_column(String(200))
+    confirmed_by: Mapped[uuid.UUID]
+    confirmed_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    end_reason: Mapped[str | None] = mapped_column(String(20))
+
+
+def _place_rules(table: str) -> tuple[ForeignKeyConstraint | CheckConstraint | Index, ...]:
+    return (
+        *_link_rules(),
+        _member("confirmed_by", f"fk_{table}_confirmed_by"),
+        ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
+        _reasons("removed", "unit_closed"),
+        Index(
+            f"uq_{table}_open",
+            "company_id",
+            "connector",
+            "external_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+
+class BlingStoreLink(_BlingLink, Base):
+    """Qual loja do Bling é qual unidade. Uma loja pertence a uma unidade só; a unidade pode reunir várias."""
+
+    __tablename__ = "bling_store_links"
+    __table_args__ = _place_rules("bling_store_links")
+
+    id: Mapped[uuid.UUID] = _new_id()
+    unit_id: Mapped[uuid.UUID]
+
+
+class BlingDepositLink(_BlingLink, Base):
+    """Qual depósito do Bling guarda o estoque de qual unidade. Um depósito nunca conta em duas."""
+
+    __tablename__ = "bling_deposit_links"
+    __table_args__ = _place_rules("bling_deposit_links")
+
+    id: Mapped[uuid.UUID] = _new_id()
+    unit_id: Mapped[uuid.UUID]
+
+
+class BlingPersonLink(_BlingLink, Base):
+    """Qual vendedor ou operador do Bling é qual pessoa. Uma pessoa pode ter mais de um código."""
+
+    __tablename__ = "bling_person_links"
+    __table_args__ = (
+        *_link_rules(),
+        _member("confirmed_by", "fk_bling_person_links_confirmed_by"),
+        _member("user_id"),
+        CheckConstraint("kind::text IN ('seller', 'operator')", name="kind_known"),
+        _reasons("removed", "access_ended"),
+        Index(
+            "uq_bling_person_links_open",
+            "company_id",
+            "connector",
+            "kind",
+            "external_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    kind: Mapped[str] = mapped_column(String(20))
+    user_id: Mapped[uuid.UUID]
+
+
+class Computer(Base):
+    """Onde uma pessoa atua, autorizado por quem administra, em uma unidade. Fica fora do backup."""
+
+    __tablename__ = "computers"
+    __table_args__ = (
+        ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
+        _member("user_id"),
+        _member("approved_by", "fk_computers_approved_by"),
+        CheckConstraint("octet_length(token_hash) = 32", name="token_is_hashed"),
+        CheckConstraint("btrim(label) <> '' AND btrim(label) = label", name="label_filled"),
+        CheckConstraint("check_code ~ '^[0-9]{6}$'", name="check_code_digits"),
+        CheckConstraint("num_nonnulls(unit_id, approved_by, approved_at) IN (0, 3)", name="approved_whole"),
+        CheckConstraint("(ended_at IS NULL) = (end_reason IS NULL)", name="ended_with_reason"),
+        _reasons("removed", "replaced", "access_ended", "unit_closed"),
+        Index(
+            "uq_computers_pending",
+            "company_id",
+            "user_id",
+            unique=True,
+            postgresql_where=text("approved_at IS NULL AND ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    unit_id: Mapped[uuid.UUID | None]
+    token_hash: Mapped[bytes] = mapped_column(unique=True)  # a API não lê, nem a sessão
+    label: Mapped[str] = mapped_column(String(40))
+    check_code: Mapped[str] = mapped_column(String(6))
+    requested_at: Mapped[datetime]
+    approved_by: Mapped[uuid.UUID | None]
+    approved_at: Mapped[datetime | None]
+    expires_at: Mapped[datetime]
+    session_id: Mapped[uuid.UUID]  # a última em que se apresentou; sem chave estrangeira, que é temporária
+    seen_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    end_reason: Mapped[str | None] = mapped_column(String(20))
+
+
+class BlingEventSource(Base):
+    """Por onde chegam os avisos de uma empresa. O segredo, cifrado, só confere a assinatura."""
+
+    __tablename__ = "bling_event_sources"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        _member("created_by", "fk_bling_event_sources_created_by"),
+        CheckConstraint(_CONNECTORS, name="connector_known"),
+        CheckConstraint("account ~ '^[!-~]+$'", name="account_plain"),
+        CheckConstraint(
+            "num_nonnulls(key_version, secret) = CASE WHEN ended_at IS NULL THEN 2 ELSE 0 END",
+            name="ended_keeps_no_secret",
+        ),
+        Index(
+            "uq_bling_event_sources_open",
+            "company_id",
+            "connector",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)  # vem de quem cadastra: faz parte do que foi cifrado
+    company_id: Mapped[uuid.UUID]
+    connector: Mapped[str] = mapped_column(String(20))
+    account: Mapped[str] = mapped_column(String(100))  # o companyId dos avisos
+    generation: Mapped[int]
+    account_id: Mapped[str | None] = mapped_column(String(200))
+    key_version: Mapped[int | None] = mapped_column(SmallInteger)
+    secret: Mapped[bytes | None]
+    created_by: Mapped[uuid.UUID]
+    created_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+
+
+class BlingEvent(Base):
+    """Um aviso de venda aceito, sem nada de quem comprou. Os códigos valem na geração em que ele chegou."""
+
+    __tablename__ = "bling_events"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        # O identificador é da conta que enviou o aviso: outra conexão pode trazer o mesmo.
+        UniqueConstraint("company_id", "connector", "generation", "event_id", name="uq_bling_events_once"),
+        CheckConstraint("kind::text IN ('created', 'updated', 'deleted')", name="kind_known"),
+        CheckConstraint("state::text IN ('pending', 'done', 'ignored', 'failed')", name="state_known"),
+        CheckConstraint(
+            "num_nonnulls(outcome, finished_at) = CASE state WHEN 'pending' THEN 0 ELSE 2 END", name="finished_whole"
+        ),
+        Index("ix_bling_events_received", "company_id", "received_at"),
+        Index(
+            "ix_bling_events_waiting",
+            "company_id",
+            "received_at",
+            postgresql_where=text("state::text = 'pending'"),
+        ),
+        Index("ix_bling_events_order", "company_id", "connector", "order_ref", "occurred_at"),
+        Index(
+            "ix_bling_events_pending",
+            "company_id",
+            "connector",
+            "order_ref",
+            postgresql_where=text("state = 'pending'"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    connector: Mapped[str] = mapped_column(String(20))
+    generation: Mapped[int]
+    event_id: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(20))
+    order_ref: Mapped[str] = mapped_column(String(64))
+    store_ref: Mapped[str | None] = mapped_column(String(64))  # "0": o Bling declarou que não há
+    seller_ref: Mapped[str | None] = mapped_column(String(64))
+    status_ref: Mapped[str | None] = mapped_column(String(64))
+    total: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    occurred_at: Mapped[datetime]  # segundo o Bling
+    received_at: Mapped[datetime]
+    state: Mapped[str] = mapped_column(String(20), server_default=text("'pending'"))
+    outcome: Mapped[str | None] = mapped_column(String(40))
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    finished_at: Mapped[datetime | None]
+
+
+class OfferRule(Base):
+    """Uma regra "quem leva X pode precisar de Y". O conteúdo fica nas versões; aqui, o que vale para todas."""
+
+    __tablename__ = "offer_rules"
+    __table_args__ = (_member("created_by", "fk_offer_rules_created_by"), UniqueConstraint("company_id", "id"))
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    revision: Mapped[int] = mapped_column(server_default=text("1"))  # muda a cada gravação
+    paused_at: Mapped[datetime | None]
+    steady_since: Mapped[datetime | None]  # a última pausa ou retomada: o que foi sugerido antes dela não vale
+    archived_at: Mapped[datetime | None]
+    created_by: Mapped[uuid.UUID]
+    created_at: Mapped[datetime]
+
+
+class OfferRuleVersion(Base):
+    """Rascunho, em vigor ou antiga: as datas dizem qual. Depois de publicada, só o fim dela é escrito."""
+
+    __tablename__ = "offer_rule_versions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "rule_id"],
+            ["offer_rules.company_id", "offer_rules.id"],
+            name="fk_offer_rule_versions_offer_rules",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
+        _member("created_by", "fk_offer_rule_versions_created_by"),
+        _member("published_by", "fk_offer_rule_versions_published_by"),
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "rule_id", "number"),
+        CheckConstraint("trigger_product <> offer_product", name="different_products"),
+        CheckConstraint("compatibility::text IN ('unknown', 'confirmed', 'incompatible')", name="compatibility_known"),
+        CheckConstraint("(published_at IS NULL) = (published_by IS NULL)", name="published_whole"),
+        CheckConstraint(
+            "published_at IS NULL OR (compatibility::text = 'confirmed' AND btrim(coalesce(evidence, '')) <> '')",
+            name="published_with_evidence",
+        ),
+        CheckConstraint("ended_at IS NULL OR published_at IS NOT NULL", name="ended_after_published"),
+        CheckConstraint("ends_at > starts_at", name="period_in_order"),
+        CheckConstraint("btrim(title) <> ''", name="title_filled"),
+        CheckConstraint("min_stock > 0", name="stock_positive"),
+        CheckConstraint("priority BETWEEN 1 AND 100", name="priority_bounded"),
+        Index(
+            "uq_offer_rule_versions_draft",
+            "company_id",
+            "rule_id",
+            unique=True,
+            postgresql_where=text("published_at IS NULL"),
+        ),
+        Index(
+            "uq_offer_rule_versions_current",
+            "company_id",
+            "rule_id",
+            unique=True,
+            postgresql_where=text("published_at IS NOT NULL AND ended_at IS NULL"),
+        ),
+        Index(
+            "uq_offer_rule_versions_pair",
+            "company_id",
+            "connector",
+            "generation",
+            "trigger_product",
+            "offer_product",
+            text("COALESCE(unit_id, '00000000-0000-0000-0000-000000000000'::uuid)"),
+            unique=True,
+            postgresql_where=text("published_at IS NOT NULL AND ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    rule_id: Mapped[uuid.UUID]
+    number: Mapped[int]
+    connector: Mapped[str] = mapped_column(String(20))
+    generation: Mapped[int]
+    account_id: Mapped[str | None] = mapped_column(String(200))
+    title: Mapped[str] = mapped_column(String(80))
+    trigger_product: Mapped[str] = mapped_column(String(64))  # X
+    trigger_code: Mapped[str | None] = mapped_column(String(64))
+    trigger_name: Mapped[str] = mapped_column(String(200))
+    offer_product: Mapped[str] = mapped_column(String(64))  # Y
+    offer_code: Mapped[str | None] = mapped_column(String(64))
+    offer_name: Mapped[str] = mapped_column(String(200))
+    unit_id: Mapped[uuid.UUID | None]
+    compatibility: Mapped[str] = mapped_column(String(20))
+    evidence: Mapped[str | None] = mapped_column(String(500))
+    note: Mapped[str | None] = mapped_column(String(500))
+    min_stock: Mapped[Decimal] = mapped_column(Numeric(14, 4))
+    priority: Mapped[int]
+    starts_at: Mapped[datetime | None]
+    ends_at: Mapped[datetime | None]
+    created_by: Mapped[uuid.UUID]
+    created_at: Mapped[datetime]
+    published_by: Mapped[uuid.UUID | None]
+    published_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+
+
+class OfferSettings(Base):
+    """Se a empresa avalia as vendas. Sem uma linha, não."""
+
+    __tablename__ = "offer_settings"
+    __table_args__ = (CheckConstraint("mode::text IN ('off', 'shadow', 'live')", name="mode_known"),)
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(20), server_default=text("'off'"))
+    since: Mapped[datetime]  # nada de antes disto é avaliado
+
+
+def _of_sale(table: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["company_id", "sale_id"],
+        ["pos_orders.company_id", "pos_orders.id"],
+        name=f"fk_{table}_pos_orders",
+        ondelete="CASCADE",
+    )
+
+
+class OfferDecision(Base):
+    """O que foi decidido sobre uma leitura da venda, e por quê. Sem `outcome`, ainda espera."""
+
+    __tablename__ = "offer_decisions"
+    __table_args__ = (
+        _of_sale("offer_decisions"),
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "sale_id", "claim", name="uq_offer_decisions_claim"),
+        CheckConstraint("outcome::text ~ '^[a-z_]{3,40}$'", name="outcome_is_a_code"),
+        CheckConstraint("(outcome IS NULL) = (finished_at IS NULL)", name="finished_whole"),
+        Index("ix_offer_decisions_created", "company_id", "created_at"),
+        Index("ix_offer_decisions_waiting", "created_at", postgresql_where=text("outcome IS NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    sale_id: Mapped[uuid.UUID]
+    claim: Mapped[int]  # a leitura da venda que a causou
+    revision: Mapped[int]
+    event_at: Mapped[datetime]
+    received_at: Mapped[datetime | None]
+    created_at: Mapped[datetime]
+    mode_since: Mapped[datetime | None]  # quando começou o modo em que ela nasceu
+    claimed_at: Mapped[datetime | None]
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    finished_at: Mapped[datetime | None]
+    outcome: Mapped[str | None] = mapped_column(String(40))
+    refusals: Mapped[dict[str, Any] | None]  # quantas regras cada motivo recusou
+    stock_calls: Mapped[int] = mapped_column(server_default=text("0"))
+    stock_at: Mapped[datetime | None]  # quando o Bling informou o estoque usado
+
+
+class Offer(Base):
+    """Uma sugestão. No máximo uma por venda, para sempre, inclusive as que ninguém recebeu."""
+
+    __tablename__ = "offers"
+    __table_args__ = (
+        _of_sale("offers"),
+        ForeignKeyConstraint(
+            ["company_id", "decision_id"],
+            ["offer_decisions.company_id", "offer_decisions.id"],
+            name="fk_offers_offer_decisions",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "version_id"],
+            ["offer_rule_versions.company_id", "offer_rule_versions.id"],
+            name="fk_offers_offer_rule_versions",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("(withdrawn_at IS NULL) = (withdrawal IS NULL)", name="withdrawn_whole"),
+        CheckConstraint("added_when::text IN ('after', 'before', 'unclear')", name="added_when_known"),
+        CheckConstraint("(added_at IS NULL) = (added_when IS NULL)", name="added_whole"),
+        _member("user_id", "fk_offers_user_id"),
+        ForeignKeyConstraint(["company_id", "unit_id"], ["units.company_id", "units.id"], ondelete="RESTRICT"),
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "sale_id", name="uq_offers_sale"),
+        CheckConstraint("mode::text IN ('shadow', 'live')", name="mode_known"),
+        Index("ix_offers_person", "company_id", "user_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    sale_id: Mapped[uuid.UUID]
+    decision_id: Mapped[uuid.UUID]
+    version_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    unit_id: Mapped[uuid.UUID]
+    computer_id: Mapped[uuid.UUID]  # sem chave: os computadores não voltam de uma cópia de segurança
+    mode: Mapped[str] = mapped_column(String(20))
+    sale_revision: Mapped[int]
+    seller_ref: Mapped[str | None] = mapped_column(String(64))  # de quem era a venda ao sugerir
+    store_ref: Mapped[str | None] = mapped_column(String(64))  # e de que loja
+    available: Mapped[Decimal] = mapped_column(Numeric(20, 4))
+    deposits: Mapped[list[str] | None] = mapped_column(ARRAY(Text))  # de onde veio a prova do estoque
+    rules_number: Mapped[int | None]  # as regras da empresa que disseram que a venda estava aberta
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+    delivered_at: Mapped[datetime | None]  # chegou à página da pessoa
+    seen_at: Mapped[datetime | None]  # esteve à vista
+    withdrawn_at: Mapped[datetime | None]
+    withdrawal: Mapped[str | None] = mapped_column(String(40))  # o motivo; não tem volta
+    added_at: Mapped[datetime | None]  # a primeira leitura com Y na venda
+    added_when: Mapped[str | None] = mapped_column(String(20))  # depois ou antes de a pessoa ver, pelos avisos do Bling
+
+
+class OfferAnswer(Base):
+    """O que a pessoa disse que fez. Uma linha nunca muda; só as funções da migração 0036 leem e gravam."""
+
+    __tablename__ = "offer_answers"
+    __table_args__ = (
+        CheckConstraint("kind::text IN ('offered', 'dismissed', 'incompatible')", name="kind_known"),
+        ForeignKeyConstraint(
+            ["company_id", "offer_id"],
+            ["offers.company_id", "offers.id"],
+            name="fk_offer_answers_offers",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("offer_id", "kind", name="uq_offer_answers_once"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    offer_id: Mapped[uuid.UUID]
+    kind: Mapped[str] = mapped_column(String(20))
+    sale_revision: Mapped[int]
+    created_at: Mapped[datetime]
+
+
+class OfferPreference(Base):
+    """Quem pediu para não receber sugestões. Só as funções da migração 0035 leem e gravam, como nas duas abaixo."""
+
+    __tablename__ = "offer_preferences"
+    __table_args__ = (_member("user_id", "fk_offer_preferences_user_id"),)
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    paused_at: Mapped[datetime | None]
+
+
+class PushSubscription(Base):
+    """Um navegador em que alguém ligou os avisos. O endereço é cifrado pela aplicação e apagado ao encerrar."""
+
+    __tablename__ = "push_subscriptions"
+    __table_args__ = (
+        _member("user_id", "fk_push_subscriptions_user_id"),
+        ForeignKeyConstraint(
+            ["computer_id"], ["computers.id"], name="fk_push_subscriptions_computers", ondelete="CASCADE"
+        ),
+        CheckConstraint("octet_length(endpoint_hash) = 32", name="endpoint_is_hashed"),
+        CheckConstraint(
+            "(ended_at IS NULL) = (end_reason IS NULL) AND (ended_at IS NULL) = (sealed IS NOT NULL)",
+            name="ended_whole",
+        ),
+        _reasons("left", "replaced", "computer_ended", "gone", "unreadable"),
+        *(
+            Index(f"uq_push_subscriptions_{name}", name, unique=True, postgresql_where=text("ended_at IS NULL"))
+            for name in ("endpoint_hash", "computer_id")
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    computer_id: Mapped[uuid.UUID]
+    endpoint_hash: Mapped[bytes]
+    key_version: Mapped[int] = mapped_column(SmallInteger)
+    sealed: Mapped[bytes | None]
+    created_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    end_reason: Mapped[str | None] = mapped_column(String(20))
+
+
+class OfferPush(Base):
+    """Um aviso ao navegador. Aceito pelo serviço, recebido pelo navegador e visto pela pessoa são coisas diferentes."""
+
+    __tablename__ = "offer_pushes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "offer_id"],
+            ["offers.company_id", "offers.id"],
+            name="fk_offer_pushes_offers",
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("offer_id", "subscription_id", name="uq_offer_pushes_once"),
+        CheckConstraint(
+            "state::text IN ('created', 'sending', 'accepted', 'received', 'failed', 'expired', 'withdrawn', "
+            "'unsubscribed', 'skipped')",
+            name="state_known",
+        ),
+        CheckConstraint("failure::text ~ '^[a-z_]{3,40}$'", name="failure_is_a_code"),
+        Index("ix_offer_pushes_waiting", "created_at", postgresql_where=text("state::text IN ('created', 'sending')")),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    offer_id: Mapped[uuid.UUID]
+    subscription_id: Mapped[uuid.UUID]  # sem chave: as inscrições não voltam de uma cópia de segurança
+    state: Mapped[str] = mapped_column(String(20), server_default=text("'created'"))
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    created_at: Mapped[datetime]
+    claimed_at: Mapped[datetime | None]
+    sent_at: Mapped[datetime | None]  # a primeira tentativa
+    accepted_at: Mapped[datetime | None]
+    received_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+    failure: Mapped[str | None] = mapped_column(String(40))
+
+
+class PosCompany(Base):
+    """O contador de mudanças das vendas de uma empresa: a página pede só o que mudou depois do número que ela tem."""
+
+    __tablename__ = "pos_companies"
+    __table_args__ = (CheckConstraint("inactive_minutes BETWEEN 5 AND 480", name="inactivity_bounded"),)
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
+    version: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    listed_at: Mapped[datetime | None]
+    inactive_minutes: Mapped[int] = mapped_column(server_default=text("20"))
+    # A procura pelas vendas do dia, que nenhum aviso contou: em que página está e quando foi a última completa.
+    listing_generation: Mapped[int | None]
+    listing_claim: Mapped[int] = mapped_column(server_default=text("0"))
+    listing_page: Mapped[int] = mapped_column(server_default=text("1"))
+    listing_start: Mapped[date | None]
+    listing_begun_at: Mapped[datetime | None]
+    covered_at: Mapped[datetime | None]
+    covered_whole: Mapped[bool | None]  # falso: parou antes da última página
+
+
+class PosCoveredSpan(Base):
+    """Um intervalo em que nenhuma venda pode ter passado sem ser vista. O que não está em nenhum não se sabe.
+
+    Só as funções da 0058 a leem e escrevem. Entre dois há um buraco: uma falha maior do que a procura alcança.
+    """
+
+    __tablename__ = "pos_covered_spans"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("ended_at > began_at", name="forward"),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    connector: Mapped[str] = mapped_column(String(20), primary_key=True)
+    generation: Mapped[int] = mapped_column(primary_key=True)
+    began_at: Mapped[datetime] = mapped_column(primary_key=True)
+    ended_at: Mapped[datetime]
+
+
+class PosOrder(Base):
+    """Uma venda acompanhada: o que o Bling respondeu por último, e a dúvida que houver sobre isso.
+
+    `stage` é a leitura do Teseu, pelas regras da empresa. `status_ref` é o que está no Bling.
+    """
+
+    __tablename__ = "pos_orders"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("company_id", "connector", "generation", "order_ref", name="uq_pos_orders_order"),
+        UniqueConstraint("company_id", "id"),
+        CheckConstraint("stage::text IN ('open', 'finished', 'cancelled', 'deleted', 'unknown')", name="stage_known"),
+        CheckConstraint("(deleted_at IS NOT NULL) = (stage::text = 'deleted')", name="deleted_stays"),
+        Index("ix_pos_orders_version", "company_id", "version"),
+        Index("ix_pos_orders_observed", "company_id", "observed_at", postgresql_where=text("observed_at IS NOT NULL")),
+        Index("ix_pos_orders_moved", "company_id", text("GREATEST(last_event_at, changed_at, created_at)")),
+        Index("ix_pos_orders_due", "due_at", postgresql_where=text("due_at IS NOT NULL")),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    connector: Mapped[str] = mapped_column(String(20))
+    generation: Mapped[int]
+    order_ref: Mapped[str] = mapped_column(String(64))
+    number: Mapped[str | None] = mapped_column(String(64))
+    store_ref: Mapped[str | None] = mapped_column(String(64))
+    seller_ref: Mapped[str | None] = mapped_column(String(64))
+    status_ref: Mapped[str | None] = mapped_column(String(64))
+    status_name: Mapped[str | None] = mapped_column(String(80))
+    stage: Mapped[str] = mapped_column(String(20), server_default=text("'unknown'"))
+    doubt: Mapped[str | None] = mapped_column(String(40), server_default=text("'not_read'"))
+    total: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    items: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default=text("'[]'"))
+    rules_number: Mapped[int | None]  # com qual versão das regras a etapa foi decidida
+    revision: Mapped[int] = mapped_column(server_default=text("0"))  # quantas vezes o conteúdo mudou
+    version: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))  # o número da última mudança na empresa
+    claims: Mapped[int] = mapped_column(server_default=text("0"))  # leituras começadas
+    applied: Mapped[int] = mapped_column(server_default=text("0"))  # a mais nova que foi gravada
+    failures: Mapped[int] = mapped_column(server_default=text("0"))
+    retry_at: Mapped[datetime | None]  # até quando vai a espera da última falha: outra antes disso não conta
+    created_at: Mapped[datetime]
+    first_event_at: Mapped[datetime | None]
+    last_event_at: Mapped[datetime | None]
+    waiting_since: Mapped[datetime | None]  # o aviso mais antigo ainda sem resposta do Bling
+    observed_at: Mapped[datetime | None]
+    changed_at: Mapped[datetime | None]
+    due_at: Mapped[datetime | None]
+    requested_at: Mapped[datetime | None]
+    deleted_at: Mapped[datetime | None]
+
+
+class BusinessRules(Base):
+    """Uma versão das regras de negócio. Rascunho, em vigor ou antiga: as datas dizem qual."""
+
+    __tablename__ = "business_rules"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "restored_from"],
+            ["business_rules.company_id", "business_rules.id"],
+            name="fk_business_rules_restored_from",
+            ondelete="RESTRICT",
+        ),
+        _member("edited_by", "fk_business_rules_edited_by"),
+        _member("published_by", "fk_business_rules_published_by"),
+        UniqueConstraint("company_id", "id"),
+        UniqueConstraint("company_id", "number"),
+        CheckConstraint("num_nonnulls(number, published_by, published_at) IN (0, 3)", name="published_whole"),
+        CheckConstraint("number > 0", name="number_positive"),
+        CheckConstraint("ended_at >= published_at", name="ended_after"),
+        CheckConstraint("ended_at IS NULL OR published_at IS NOT NULL", name="only_published_ends"),
+        CheckConstraint(
+            "jsonb_typeof(content) = 'object' AND octet_length(content::text) <= 20000", name="content_bounded"
+        ),
+        Index("uq_business_rules_draft", "company_id", unique=True, postgresql_where=text("published_at IS NULL")),
+        Index(
+            "uq_business_rules_active",
+            "company_id",
+            unique=True,
+            postgresql_where=text("published_at IS NOT NULL AND ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"))
+    number: Mapped[int | None]
+    content: Mapped[dict[str, Any]]
+    restored_from: Mapped[uuid.UUID | None]
+    edited_by: Mapped[uuid.UUID]
+    updated_at: Mapped[datetime]
+    published_by: Mapped[uuid.UUID | None]
+    published_at: Mapped[datetime | None]
+    ended_at: Mapped[datetime | None]
+
+
+def _owned(table: str, parent: str, column: str) -> ForeignKeyConstraint:
+    """A linha de cima, sempre com a mesma pessoa e a mesma empresa."""
+    return ForeignKeyConstraint(
+        ["company_id", "user_id", column],
+        [f"{parent}.company_id", f"{parent}.user_id", f"{parent}.id"],
+        name=f"fk_{table}_{parent}",
+        ondelete="CASCADE",
+    )
+
+
+def _member(table: str) -> ForeignKeyConstraint:
+    """De quem é a linha: some com o vínculo da pessoa com a empresa."""
+    return ForeignKeyConstraint(
+        ["company_id", "user_id"],
+        ["company_memberships.company_id", "company_memberships.user_id"],
+        name=f"fk_{table}_user_id",
+        ondelete="CASCADE",
+    )
+
+
+class Conversation(Base):
+    """Uma conversa de uma pessoa, em uma empresa. O banco não a mostra a mais ninguém, em nenhum perfil."""
+
+    __tablename__ = "conversations"
+    __table_args__ = (
+        _member("conversations"),
+        CheckConstraint("btrim(title) <> ''", name="title_filled"),
+        CheckConstraint("pinned_at IS NULL OR archived_at IS NULL", name="pinned_or_archived"),
+        UniqueConstraint("company_id", "user_id", "id", name="uq_conversations_owner"),
+        UniqueConstraint("company_id", "user_id", "request_key", name="uq_conversations_request"),
+        Index("ix_conversations_recent", "company_id", "user_id", "last_at", "id"),
+        Index("ix_conversations_last_at", "last_at"),  # para o prazo de guarda
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    request_key: Mapped[uuid.UUID]  # escolhida pela página: repetir o pedido não cria outra conversa
+    title: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    last_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    pinned_at: Mapped[datetime | None]
+    archived_at: Mapped[datetime | None]
+
+
+class ChatQuestion(Base):
+    __tablename__ = "chat_questions"
+    __table_args__ = (
+        _owned("chat_questions", "conversations", "conversation_id"),
+        CheckConstraint("length(body) BETWEEN 1 AND 1000", name="body_bounded"),
+        CheckConstraint("number > 0", name="number_positive"),
+        CheckConstraint("shown_attempt > 0", name="shown_positive"),
+        UniqueConstraint("company_id", "user_id", "id", name="uq_chat_questions_owner"),
+        UniqueConstraint("conversation_id", "number", name="uq_chat_questions_number"),
+        UniqueConstraint("conversation_id", "request_key", name="uq_chat_questions_request"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    conversation_id: Mapped[uuid.UUID]
+    request_key: Mapped[uuid.UUID]
+    number: Mapped[int]
+    body: Mapped[str] = mapped_column(Text)
+    asked_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    shown_attempt: Mapped[int | None] = mapped_column(SmallInteger)  # a escolhida. Nula: a última que terminou
+
+
+class Attachment(Base):
+    """Uma foto ou um documento de uma conversa. Os bytes ficam em outra tabela, para nenhuma lista os ler."""
+
+    __tablename__ = "attachments"
+    __table_args__ = (
+        _owned("attachments", "conversations", "conversation_id"),
+        _owned("attachments", "chat_questions", "question_id"),
+        CheckConstraint("btrim(name) <> ''", name="name_filled"),
+        CheckConstraint("kind::text IN ('jpeg', 'png', 'pdf')", name="kind_known"),
+        CheckConstraint("state::text IN ('quarantine', 'processing', 'ready', 'rejected')", name="state_known"),
+        CheckConstraint("(state = 'rejected') = (reason IS NOT NULL)", name="reason_said"),
+        CheckConstraint("(ended_at IS NOT NULL) = (state::text IN ('ready', 'rejected'))", name="ended_when_over"),
+        CheckConstraint("question_id IS NULL OR state = 'ready'", name="only_ready_is_asked"),
+        CheckConstraint("size BETWEEN 1 AND 10485760", name="size_bounded"),
+        CheckConstraint("width > 0 AND height > 0", name="dimensions_positive"),
+        CheckConstraint("pages > 0", name="pages_positive"),
+        CheckConstraint(
+            "(state = 'processing') = (lease IS NOT NULL) AND (lease IS NULL) = (lease_until IS NULL)",
+            name="lease_while_processing",
+        ),
+        CheckConstraint("attempts BETWEEN 0 AND 3", name="attempts_counted"),
+        Index(
+            "ix_attachments_waiting",
+            "created_at",
+            "id",
+            postgresql_where=text("state::text IN ('quarantine', 'processing')"),
+        ),
+        UniqueConstraint("company_id", "user_id", "id", name="uq_attachments_owner"),
+        UniqueConstraint("company_id", "user_id", "request_key", name="uq_attachments_request"),
+        Index("ix_attachments_conversation", "conversation_id"),
+        Index("ix_attachments_question", "question_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    conversation_id: Mapped[uuid.UUID]
+    question_id: Mapped[uuid.UUID | None]
+    request_key: Mapped[uuid.UUID]
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(10))
+    size: Mapped[int]
+    sha256: Mapped[str] = mapped_column(String(64))
+    state: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str | None] = mapped_column(String(40))
+    width: Mapped[int | None]
+    height: Mapped[int | None]
+    pages: Mapped[int | None]
+    # Quem está analisando, e até quando. Um código novo a cada vez: a resposta de quem perdeu o prazo não vale.
+    attempts: Mapped[int] = mapped_column(SmallInteger, server_default="0")
+    lease: Mapped[uuid.UUID | None]
+    lease_until: Mapped[datetime | None]
+    retry_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    ended_at: Mapped[datetime | None]
+
+
+class AttachmentContent(Base):
+    """Os bytes. A API só os lê com `approved`: quem garante é a política do banco."""
+
+    __tablename__ = "attachment_contents"
+    __table_args__ = (_owned("attachment_contents", "attachments", "attachment_id"),)
+
+    attachment_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    approved: Mapped[bool] = mapped_column(server_default=text("false"))
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class AttachmentField(Base):
+    """Um dado lido em um arquivo, com o lugar de onde saiu, e o que a pessoa confirmou no lugar dele."""
+
+    __tablename__ = "attachment_fields"
+    __table_args__ = (
+        _owned("attachment_fields", "attachments", "attachment_id"),
+        CheckConstraint("field::text IN ('marca', 'codigo', 'modelo', 'revisao', 'tensao')", name="field_known"),
+        CheckConstraint("certainty::text IN ('lido', 'incerto', 'conflito', 'ausente')", name="certainty_known"),
+        CheckConstraint("method::text IN ('texto', 'imagem', 'simulado', 'nenhum')", name="method_known"),
+        CheckConstraint("(value IS NOT NULL) = (certainty::text IN ('lido', 'incerto'))", name="value_when_one"),
+        CheckConstraint(
+            "(cardinality(candidates) BETWEEN 2 AND 5) = (certainty = 'conflito')", name="candidates_in_conflict"
+        ),
+        CheckConstraint("btrim(confirmed) <> ''", name="confirmed_filled"),
+        CheckConstraint("confirmed IS NULL OR confirmed_at IS NOT NULL", name="confirmed_when"),
+    )
+
+    attachment_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    field: Mapped[str] = mapped_column(String(20), primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    certainty: Mapped[str] = mapped_column(String(20))
+    value: Mapped[str | None] = mapped_column(String(60))
+    snippet: Mapped[str | None] = mapped_column(String(160))
+    page: Mapped[int | None] = mapped_column(SmallInteger)
+    method: Mapped[str] = mapped_column(String(20))
+    candidates: Mapped[list[str]] = mapped_column(ARRAY(String(60)), server_default="{}")
+    confirmed: Mapped[str | None] = mapped_column(String(60))
+    confirmed_at: Mapped[datetime | None]
+
+
+class ChatAnswer(Base):
+    """Uma tentativa de responder. Só a que terminou inteira guarda o texto, e depois disso ela não muda."""
+
+    __tablename__ = "chat_answers"
+    __table_args__ = (
+        _owned("chat_answers", "chat_questions", "question_id"),
+        _owned("chat_answers", "conversations", "conversation_id"),
+        CheckConstraint("state::text IN ('running', 'done', 'stopped', 'failed', 'interrupted')", name="state_known"),
+        CheckConstraint("(state = 'done') = (body IS NOT NULL)", name="only_whole_is_kept"),
+        CheckConstraint("(state = 'done') = (kind IS NOT NULL)", name="kind_when_done"),
+        CheckConstraint("(state = 'running') = (ended_at IS NULL)", name="ended_when_over"),
+        CheckConstraint("(state = 'failed') = (failure IS NOT NULL)", name="failure_said"),
+        CheckConstraint("units IS NULL OR needs IS NOT NULL", name="units_need_permission"),
+        CheckConstraint("length(body) <= 20000", name="body_bounded"),
+        CheckConstraint(
+            "jsonb_typeof(detail) = 'object' AND octet_length(detail::text) <= 8000", name="detail_bounded"
+        ),
+        CheckConstraint("rating IN (-1, 1)", name="rating_known"),
+        CheckConstraint("attempt > 0", name="attempt_positive"),
+        UniqueConstraint("question_id", "attempt", name="uq_chat_answers_attempt"),
+        Index("uq_chat_answers_running", "conversation_id", unique=True, postgresql_where=text("state = 'running'")),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    question_id: Mapped[uuid.UUID]
+    conversation_id: Mapped[uuid.UUID]
+    attempt: Mapped[int] = mapped_column(SmallInteger)
+    state: Mapped[str] = mapped_column(String(20))
+    kind: Mapped[str | None] = mapped_column(String(20))
+    body: Mapped[str | None] = mapped_column(Text)
+    # Nulo é nulo, e não o `null` do JSON. A consulta feita e seus critérios, nunca os registros do Bling.
+    detail: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    needs: Mapped[str | None] = mapped_column(String(40))  # a permissão que ler esta resposta continua exigindo
+    units: Mapped[list[uuid.UUID] | None] = mapped_column(ARRAY(Uuid))  # nulo com `needs`: a empresa toda
+    failure: Mapped[str | None] = mapped_column(String(40))
+    rating: Mapped[int | None] = mapped_column(SmallInteger)
+    started_at: Mapped[datetime]
+    deadline_at: Mapped[datetime]  # depois disto ninguém mais a está gerando, mesmo que o processo tenha caído
+    ended_at: Mapped[datetime | None]
+
+
+class ChatMemory(Base):
+    """Se a pessoa ligou a memória, nesta empresa. Sem linha, desligada."""
+
+    __tablename__ = "chat_memory"
+    __table_args__ = (_member("chat_memory"),)
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    enabled: Mapped[bool]
+    changed_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ChatMemoryItem(Base):
+    """Algo que a pessoa mandou lembrar. Só ela o lê, e nada entra aqui sem um gesto dela."""
+
+    __tablename__ = "chat_memories"
+    __table_args__ = (
+        _member("chat_memories"),
+        ForeignKeyConstraint(
+            ["company_id", "user_id", "conversation_id"],
+            ["conversations.company_id", "conversations.user_id", "conversations.id"],
+            name="fk_chat_memories_conversations",
+            ondelete="SET NULL (conversation_id)",
+        ),
+        CheckConstraint("length(body) BETWEEN 3 AND 200", name="body_bounded"),
+        CheckConstraint("origin::text IN ('settings', 'conversation')", name="origin_known"),
+        CheckConstraint("conversation_id IS NULL OR origin = 'conversation'", name="origin_matches"),
+        UniqueConstraint("company_id", "user_id", "body", name="uq_chat_memories_body"),
+        Index("ix_chat_memories_conversation_id", "conversation_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    body: Mapped[str] = mapped_column(Text)
+    origin: Mapped[str] = mapped_column(String(20))
+    conversation_id: Mapped[uuid.UUID | None]  # nulo depois que a conversa é apagada
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    changed_at: Mapped[datetime | None]
+
+
+class Erasure(Base):
+    """O que foi apagado, sem dizer o que era nem de quem. Só gatilhos escrevem, e só `ops/quarantine.py` lê."""
+
+    __tablename__ = "erasures"
+    __table_args__ = (CheckConstraint("kind::text IN ('journal', 'conversation', 'memory')", name="kind_known"),)
+
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    target: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    erased_at: Mapped[datetime]
+
+
+class AssistantSettings(Base):
+    """O que a empresa decidiu sobre o assistente. Sem uma linha, ele está desligado."""
+
+    __tablename__ = "assistant_settings"
+    __table_args__ = (
+        CheckConstraint(
+            "cardinality(models) <= 10 AND array_position(models, NULL) IS NULL"
+            " AND array_to_string(models, ' ') ~ '^([a-z0-9.-]{1,60}( [a-z0-9.-]{1,60})*)?$'",
+            name="models_are_names",
+        ),
+        CheckConstraint("version > 0", name="version_positive"),
+        CheckConstraint(
+            "num_nulls(question_limit, person_day_limit, company_day_limit, company_month_limit, person_minute_calls)"
+            " IN (0, 5)",
+            name="limits_together",
+        ),
+        CheckConstraint(
+            "question_limit > 0 AND person_day_limit >= question_limit AND company_day_limit >= person_day_limit"
+            " AND company_month_limit >= company_day_limit AND person_minute_calls BETWEEN 1 AND 60",
+            name="limits_in_order",
+        ),
+        CheckConstraint("NOT enabled OR company_month_limit IS NOT NULL", name="on_needs_limits"),
+        CheckConstraint("warn_percent BETWEEN 50 AND 95", name="warn_percent_known"),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
+    enabled: Mapped[bool]
+    fallback: Mapped[bool]
+    models: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    version: Mapped[int]
+    changed_at: Mapped[datetime]
+    # Em bilionésimos de dólar, menos o último.
+    question_limit: Mapped[int | None] = mapped_column(BigInteger)
+    person_day_limit: Mapped[int | None] = mapped_column(BigInteger)
+    company_day_limit: Mapped[int | None] = mapped_column(BigInteger)
+    company_month_limit: Mapped[int | None] = mapped_column(BigInteger)
+    person_minute_calls: Mapped[int | None] = mapped_column(SmallInteger)
+    warn_percent: Mapped[int] = mapped_column(SmallInteger, server_default="80")  # quando o painel diz que está perto
+    # Só um gatilho os muda: quantas vezes foi desligado, e quantas cada modelo foi retirado.
+    switch_epoch: Mapped[int] = mapped_column(server_default="0")
+    model_epochs: Mapped[dict[str, int]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+
+
+class AiUsage(Base):
+    """Uma chamada de IA: a reserva, o custo estimado e o que o provedor contou. Nenhum texto."""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (
+        CheckConstraint("feature::text IN ('conversation', 'temporary', 'question')", name="feature_known"),
+        CheckConstraint("state::text IN ('reserved', 'settled', 'released', 'unknown')", name="state_known"),
+        CheckConstraint("reserved > 0", name="reserved_positive"),
+        CheckConstraint("(state = 'settled') = (cost IS NOT NULL)", name="cost_when_settled"),
+        CheckConstraint("cost >= 0", name="cost_not_negative"),
+        CheckConstraint("(state = 'reserved') = (ended_at IS NULL)", name="ended_when_over"),
+        CheckConstraint("input_tokens >= 0 AND output_tokens >= 0 AND cached_tokens >= 0", name="tokens_not_negative"),
+        ForeignKeyConstraint(
+            ["company_id", "user_id"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            name="fk_ai_usage_user_id",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("mismatch::text IN ('over_reserve', 'inconsistent')", name="mismatch_known"),
+        Index("ix_ai_usage_period", "company_id", "created_at"),
+        Index("ix_ai_usage_question", "company_id", "origin_id"),
+        Index("ix_ai_usage_open", "expires_at", postgresql_where=text("state = 'reserved'")),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    feature: Mapped[str] = mapped_column(String(20))
+    # A pergunta, com todas as tentativas dela: é a soma do limite. As duas continuam aqui sem a conversa.
+    origin_id: Mapped[uuid.UUID]
+    attempt_id: Mapped[uuid.UUID]
+    provider: Mapped[str] = mapped_column(String(40))
+    model: Mapped[str] = mapped_column(String(60))
+    price_version: Mapped[str] = mapped_column(String(40))
+    simulated: Mapped[bool]
+    state: Mapped[str] = mapped_column(String(20))
+    reserved: Mapped[int] = mapped_column(BigInteger)
+    cost: Mapped[int | None] = mapped_column(BigInteger)
+    # O que entra nos limites. Sem um fim conhecido, a reserva inteira.
+    counted: Mapped[int] = mapped_column(
+        BigInteger, Computed("CASE state WHEN 'settled' THEN cost WHEN 'released' THEN 0 ELSE reserved END")
+    )
+    input_tokens: Mapped[int | None]
+    output_tokens: Mapped[int | None]
+    cached_tokens: Mapped[int | None]
+    mismatch: Mapped[str | None] = mapped_column(String(20))  # gastou acima da reserva, ou a contagem não fecha
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+
+
+class ChatTemporaryRun(Base):
+    """Uma resposta de conversa temporária, só enquanto é escrita. Nenhum texto, e a linha some no fim."""
+
+    __tablename__ = "chat_temporary_runs"
+    __table_args__ = (
+        _member("chat_temporary_runs"),
+        Index("ix_chat_temporary_runs_owner", "company_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    stopped: Mapped[bool] = mapped_column(server_default=text("false"))
+    deadline_at: Mapped[datetime]
+
+
+class AlertSettings(Base):
+    """Se a loja recebe alertas. Sem uma linha, não. Religar começa outra história: `enabled_since` anda."""
+
+    __tablename__ = "alert_settings"
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
+    enabled_since: Mapped[datetime | None]
+
+
+class AlertRule(Base):
+    """Uma versão de uma regra de alerta. O conteúdo nunca muda; só o que diz se ela está em vigor."""
+
+    __tablename__ = "alert_rules"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "unit_id"],
+            ["units.company_id", "units.id"],
+            name="fk_alert_rules_units",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint("company_id", "id", name="uq_alert_rules_company"),
+        UniqueConstraint("company_id", "rule_id", "number", name="uq_alert_rules_number"),
+        CheckConstraint(
+            "kind::text IN ('new_sale', 'cancelled_sale', 'high_value', 'stalled_sale')", name="kind_known"
+        ),
+        CheckConstraint("btrim(title) <> ''", name="title_filled"),
+        CheckConstraint("number > 0", name="number_positive"),
+        CheckConstraint(
+            "(kind = 'high_value') = (amount IS NOT NULL) AND (amount IS NULL OR amount > 0)", name="amount_when_high"
+        ),
+        CheckConstraint(
+            "(kind = 'stalled_sale') = (minutes IS NOT NULL) AND (minutes IS NULL OR minutes BETWEEN 5 AND 1440)",
+            name="minutes_when_stalled",
+        ),
+        CheckConstraint(
+            "cardinality(roles) >= 1 AND cardinality(roles) <= 3"
+            " AND roles <@ ARRAY['owner'::text, 'admin'::text, 'manager'::text]",
+            name="roles_known",
+        ),
+        CheckConstraint("priority::text IN ('normal', 'high')", name="priority_known"),
+        CheckConstraint("cooldown_minutes BETWEEN 0 AND 1440", name="cooldown_bounded"),
+        CheckConstraint(
+            "active_since IS NULL OR simulated_at IS NOT NULL AND archived_at IS NULL", name="active_was_simulated"
+        ),
+        Index(
+            "uq_alert_rules_active",
+            "company_id",
+            "rule_id",
+            unique=True,
+            postgresql_where=text("active_since IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"))
+    rule_id: Mapped[uuid.UUID]  # a regra, de que esta é a versão `number`
+    number: Mapped[int]
+    kind: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(80))
+    unit_id: Mapped[uuid.UUID | None]
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(20, 6))
+    minutes: Mapped[int | None]
+    roles: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    priority: Mapped[str] = mapped_column(String(10))
+    cooldown_minutes: Mapped[int]
+    ends_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
+    simulated_at: Mapped[datetime | None]
+    active_since: Mapped[datetime | None]
+    archived_at: Mapped[datetime | None]
+
+
+class Alert(Base):
+    """Uma venda que se encaixou em uma regra. Só `my_alerts` diz quem a vê, e se ainda vale."""
+
+    __tablename__ = "alerts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "version_id"],
+            ["alert_rules.company_id", "alert_rules.id"],
+            name="fk_alerts_alert_rules",
+            ondelete="RESTRICT",
+        ),
+        _of_sale("alerts"),
+        ForeignKeyConstraint(["grouped_into"], ["alerts.id"], name="fk_alerts_alerts", ondelete="CASCADE"),
+        UniqueConstraint("company_id", "id", name="uq_alerts_company"),
+        UniqueConstraint("rule_id", "sale_id", "occurrence", name="uq_alerts_once"),
+        CheckConstraint("NOT held OR grouped_into IS NULL", name="held_alone"),
+        Index("ix_alerts_recent", "company_id", "created_at"),
+        Index("ix_alerts_grouped", "grouped_into"),
+        Index("ix_alerts_sale", "company_id", "sale_id"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    rule_id: Mapped[uuid.UUID]
+    version_id: Mapped[uuid.UUID]
+    sale_id: Mapped[uuid.UUID]
+    unit_id: Mapped[uuid.UUID | None]
+    occurrence: Mapped[int] = mapped_column(BigInteger)
+    happened_at: Mapped[datetime]
+    grouped_into: Mapped[uuid.UUID | None]  # veio dentro do intervalo da regra: conta no alerta anterior
+    held: Mapped[bool]  # passou do limite por hora da empresa
+    created_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+
+
+class AlertRead(Base):
+    __tablename__ = "alert_reads"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "alert_id"],
+            ["alerts.company_id", "alerts.id"],
+            name="fk_alert_reads_alerts",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "user_id"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            name="fk_alert_reads_company_memberships",
+            ondelete="RESTRICT",
+        ),
+    )
+
+    alert_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    seen_at: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())

@@ -8,7 +8,7 @@ import webbrowser
 
 import httpx
 import httpx2
-from app_support import BASE, COMPANY, client, sign_in
+from app_support import BASE, BLING, COMPANY, app, client, sign_in
 from isolation import ExternalAccessBlocked, block_external_access
 
 from app import bling_mcp
@@ -24,13 +24,94 @@ PUBLIC_API = {
     ("GET", "/health"),
     ("GET", "/ready"),
     ("POST", "/auth/bling/connect"),
+    ("POST", "/auth/bling/cancel"),
+    ("POST", "/auth/bling/disconnect"),
     ("GET", "/auth/bling/status"),
     ("GET", "/auth/bling/tools"),
+    ("GET", "/integracoes"),
+    ("POST", "/integracoes/bling/verificacao"),
     ("GET", "/auth/bling/callback"),
+    ("GET", "/regras"),
+    ("POST", "/regras/rascunho"),
+    ("POST", "/regras/rascunho/descarte"),
+    ("POST", "/regras/rascunho/simulacao"),
+    ("POST", "/regras/rascunho/publicacao"),
+    ("POST", "/regras/{id_versao}/restauracao"),
     ("GET", "/pedidos/vendas"),
     ("GET", "/pedidos/vendas/situacoes"),
     ("GET", "/pedidos/vendas/total"),
     ("GET", "/pedidos/vendas/{id_pedido}"),
+    ("GET", "/pedidos/vendas/comparacao"),
+    ("GET", "/pedidos/vendas/periodos"),
+    ("POST", "/equipe/vinculos/depositos"),
+    ("POST", "/equipe/vinculos/depositos/{id_vinculo}/remocao"),
+    ("GET", "/produtos"),
+    ("GET", "/produtos/situacao"),
+    ("GET", "/operacoes"),
+    ("POST", "/operacoes/inatividade"),
+    ("POST", "/operacoes/{id_venda}/conferencia"),
+    ("GET", "/operacoes/atualizacoes"),
+    ("GET", "/sugestoes/regras"),
+    ("GET", "/sugestoes/regras/{id_regra}/versoes"),
+    ("POST", "/sugestoes/regras"),
+    ("POST", "/sugestoes/regras/simulacao"),
+    ("POST", "/sugestoes/regras/{id_regra}/publicacao"),
+    ("POST", "/sugestoes/regras/{id_regra}/pausa"),
+    ("POST", "/sugestoes/regras/{id_regra}/arquivamento"),
+    ("GET", "/sugestoes/modo"),
+    ("POST", "/sugestoes/modo"),
+    ("GET", "/sugestoes/avaliacao"),
+    ("GET", "/sugestoes"),
+    ("POST", "/sugestoes/vistas"),
+    ("POST", "/sugestoes/pausa"),
+    ("POST", "/sugestoes/navegador"),
+    ("POST", "/sugestoes/navegador/desligamento"),
+    ("POST", "/sugestoes/navegador/{id_aviso}/recebimento"),
+    ("GET", "/sugestoes/resultados"),
+    ("POST", "/sugestoes/{id_sugestao}/resposta"),
+    ("GET", "/conversas"),
+    ("POST", "/conversas"),
+    ("GET", "/conversas/{id_conversa}"),
+    ("POST", "/conversas/{id_conversa}"),
+    ("POST", "/conversas/{id_conversa}/exclusao"),
+    ("POST", "/conversas/{id_conversa}/perguntas"),
+    ("POST", "/conversas/{id_conversa}/perguntas/{id_pergunta}/tentativa"),
+    ("POST", "/conversas/{id_conversa}/perguntas/{id_pergunta}/versao"),
+    ("POST", "/conversas/respostas/{id_resposta}/parada"),
+    ("POST", "/conversas/respostas/{id_resposta}/avaliacao"),
+    ("GET", "/memoria"),
+    ("POST", "/memoria/situacao"),
+    ("POST", "/memoria/itens"),
+    ("POST", "/memoria/itens/{id_item}"),
+    ("POST", "/memoria/itens/{id_item}/exclusao"),
+    ("POST", "/memoria/exclusao"),
+    ("POST", "/conversa-temporaria"),
+    ("POST", "/conversa-temporaria/{id_resposta}/parada"),
+    ("GET", "/assistente/modelos"),
+    ("GET", "/assistente/configuracao"),
+    ("POST", "/assistente/configuracao"),
+    ("POST", "/assistente/desligamento"),
+    ("GET", "/assistente/consumo"),
+    ("POST", "/conversas/{id_conversa}/anexos"),
+    ("GET", "/conversas/{id_conversa}/anexos"),
+    ("GET", "/anexos/{id_anexo}/conteudo"),
+    ("POST", "/anexos/{id_anexo}/exclusao"),
+    ("POST", "/anexos/{id_anexo}/dados"),
+    ("GET", "/painel/visao"),
+    ("GET", "/painel/saude"),
+    ("GET", "/painel/uso"),
+    ("POST", "/painel/uso/aviso"),
+    ("GET", "/painel/alertas"),
+    ("POST", "/painel/alertas/vistos"),
+    ("GET", "/painel/alertas/regras"),
+    ("POST", "/painel/alertas/regras"),
+    ("POST", "/painel/alertas/regras/simulacao"),
+    ("POST", "/painel/alertas/regras/ativacao"),
+    ("POST", "/painel/alertas/regras/{id_regra}/pausa"),
+    ("POST", "/painel/alertas/regras/{id_regra}/arquivamento"),
+    ("POST", "/painel/alertas/ligacao"),
+    ("GET", "/painel/controles"),
+    ("POST", "/painel/controles/avisos/desligamento"),
     ("POST", "/chat"),
     ("POST", "/convites/consulta"),
     ("POST", "/convites/aceite"),
@@ -75,6 +156,17 @@ PUBLIC_API = {
     ("POST", "/equipe/unidades/{id_unidade}/nome"),
     ("POST", "/equipe/unidades/{id_unidade}/desativacao"),
     ("GET", "/equipe/auditoria"),
+    ("GET", "/equipe/vinculos"),
+    ("POST", "/equipe/vinculos/lojas"),
+    ("POST", "/equipe/vinculos/lojas/{id_vinculo}/remocao"),
+    ("POST", "/equipe/vinculos/pessoas"),
+    ("POST", "/equipe/vinculos/pessoas/{id_vinculo}/remocao"),
+    ("GET", "/equipe/computadores"),
+    ("POST", "/equipe/computadores/{id_computador}/autorizacao"),
+    ("POST", "/equipe/computadores/{id_computador}/remocao"),
+    ("POST", "/sessao/computador"),
+    ("POST", "/sessao/computador/pedido"),
+    ("POST", "/sessao/computador/remocao"),
 }
 
 
@@ -128,7 +220,7 @@ class HttpSecurityTests(AppTestCase):
                 with self.subTest(origin=origin, path=path):
                     response = await self.http.post(path, headers={"origin": origin}, json={"mensagem": "oi"})
                     self.assertEqual(response.status_code, 403)
-        self.assertNotEqual(bling_mcp.get_status().status, "running")
+        self.assertEqual(app.state.bling._local, {})
 
     async def test_own_page_and_clients_without_origin_are_accepted(self):
         sign_in(self)
@@ -224,7 +316,7 @@ class HttpSecurityTests(AppTestCase):
 
     async def test_origin_is_the_configured_address_even_behind_a_tls_proxy(self):
         """O proxy da hospedagem recebe HTTPS e fala HTTP com a API: o esquema do pedido não é o da página."""
-        hosted = create_app(AccessSettings(_env_file=None, public_url="https://loja.example"))
+        hosted = create_app(AccessSettings(_env_file=None, public_url="https://loja.example"), BLING)
         entry = {"email": "ana@demo.example", "senha": "x"}
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=hosted), base_url="http://loja.example") as http:
             for origin, expected in (("https://loja.example", 503), ("http://loja.example", 403)):

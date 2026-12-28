@@ -19,6 +19,7 @@ import uuid
 from collections.abc import Callable
 from functools import cache
 from pathlib import Path
+from unittest.mock import patch
 
 import psycopg
 from alembic import command
@@ -32,6 +33,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 from isolation import block_external_access  # noqa: E402
 
 from app.config import AdminDatabase, ApiDatabase, DatabaseSettings, MigrationDatabase  # noqa: E402
+from app.database import engine  # noqa: E402
 from app.database.engine import Database  # noqa: E402
 from ops.provision import ROLES, provision, provision_database  # noqa: E402
 from ops.server import Server  # noqa: E402
@@ -77,6 +79,11 @@ def admin(statement: str, *names: str) -> None:
         connection.execute(sql.SQL(statement).format(*map(sql.Identifier, names)))
 
 
+def database_names() -> set[str]:
+    with psycopg.connect(**test_settings(AdminDatabase).connection("testes")) as connection:
+        return {name for (name,) in connection.execute("SELECT datname FROM pg_database")}
+
+
 def create_database(name: str, source: str | None = None) -> None:
     """Como fica depois de `ops.provision`. O acesso ao banco não vem com o modelo, então é refeito."""
     if source:
@@ -110,7 +117,12 @@ def alembic_config(settings: MigrationDatabase, *extra_versions: Path) -> Config
 
 @cache
 def template() -> str:
-    """Um banco migrado por execução; os demais são cópias dele, o que leva milissegundos."""
+    """Um banco migrado por execução; os demais são cópias dele, o que leva milissegundos.
+
+    `tests/parallel.py` cria um só para todos os processos: aplicar as migrações leva mais que muitos testes.
+    """
+    if ready := os.environ.get("TEST_TEMPLATE"):
+        return ready
     name = f"{_PREFIX}modelo_{uuid.uuid4().hex[:8]}"
     provision_test_roles()
     create_database(name)
@@ -123,6 +135,9 @@ class DatabaseTestCase(unittest.IsolatedAsyncioTestCase):
     """Um banco novo, já migrado, por teste."""
 
     migrated = True
+    # Em uso, quem espera 5 s por uma conexão recebe 503. Aqui, isso transformaria uma máquina ocupada em um defeito que
+    # não existe. Os testes que são sobre esse prazo o escolhem.
+    pool_seconds = 60
 
     def setUp(self) -> None:
         self.name = f"{_PREFIX}{uuid.uuid4().hex[:12]}"
@@ -140,9 +155,19 @@ class DatabaseTestCase(unittest.IsolatedAsyncioTestCase):
         return server
 
     def open(self, kind: type[DatabaseSettings] = ApiDatabase, **changes) -> Database:
-        database = Database(self.settings(kind, **changes))
+        with patch.object(engine, "POOL_TIMEOUT_SECONDS", self.pool_seconds):
+            database = Database(self.settings(kind, **changes))
         self.addAsyncCleanup(database.close)
+        self.addAsyncCleanup(self._end_tasks)  # antes de fechar: a última registrada roda primeiro
         return database
+
+    @staticmethod
+    async def _end_tasks() -> None:
+        """Um `gather` que falha deixa as outras tarefas vivas, com transações abertas que impedem apagar o banco."""
+        left = asyncio.all_tasks() - {asyncio.current_task()}
+        for task in left:
+            task.cancel()
+        await asyncio.gather(*left, return_exceptions=True)
 
     def query(self, statement: str, *parameters) -> list[tuple]:
         """Confere pelo lado de fora, sem passar pelo código testado."""
@@ -153,9 +178,19 @@ class DatabaseTestCase(unittest.IsolatedAsyncioTestCase):
     def value(self, statement: str, *parameters):
         return self.query(statement, *parameters)[0][0]
 
+    def waiting(self) -> int:
+        """Quantos esperam uma trava, só neste banco: outros testes rodam no mesmo servidor."""
+        return self.value(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        )
 
-async def eventually(condition: Callable[[], object], seconds: float = 20) -> None:
-    """Espera uma condição, em vez de dormir um tempo fixo que falharia em uma máquina lenta."""
+
+async def eventually(condition: Callable[[], object], seconds: float = 60) -> None:
+    """Espera uma condição, em vez de dormir um tempo fixo que falharia em uma máquina lenta.
+
+    O limite só existe para um teste quebrado não travar: não mede desempenho. Com oito processos de teste ao mesmo
+    tempo, 5 segundos de trabalho já levaram 21.
+    """
     limit = time.monotonic() + seconds
     while not condition():
         if time.monotonic() > limit:
