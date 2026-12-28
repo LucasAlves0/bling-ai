@@ -115,8 +115,8 @@ class Demo(StoreTestCase):
         self.products.listed = [
             replace(one, name=name) for one, name in zip(self.products.listed, ("Depósito", "Norte"), strict=True)
         ]
-        for company in (A, B):
-            self.publish_rules(company, rules=RULES)
+        for company, person in ((A, ANA), (B, DAVI)):
+            self.publish_rules(company, person, RULES)
         for store, deposit, unit in (("101", "10", DEPOSITO), ("102", "20", NORTE)):
             await self.store(store, unit)
             await self.store(deposit, unit, kind=PlaceKind.DEPOSIT)
