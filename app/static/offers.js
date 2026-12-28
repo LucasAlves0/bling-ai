@@ -137,6 +137,10 @@ export function createOffers({
         await notices.subscribe(confirm, async (made) => mine === visit && post("navegador", made));
       }),
     // Primeiro o servidor: se o navegador falhar depois, nada mais é enviado para ele.
-    stopNotices: () => act(() => notices.unsubscribe(() => post("navegador/desligamento"))),
+    stopNotices: () =>
+      act(async () => {
+        const mine = visit;
+        await notices.unsubscribe(async () => mine === visit && post("navegador/desligamento")); // pode ter esperado outra aba
+      }),
   };
 }

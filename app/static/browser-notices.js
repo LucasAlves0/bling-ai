@@ -61,10 +61,10 @@ export function createBrowserNotices(window) {
         }
       });
     },
-    // `confirm` desliga no servidor. Se falhar, nada muda aqui.
+    // `confirm` desliga no servidor. Se falhar, ou devolver falso, nada muda aqui.
     unsubscribe: (confirm) =>
       alone(async () => {
-        await confirm();
+        if ((await confirm()) === false) return;
         await (await (await registered())?.pushManager.getSubscription())?.unsubscribe();
       }),
   };
