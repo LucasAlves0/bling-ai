@@ -271,10 +271,10 @@ def _ranking(plan: Plan, found: Found) -> str:
 def _changes(plan: Plan, found: Found) -> str:
     if found.why:
         return f"Não fiz a comparação. {found.why}"
-    before, after = (period(one.start, one.end) for one in (found.base, found.span))
+    before, after = _short(found.base), _short(found.span)
     each = " por dia" if plan.daily else ""
     if not found.changed:
-        return f"Nenhum desses produtos vendeu {before} nem {after}."
+        return f"Nenhum desses produtos vendeu nos dois períodos: {before} e {after}."
     lines = []
     for operation, winners in found.winners.items():
         fall = operation is Operation.DROP
@@ -288,7 +288,7 @@ def _changes(plan: Plan, found: Found) -> str:
         more = f"; e mais {len(winners) - 5}" if len(winners) > 5 else ""
         lines.append(f"{start} {named}{more}. Comparei {before} com {after}.")
     if not found.winners:
-        lines = [f"De {before} para {after}:"]
+        lines = [f"Comparei {before} com {after}:"]
         lines += [f"{found.name(one.product.product_id)}: {_moved(one, plan)}{each}." for one in found.changed[:SHOWN]]
     still = [one for one in found.asked if one not in {each.product.product_id for each in found.changed}]
     lines += [f"{found.name(one)}: não vendeu em nenhum dos dois períodos." for one in still]

@@ -59,7 +59,14 @@ class Use(FakeUse):
     async def run(self, permission, call, *, unit=None):
         await self.require(permission)
         self.runs.append(permission)
-        return await call(SimpleNamespace(generation=self.generation, only_while=nullcontext, verify=AsyncMock()))
+        # A conexão só é conhecida depois da primeira leitura, como em `BlingReading`.
+        bling = SimpleNamespace(generation=None, only_while=lambda _: nullcontext())
+
+        async def verify() -> None:
+            bling.generation = self.generation
+
+        bling.verify = verify
+        return await call(bling)
 
 
 class Changed:

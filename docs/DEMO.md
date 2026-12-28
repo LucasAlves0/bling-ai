@@ -53,6 +53,11 @@ Abra **Conversas** e pergunte. As respostas da loja vêm do Bling simulado; as g
 | Fábio | Qual o total de vendas hoje? | O Teseu diz que ainda não faz isso por ele |
 | Ana | Qual o total de vendas entre 1 e 7 de dezembro de 2026? | O total da empresa, com os critérios usados |
 | Fábio | Depois da primeira: E agora? | O mesmo produto, com "Aproveitado da pergunta anterior" em **De onde veio** |
+| Ana | Quais foram os mais vendidos ontem? | A lista por quantidade. Depois, na mesma conversa: |
+| | E na semana passada? | A mesma lista, refeita para a semana do calendário |
+| | Qual teve a maior queda? | O produto que mais caiu, ou uma pergunta se os períodos têm durações diferentes. Responda "Sim" |
+| | O estoque dele dura 5 dias no ritmo da semana passada? | O saldo e a conta |
+| | Para que serve essa peça? | Uma orientação pronta, que não diz em que aparelho serve |
 | Davi | Abrir Conversas | Nenhuma conversa de Ana ou de Fábio |
 
 ### Fotos e documentos

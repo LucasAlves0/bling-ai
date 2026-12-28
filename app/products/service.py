@@ -307,12 +307,13 @@ async def stock_of(
 
     with bling_errors("A consulta de estoque"):
         scope = await read_scope()
-        if bling.generation != scope.generation:
-            raise ConnectionChanged()
         with bling.only_while(same_scope):
             listed = await source.deposits(bling) if scope.whole_company else ()
             shelves = _Shelves(scope, listed, unit)
             balances, found = await _balances(bling, source, list(ids), shelves.codes) if shelves.codes else (None, {})
+        # Só depois da primeira leitura se sabe em que conexão ela foi feita. Sem nenhum depósito, nada foi lido.
+        if bling.generation not in (None, scope.generation):
+            raise ConnectionChanged()
         await same_scope()
     return Stocked(
         {one: shelves.stock(one, found) for one in ids},

@@ -78,6 +78,7 @@ O modelo escreve texto ou **propõe uma consulta**. A aplicação decide se ela 
 | `consultar_pedidos_de_venda` | Uma página de pedidos de um período | Quem vê pedidos na empresa toda |
 | `calcular_total_de_vendas` | Quantidade e valor, pela regra da empresa | Quem vê faturamento na empresa toda |
 | `procurar_produto` | Um produto pelo código ou pela descrição, com o estoque | Quem vê estoque, nas próprias unidades |
+| `analisar_produtos` | Itens vendidos, estoque e orientação de um ou mais produtos. [Como funciona](#análises-de-produtos) | Vendas: quem vê faturamento na empresa toda. Estoque: quem vê estoque |
 | `pedir_informacao` | Nada. Faz uma pergunta pronta | Todos |
 
 - **Nenhuma consulta altera o Bling**, e não há como o modelo criar uma nova.
@@ -119,6 +120,37 @@ Um modelo pode propor uma consulta válida que ninguém pediu: janeiro no lugar 
 - **Limite:** a leitura é por palavras. Um acontecimento que ela não conhece, dito em outra frase ("Vendas em 2026. Só a liquidação."), ainda pode passar. A resposta sempre mostra o período usado.
 - **O custo desta escolha é uma pergunta a mais** quando alguém usa uma forma que a leitura não conhece. O contrário seria um total do período errado.
 - `POST /chat` usa a mesma leitura.
+
+### Análises de produtos
+
+Mais vendidos, comparação de dois períodos, maior alta ou queda, média por dia, estoque, se ele dura um prazo e para que serve a peça. Uma pergunta pode juntar várias: "os 5 mais vendidos ontem e o estoque de cada um".
+
+**Só com fontes simuladas.** Sem uma fonte de itens vendidos, essas operações não são oferecidas ([DT-49](TECHNICAL_DEBT.md)).
+
+1. **Uma chamada ao modelo.** Ele propõe a análise inteira, e não vê nenhum resultado.
+2. A aplicação [lê a frase de novo](decisions/0004-interpretacao-estruturada.md). Um campo diferente ou uma palavra desconhecida vira pergunta.
+3. `planning.py` monta um plano fechado: identificar os produtos, ler as vendas, calcular e ler o estoque de quem o cálculo apontou. Nenhum passo cria outro.
+4. `analysis.py` faz as leituras, sem transação aberta na espera, e escreve a resposta.
+
+| Limite | Quanto |
+| --- | --- |
+| Chamadas ao modelo | 1. O limite de custo por pergunta vale igual |
+| Páginas de vendas | 60 somadas, 50 por período |
+| Tempo do plano | 25 s |
+| Produtos em uma lista | 20 |
+| Códigos ditos | 5 |
+
+- **A prova junta tudo o que foi usado:** cada permissão, a conexão, as unidades, os depósitos e a versão da regra. Se um deles mudar até a entrega, mesmo que volte, nada aparece. Reler exige todas as permissões.
+- **Uma parte que falta não vira conclusão.** Um período incompleto dá uma lista chamada de parcial, sem alta, queda, média ou duração.
+- A resposta não sugere comprar. Ela diz a conta e o período do ritmo.
+
+**O que uma pergunta aproveita da análise anterior.** "O segundo", "aqueles três", "o que teve a maior queda", "quanto temos dele" e "e na semana passada?":
+
+- A conversa guarda as identidades dos produtos da lista, na ordem dela, o período e a medida. Nunca nomes, números ou saldos.
+- **Um ID guardado não prova nada.** O produto é procurado de novo no cadastro. Se saiu dele, ou se a conexão mudou, a aplicação pede o código.
+- "E na semana passada?" **refaz a conta** no outro período, e "De onde veio" diz o que foi aproveitado.
+- "Dele" com mais de um candidato vira pergunta, e uma posição que não existe também.
+- Na conversa temporária, os critérios voltam pela página. Eles passam pelas mesmas conferências, e um valor fora do formato é ignorado.
 
 ### O que o modelo escreve antes de aparecer
 

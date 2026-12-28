@@ -43,12 +43,14 @@ from app.sales_service import QueryFailed
 
 logger = logging.getLogger("uvicorn.error")
 
-INSTRUCTIONS_VERSION = 4
+INSTRUCTIONS_VERSION = 5
 INSTRUCTIONS = (
     "Você é o Teseu, assistente de uma loja de peças de eletrodomésticos. Responda em português do Brasil, em poucas "
     "frases, com palavras simples e sem formatação.\n"
     "- Para pedidos, vendas, produtos ou estoque desta loja, proponha uma das consultas oferecidas. Você não tem esses "
     "dados: nunca informe preço, quantidade, estoque, pedido ou total por conta própria.\n"
+    "- Para mais vendidos, comparações, ritmo de venda ou para que serve uma peça, proponha uma análise só, "
+    "com todas as operações. Copie só o que a pessoa disse: um filtro que não existe vira pergunta.\n"
     "- Se faltar algo para a consulta, pergunte. Se nenhuma consulta servir, diga que ainda não faz isso.\n"
     "- Se a pessoa continuar a consulta anterior, marque isso na proposta. Na dúvida, pergunte.\n"
     "- Em cumprimentos e perguntas gerais sobre peças e consertos, proponha uma orientação pronta. Não afirme que uma "
@@ -148,7 +150,8 @@ class ChatAssistant:
 
     @property
     def simulated(self) -> bool:
-        return any(one.simulated for one in self._providers.values())
+        """Também quando só as vendas são inventadas: a produção recusa os dois."""
+        return any(one.simulated for one in (*self._providers.values(), *([self._sold] if self._sold else [])))
 
     @property
     def providers(self) -> frozenset[str]:

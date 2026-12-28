@@ -17,6 +17,9 @@ import tempfile
 import unittest
 from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
+from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 HOST = "teseu-demo.localhost"  # outro nome: o cookie da demonstração nunca substitui o do Teseu de verdade
 PAGE = int(sys.argv[1]) if len(sys.argv) > 1 else 8010
@@ -33,6 +36,7 @@ from attachment_samples import ACTIVE, PretendReader, PretendScanner, label, man
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.responses import HTMLResponse, RedirectResponse, Response  # noqa: E402
 from offer_support import BOMBA, RETENTOR  # noqa: E402
+from product_support import SimulatedSold, line  # noqa: E402
 from session_support import ANA, FABIO, A, B, approve  # noqa: E402
 from store_support import CANCELLED, DONE, OPEN, OTHER, Seller, StoreTestCase, X, Y, order  # noqa: E402
 from test_links import DEPOSITO, NORTE, SUL  # noqa: E402
@@ -54,6 +58,17 @@ FILES = {
     "manual.pdf": lambda: manual(*MANUAL),
     "com-programa.pdf": lambda: ACTIVE["abre um programa"],
 }
+RULES = {  # escolhas desta demonstração, e não de uma empresa
+    "incluidas": [{"nome": "Atendido"}],
+    "abertas": [{"nome": "Em aberto"}],
+    "canceladas": [{"nome": "Cancelado"}],
+    "periodos": {
+        "fuso": "America/Sao_Paulo", "semana_comeca_em": "segunda", "vai_ate": "hoje", "anteriores": "calendario",
+    },
+    "mais_vendidos_por": "quantidade",
+}  # fmt: skip
+# Quantos dias atrás, o produto, a quantidade e o valor. Só uma vez por produto em cada dia.
+SOLD = ((1, X, 4, 602), (1, Y, 9, 180), (1, OTHER, 2, 90))
 OPTIONS = {"httponly": True, "secure": True, "samesite": "lax", "path": "/"}
 STYLE = """body{font:16px system-ui;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#1c2b26}
 section{border:1px solid #cdd8d3;border-radius:.75rem;padding:1rem;margin:1rem 0}
@@ -88,7 +103,9 @@ class Demo(StoreTestCase):
         return session, code, found
 
     async def prepare(self) -> None:
-        app.state.assistant = ChatAssistant([SimulatedProvider(), SimulatedProvider("simulado-b")], self.products)
+        app.state.assistant = ChatAssistant(
+            [SimulatedProvider(), SimulatedProvider("simulado-b")], self.products, sold=self.sales_of_the_past()
+        )
         app.state.attachments = True
         self.worker = self.open(WorkerDatabase)
         self.attachments = Processing(self.worker, PretendScanner(), reader=PretendReader())
@@ -98,6 +115,8 @@ class Demo(StoreTestCase):
         self.products.listed = [
             replace(one, name=name) for one, name in zip(self.products.listed, ("Depósito", "Norte"), strict=True)
         ]
+        for company in (A, B):
+            self.publish_rules(company, rules=RULES)
         for store, deposit, unit in (("101", "10", DEPOSITO), ("102", "20", NORTE)):
             await self.store(store, unit)
             await self.store(deposit, unit, kind=PlaceKind.DEPOSIT)
@@ -123,6 +142,21 @@ class Demo(StoreTestCase):
         for name, person, unit, code, store, company in people:
             seller = await self.seat(person, unit, code, store, company)
             self.tills.append(Till(name, company, seller, self.last_code))
+
+    def sales_of_the_past(self) -> SimulatedSold:
+        """As três peças ontem, e em todos os dias da semana passada, com o filtro vendendo cada vez menos."""
+        today = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+        monday = today - timedelta(days=today.weekday() + 7)
+        sold = {(today - timedelta(days=ago), one): (much, worth) for ago, one, much, worth in SOLD}
+        for number in range(7):
+            for one, much, worth in ((X, 3, 451), (Y, 5, 100), (OTHER, 9 - number, 45 * (9 - number))):
+                sold.setdefault((monday + timedelta(days=number), one), (much, worth))
+        codes = {one.id: one.code for one in PRODUCTS}
+        return SimulatedSold(*(
+            line(f"{day}-{one}", day.isoformat(), one, str(much), str(Decimal(worth)),
+                 code=codes.get(one, "FIL-1"), description=NAMES[one])
+            for (day, one), (much, worth) in sorted(sold.items())
+        ))  # fmt: skip
 
     async def alerts(self) -> None:
         """Os alertas de Ana, criados pelas mesmas rotas da página. Os da outra loja ficam desligados."""

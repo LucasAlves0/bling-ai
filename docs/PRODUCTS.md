@@ -51,6 +51,8 @@ O proprietário liga o código do depósito a uma unidade em **Administração �
 
 ## Produtos vendidos em um período
 
+Quem usa isto é a [análise do assistente](ASSISTANT.md#análises-de-produtos).
+
 `app/products/sold.py` lê os itens vendidos e `app/products/analysis.py` faz as contas: mais vendidos, comparação, maior alta e queda, média por dia e se o saldo dura um prazo. **Só com uma fonte simulada:** nenhuma de verdade existe.
 
 | Por que não estas fontes | |
