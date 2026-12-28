@@ -3,6 +3,7 @@
 A resposta junta vendas e estoque. Perder qualquer uma das coisas de que ela dependeu, mesmo por um instante, a derruba.
 """
 
+import re
 import unittest
 import uuid
 from dataclasses import replace
@@ -19,7 +20,9 @@ from test_links import DEPOSITO
 
 from app.access.links import PlaceKind
 from app.assistant import analysis, streaming
+from app.assistant.contracts import ToolProposed
 from app.assistant.engine import ChatAssistant
+from app.assistant.proof import Witness
 from app.assistant.simulated import SimulatedProvider
 from app.routers.guard import CompanyUse
 
@@ -32,6 +35,34 @@ FIRST = {**RULES, "periodos": PERIODS, "mais_vendidos_por": "quantidade"}
 BY_AMOUNT = {**FIRST, "mais_vendidos_por": "valor"}
 OTHER_WEEK = {**FIRST, "periodos": {**PERIODS, "semana_comeca_em": "domingo"}}
 OTHER_STOCK, OTHER_NAME = "6663", "Peça da outra conta"  # o mesmo ID, em outra conta do Bling
+
+
+def without_ids(found: object) -> str:
+    """Um UUID às vezes tem os mesmos quatro algarismos de um saldo."""
+    return re.sub(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", "", str(found))
+
+
+class Talk:
+    """Perguntas em sequência na mesma conversa, guardada ou temporária."""
+
+    def __init__(self, tab, *, passing: bool = False) -> None:
+        self.tab, self.passing = tab, passing
+        self.path, self.earlier = "/conversa-temporaria", []
+
+    async def events(self, message: str) -> list:
+        if self.passing:
+            events = await Reading(self.tab.code, self.path, {"mensagem": message, "anteriores": self.earlier}).rest()
+            said = events[-1][1]["situacao"]
+            kept = {"pergunta": message, "tipo": said["tipo"], "resposta": "", "consulta": said.get("consulta")}
+            self.earlier = [*self.earlier, kept]
+            return events
+        if not self.earlier:
+            conversation = (await self.tab.post("/conversas", chave=str(uuid.uuid4()))).json()["id"]
+            self.path, self.earlier = f"/conversas/{conversation}/perguntas", [conversation]
+        return await Reading(self.tab.code, self.path, {"chave": str(uuid.uuid4()), "mensagem": message}).rest()
+
+    async def say(self, message: str) -> dict:
+        return (await self.events(message))[-1][1]["situacao"]
 
 
 class AnalysisCase(AnswerTestCase):
@@ -95,7 +126,7 @@ class AnalysisCase(AnswerTestCase):
         end = events[-1][1]["situacao"]
         self.assertEqual((end["texto"], end["detalhes"]), (None, None), end)
         self.assertNotIn("dados", [kind for kind, _ in events])
-        kept = str((events, self.query("SELECT body, detail FROM chat_answers")))
+        kept = without_ids((events, self.query("SELECT body, detail FROM chat_answers")))
         for secret in (SOLD, STOCK, OTHER_STOCK, OTHER_NAME):
             self.assertNotIn(secret, kept)
         self.assertEqual(self.query("SELECT 1 FROM chat_temporary_runs"), [])
@@ -223,6 +254,53 @@ class OneRuleTests(AnalysisCase):
             self.query("DELETE FROM chat_answers")
         self.assertGreaterEqual(windows, 2)
 
+    async def test_the_question_in_the_middle_does_not_keep_the_dates_of_the_former_rule(self):
+        """ "Semana passada" ainda não apareceu em resposta nenhuma: com outra regra, ela é outra semana."""
+        without_metric = {name: value for name, value in FIRST.items() if name != "mais_vendidos_por"}
+        for passing in (False, True):
+            with self.subTest(passing=passing):
+                self.publish_rules(rules=without_metric)
+                self.sold.reads.clear()
+                talk = Talk(self.tab, passing=passing)
+                first = await talk.say("Os 2 mais vendidos da semana passada")
+                self.assertEqual((first["tipo"], "quantidade" in first["texto"]), ("esclarecimento", True), first)
+                self.publish_rules(rules=OTHER_WEEK)
+                second = await talk.say("Por quantidade")
+                self.assertEqual((second["tipo"], self.sold.reads), ("esclarecimento", []), second)
+                self.assertIn("A regra da empresa mudou", second["texto"])
+                third = await talk.say("Da semana passada")
+                self.assertEqual(third["tipo"], "consulta", third)
+                self.assertEqual([str(day) for day in self.sold.reads[0][:2]], ["2026-12-20", "2026-12-26"])
+
+    async def test_the_question_in_the_middle_with_the_same_rule(self):
+        self.publish_rules(rules={name: value for name, value in FIRST.items() if name != "mais_vendidos_por"})
+        talk = Talk(self.tab)
+        await talk.say("Os 2 mais vendidos da semana passada")
+        said = await talk.say("Por quantidade")
+        self.assertEqual(said["tipo"], "consulta", said)
+        self.assertEqual([str(day) for day in self.sold.reads[0][:2]], ["2026-12-21", "2026-12-27"])
+
+    async def test_a_total_and_its_dates_are_of_the_same_rule(self):
+        """Entre a leitura que dá as datas e a que soma, outra regra pode entrar em vigor."""
+        read = CompanyUse.rules
+        for passing in (False, True):
+            self.publish_rules(rules=FIRST)
+            count = 0
+
+            async def reading(use):
+                nonlocal count
+                found = await read(use)
+                count += 1
+                if count == 1:
+                    self.publish_rules(rules=OTHER_WEEK)
+                return found
+
+            with self.subTest(passing=passing), patch.object(CompanyUse, "rules", reading):
+                events = await self.asked("Qual o total de vendas da semana passada?", passing=passing)
+                end = events[-1][1]
+                self.assertEqual((end["situacao"]["texto"], end["situacao"]["detalhes"]), (None, None), end)
+                self.assertIn("A regra da empresa mudou", end["mensagem"])
+
 
 class OneAccountTests(AnalysisCase):
     """EST-INT-02 (#215): um produto citado pela identidade só é procurado na conta em que ele foi listado."""
@@ -313,7 +391,7 @@ class OneAccountTests(AnalysisCase):
         self.assertEqual(self.products.answered, [])
 
     async def test_the_same_code_in_another_account(self):
-        """A consulta simples não tem o defeito: o alcance dos depósitos leva a conexão, e a resposta é descartada."""
+        """Na consulta simples, o alcance dos depósitos também leva a conexão: trocar no meio dela a derruba."""
 
         def barrier() -> None:
             async def changed(what: str) -> None:
@@ -355,20 +433,86 @@ class OneAccountTests(AnalysisCase):
         await self.assert_no_product(await self.continued(barrier))
         self.assertEqual(self.products.answered, [])
 
+    async def test_a_code_looked_up_before_is_not_looked_up_in_another_account(self):
+        """O código veio de uma consulta simples, e a pergunta seguinte é uma análise (#215)."""
+        for passing in (False, True):
+            for between in ((), ("O estoque dela dura 5 dias?",)):  # a segunda para em uma pergunta, e guarda o código
+                with self.subTest(passing=passing, between=len(between)):
+                    talk = Talk(self.tab, passing=passing)
+                    self.assertIn(STOCK, (await talk.say("Tem estoque do código 0012-A?"))["texto"])
+                    for one in between:
+                        self.assertEqual((await talk.say(one))["tipo"], "esclarecimento")
+                    await self.other_account()
+                    self.products.answered.clear()
+                    self.sold.reads.clear()
+                    said = await talk.say("No ritmo de 23/12/2026" if between else "Para que serve essa peça?")
+                    self.assertEqual(said["tipo"], "esclarecimento", said)
+                    self.assertIn("A conta do Bling mudou", said["texto"])
+                    self.assertEqual((self.products.answered, self.sold.reads), ([], []))
+                    await self.back_to_the_start()
+
+    async def test_a_description_repeated_by_the_model_is_of_the_former_account(self):
+        """O modelo pode copiar o critério da consulta anterior em vez de só continuá-la."""
+        copied = {"continua": True, "unidade": None, "codigo": None, "descricao": "borracha"}
+        talk = Talk(self.tab)
+        await talk.say("Tem borracha em estoque?")
+        await self.other_account()
+        self.products.answered.clear()
+        with patch("app.assistant.simulated.propose", lambda *_: ToolProposed("procurar_produto", copied)):
+            said = await talk.say("E agora?")
+        self.assertEqual((said["tipo"], self.products.answered), ("esclarecimento", []), said)
+
+    async def test_a_code_looked_up_before_in_the_same_account(self):
+        talk = Talk(self.tab)
+        await talk.say("Tem estoque do código 0012-A?")
+        self.assertEqual((await talk.say("Para que serve essa peça?"))["tipo"], "consulta")
+
+    def changed_before(self, run):
+        """A conta troca depois de toda conferência, e logo antes da primeira leitura."""
+
+        async def changed(*args, **more):
+            with patch.object(Witness, "run", run):
+                await self.other_account()
+                return await run(*args, **more)
+
+        return changed
+
+    async def test_another_account_between_the_check_and_the_reading_of_a_code(self):
+        """A janela que sobra depois da comparação, na consulta simples e na análise."""
+        for again in ("Para que serve essa peça?", "E em todas as unidades?"):
+            for passing in (False, True):
+                with self.subTest(again=again, passing=passing):
+                    talk = Talk(self.tab, passing=passing)
+                    await talk.say("Tem estoque do código 0012-A?")
+                    self.products.answered.clear()
+                    with patch.object(Witness, "run", self.changed_before(Witness.run)):
+                        events = await talk.events(again)
+                    await self.assert_no_product(events, but=STOCK)
+                    self.assertEqual(self.products.answered, [])
+                    await self.back_to_the_start()
+
+    async def test_a_seller_without_a_deposit_is_told_so(self):
+        """Sem depósito ligado, o estoque nem é pedido ao Bling: isso não é uma troca de conta."""
+        self.query("UPDATE bling_deposit_links SET ended_at = now(), end_reason = 'removed'")
+        talk = Talk(await self.page(FABIO))
+        said = await talk.say("Para que serve a peça de código 0012-A e quanto temos em estoque?")
+        self.assertEqual((said["estado"], said["tipo"]), ("concluida", "consulta"), said)
+        self.assertIn("nenhum depósito ligado", said["texto"].lower())
+
     async def there_and_back(self) -> None:
         """A conta é a mesma no fim, e a autorização não: o que valia para a primeira não vale para esta."""
         await self.other_account()
         self.accounts[A] = 7
         await self.connect(A)
 
-    async def assert_no_product(self, events) -> None:
-        """A segunda resposta não sai; a primeira, que era válida, continua como estava."""
+    async def assert_no_product(self, events, *, but: str | None = None) -> None:
+        """A segunda resposta não sai; a primeira, que era válida, continua como estava (`but` é o que ela dizia)."""
         await streaming.settled()
         end = events[-1][1]["situacao"]
         self.assertEqual((end["texto"], end["detalhes"]), (None, None), end)
         self.assertNotIn("dados", [kind for kind, _ in events])
-        kept = str((events, self.query("SELECT body, detail FROM chat_answers")))
-        for secret in (STOCK, OTHER_STOCK, OTHER_NAME):
+        kept = without_ids((events, self.query("SELECT body, detail FROM chat_answers")))
+        for secret in {STOCK, OTHER_STOCK, OTHER_NAME} - {but}:
             self.assertNotIn(secret, kept)
         self.assertEqual(self.query("SELECT 1 FROM chat_temporary_runs"), [])
         self.assertEqual(self.query("SELECT 1 FROM ai_usage WHERE state NOT IN ('settled', 'released')"), [])

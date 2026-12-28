@@ -147,8 +147,8 @@ Mais vendidos, comparação de dois períodos, maior alta ou queda, média por d
 | Códigos ditos | 5 |
 
 - **A prova junta tudo o que foi usado:** cada permissão, a conexão, as unidades, os depósitos e a versão da regra. Se um deles mudar até a entrega, mesmo que volte, nada aparece. Reler exige todas as permissões.
-- **Uma regra só, do plano à resposta.** O período ("semana passada") e a medida do ranking saem da mesma versão que soma as vendas. Se outra for publicada no meio, mesmo com o conteúdo igual ao de antes, a análise para e pede a pergunta de novo.
-- **Um produto citado só é procurado na conta em que ele foi listado.** A conexão esperada é conferida antes de cada consulta sair, e não só quando o plano é montado: em outra conta, a mesma identidade pode ser outra peça.
+- **Uma regra só, do plano à resposta.** O período ("semana passada") e a medida do ranking saem da mesma versão que soma as vendas. Se outra for publicada no meio, mesmo com o conteúdo igual ao de antes, a análise para e pede a pergunta de novo. Vale também para o total e para os pedidos de um grupo. Se a regra muda enquanto uma pergunta do Teseu espera a resposta, as datas de "semana passada" são pedidas de novo.
+- **Um produto citado só é procurado na conta em que ele foi listado**, pela identidade ou pelo código da consulta anterior. A conexão esperada é conferida antes de cada consulta sair, e não só quando o plano é montado: em outra conta, a mesma identidade pode ser outra peça.
 - **Uma parte que falta não vira conclusão.** Um período incompleto dá uma lista chamada de parcial, sem alta, queda, média ou duração.
 - A resposta não sugere comprar. Ela diz a conta e o período do ritmo.
 

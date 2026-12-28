@@ -93,7 +93,9 @@ class Witness:
 
             with bling.only_while(same_connection):
                 result = await call(bling)
-            if self.generation not in (None, bling.generation):  # uma leitura que nada consultou não provou a conta
+            if bling.generation is None:  # nada foi pedido ao Bling: não há conta para comparar, nem para anotar
+                return result
+            if self.generation not in (None, bling.generation):
                 raise ConnectionChanged()
             self.generation = bling.generation
             return result

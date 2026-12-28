@@ -213,7 +213,7 @@ class _Draft:
 
     def _searched(self) -> dict[str, object]:
         self.reused.append("produto")
-        self.learn(by=self.earlier.by, text=self.earlier.text)
+        self.learn(by=self.earlier.by, text=self.earlier.text, generation=self.earlier.generation)
         return {"search": (self.earlier.by, self.earlier.text)}
 
     def _from_the_conversation(self, refers: Refers) -> dict[str, object]:

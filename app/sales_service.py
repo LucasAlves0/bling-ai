@@ -358,12 +358,19 @@ async def orders_of(
     situacoes: Sequence[int] = (),
     grupo: StatusGroup | None = None,
     unit: UUID | None = None,
+    planned: RulesVersion | None = None,
 ) -> SalesOrdersResponse:
-    """Uma página de pedidos. O grupo vira os IDs dele, que a resposta devolve: as próximas páginas usam os mesmos."""
+    """Uma página de pedidos. O grupo vira os IDs dele, que a resposta devolve: as próximas páginas usam os mesmos.
+
+    `planned` é a versão que deu as datas e que a resposta cita. O grupo é o dela, ou nada é lido.
+    """
     only_valid_period(data_inicial, data_final)
     if situacoes and grupo:
         raise QueryFailed(Failure.INVALID, "Escolha as situações ou um grupo, e não os dois.")
-    policy = (await use.rules()).policy if grupo else None
+    rules = await use.rules() if grupo else None
+    if rules and planned is not None and planned.id != rules.id:
+        raise QueryFailed(Failure.UNAVAILABLE, RULE_CHANGED)
+    policy = rules.policy if rules else None
     if grupo and not getattr(policy, grupo.value):
         raise QueryFailed(Failure.INVALID, f"A empresa ainda não definiu quais situações são {_UNDEFINED[grupo]}.")
 
@@ -374,11 +381,25 @@ async def orders_of(
     return await use.run(Permission.VIEW_ORDERS, read, unit=unit)
 
 
-async def total_of(use: Company, data_inicial: date, data_final: date, unit: UUID | None = None) -> SalesTotalResponse:
-    """O total pela regra em vigor quando a consulta começou. Usado também pelo chat."""
+RULE_CHANGED = "A regra da empresa mudou durante a consulta. Faça a pergunta de novo."
+
+
+async def total_of(
+    use: Company,
+    data_inicial: date,
+    data_final: date,
+    unit: UUID | None = None,
+    planned: RulesVersion | None = None,
+) -> SalesTotalResponse:
+    """O total pela regra em vigor quando a consulta começou. Usado também pelo chat.
+
+    `planned` é a versão que deu as datas. Se ela já não for a que vale, nada é somado.
+    """
     only_valid_period(data_inicial, data_final)
     await use.require(Permission.VIEW_REVENUE)
     rules = await use.rules()
+    if planned is not None and planned.id != rules.id:
+        raise QueryFailed(Failure.UNAVAILABLE, RULE_CHANGED)
 
     async def compute(bling: BlingReader) -> SalesTotalResponse:
         catalog = await fetch_statuses(bling)

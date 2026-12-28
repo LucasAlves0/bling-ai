@@ -267,7 +267,7 @@ class FileTests(EngineTestCase):
             )
             self.assertEqual((parts[-1].kind, parts[-1].uses), (Kind.CLARIFY, {self.file}))
         self.assertIn("sem nenhum dado conferido", self.provider.prompts[0].messages[-1].text)
-        for codes, found in ((("0012-A",), (SearchBy.CODE, "0012-A")), (("0012",), None), (("12-A",), None)):
+        for codes, found in ((("0012-A",), (SearchBy.CODE, "0012-A", None)), (("0012",), None), (("12-A",), None)):
             asked = tools.Asked(self.use, WHO, "Tem?", None, NOW, None, codes=codes)
             wanted = await tools._which_product(asked, tools._Product.model_validate(plain))
             self.assertEqual(wanted if found else isinstance(wanted, tuple), found or False)
