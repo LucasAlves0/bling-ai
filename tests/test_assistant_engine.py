@@ -438,6 +438,8 @@ class ContinuingTests(EngineTestCase):
         (whole,) = await self.lookup(text="E os cancelados?", **NOTHING)
         self.assertEqual((whole.kind, whole.body), (Kind.CLARIFY, tools.LOST))
         self.orders.assert_not_awaited()
+        # Sem os critérios da que ainda vale, o modelo não proporia continuar, e a pessoa não saberia o motivo.
+        self.assertIn(DECEMBER["start"].isoformat(), str(self.provider.prompts[-1].messages))
 
     async def test_another_rule_is_said(self):
         self.use.rule = RulesVersion(None, 3)
