@@ -129,6 +129,113 @@ class Containment(Folder):
         self.assertEqual(contain.judge(self.root, "Grep", {"pattern": "x"}, str(self.top))[0], OUTSIDE)
 
 
+class Patterns(Folder):
+    """Um padrão só é `inside` se o confinamento puder ser demonstrado (Issue 180). Nenhum destes é executado."""
+
+    def place(self, pattern, cwd=None, tool="Glob"):
+        given = {"pattern": pattern} if tool == "Glob" else {"pattern": "x", "glob": pattern}
+        return contain.judge(self.root, tool, given, str(cwd or self.root))[0]
+
+    def check(self, expected, *patterns, **options):
+        for pattern in patterns:
+            with self.subTest(pattern=pattern):
+                self.assertEqual(self.place(pattern, **options), expected)
+
+    def test_patterns_that_stay_are_still_inside(self):
+        self.check(
+            INSIDE,
+            "head/app/x.py",
+            "*",
+            "*.py",
+            "**/*.py",
+            "head/**/x.py",
+            "head/app/?.py",
+            "head/[a-z]*/x.py",
+            "**/*.{py,js}",
+            "{head,tests}/**/*.{py,{ts,tsx}}",
+            "**/test..py",  # os pontos são do nome
+            "head/../head/*.py",  # `..` antes do curinga se resolve
+            "../r1/head/*.py",
+            "./**",
+            str(self.root / "head") + "/**",
+        )
+        self.check(INSIDE, "../change.*", "*/x.py", cwd=self.root / "head")
+
+    def test_going_up_after_a_wildcard_is_not_proven(self):
+        self.check(
+            UNKNOWN,
+            "*/../../r1-outro/*",  # o padrão da auditoria
+            "**/../../r1-outro/*",
+            "*/../x",
+            "**/..",
+            "?/../../x",
+            "[a-z]*/../../x",
+            "head/*/../../../r1-outro/*",
+            "head/**/../../..",
+            "*/./../x",
+            "*//../x",
+        )
+
+    def test_a_pattern_that_starts_outside_is_outside(self):
+        self.check(
+            OUTSIDE,
+            "../r1-outro/*",
+            "../*",
+            "..",
+            "head/../../*",
+            "../r1*/answers.json",  # `../r1` é a própria pasta, e `../r1*` também é a vizinha
+            "../r?/x",
+            "../*/../r1/x",
+            str(self.top) + "/**",
+            str(self.top / "r1-outro/answers.json"),
+        )
+        # Não é teoria: o padrão encontra mesmo o arquivo da outra execução.
+        self.assertEqual([path.parent.name for path in self.top.glob("r1*/answers.json")], ["r1-outro"])
+
+    def test_each_alternative_counts(self):
+        self.check(OUTSIDE, "{head,../r1-outro}/*", "{/etc,head}/*", "head/{app,../..}/*", ".{.,x}/r1-outro/*")
+        self.check(UNKNOWN, "{*,x}/{..,app}/*", "{a", "a}", "{1..3}/x", "{a,b}" * 12)
+
+    def test_what_may_mean_two_dots_is_not_proven(self):
+        self.check(
+            UNKNOWN, "@(..)/x", "*(.)/x", "[.][.]/x", ".*/x", ".?/x", "?./x", "[!a][!b]/x", "a[/]../x", "*/.. /x"
+        )
+        self.check(UNKNOWN, "~/*", "$HOME/*", "%USERPROFILE%/*", "**/$ACIMA/x", "a\0b*", "\\.\\./x")
+
+    def test_the_glob_of_a_search_follows_the_same_rule(self):
+        self.check(INSIDE, "*.py", "**/*.{ts,tsx}", "*.py,*.js", "*.py *.js", "!*.md", tool="Grep")
+        self.check(OUTSIDE, "../r1-outro/*", "*.py,../r1-outro/*", "*.py ../r1-outro/*", tool="Grep")
+        self.check(UNKNOWN, "*/../../x", tool="Grep")
+        self.check(INSIDE, "", tool="Grep")
+
+    def test_a_shortcut_that_leaves_makes_a_search_unproven(self):
+        link = self.root / "head/atalho"
+        shortcut(link, self.top / "r1-outro")
+        self.check(UNKNOWN, "**/*.json", "head/*/answers.json")
+        self.check(OUTSIDE, "head/atalho/*")
+        self.check(INSIDE, "app/*.py", cwd=self.root / "head/app")  # a busca parte de outra pasta
+        self.check(UNKNOWN, "*.json", tool="Grep")
+        self.assertEqual(contain.judge(self.root, "Grep", {"pattern": "x"}, str(self.root))[0], UNKNOWN)
+        # Subir depois de um atalho depende de quem lê: o texto volta para a pasta, e o disco pode não voltar.
+        self.assertEqual(contain.where(self.root, "head/atalho/../app/x.py", self.root), UNKNOWN)
+
+    def test_a_shortcut_that_stays_does_not_matter(self):
+        shortcut(self.root / "perto", self.root / "head/app")
+        self.check(INSIDE, "**/*.py")
+        self.assertEqual(contain.where(self.root, "perto/x.py", self.root), INSIDE)
+
+    @unittest.skipUnless(contain.WINDOWS, "separadores do Windows")
+    def test_windows_separators(self):
+        self.check(INSIDE, "head\\**\\*.py", "head\\..\\head\\*", f"{self.root}\\**", "**\\*.py")
+        self.check(OUTSIDE, "..\\r1-outro\\*", "..\\r1*\\x", f"{self.top}\\*", "\\\\servidor\\pasta\\*")
+        self.check(UNKNOWN, "*\\..\\..\\x", "**\\../x", "?:/x", "C:*", "*/C:/x", ".. /x", ".../*")
+
+    def test_posix_separators(self):
+        """A barra invertida é um escape ou parte do nome: fora do Windows, não se sabe."""
+        with mock.patch.object(contain, "WINDOWS", False):
+            self.check(UNKNOWN, "head\\*.py", "*\\..\\..\\x", "\\*/x", "C:\\x\\*")
+
+
 class Audit(Folder):
     def audit(self, *calls, more=(), cwd=None):
         lines = []

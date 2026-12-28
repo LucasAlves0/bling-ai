@@ -1,8 +1,14 @@
-"""Um caminho fica dentro da pasta da execução? Responde sim, não ou não sei, e nunca por comparação de texto."""
+"""Um caminho fica dentro da pasta da execução? Responde sim, não ou não sei, e nunca por comparação de texto.
+
+`inside` exige demonstração; a dúvida é `unknown`, e `outside` é uma saída que o próprio pedido mostra. Isto classifica
+o que uma ferramenta pediu para abrir. **Não é uma sandbox:** não impede nada, não vê o que o sistema abriu de fato, e
+um atalho criado depois da conferência passa. Quem precisa de isolamento usa um contêiner ou outro usuário.
+"""
 
 import json
 import os
 import re
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 INSIDE, OUTSIDE, UNKNOWN = "inside", "outside", "unknown"
@@ -17,6 +23,8 @@ COMMANDS = {"Bash", "PowerShell"}
 # Não abrem arquivos por si. O que um subagente abre está na transcrição dele.
 _HARMLESS = {"Agent", "Task", "TodoWrite", "ToolSearch", "SendMessage", "StructuredOutput", "SubagentHandback"}
 _NETWORK = {"WebFetch", "WebSearch"}
+# Um padrão com mais alternativas do que isto não é conferido.
+_MOST = 256
 _PATHS = re.compile(r"[A-Za-z]:[\\/][^\s\"'`|;&<>()]+|(?<![\w.])/(?:[a-z]|tmp|home|mnt|etc|usr)/[^\s\"'`|;&<>()]+")
 # `..` como parte de um caminho. Em `2025-12-01..2025-12-31` e `cat ...` ele não é.
 _ABOVE = re.compile(r"(?<![^\s\"'=(<>])(?:[^\s\"'`|;&<>()=]*[\\/])?\.\.(?:[\\/][^\s\"'`|;&<>()]*)?(?![^\s\"'`|;&<>()])")
@@ -33,6 +41,8 @@ def where(root: Path, path: str, cwd: str | Path | None = None) -> str:
         text = re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:/", text)  # a forma do Git Bash
         if re.match(r"[A-Za-z]:(?![\\/])", text):
             return UNKNOWN  # `C:x` depende da pasta atual daquela unidade
+        if any(re.fullmatch(r"[. ]{2,}", part) and part != ".." for part in re.split(r"[\\/]", text)):
+            return UNKNOWN  # o Windows ignora espaços e pontos no fim de um nome: `.. ` pode ser `..`
     elif drive or "\\" in text:
         return UNKNOWN  # um caminho do Windows, lido em outro sistema
     try:
@@ -42,9 +52,19 @@ def where(root: Path, path: str, cwd: str | Path | None = None) -> str:
             if cwd is None or where(base, str(cwd), base) == UNKNOWN:
                 return UNKNOWN
             target = Path(re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:/", str(cwd)) if WINDOWS else cwd) / target
-        return INSIDE if target.resolve().is_relative_to(base) else OUTSIDE
+        # `atalho/../x`: quem simplifica o texto antes volta para a pasta; quem segue o disco sai do outro lado.
+        ways = [target] if ".." not in target.parts else [Path(os.path.normpath(target)), _step_by_step(target)]
+        inside = {way.resolve().is_relative_to(base) for way in ways}
+        return UNKNOWN if len(inside) > 1 else INSIDE if inside == {True} else OUTSIDE
     except (OSError, RuntimeError, ValueError):
         return UNKNOWN
+
+
+def _step_by_step(target: Path) -> Path:
+    current = Path(target.anchor)
+    for part in target.relative_to(target.anchor).parts:
+        current = current.resolve().parent if part == ".." else current / part
+    return current
 
 
 def links(root: Path) -> list[str]:
@@ -57,6 +77,81 @@ def links(root: Path) -> list[str]:
                 found.append(path.relative_to(root).as_posix())
         names[:] = [name for name in names if not (Path(folder) / name).is_junction()]
     return sorted(found)
+
+
+def spread(root: Path, pattern: str, start: str | Path, several: bool = False) -> str:
+    """Até onde um padrão alcança, partindo de `start`. `several`: espaço e vírgula separam padrões, como no Grep."""
+    written = pattern.replace("\\", "/") if WINDOWS else pattern
+    # Um escape do Windows que formaria `..`, uma variável, e um grupo como `@(..)`: dependem de quem interpreta.
+    hidden = ".." in pattern.replace("\\", "") and ".." not in pattern
+    if hidden or "\\" in written or re.search(r"[\0$]|%\w+%|[@+?!*]\(|\[[^\]]*/", written):
+        return UNKNOWN
+    options = _alternatives(written)
+    if options is None:
+        return UNKNOWN
+    if several:
+        options = [one for option in options for one in re.split(r"[\s,]+", option) if one]
+    return _worst([_reach(root, option, start) for option in options])
+
+
+def _alternatives(pattern: str) -> list[str] | None:
+    """`{a,b}` por extenso, de dentro para fora. Sem par, em sequência (`{1..3}`) ou demais: não se sabe."""
+    options = [pattern]
+    while any(re.search(r"[{}]", option) for option in options):
+        expanded = []
+        for option in options:
+            group = re.search(r"\{([^{}]*)\}", option)
+            if group is None:
+                if re.search(r"[{}]", option):
+                    return None
+                expanded.append(option)
+                continue
+            choices = group[1].split(",")
+            if len(choices) == 1 and ".." in choices[0]:
+                return None
+            expanded += [option[: group.start()] + choice + option[group.end() :] for choice in choices]
+        if len(expanded) > _MOST:
+            return None
+        options = expanded
+    return options
+
+
+def _reach(root: Path, pattern: str, start: str | Path) -> str:
+    """Um padrão sem chaves. A parte fixa, até a última barra antes do curinga, diz de onde a busca parte."""
+    parts = pattern.split("/")
+    first = next((number for number, part in enumerate(parts) if re.search(r"[*?\[]", part)), None)
+    if first is None:
+        return where(root, pattern, start) if pattern else INSIDE
+    # O nome do curinga não entra: `../r1*` não é `../r1`, e também alcança a pasta vizinha.
+    folder = "/".join(parts[:first]) + "/" if first else ""
+    states = [where(root, folder, start) if folder else INSIDE]
+    if any(_may_go_up(part) or WINDOWS and ":" in part for part in parts[first:]):
+        states.append(UNKNOWN)
+    if states == [INSIDE] and _leaves(root, Path(_native(start)) / _native(folder)):
+        states.append(UNKNOWN)
+    return _worst(states)
+
+
+def _may_go_up(part: str) -> bool:
+    """Depois de um curinga, `..` parte de uma pasta que ninguém conhece. E um padrão como `.*` pode valer por `..`."""
+    if re.fullmatch(r"[. ]*\.[. ]*", part):
+        return part != "."  # o Windows ignora espaços e pontos no fim: `.. ` é `..`
+    dotted = part[:1] in (".", "[") or part[:1] == "?" and "." in part
+    # Um `*` no começo não encontra um nome que começa com ponto, e nenhuma busca devolve a pasta de cima.
+    return dotted and re.search(r"[*?\[]", part) is not None and fnmatchcase("..", part.replace("[^", "[!"))
+
+
+def _leaves(root: Path, folder: Path) -> bool:
+    """Há um atalho para fora no caminho da busca? Se ela o segue ou não, depende da ferramenta."""
+    return any(where(root, str(folder / name)) != INSIDE for name in links(folder))
+
+
+def _native(path: str | Path) -> str:
+    return re.sub(r"^/([A-Za-z])(?=/|$)", r"\1:/", str(path)) if WINDOWS else str(path)
+
+
+def _worst(states: list[str]) -> str:
+    return OUTSIDE if OUTSIDE in states else UNKNOWN if UNKNOWN in states else INSIDE
 
 
 def judge(root: Path, tool: str, given: dict, cwd: str | None) -> tuple[str, str]:
@@ -77,14 +172,12 @@ def judge(root: Path, tool: str, given: dict, cwd: str | None) -> tuple[str, str
     states = [where(root, str(path), cwd)]
     # Um padrão também anda: `../outro/**` sai da pasta sem que `path` diga.
     pattern = str(given.get("pattern", "")) if tool == "Glob" else str(given.get("glob") or "")
-    fixed = re.split(r"[*?\[{]", pattern, maxsplit=1)[0]
-    if fixed and (".." in pattern or Path(fixed).is_absolute() or re.match(r"[A-Za-z]:|[/\\~$]", fixed)):
-        start = Path(str(path)) if Path(str(path)).is_absolute() or cwd is None else Path(cwd) / str(path)
-        states.append(where(root, fixed, start))
-        if ".." in pattern[len(fixed) :]:
-            states.append(UNKNOWN)
+    if states != [OUTSIDE] and tool in ("Grep", "Glob"):
+        start = Path(_native(cwd)) / _native(path) if cwd else Path(_native(path))
+        # Sem padrão, o Grep lê a pasta inteira.
+        states.append(spread(root, pattern or "**", start, several=tool == "Grep"))
     shown = f"{tool}: {path}" + (f" [{pattern}]" if pattern else "")
-    return OUTSIDE if OUTSIDE in states else UNKNOWN if UNKNOWN in states else INSIDE, shown
+    return _worst(states), shown
 
 
 def _command(root: Path, command: str, cwd: str | None) -> tuple[str, str]:

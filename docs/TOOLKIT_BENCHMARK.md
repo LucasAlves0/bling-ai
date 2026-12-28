@@ -176,6 +176,7 @@ Em [evidence/](../tools/teseu/bench/evidence/index.json), conferido por teste:
 | --- | --- |
 | O caminho era comparado pelo começo do texto | Ele é resolvido: `..`, irmãos de nome parecido, atalhos, junções e formas do Windows |
 | A auditoria só acusava | Responde `contained`, `violated` ou `unproven`. Comando, ferramenta desconhecida ou transcrição que falta é `unproven` |
+| Um padrão com `..` depois de um curinga podia passar por contido | Só é contido o que se demonstra. O resto é "não sei" (DX.3) |
 | O isolamento era uma instrução | `guard.py` recusa antes: só leitura dentro da pasta e a gravação de `result.json`, sem terminal nem rede |
 | O kit vinha do disco | Vem do commit. Um toolkit que difere do commit não monta a pasta |
 | Nada era conferido depois | Um registro com hashes confere material, harness, skills, subagentes e configuração antes e depois |
@@ -191,7 +192,17 @@ python -m tools.teseu.bench evidence
 
 O registro traz em `settings` a configuração que liga a barreira. Ela é para uma sessão só, com `--settings`, e **nada a liga sozinha**.
 
-**Limites.** A barreira foi testada como programa, e **não em uma sessão do Claude Code**. Ela vale para as ferramentas dele: não é um contêiner, e não separa o que o próprio Claude Code põe no contexto, como o `CLAUDE.md` e a memória. Os casos H1 a H7 já foram abertos e não servem para uma avaliação nova.
+**O verificador não é uma sandbox.** Ele classifica o que foi pedido, e não impede nem vê o que o sistema abriu:
+
+| Resposta | Quando |
+| --- | --- |
+| `inside` | O caminho se resolve dentro da pasta, ou o padrão parte de dentro dela e não tem como subir |
+| `unknown` | `..` depois de um curinga, algo que pode valer por `..`, variável, grupo como `@(a)`, barra invertida fora do Windows, atalho para fora no caminho da busca |
+| `outside` | O caminho, ou o ponto de partida do padrão, está fora. Basta uma alternativa de `{a,b}` |
+
+A regra nova não mudou a conferência das 14 execuções: duas `violated` e 12 `unproven`.
+
+**Limites.** Um atalho criado depois da conferência passa. A barreira foi testada como programa, e **não em uma sessão do Claude Code**. Ela vale para as ferramentas dele: não é um contêiner, e não separa o que o próprio Claude Code põe no contexto, como o `CLAUDE.md` e a memória. Os casos H1 a H7 já foram abertos e não servem para uma avaliação nova.
 
 ## Defeitos fora do gabarito que continuam no produto
 
