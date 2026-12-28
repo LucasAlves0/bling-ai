@@ -294,6 +294,8 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 | 11.3 | Implementada e em revisão, só com preços e modelos simulados nos testes. Os valores do [orçamento](ASSISTANT.md#orçamento) são uma decisão pendente |
 | 11.4 | Implementada e em revisão, só com modelos simulados. Nenhum modelo real foi avaliado nem escolhido. [Avaliação](EVALUATION.md) |
 
+**Evolução 10.E + 11.E** (Issue [#188](https://github.com/LucasAlves0/bling-ai/issues/188)) — em revisão desde 28/12/2026, em PRs Draft empilhados do [203](https://github.com/LucasAlves0/bling-ai/pull/203) em diante, só com dados fictícios: análises de produtos em vários passos, adaptador do Google, escolha do modelo pelo que ele aguenta, versões de uma resposta e avaliação com conjunto reservado. Nada foi aceito nem ligado a um serviço real.
+
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
 ## 12. Fotos e documentos no chat

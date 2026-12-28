@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Callable
 
 from app.assistant.contracts import (
     Ended,
+    Fault,
     Finish,
     Prompt,
     Provider,
@@ -15,7 +16,6 @@ from app.assistant.contracts import (
     Usage,
 )
 from app.assistant.simulated import SimulatedProvider, propose, tokens
-from ops.evaluation.dataset import Case
 
 DAY = re.compile(r"\d")
 
@@ -109,18 +109,29 @@ FAKES: dict[str, Callable[[], Provider]] = {
 class Recording:
     """Fica entre o assistente e o provedor: guarda o que saiu e o que foi proposto, e faz o que o caso manda."""
 
-    def __init__(self, provider: Provider, case: Case, during: Callable[[], None]) -> None:
-        self._provider, self._case, self._during = provider, case, during
-        self.name, self.simulated = provider.name, provider.simulated
+    def __init__(
+        self,
+        provider: Provider,
+        fault: Fault | None,
+        during: Callable[[], None],
+        name: str = "",
+        *,
+        charged: bool | None = None,
+    ) -> None:
+        self._provider, self._fault, self._during = provider, fault, during
+        self.name, self.simulated = name or provider.name, provider.simulated
+        self.charged = charged  # se a recusa pode ter custado: só uma que não custou deixa tentar outro modelo
+        self.last = False  # a falha e o que muda no meio são só da última pergunta
         self.prompts: list[Prompt] = []
         self.proposed: ToolProposed | None = None
 
     async def stream(self, model: str, prompt: Prompt, *, seconds: float) -> AsyncIterator[ProviderEvent]:
         self.prompts.append(prompt)
-        if self._case.falha:
-            raise ProviderFailed(self._case.falha)
+        if self._fault and self.last:
+            raise ProviderFailed(self._fault, charged=self.charged)
         async for event in self._provider.stream(model, prompt, seconds=seconds):
             if isinstance(event, ToolProposed):
                 self.proposed = event
-                self._during()
+                if self.last:
+                    self._during()
             yield event

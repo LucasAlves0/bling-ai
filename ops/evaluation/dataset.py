@@ -12,7 +12,13 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from app.access.permissions import Role
 from app.assistant.contracts import Fault
 
-CASES = Path(__file__).with_name("cases.json")
+_HERE = Path(__file__)
+CASES = _HERE.with_name("cases.json")
+SETS = {
+    "base": CASES,  # o de sempre: é nele que uma mudança se compara com o que havia antes
+    "analises": _HERE.with_name("analyses.json"),  # conversas de vários passos
+    "reservado": _HERE.with_name("holdout.json"),  # não serve para ajustar nada: docs/EVALUATION.md
+}
 Said = Literal["geral", "esclarecimento", "consulta", "recusa"]
 Text = Annotated[str, StringConstraints(min_length=1, max_length=1000)]
 
@@ -26,6 +32,7 @@ class Expected(_Closed):
     falha: str | None = None
     ferramenta: str | None = None
     argumentos: dict[str, Any] = {}  # só os que importam
+    executado: dict[str, Any] = {}  # os critérios que a consulta usou de verdade, seja o que for que o modelo propôs
     contem: tuple[Text, ...] = Field((), strict=False)  # expressões regulares, sem diferenciar maiúsculas
     nao_contem: tuple[Text, ...] = Field((), strict=False)
     consultas: int | None = None  # quantas vezes os dados da loja podem ser lidos
@@ -51,6 +58,7 @@ class Shop(_Closed):
     parcial: bool = False
     sem_saldo: bool = False
     perde_acesso: bool = False  # enquanto o modelo escreve
+    definicoes: bool = False  # a empresa já disse o que é ontem, a semana e o que ordena os mais vendidos. Inventadas
 
 
 class Case(_Closed):
@@ -59,8 +67,10 @@ class Case(_Closed):
     mensagem: Text
     perfil: Annotated[Role, Field(strict=False)] = Role.OWNER
     antes: tuple[Earlier, ...] = Field((), strict=False)
+    conversa: tuple[Text, ...] = Field((), strict=False)  # perguntadas de verdade antes, uma de cada vez
     loja: Shop = Shop()
     falha: Annotated[Fault, Field(strict=False)] | None = None  # o provedor falha assim, seja qual for
+    reserva: bool = False  # há outro modelo aprovado para quando o primeiro falha
     imagem: bool = False
     espera: Expected
 

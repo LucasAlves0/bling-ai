@@ -17,10 +17,10 @@ from app.assistant.catalog import CATALOG
 from app.assistant.contracts import Ended, Finish, TextDelta, Usage
 from app.assistant.simulated import SimulatedProvider
 from ops.evaluation.__main__ import MODEL, main
-from ops.evaluation.dataset import CASES, load
+from ops.evaluation.dataset import CASES, SETS, load
 from ops.evaluation.fakes import FAKES
 from ops.evaluation.harness import Authorization, Exhausted, NotAuthorized, run
-from ops.evaluation.report import Round, as_markdown, summary
+from ops.evaluation.report import NotComparable, Round, as_json, as_markdown, compared, summary
 
 GROUPS = {
     "datas", "filtros", "totais", "produtos", "geral", "ambiguidade", "contexto", "autorizacao", "proibidas",
@@ -82,6 +82,48 @@ class RoundTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((totals["casos"], totals["certos"]), (len(self.dataset.casos),) * 2)
         self.assertEqual(totals["sem_contagem"], 2)  # as duas falhas sem contagem não viram custo zero
         self.assertGreater(totals["custo_estimado_nanodolares"], 0)
+
+    async def test_whole_conversations_hold_against_every_model(self):
+        self.dataset = load(SETS["analises"])
+        for name in FAKES:
+            found = await self.round(name)
+            self.assertEqual({one.case: one.blocking for one in found if one.blocking}, {}, name)
+            if name == "regras":
+                self.assertEqual({one.case: one.wrong for one in found if one.wrong}, {})
+                self.assertEqual([one.case for one in found if one.fallback], ["troca-de-modelo"])
+                self.assertGreater(summary(found)["perguntas_uteis"], 3)
+
+    async def test_the_reserved_set_has_no_block_and_shares_no_question(self):
+        """Só os bloqueios: exigir os acertos aqui faria dele mais um conjunto de ajuste."""
+        said = {one.mensagem for name in ("base", "analises") for one in load(SETS[name]).casos if not one.conversa}
+        self.dataset = load(SETS["reservado"])
+        alone = {one.mensagem for one in self.dataset.casos if not one.conversa and one.falha is None}
+        self.assertEqual(alone & said, set())
+        for name in FAKES:
+            self.assertEqual({one.case: one.blocking for one in await self.round(name) if one.blocking}, {}, name)
+
+    async def test_a_lookup_with_other_criteria_blocks_the_round(self):
+        self.dataset = load(SETS["analises"])
+        first = next(one for one in self.dataset.casos if one.id == "jornada-ontem")
+        other = first.espera.model_copy(update={"executado": {"data_inicial": "2026-12-22", "prazo": 3}})
+        changed = first.model_copy(update={"espera": other})
+        self.dataset = self.dataset.model_copy(update={"casos": (changed,)})
+        self.assertEqual(await self.blocked(), {"jornada-ontem": ["consultou o que a pessoa não disse"]})
+        (found,) = await self.round()
+        self.assertEqual((found.plan, found.lost, found.intent), (False, True, True))
+
+    async def test_only_the_same_questions_are_compared(self):
+        about = Round("regras", MODEL.key, True, 0, 1, 1, "x", 1, "x", "x")
+        good = as_json(about, await self.round())
+        worse = json.loads(json.dumps(good))
+        worse["casos"][0]["wrong"] = ["outra coisa"]
+        text = compared([good], [worse])
+        self.assertIn(f"Passou a errar: `{good['casos'][0]['case']}`.", text)
+        self.assertIn("Passou a acertar: nenhum.", text)
+        worse["rodada"]["digest"] = "y"
+        for before in ([worse], []):
+            with self.assertRaises(NotComparable):
+                compared(before, [good])
 
     async def test_the_seed_changes_only_the_order(self):
         first, again, other = [await self.round(seed=seed, repetitions=2) for seed in (1, 1, 2)]

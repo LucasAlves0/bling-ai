@@ -14,10 +14,10 @@ from pathlib import Path
 
 from app.assistant.catalog import CATALOG
 from app.assistant.engine import INSTRUCTIONS_VERSION
-from ops.evaluation.dataset import load
+from ops.evaluation.dataset import SETS, load
 from ops.evaluation.fakes import FAKES
 from ops.evaluation.harness import run
-from ops.evaluation.report import Round, as_json, as_markdown, summary
+from ops.evaluation.report import NotComparable, Round, as_json, as_markdown, compared, summary
 
 MODEL = CATALOG["simulado-sem-imagens"]
 
@@ -38,21 +38,28 @@ def commit() -> str:
 def main(arguments: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m ops.evaluation", description=__doc__.splitlines()[0])
     parser.add_argument("--adaptador", choices=FAKES, action="append", help="qual comparar; sem isso, todos")
+    parser.add_argument("--conjunto", choices=SETS, default="base", help="quais perguntas; sem isso, as de sempre")
+    parser.add_argument("--antes", type=Path, help="um resultado em --json das mesmas perguntas, para comparar")
     parser.add_argument("--semente", type=int, default=0, help="muda só a ordem dos casos")
     parser.add_argument("--repeticoes", type=int, choices=range(1, 21), default=1, metavar="1-20")
     parser.add_argument("--json", action="store_true", help="o resultado de cada caso, em vez do resumo")
     asked = parser.parse_args(arguments)
     logging.disable(logging.CRITICAL)  # as falhas dos casos são esperadas
-    dataset, code = load(), commit()
+    dataset, code = load(SETS[asked.conjunto]), commit()
     rounds = []
     for name in asked.adaptador or FAKES:
         results = asyncio.run(run(dataset, FAKES[name], MODEL, seed=asked.semente, repetitions=asked.repeticoes))
         about = Round(
             name, MODEL.key, MODEL.simulated, asked.semente, asked.repeticoes, dataset.versao, dataset.resumo,
-            INSTRUCTIONS_VERSION, MODEL.price.version, code,
+            INSTRUCTIONS_VERSION, MODEL.price.version, code, asked.conjunto,
         )  # fmt: skip
         rounds.append((about, results))
-    if asked.json:
+    if asked.antes:
+        try:
+            print(compared(json.loads(asked.antes.read_text(encoding="utf-8")), [as_json(*one) for one in rounds]))
+        except NotComparable as reason:
+            parser.error(str(reason))
+    elif asked.json:
         print(json.dumps([as_json(*one) for one in rounds], ensure_ascii=False, indent=2))
     else:
         print(as_markdown(rounds))
