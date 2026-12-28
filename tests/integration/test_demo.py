@@ -15,7 +15,7 @@ from uuid import uuid4
 import httpx2
 from support import ROOT, database_names, eventually
 
-from app.http_security import COMPUTER_COOKIE, SESSION_COOKIE
+from app.http_security import COMPUTER_COOKIE, CONTEXT_HEADER, SESSION_COOKIE
 
 
 def free_port() -> int:
@@ -70,6 +70,7 @@ class DemoTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(entered.headers["location"], f"http://teseu-demo.localhost:{port}/")
             cookies = "; ".join(f"{name}={entered.cookies[name]}" for name in (SESSION_COOKIE, COMPUTER_COOKIE))
             who = {"host": f"teseu-demo.localhost:{port}", "cookie": cookies}
+            who[CONTEXT_HEADER] = (await http.get(f"{page}/sessao", headers=who)).json()["contexto"]
             # A página se apresenta assim ao abrir: sem isso, o computador não é o autorizado.
             origin = {"origin": f"http://teseu-demo.localhost:{port}"}
             shown = await http.post(f"{page}/sessao/computador", headers=who | origin, json={})

@@ -198,8 +198,8 @@ class PromptTests(EngineTestCase):
     async def test_only_what_the_profile_allows_is_offered(self):
         for role, products, names in (
             (Role.OWNER, SimulatedProducts(), set(tools.REGISTRY)),
-            (Role.OWNER, None, {tools.ORDERS, tools.TOTAL, tools.MISSING}),
-            (Role.SELLER, SimulatedProducts(), {tools.PRODUCT, tools.MISSING}),
+            (Role.OWNER, None, {tools.ORDERS, tools.TOTAL, tools.MISSING, tools.GUIDE}),
+            (Role.SELLER, SimulatedProducts(), {tools.PRODUCT, tools.MISSING, tools.GUIDE}),
         ):
             self.use = FakeUse(role)
             await self.write(TextDelta("Oi"), Ended(Finish.COMPLETE), products=products)

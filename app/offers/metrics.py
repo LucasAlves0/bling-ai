@@ -7,7 +7,7 @@ import math
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import func, select
 
@@ -52,11 +52,13 @@ def spread(values: Sequence[float]) -> Spread:
 class Report:
     total: int
     cut: bool  # havia mais: só as mais novas foram contadas
-    waiting: int
+    waiting: int  # todas as que esperam, mesmo de antes do período
     outcomes: dict[str, int]
     refusals: dict[str, int]  # por regra: uma venda com três regras conta três vezes
     stock_calls: int
     steps: dict[str, Spread]
+    waiting_since: datetime | None = None  # a mais velha das que esperam
+    finished_at: datetime | None = None  # a última decisão, de qualquer período
 
 
 # O que cada passo mede. O primeiro inclui a fila e a leitura do pedido no Bling.
@@ -85,13 +87,22 @@ async def read_report(database: Database, identity: Identity, period: timedelta)
         since = await operation.session.scalar(select(func.clock_timestamp())) - period
         found = select(*columns).where(kept.company_id == identity.company_id, kept.created_at > since)
         rows = (await operation.session.execute(found.order_by(kept.created_at.desc()).limit(LIMIT))).all()
+        # À parte: o período esconderia justamente a mais velha, e o corte das mais novas também.
+        pending = select(func.count(), func.min(kept.created_at)).where(
+            kept.company_id == identity.company_id, kept.outcome.is_(None)
+        )
+        waiting, waiting_since = (await operation.session.execute(pending)).one()
+        ended = select(func.max(kept.finished_at)).where(kept.company_id == identity.company_id)
+        finished_at = await operation.session.scalar(ended)
     outcomes, refusals = Counter(row.outcome for row in rows if row.outcome is not None), Counter()
     for row in rows:
         refusals.update(row.refusals or {})
     return Report(
         total=len(rows),
         cut=len(rows) == LIMIT,
-        waiting=len(rows) - outcomes.total(),
+        waiting=waiting,
+        waiting_since=waiting_since,
+        finished_at=finished_at,
         outcomes=dict(outcomes),
         refusals=dict(refusals),
         stock_calls=sum(row.stock_calls for row in rows),

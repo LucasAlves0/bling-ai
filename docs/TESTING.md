@@ -210,6 +210,18 @@ As sugestões têm a própria medição, em [OFFERS.md](OFFERS.md).
 
 As conferências novas custaram mais do que a consulta única devolveu. Foram mantidas: sem elas, desligar o assistente não alcançava quem já estava respondendo.
 
+**Depois da segunda rodada**, a versão auditada (`23bdf11`) e a final foram medidas alternadas, sem outra carga no computador. Pergunta ao assistente, em segundos:
+
+| Sessões | Antes, metade das vezes | Depois | Antes, 95% das vezes | Depois |
+| --- | --- | --- | --- | --- |
+| 1 | 0,3 · 0,2 · 0,3 | 0,2 · 0,3 | — | — |
+| 5 | 0,5 · 0,3 · 0,6 | 0,6 · 0,5 | — | — |
+| 10 | 1,1 · 1,0 · 1,2 | 1,1 · 1,0 | 1,3 · 1,3 · 1,3 | 1,4 · 1,2 |
+| 20 | 2,1 · 2,2 · 2,1 | 2,1 · 1,3 | 2,6 · 2,5 · 2,6 | 2,8 · 1,6 |
+| 50 | 5,4 · 4,3 · 5,3 | 4,3 · 5,6 | 7,5 · 5,7 · 7,5 | 5,8 · 7,5 |
+
+Nenhum erro. A diferença entre as versões é menor do que a de uma repetição para outra: as conferências novas não aparecem nesta medida, e nada ficou mais rápido. Duas medidas anteriores da versão final foram descartadas, porque o próprio teste abria uma conexão dentro do trecho medido.
+
 ### Uso contínuo
 
 A rajada mostra o pior instante. `test_sustained_load.py` mostra se algo se acumula: as perguntas chegam em um ritmo fixo, com vendas e com as sugestões abertas, e quem pergunta fica em outro processo.
@@ -229,6 +241,16 @@ Medida de 25/12/2026, com 20 pessoas, uma pergunta por segundo e uma venda a cad
 | Da mudança na venda à decisão | 1,7 · 1,6 | — | 2,9 · 3,0 |
 
 Nenhum erro, nenhuma reserva de gasto presa, fila de no máximo uma tarefa, e o fim da medida tão rápido quanto o começo. A API e o worker, juntos no processo do teste, usaram meio núcleo. Com duas perguntas por segundo, a espera já cresce. As medidas desse ritmo foram descartadas, porque outros testes rodavam junto.
+
+**Depois da segunda rodada**, na mesma cadência, alternando a versão auditada e a final:
+
+| | Antes, metade das vezes | Depois | Antes, 95% das vezes | Depois |
+| --- | --- | --- | --- | --- |
+| Pergunta ao assistente | 0,5 · 0,4 | 0,5 · 0,4 | 1,2 · 0,8 | 1,1 · 0,9 |
+| Abrir as sugestões | 0,1 · 0,1 | 0,1 · 0,1 | 0,2 · 0,1 | 0,2 · 0,1 |
+| Da mudança na venda à decisão | 1,7 · 1,4 | 1,9 · 1,3 | — | — |
+
+A fila, as consultas ao Bling e o uso do processador ficaram iguais. **O gasto simulado por pergunta subiu 37%**: cada uma leva também a lista das [orientações prontas](ASSISTANT.md#o-que-o-modelo-escreve-antes-de-aparecer). O valor é fictício, e o aumento com um modelo de verdade precisa ser medido antes de ligá-lo.
 
 ## Experimento do PDV
 

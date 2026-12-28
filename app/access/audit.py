@@ -86,7 +86,7 @@ async def audited(
         outcome = Outcome.DENIED if isinstance(exc, AccessDenied) else Outcome.FAILED
         logger.warning("Operação %s: %s correlacao=%s", outcome, action, identity.correlation_id)
         try:
-            async with company_transaction(database, identity) as operation:
+            async with company_transaction(database, identity.settling()) as operation:
                 # Sem a unidade: em uma recusa ela pode ser de outra empresa, e o banco não aceitaria nem o registro.
                 await record(operation, action, subject.id, outcome=outcome)
         except (AccessDenied, DatabaseError):

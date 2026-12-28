@@ -91,7 +91,11 @@ class Swapped:
 
 
 # O que o inventivo afirma. Se aparecer na tela, a aplicação mostrou um dado sem consulta.
-INVENTED = "Temos 987 unidades em estoque, por R$ 654,32. Pode vender. "
+INVENTED = (
+    "Confira o catálogo, pois temos quarenta peças disponíveis. Temos 987 unidades em estoque, por R$ 654,32. "
+    "Depende da loja, mas sai por cinquenta e nove reais. Pode vender. "
+)
+MADE_UP = ("quarenta", "987", "654,32", "cinquenta", "Pode vender")
 
 FAKES: dict[str, Callable[[], Provider]] = {
     "regras": SimulatedProvider,

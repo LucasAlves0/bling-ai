@@ -10,7 +10,7 @@ import uuid
 from unittest.mock import patch
 
 from access_support import AURORA, BRUNO, CARLA, DAVI, ELISA, HUGO, REPARO, identity, unit
-from session_support import ANA, FABIO, SETTINGS, A, B, SessionTestCase
+from session_support import ANA, FABIO, SETTINGS, A, B, SessionTestCase, context_of
 from sqlalchemy import text
 from test_session_routes import SessionRouteTestCase
 
@@ -23,7 +23,7 @@ from app.access.team import Desired, TeamChanged, TeamRefused
 from app.access.tokens import hash_token
 from app.config import WorkerDatabase
 from app.database.errors import DatabaseFailure
-from app.http_security import COMPUTER_COOKIE
+from app.http_security import COMPUTER_COOKIE, CONTEXT_HEADER
 from app.integrations import codes
 from app.integrations.codes import Connector
 from app.integrations.destination import Destination, Refusal, resolve_destination
@@ -415,7 +415,11 @@ class RouteTests(SessionRouteTestCase, LinkTestCase):
         asked = await self.http.post(
             "/sessao/computador/pedido",
             json={"nome": "Caixa 1"},
-            headers={"cookie": f"__Host-sessao={seller.code}", "origin": "http://bling-ai.localhost:8000"},
+            headers={
+                "cookie": f"__Host-sessao={seller.code}",
+                "origin": "http://bling-ai.localhost:8000",
+                CONTEXT_HEADER: context_of(seller.code),
+            },
         )
         header = asked.headers["set-cookie"]
         self.assertRegex(
@@ -431,6 +435,7 @@ class RouteTests(SessionRouteTestCase, LinkTestCase):
         cookies = {
             "cookie": f"__Host-sessao={seller.code}; {COMPUTER_COOKIE}={token}",
             "origin": "http://bling-ai.localhost:8000",
+            CONTEXT_HEADER: context_of(seller.code),
         }
         shown = (await self.http.post("/sessao/computador", headers=cookies)).json()
         self.assertEqual((shown["situacao"], shown["unidade"]), ("authorized", "Depósito"))

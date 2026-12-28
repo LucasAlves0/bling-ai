@@ -24,10 +24,10 @@ import test_session_load
 import uvicorn
 from access_support import identity
 from app_support import BASE, app
-from session_support import ANA, A, B
+from session_support import ANA, A, B, context_of
 from store_support import X, order
 
-from app.http_security import SESSION_COOKIE
+from app.http_security import CONTEXT_HEADER, SESSION_COOKIE
 from app.offers.metrics import read_report
 
 SECONDS, PEOPLE, RATE, SALES = (float(part) for part in os.environ.get("SUSTAINED_LOAD", "3,4,2,1").split(","))
@@ -67,6 +67,7 @@ class SustainedLoadTests(test_session_load.SessionLoadTests):
                         "sec-fetch-site": "same-origin",
                         "host": BASE.partition("//")[2],
                         "cookie": f"{SESSION_COOKIE}={one.tab.code}",
+                        CONTEXT_HEADER: context_of(one.tab.code),
                     },
                 }
                 for one in people

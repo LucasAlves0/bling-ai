@@ -11,6 +11,7 @@ from test_offer_results import ResultsTestCase
 from test_operations import OperationsTestCase
 
 from app.insights.overview import Nature
+from app.pos.projection import ListedSale
 
 
 async def overview(case, person=ANA, company=A, query="") -> dict:
@@ -48,13 +49,14 @@ class OverviewTests(OperationsTestCase):
         found = values(await overview(self))
         self.assertEqual(found["ticket_medio"], (None, "inconclusivo"))
         self.assertEqual(found["incluidas_depois"], (None, "inconclusivo"))
-        self.assertEqual(found["finalizadas"][0], 0)
+        self.assertEqual(found["finalizadas"], (None, "inconclusivo"))  # ninguém acompanhou: zero seria um fato
 
     async def test_a_whole_period_is_a_fact_and_a_change_of_state_moves_the_sale(self):
         self.query("UPDATE bling_connections SET connected_at = now() - interval '40 days'")
         await self.link_everything()
         await self.sell(1, status=DONE)
-        await self.projection.find_missing(self.projection._database)
+        await self.projection.find_missing()
+        self.query("UPDATE pos_covered_spans SET began_at = now() - interval '8 days'")
         view = await overview(self)
         self.assertEqual(view["falta"], [])
         self.assertEqual({one["natureza"] for one in view["indicadores"][:4]}, {Nature.FACT})
@@ -76,8 +78,8 @@ class OverviewTests(OperationsTestCase):
             (ANA, A, 3, 3),
             (HUGO, A, 3, 3),
             (BRUNO, A, 1, 1),
-            (DAVI, B, 0, 0),  # os mesmos códigos, na outra empresa
-            (FABIO, B, 0, 0),
+            (DAVI, B, None, 0),  # os mesmos códigos, na outra empresa, que ninguém acompanhou
+            (FABIO, B, None, 0),
         ):
             with self.subTest(person=person, company=company):
                 view = await overview(self, person, company)
@@ -104,8 +106,117 @@ class OverviewTests(OperationsTestCase):
         await self.sell(1, status=DONE)
         self.reconnect()
         view = await overview(self)
-        self.assertEqual(values(view)["finalizadas"][0], 0)
+        self.assertIsNone(values(view)["finalizadas"][0])
         self.assertTrue(any("antes da conexão atual" in gap for gap in view["falta"]))
+
+
+class CoverageTests(OperationsTestCase):
+    """AUD-02-03: uma procura que terminou há um minuto não prova nada sobre os dias de antes."""
+
+    async def asyncSetUp(self) -> None:
+        await super().asyncSetUp()
+        self.query("UPDATE bling_connections SET connected_at = now() - interval '40 days'")
+        await self.link_everything()
+
+    async def search(self) -> None:
+        """Uma procura do começo, como na volta seguinte do worker."""
+        self.query("UPDATE pos_companies SET listed_at = now() - interval '1 day'")
+        await self.projection.find_missing()
+
+    def back(self, hours: int) -> None:
+        """O tempo passa: tudo o que já foi coberto fica mais antigo."""
+        self.query(
+            "UPDATE pos_covered_spans SET began_at = began_at - make_interval(hours => %s), "
+            "ended_at = ended_at - make_interval(hours => %s)", hours, hours
+        )  # fmt: skip
+
+    def spans(self) -> list[tuple]:
+        return self.query("SELECT generation, ended_at - began_at FROM pos_covered_spans ORDER BY generation, began_at")
+
+    async def test_the_first_search_does_not_make_the_week_complete(self):
+        await self.sell(1, status=DONE)
+        await self.search()
+        view = await overview(self)
+        self.assertEqual(view["cobertura"], "parcial")
+        self.assertEqual([one["desde"] for one in view["lacunas"]], [view["desde"]])
+        self.assertTrue(any("não acompanhou a loja o tempo todo" in gap for gap in view["falta"]), view["falta"])
+        self.assertEqual(values(view)["finalizadas"], (1, "incompleto"))
+
+    async def test_an_outage_longer_than_the_search_leaves_a_hole_that_stays(self):
+        await self.search()
+        self.back(24 * 4)  # quatro dias parado; a procura só volta até ontem
+        await self.search()
+        for _ in range(2):  # as procuras seguintes aumentam o intervalo novo, e o buraco não some
+            view = await overview(self)
+            self.assertEqual((view["cobertura"], len(view["lacunas"])), ("parcial", 2))
+            await self.search()
+        self.assertEqual(len(self.spans()), 2)
+
+    async def test_a_short_outage_is_covered_by_the_next_search(self):
+        await self.search()
+        self.query(
+            "UPDATE pos_covered_spans SET began_at = now() - interval '9 days', ended_at = now() - interval '5 hours'"
+        )
+        self.assertEqual((await overview(self))["cobertura"], "parcial")
+        await self.search()
+        view = await overview(self)
+        self.assertEqual(
+            (view["cobertura"], view["lacunas"], view["falta"], len(self.spans())), ("completa", [], [], 1)
+        )
+        self.assertEqual(values(view)["finalizadas"], (0, "fato"))  # agora, zero é zero
+
+    async def test_nothing_followed_is_not_zero_sales(self):
+        view = await overview(self)
+        self.assertEqual(view["cobertura"], "nenhuma")
+        self.assertEqual(
+            [values(view)[id_] for id_ in ("finalizadas", "total", "sem_confirmacao")], [(None, "inconclusivo")] * 3
+        )
+
+    async def test_an_interrupted_or_cut_search_covers_nothing(self):
+        self.bling.days[A] = [ListedSale(str(number), DONE, Decimal(10)) for number in range(1, 4)]
+        self.bling.paged = 2
+        await self.search()
+        self.assertEqual(self.spans(), [])  # falta a segunda página
+        self.query("UPDATE pos_companies SET listing_begun_at = now() - interval '3 hours'")
+        await self.search()  # parou no meio: recomeça, e ainda falta a segunda
+        self.assertEqual((self.bling.pages, self.spans()), ([1, 1], []))
+        claimed = self.query("SELECT company, connector, generation, claim FROM claim_pos_listing(0, 0)")[0]
+        note = "SELECT note_listed_pos_orders(%s, %s, %s, %s, NULL, false, '[]'::jsonb)"
+        self.query(note, *claimed)  # parou antes da última página
+        self.assertEqual(self.spans(), [])
+
+    async def test_what_came_in_during_the_search_is_for_the_next_one(self):
+        self.bling.days[A] = [ListedSale(str(number), DONE, Decimal(10)) for number in range(1, 4)]
+        self.bling.paged = 2
+        await self.search()
+        self.query("UPDATE pos_companies SET listing_begun_at = now() - interval '90 minutes'")
+        await self.search()
+        [until] = self.query("SELECT now() - ended_at > interval '89 minutes' FROM pos_covered_spans")
+        self.assertEqual(until, (True,))
+
+    async def test_a_new_connection_does_not_inherit_the_proof_of_the_old_one(self):
+        await self.search()
+        self.back(0)
+        self.reconnect()
+        self.mine = await self.source()
+        self.bling.days[A] = [ListedSale(str(number), DONE, Decimal(10)) for number in range(1, 4)]
+        self.bling.paged = 2
+        await self.search()  # a primeira página da conexão nova, e nada terminou
+        view = await overview(self)
+        self.assertEqual(self.query("SELECT covered_at, covered_whole FROM pos_companies"), [(None, None)])
+        self.assertTrue(any("não terminou" in gap for gap in view["falta"]), view["falta"])
+        self.assertEqual((view["cobertura"], [generation for generation, _ in self.spans()]), ("nenhuma", [1]))
+
+    async def test_a_late_answer_and_another_company_cover_nothing(self):
+        claimed = self.query("SELECT company, connector, generation, claim FROM claim_pos_listing(600, 50)")[0]
+        self.reconnect()
+        note = "SELECT note_listed_pos_orders(%s, %s, %s, %s, NULL, true, '[]'::jsonb)"
+        self.query(note, *claimed)
+        self.assertEqual(self.spans(), [])
+        self.mine = await self.source()
+        await self.search()
+        self.assertEqual(len(self.spans()), 1)
+        self.assertEqual((await overview(self, DAVI, B))["cobertura"], "nenhuma")
 
 
 class OfferTests(ResultsTestCase):

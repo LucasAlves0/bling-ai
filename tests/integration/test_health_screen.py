@@ -45,6 +45,39 @@ class HealthTests(OperationsTestCase):
         self.query("DELETE FROM fila.procrastinate_workers")
         self.assertEqual((await self.health(hours=1))["vendas"]["estado"], "indisponivel")
 
+    async def test_a_heartbeat_does_not_hide_a_queue_that_does_not_move(self):
+        self.query(PULSE, 5)
+        self.query("INSERT INTO fila.procrastinate_jobs (task_name, queue_name) VALUES ('de outra empresa', 'x')")
+        self.assertEqual((await self.health())["worker"]["estado"], "funcionando")  # acabou de chegar
+        self.query("UPDATE fila.procrastinate_events SET at = now() - interval '10 minutes'")
+        self.assertEqual((await self.health())["worker"]["estado"], "indisponivel")
+        self.query(
+            "INSERT INTO fila.procrastinate_events (job_id, type, at) "
+            "SELECT id, 'started', now() FROM fila.procrastinate_jobs"
+        )
+        self.assertEqual((await self.health())["worker"]["estado"], "degradado")
+        shown = await (await self.tab(ANA)).get("/painel/saude")
+        self.assertNotIn("de outra empresa", shown.text)
+
+    async def test_old_suggestions_are_not_hidden_by_the_period(self):
+        """99 esperando e nenhuma terminada aparecia como "sendo avaliadas", ou sumia depois do período."""
+        self.query(PULSE, 5)
+        await self.sell(1)
+        self.query("INSERT INTO offer_settings (company_id, mode, since) VALUES (%s, 'shadow', now()) "
+                   "ON CONFLICT (company_id) DO UPDATE SET mode = 'shadow'", A)  # fmt: skip
+        self.query("DELETE FROM offer_decisions")
+        self.query(
+            "INSERT INTO offer_decisions (company_id, sale_id, claim, revision, event_at, created_at) "
+            "SELECT company_id, id, n, 1, now(), now() - interval '3 hours' "
+            "FROM pos_orders, generate_series(900, 998) n"
+        )
+        found = (await self.health(hours=1))["sugestoes"]
+        self.assertEqual((found["estado"], found["total"], found["esperando"]), ("indisponivel", 0, 99), found)
+        self.assertIsNotNone(found["esperando_desde"])
+        self.query("UPDATE offer_decisions SET outcome = 'nenhuma_regra', finished_at = now() WHERE claim = 900")
+        self.assertEqual((await self.health(hours=1))["sugestoes"]["estado"], "degradado")  # anda, com atraso
+        self.assertEqual((await self.health(DAVI, B))["sugestoes"]["esperando"], 0)
+
     async def test_failures_have_a_kind_and_nothing_about_the_sale(self):
         for order in range(3):
             await self.follow(f"ev-{order}", 7770 + order)  # o Bling não encontra

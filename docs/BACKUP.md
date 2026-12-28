@@ -22,7 +22,7 @@ Cria um banco `bling_ai_restore_…`, restaura e confere os registros de cada ta
 
 **O `banco.dump` contém todos os dados, sem cifra.** A pasta `backups/` e os arquivos `.dump` ficam fora do Git, mas a proteção do computador é sua. Uma cópia só neste computador não protege contra a perda dele.
 
-**As sessões e os links enviados por e-mail não são copiados.** As tabelas voltam vazias: todos entram de novo, e os links antigos não valem. Senão, uma sessão encerrada ou um convite cancelado depois do backup voltaria a valer. A estrutura, as funções e as permissões delas continuam conferidas. As tarefas de envio que estavam na fila voltam, mas não encontram a mensagem e terminam sem enviar nada; as outras tarefas não são afetadas. Os [computadores autorizados](LINKS.md#autorizar-um-computador) também voltam vazios, assim como a [fila de consultas](INTEGRATIONS.md#o-ritmo), e os vínculos com o Bling pedem nova confirmação. As contagens de senhas erradas são copiadas: uma espera em andamento volta com o prazo que tinha.
+**As sessões e os links enviados por e-mail não são copiados.** As tabelas voltam vazias: todos entram de novo, e os links antigos não valem. Senão, uma sessão encerrada ou um convite cancelado depois do backup voltaria a valer. A estrutura, as funções e as permissões delas continuam conferidas. As tarefas de envio que estavam na fila voltam, mas não encontram a mensagem e terminam sem enviar nada; as outras tarefas não são afetadas. Conversas e lembranças voltam, menos [o que já tinha sido apagado](#o-que-alguém-apagou). Os [computadores autorizados](LINKS.md#autorizar-um-computador) também voltam vazios, assim como a [fila de consultas](INTEGRATIONS.md#o-ritmo), e os vínculos com o Bling pedem nova confirmação. As contagens de senhas erradas são copiadas: uma espera em andamento volta com o prazo que tinha.
 
 Backups feitos por uma versão anterior da ferramenta não são aceitos: gere um novo depois de atualizar.
 
@@ -42,6 +42,7 @@ Backups feitos por uma versão anterior da ferramenta não são aceitos: gere um
 | Cópia só de uma parte das empresas | O papel de backup lê todas. Se deixar de ler, o PostgreSQL recusa a cópia com erro, em vez de entregar menos linhas |
 | Restauração sem o isolamento | A conferência compara o filtro de cada tabela, cada regra e cada gatilho, inclusive se está ligado |
 | Acessos antigos que voltariam a valer | O banco nasce [em quarentena](#depois-de-restaurar) e só abre depois da revisão |
+| Conversas apagadas que voltariam com a cópia | São [apagadas de novo](#o-que-alguém-apagou) antes de o banco abrir. Sem como saber quais eram, a liberação é recusada |
 | Sessões e acessos ao Bling na cópia | O manifesto declara que essas tabelas foram copiadas vazias, e a restauração confere isso no banco novo. Uma linha encontrada é um erro |
 | Manifesto que esconde a falta de outros dados | Só as tabelas escritas no programa podem vir vazias. Qualquer outra declarada é recusada |
 | Dados mudando durante a cópia | Cópia e conferência leem a mesma fotografia do banco |
@@ -155,12 +156,52 @@ Tudo acontece em uma transação. Se algo falhar, nada muda e o banco continua f
 | E-mail de quem não foi confirmado, sem a origem | Deixa de estar comprovado, e não recupera mais a conta. Com a origem, vale o endereço de hoje |
 | Segundo fator | Com a origem aberta, vale o aparelho de hoje. Sem ela, o do backup, que precisa ser confirmado. Nunca é removido nem reativado pela ferramenta |
 | Sessões e links | Apagados. Já voltam vazios |
+| Conversas e lembranças apagadas depois do backup | [Apagadas de novo](#o-que-alguém-apagou). A memória volta desligada para todos |
 | Conexões com o Bling | Fechadas: os acessos não vão para o backup, e a geração avança. Cada empresa conecta de novo |
 | Convites pendentes | Cancelados |
 | E-mails na fila | Cancelados. As outras tarefas continuam: veja o passo 6 [acima](#atualização-malsucedida) |
 | Trilhas | Preservadas, com um registro da restauração em cada empresa |
 
 Só existe este comando. Nenhuma rota, perfil ou tarefa libera um banco.
+
+### O que alguém apagou
+
+Uma conversa apagada ontem está no backup de anteontem. Para ela não voltar, o banco mantém um **diário de exclusões**, a tabela `erasures`, e a liberação o reaplica. Tudo acontece com o banco ainda fechado e na mesma transação que o abre: não há um momento em que alguém possa ler o que já tinha sido apagado.
+
+- **O diário não diz o que era nem de quem.** Só o tipo, o identificador sorteado e a data. Sem texto, pessoa ou empresa.
+- **Quem escreve são gatilhos**, na transação da exclusão. Valem a que a pessoa pede, a do prazo e qualquer outra. A API e o worker não leem nem alteram o diário.
+- **Corrigir uma lembrança conta como apagar o texto antigo.** Se o backup é de antes da correção, a lembrança some inteira: o texto novo não está nele, e o antigo é o que a pessoa retirou.
+- **Quem desligou a memória não a encontra ligada.** Ela volta desligada para todos, e cada um liga a sua.
+- **Os arquivos não precisam disso**, porque nenhum backup os copia.
+
+De onde vem o diário:
+
+| Situação | O que vale |
+| --- | --- |
+| O banco de origem ainda abre e é a continuação do que foi copiado | O diário dele, que está inteiro. Não há nada a informar |
+| A origem se perdeu, e há uma cópia do diário | `--erasures ARQUIVO`. **O que foi apagado depois da cópia volta**, e a ferramenta mostra a data dela |
+| Nenhum dos dois, ou um backup de antes do diário | A liberação é recusada. Só segue com `--forget-private`, que apaga **todas** as conversas e lembranças do banco restaurado. A escolha é de uma pessoa |
+
+A cópia é um arquivo cifrado, com uma chave só para isto:
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.erasures new-key
+```
+
+Guarde a linha em `ERASURE_KEYS`, no `.env`. Depois:
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.erasures export
+```
+
+- Grava em `apagados/`, que fica fora do Git. `ops.erasures check ARQUIVO` confere se ele abre.
+- **São três lugares diferentes:** o backup, este arquivo e a chave. Junto do backup, perder um é perder os dois.
+- A cifra também recusa um arquivo alterado ou de outra instalação. Um arquivo de outro banco, ou anterior ao backup, também é recusado.
+- Só o administrador do servidor local exporta e aplica.
+- Faça uma cópia nova depois de cada backup e sempre que quiser encurtar o que voltaria. **Ela ainda é manual, e a frequência e o lugar são decisões do proprietário.**
+- O diário não é limpo: apagar um registro antes de vencer o último backup que ainda tem aquele dado o traria de volta. O prazo dos backups [ainda não foi decidido](TECHNICAL_DEBT.md).
+
+O que isto **não** faz: o dado continua dentro dos arquivos de backup antigos, e quem os abrir por fora da ferramenta o lê. Só apagar esses arquivos resolve. Não é, sozinho, uma prova de conformidade com a LGPD.
 
 ### Ordem das operações
 
@@ -169,7 +210,7 @@ Só existe este comando. Nenhuma rota, perfil ou tarefa libera um banco.
 3. Se o backup for de uma versão anterior do banco, defina `POSTGRES_DB` com o nome do restaurado e rode `alembic upgrade head`.
 4. `ops.factors check`, com o mesmo `POSTGRES_DB`, confirma que a chave do segundo fator é a certa.
 5. `ops.quarantine review`. **Aqui uma pessoa decide**, e a ferramenta não decide por ela.
-6. `ops.quarantine release`.
+6. `ops.quarantine release`. Sem o banco de origem, é preciso também a [cópia do diário de exclusões](#o-que-alguém-apagou).
 7. Defina `POSTGRES_DB` com o nome do banco liberado e inicie a API e o worker. O worker precisa estar ativo, porque os links de redefinição saem por ele.
 8. Avise as pessoas de que todas precisam redefinir a senha, e quem administra cada empresa de que precisa conectar ao Bling de novo.
 
@@ -200,4 +241,6 @@ Desde a 4.2.6, também está provado que o banco restaurado recusa a API, o work
 
 Na revisão da entrega 4, também: que sem a origem o e-mail ou o celular não confirmado impede a liberação, que o endereço de quem ficou de fora não recupera a conta, e que uma empresa criada e ainda não ativada não impede a liberação das outras.
 
-**Não comprovado:** tempo com um banco grande, recuperação em outro computador e restauração na Azure. Ainda não há agendamento, cifra nem cópia externa (DT-27).
+Em 25/12/2026, também: que uma conversa e uma lembrança apagadas depois do backup não voltam, com a origem e com a cópia do diário; que sem nenhuma das duas a liberação é recusada; e que uma falha na reaplicação mantém o banco fechado (`tests/integration/test_erasures.py`). Antes disso, elas voltavam.
+
+**Não comprovado:** tempo com um banco grande, recuperação em outro computador e restauração na Azure. Ainda não há agendamento, cifra do backup nem cópia externa, inclusive do diário (DT-27).

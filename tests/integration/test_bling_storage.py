@@ -23,6 +23,7 @@ from sqlalchemy import text
 from support import PROJECT, ProcessTestCase, eventually
 
 from app import bling_mcp
+from app.access.context import SessionMark
 from app.access.permissions import Permission
 from app.bling_failures import FailureCode
 from app.bling_mcp import BlingConnection, BlingConnections
@@ -116,8 +117,8 @@ class StorageTestCase(SessionTestCase):
         database = self.open(ApiDatabase)
         return DatabaseConnections(lambda: database, SETTINGS, settings(*keys).keys(), connector)
 
-    async def session_of(self, person=ANA, company=A) -> uuid.UUID:
-        return (await self.read(await self.enter(person, company))).session_id
+    async def session_of(self, person=ANA, company=A) -> SessionMark:
+        return (await self.read(await self.enter(person, company))).identity().mark
 
     async def save(self, who=None, value: Authorization | None = None, store=None) -> Authorization:
         who, store, attempt = who or identity(ANA), store or self.store, uuid.uuid4()
@@ -359,15 +360,15 @@ class AttemptTests(StorageTestCase):
         other, who = self.new_store(), identity(ANA)
         attempt = await self.begin()
         self.assertTrue(await self.store.show(who, attempt, "estado", "https://bling.com.br/?state=estado"))
-        view = await other.attempt(who, self.session)
+        view = await other.attempt(who, self.session.session_id)
         self.assertEqual((view.running, view.url), (True, "https://bling.com.br/?state=estado"))
-        self.assertIsNone((await other.attempt(identity(HUGO), await self.session_of(HUGO))).url)
+        self.assertIsNone((await other.attempt(identity(HUGO), (await self.session_of(HUGO)).session_id)).url)
         answer = AuthorizationCodeResult(code="codigo-secreto", state="estado", iss=ISSUER)
         self.assertIsNone(await other.answer("outro", answer))
         self.assertEqual(await other.answer("estado", answer), attempt)
         self.assertNotIn(b"codigo-secreto", bytes(self.value("SELECT answer FROM bling_attempts")))
         self.assertIsNone(await other.answer("estado", answer))
-        self.assertIsNone((await other.attempt(who, self.session)).url)
+        self.assertIsNone((await other.attempt(who, self.session.session_id)).url)
         self.assertEqual((await self.store.follow(who, attempt)).answer, answer)
         self.assertEqual((await self.store.follow(who, attempt)).answer, None)
         self.assertIsNone(await other.answer("estado", answer))  # recolhido, continua sendo de uso único
@@ -405,7 +406,7 @@ class AttemptTests(StorageTestCase):
         self.assertIsNotNone(await self.begin(HUGO))
         answer = AuthorizationCodeResult(code="codigo-secreto", state="antigo", iss=ISSUER)
         self.assertIsNone(await self.store.answer("antigo", answer))
-        self.assertTrue((await self.store.attempt(identity(HUGO), self.session)).running)
+        self.assertTrue((await self.store.attempt(identity(HUGO), self.session.session_id)).running)
 
     async def test_an_attempt_expires(self):
         attempt = await self.begin()
@@ -482,7 +483,7 @@ class TwoProcessesTestCase(StorageTestCase):
             return await still_allowed(self.database, SETTINGS, current, Permission.MANAGE_BLING)
 
         connection = hub.of(current.identity())
-        self.assertTrue(await connection.start(Starter(current.session_id, allowed)))
+        self.assertTrue(await connection.start(Starter(current.identity().mark, allowed)))
         return connection, current.session_id
 
     async def address(self, connection: BlingConnection, session: uuid.UUID) -> dict[str, str]:

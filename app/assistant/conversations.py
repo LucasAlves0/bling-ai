@@ -125,6 +125,10 @@ class Whole:
     proof: Proof | None = None
     approval: tuple[Grant, str] | None = None  # a do começo da pergunta, e o modelo que respondeu
 
+    def __post_init__(self) -> None:
+        if self.kind is Kind.LOOKUP and self.needs is None:
+            raise ValueError("Uma resposta com dados da loja precisa dizer que permissão ela exige.")
+
 
 class SourceGone(Exception):
     """Um arquivo usado na resposta foi apagado enquanto ela era escrita."""

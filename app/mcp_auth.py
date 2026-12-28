@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, urlsplit
 from mcp.client.auth import AuthorizationCodeResult, OAuthFlowError
 from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
+from app.access.context import SessionMark
 from app.database.errors import DatabaseError
 
 AUTH_TIMEOUT_SECONDS = 300  # para a pessoa autorizar
@@ -108,7 +109,7 @@ StillAllowed = Callable[[], Awaitable[bool]]
 class Starter:
     """A sessão que pediu a conexão. Só ela recebe o endereço de autorização."""
 
-    session_id: uuid.UUID
+    mark: SessionMark
     allowed: StillAllowed
 
     async def confirm(self) -> None:

@@ -11,6 +11,8 @@ __pycache__/
 backups/
 *.dump
 *.parcial
+apagados/
+*.cifrado
 
 # Cópias de trabalho e configuração local do Claude. Só o toolkit (docs/TOOLKIT.md) é versionado.
 .claude/*

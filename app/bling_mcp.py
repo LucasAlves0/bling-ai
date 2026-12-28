@@ -257,7 +257,7 @@ class BlingConnection:
         """Anotar é secundário: se o banco oscilar, a consulta que deu certo continua valendo."""
         try:
             await self._store.note(self.who, call)
-        except DatabaseError:
+        except (AccessDenied, DatabaseError):
             logger.warning("Não foi possível anotar a última comunicação com o Bling.")
 
     async def generation(self) -> int:
@@ -404,7 +404,7 @@ class BlingConnection:
     async def start(self, starter: Starter) -> bool:
         """Começa a conexão em segundo plano. False se já houver uma em andamento nesta empresa."""
         attempt = Attempt(starter, lambda state, url: self._store.show(self.who, attempt.id, state, url))
-        if not await self._store.begin(self.who, starter.session_id, attempt.id):
+        if not await self._store.begin(self.who, starter.mark, attempt.id):
             return False
         await self._stop()  # a anterior deste processo já não vale: o banco deu a vez a esta
         self._local.catalog = (0, [])  # se a tentativa falhar, o catálogo anterior não é apresentado como atual

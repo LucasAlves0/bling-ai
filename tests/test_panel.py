@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
-from app.insights.overview import NO_UNIT, Nature, Sale, Sales, _gaps, _groups, _seller, _unit
+from app.insights.overview import NO_UNIT, Nature, Sale, Sales, _gaps, _groups, _seller, _unit, uncovered
 from app.pos.operations import FeedState, SellerState, SellerView
 from app.pos.projection import Stage
 from app.routers.panel import _of_sales
@@ -49,10 +49,12 @@ class SalesTests(unittest.TestCase):
 
 
 class GapTests(unittest.TestCase):
-    def gaps(self, sales=(), cut=False, connected=True, feed=FeedState.ON, covered=True, **coverage) -> list[str]:
+    def gaps(
+        self, sales=(), cut=False, holes=(), connected=True, feed=FeedState.ON, covered=True, **coverage
+    ) -> list[str]:
         known = {"since": NOW - 2 * WEEK, "covered_at": NOW, "covered_whole": True} | coverage
         view = SimpleNamespace(conectada=connected, avisos=feed)
-        return _gaps(SimpleNamespace(**known) if covered else None, view, NOW - WEEK, NOW, sales, cut)
+        return _gaps(SimpleNamespace(**known) if covered else None, view, holes, NOW - WEEK, NOW, sales, cut)
 
     def test_every_reason_is_said_and_nothing_is_said_without_one(self):
         self.assertEqual(self.gaps([sold(), sold(rules=None)]), [])
@@ -67,10 +69,33 @@ class GapTests(unittest.TestCase):
             ({"sales": [sold(doubt=True)]}, "sem confirmação"),
             ({"sales": [sold(rules=1), sold(rules=2)]}, "regras de negócio mudaram"),
             ({"cut": True}, "Só as mais novas"),
+            ({"holes": [(NOW - WEEK, NOW)]}, "não acompanhou a loja o tempo todo"),
         ):
             with self.subTest(said=said):
                 [gap] = self.gaps(**changes)
                 self.assertIn(said, gap)
+
+    def test_what_no_search_covered_is_named(self):
+        """AUD-02-03: uma procura que terminou agora não prova nada sobre os dias de antes."""
+        at = lambda hours: NOW - timedelta(hours=hours)  # noqa: E731
+        since = at(168)
+        for spans, holes in (
+            ([], [(since, NOW)]),
+            ([(at(200), NOW)], []),
+            ([(at(200), at(0.5))], []),  # o último minuto é sempre da procura seguinte
+            ([(at(200), at(2))], [(at(2), NOW)]),
+            ([(at(30), NOW)], [(since, at(30))]),  # a primeira procura
+            ([(at(200), at(90)), (at(40), at(20)), (at(20), NOW)], [(at(90), at(40))]),
+            ([(at(150), at(90)), (at(100), at(80))], [(since, at(150)), (at(80), NOW)]),
+            ([(at(0.5), NOW)], [(since, at(0.5))]),
+        ):
+            with self.subTest(spans=spans):
+                self.assertEqual(uncovered(spans, since, NOW), holes)
+
+    def test_a_period_nobody_followed_has_no_zero(self):
+        found = _of_sales(Sales(), True, seen=False)
+        self.assertEqual({(one.valor, one.natureza) for one in found}, {(None, Nature.UNCLEAR)})
+        self.assertTrue(all("não quer dizer que não houve vendas" in one.motivo for one in found))
 
 
 if __name__ == "__main__":

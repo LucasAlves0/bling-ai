@@ -2,7 +2,7 @@
 
 import { areaOf, installAuthView, opens } from "./auth-view.js";
 import { createAuth } from "./auth.js";
-import { createRequest, createStream } from "./http.js";
+import { createRequest, createStream, STALE } from "./http.js";
 import { installMenus } from "./menu.js";
 import { installRememberView } from "./remember-view.js";
 import { createRemember } from "./remember.js";
@@ -66,15 +66,19 @@ let offerChecksView = { render() {}, forget() {}, allow() {} };
 let panelView = { render() {}, forget() {}, allow() {} };
 let teamView = { render() {}, allow() {}, forget() {} };
 
+// Uma consulta recusada pela sessão faz a página perguntar de novo quem está aqui, e em que empresa.
+const session = { fetch, context: () => auth.context(), onSession: () => void auth.check() };
+const request = createRequest(session);
+
 const auth = createAuth({
-  request: createRequest({ fetch }),
+  // As recusas da própria entrada já têm quem as trate. Só a de uma aba parada é a mesma para todos.
+  request: createRequest({ ...session, onSession: ({ reason }) => reason === STALE && void auth.check() }),
   onChange: follow,
   locks: window.navigator.locks,
   channel: window.BroadcastChannel ? new window.BroadcastChannel(CHANNEL) : undefined,
 });
 const sales = createSales({
-  // Uma consulta recusada pela sessão faz a página perguntar de novo quem está aqui.
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  request,
   onChange(state) {
     renderSales(state);
     followBling(state.connection.status);
@@ -82,8 +86,8 @@ const sales = createSales({
 });
 
 const talks = createTalks({
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
-  stream: createStream({ fetch, onSession: () => void auth.check() }),
+  request,
+  stream: createStream(session),
   onChange(state) {
     void files.follow(state.talk?.temporary ? null : (state.talk?.id ?? null));
     talksView.render(state);
@@ -92,8 +96,8 @@ const talks = createTalks({
 });
 
 const files = createFiles({
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
-  upload: createUpload({ onSession: () => void auth.check() }),
+  request,
+  upload: createUpload(session),
   onChange(state) {
     talksView.render(talks.state);
     filesView.render(state);
@@ -101,7 +105,7 @@ const files = createFiles({
 });
 
 const remember = createRemember({
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  request,
   onChange: (state) => rememberView.render(state),
 });
 
@@ -112,47 +116,47 @@ function forgetSales() {
 }
 
 const team = createTeam({
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  request,
   askProof: auth.askProof,
   onChange: (state) => teamView.render(state),
   onDisconnect: forgetSales,
 });
 
 const products = createProducts({
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  request,
   onChange: (state) => productsView.render(state),
 });
 
 const operations = createOperations({
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  request,
   timers: { set: (work, delay) => window.setTimeout(work, delay), clear: (timer) => window.clearTimeout(timer) },
   onChange: (state) => operationsView.render(state),
 });
 
 const offerRules = createOfferRules({
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  request,
   onChange: (state) => offerRulesView.render(state),
 });
 
 const offerChecks = createOfferChecks({
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  request,
   onChange: (state) => offerChecksView.render(state),
 });
 
 const offerResults = createOfferResults({
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  request,
   onChange: (state) => offerResultsView.render(state),
 });
 
 const panel = createPanel({
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  request,
   askProof: auth.askProof,
   onDisconnect: forgetSales,
   onChange: (state) => panelView.render(state),
 });
 
 const offers = createOffers({
-  request: createRequest({ fetch, onSession: () => void auth.check() }),
+  request,
   notices: createBrowserNotices(window),
   timers: { set: (work, delay) => window.setTimeout(work, delay), clear: (timer) => window.clearTimeout(timer) },
   onChange: renderOffers,
@@ -337,6 +341,8 @@ function followTeam(state) {
 document.addEventListener("visibilitychange", () => {
   operations.watch(watching && document.visibilityState === "visible");
   followInbox(auth.state);
+  // Outra aba pode ter trocado de empresa sem este navegador avisar esta. Antes de a pessoa agir, pergunta.
+  if (document.visibilityState === "visible" && auth.state.step === "ready") void auth.check();
 });
 
 installThemeControl();

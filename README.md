@@ -158,7 +158,7 @@ Não use a mesma chave do segundo fator. Trocar, conferir e o que fazer se ela s
 
 ## Usar pela API
 
-Entre pela página e abra <http://bling-ai.localhost:8000/docs> no mesmo navegador. O **Try it out** de cada rota usa a sua sessão. A ordem é a mesma da página: `POST /auth/bling/connect`, `GET /auth/bling/status` até `succeeded`, e as consultas.
+Entre pela página e abra <http://bling-ai.localhost:8000/docs> no mesmo navegador. Execute `GET /sessao`, copie o valor de `contexto` e cole em **Authorize**: ele diz em que empresa você está, e sem ele as rotas respondem 409. Copie de novo depois de trocar de empresa. O **Try it out** de cada rota usa a sua sessão. A ordem é a mesma da página: `POST /auth/bling/connect`, `GET /auth/bling/status` até `succeeded`, e as consultas.
 
 Para continuar uma listagem, repita a chamada com `pagina` igual a `proxima_pagina`. O detalhe usa o `id` da listagem, não o `numero` do pedido. As respostas 401 e 403 dizem o que falta na sua sessão; 409 pede para conectar de novo ao Bling.
 

@@ -127,7 +127,7 @@ class Kept:
             raise AnswerFailed(Failure.SOURCE) from None
 
     async def close(self, state: State, failure: str | None = None) -> bool:
-        return await conversations.close(self.database, self.who, self.begun.answer.id, state, failure)
+        return await conversations.close(self.database, self.who.settling(), self.begun.answer.id, state, failure)
 
 
 class _Over(Exception):

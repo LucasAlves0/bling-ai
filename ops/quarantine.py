@@ -14,7 +14,8 @@ import json
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from pathlib import Path
+from typing import Any, NamedTuple
 
 import psycopg
 
@@ -29,6 +30,7 @@ from app.config import (
 )
 from app.database.errors import translate
 from app.jobs.mail import EMAIL
+from ops import erasures
 from ops.backup import MIGRATION_LOCK, check_restored_name, read_mark, write_mark
 from ops.provision import REVISIONS, provision_database
 from ops.server import OpsError, Server, add_project_option, connect, is_quarantined
@@ -36,6 +38,7 @@ from ops.server import OpsError, Server, add_project_option, connect, is_quarant
 _ROLES = {"owner": "Proprietário", "admin": "Administrador", "manager": "Gerente", "seller": "Vendedor"}
 _NO_WAY_BACK = "não conseguiria entrar"
 _PROCEDURE = "Veja o procedimento em docs/BACKUP.md."
+_FORGET = "Informe uma cópia do diário com --erasures ARQUIVO ou apague todas com --forget-private."
 
 _ACCESSES = """
 SELECT c.id, c.name, u.id, u.name, u.email, m.role, m.can_view_costs, m.can_curate,
@@ -80,6 +83,14 @@ class State:
     closed: dict[str, dict[uuid.UUID, datetime | None]]
     emails: dict[uuid.UUID, tuple[str, datetime | None]]
     factors: dict[uuid.UUID, tuple[Any, ...]]
+    journal: erasures.Journal | None
+
+
+class Released(NamedTuple):
+    kept: int
+    dropped: int
+    without_password: list[str]
+    erased: tuple[int, int]  # conversas e lembranças apagadas de novo
 
 
 @dataclass(frozen=True)
@@ -91,6 +102,14 @@ class Review:
     source: str
     keys: str
     code: str
+    private: tuple[int, int]  # conversas e lembranças que o backup tem
+    journal: erasures.Journal | None
+
+    @property
+    def origin_knows_what_was_erased(self) -> bool:
+        """O mesmo diário, que continuou. Um banco recriado, ou um backup de antes do diário, tem outro."""
+        origin = self.reference.journal if self.reference else None
+        return self.journal is not None and origin is not None and origin.id == self.journal.id
 
 
 def _read(connection: psycopg.Connection) -> State:
@@ -104,6 +123,7 @@ def _read(connection: psycopg.Connection) -> State:
         closed,
         {person: (email, verified) for person, email, verified in people},
         {row[0]: row[1:] for row in connection.execute(_FACTORS).fetchall()},
+        erasures.read(connection),
     )
 
 
@@ -188,7 +208,17 @@ def _look(server: Server, connection: psycopg.Connection, source: str, keys: Fac
     shown = [[str(item.company), str(item.person), item.email, item.describe(), *rest] for item, *rest in lines]
     content = json.dumps([connection.info.dbname, reference is not None, summary, shown])
     code = hashlib.sha256(content.encode()).hexdigest()[:12]
-    return Review(lines, set(restored.emails), set(restored.factors), reference, source, summary, code)
+    return Review(
+        lines,
+        set(restored.emails),
+        set(restored.factors),
+        reference,
+        source,
+        summary,
+        code,
+        erasures.kept(connection),
+        restored.journal,
+    )
 
 
 def _enter(server: Server, name: str) -> tuple[psycopg.Connection, dict[str, Any]]:
@@ -293,6 +323,38 @@ def _check_confirmations(found: Review, keep: set[int], emails: set[int], factor
         raise OpsError(f"Estes acessos não têm segundo fator no backup: {_list(extra)}.")
 
 
+def _erase_again(
+    connection: psycopg.Connection, found: Review, taken_at: str | None, file: erasures.Journal | None, forget: bool
+) -> tuple[int, int]:
+    """O que alguém apagou depois do backup não volta. Sem como saber o que foi, nada de privado volta.
+
+    Vale o diário da origem, que está inteiro, ou uma cópia dele. A cópia não sabe do que foi apagado depois dela.
+    """
+    origin = found.reference.journal if found.reference else None
+    whole = found.origin_knows_what_was_erased
+    if whole:
+        if file or forget:
+            raise OpsError("O banco de origem já diz o que foi apagado. Repita sem --erasures e sem --forget-private.")
+        gone = erasures.erase_again(connection, origin)
+    elif forget:
+        gone = erasures.forget_everything(connection)
+    elif file is not None:
+        if found.journal is None or file.id != found.journal.id:
+            raise OpsError(f"O arquivo de exclusões é de outro diário, e não serve a este backup. {_FORGET}")
+        if taken_at is None or file.until < datetime.fromisoformat(taken_at):
+            raise OpsError(f"O arquivo de exclusões é mais antigo do que o backup. {_FORGET}")
+        gone = erasures.erase_again(connection, file)
+    elif any(found.private):
+        raise OpsError(f"Não há como saber quais conversas e lembranças foram apagadas depois do backup. {_FORGET}")
+    else:
+        gone = (0, 0)
+    if not whole:
+        erasures.begin_again(connection)
+    # Quem desligou a memória depois do backup não pode tê-la de volta ligada. Cada pessoa liga de novo a sua.
+    connection.execute("UPDATE chat_memory SET enabled = false, changed_at = clock_timestamp() WHERE enabled")
+    return gone
+
+
 def release(
     server: Server,
     name: str,
@@ -303,8 +365,10 @@ def release(
     trust: bool = True,
     emails: set[int] = frozenset(),
     factors: set[int] = frozenset(),
-) -> tuple[int, int, list[str]]:
-    """Devolve quantos acessos ficaram, quantos foram desativados e quem precisa de uma primeira senha.
+    erased: erasures.Journal | None = None,
+    forget: bool = False,
+) -> Released:
+    """Abre o banco restaurado, com o que foi retirado ou apagado depois do backup fora dele.
 
     `emails` e `factors` são de quem a pessoa que opera confirmou, por fora, o endereço e o aparelho. Só sem a origem:
     com ela, valem os de hoje.
@@ -355,6 +419,7 @@ def release(
             "UPDATE users SET email_verified_at = NULL WHERE NOT id = ANY(%s) AND email_verified_at IS NOT NULL",
             [list(confirmed)],
         )
+        gone = _erase_again(connection, found, mark.get("criado_em"), erased, forget)
         without_password = _close_old_proofs(connection, group)
         _close_connections(connection)
         active = connection.execute("SELECT id FROM companies WHERE deactivated_at IS NULL").fetchall()
@@ -363,7 +428,7 @@ def release(
         provision_database(connection)
         # Sem o resumo do conteúdo, `discard` nunca mais o toma por uma cópia intacta.
         write_mark(connection, server, name, origem=mark["origem"], sha256=mark["sha256"], situacao="liberado")
-        return len(kept), len(dropped), without_password
+        return Released(len(kept), len(dropped), without_password, gone)
 
 
 def _close_connections(connection: psycopg.Connection) -> None:
@@ -441,6 +506,12 @@ def _show(name: str, found: Review, trust: bool) -> None:
     else:
         print("Comparado com o banco de origem, como está agora. Só o que é igual a hoje pode ser confirmado.")
     print(f"Segundo fator: a chave configurada abre {found.keys} cadastros.")
+    if any(found.private):
+        print("Conversas no backup: {}. Lembranças: {}.".format(*found.private), end=" ")
+        if found.origin_knows_what_was_erased:
+            print("O que foi apagado depois dele será apagado de novo.")
+        else:
+            print(f"Não se sabe o que foi apagado depois dele. {_FORGET}")
     company = None
     for number, (access, note, allowed) in enumerate(found.lines, 1):
         if access.company != company:
@@ -464,6 +535,10 @@ def main(arguments: list[str] | None = None) -> None:
         releasing.add_argument(
             f"--confirm-{name}", type=numbers, default=set(), metavar="NÚMEROS", help=f"sem a origem: {what}"
         )
+    releasing.add_argument("--erasures", type=Path, metavar="ARQUIVO", help="a cópia feita por ops.erasures export")
+    releasing.add_argument(
+        "--forget-private", action="store_true", help="apaga todas as conversas e lembranças do banco restaurado"
+    )
     for command in (looking, releasing):
         command.add_argument("database")
         command.add_argument(
@@ -479,7 +554,10 @@ def main(arguments: list[str] | None = None) -> None:
         if options.command == "review":
             _show(options.database, review(server, options.database, keys, trust=trust), trust)
             return
-        kept, dropped, lost = release(
+        if options.erasures and options.forget_private:
+            raise OpsError("Escolha uma só: --erasures ou --forget-private.")
+        erased = erasures.open_file(options.erasures, erasures.load_keys()) if options.erasures else None
+        kept, dropped, lost, gone = release(
             server,
             options.database,
             keys,
@@ -488,6 +566,8 @@ def main(arguments: list[str] | None = None) -> None:
             trust=trust,
             emails=options.confirm_email,
             factors=options.confirm_factor,
+            erased=erased,
+            forget=options.forget_private,
         )
     except (AccessConfigurationError, DatabaseConfigurationError, OpsError) as exc:
         raise SystemExit(str(exc)) from None
@@ -497,6 +577,9 @@ def main(arguments: list[str] | None = None) -> None:
     print(f"Banco {options.database} liberado: {kept} acessos mantidos e {dropped} desativados.")
     print("Todas as senhas precisam ser redefinidas em Esqueci minha senha. Convites pendentes foram cancelados, e os")
     print("códigos de emergência não valem mais: cada pessoa gera outros depois de entrar.")
+    print("Apagadas de novo: {} conversas e {} lembranças. A memória volta desligada para todos.".format(*gone))
+    if erased:
+        print(f"O diário usado vai até {erased.until:%d/%m/%Y %H:%M} UTC. O que foi apagado depois disso voltou.")
     if lost:
         print("Sem e-mail comprovado. Defina a primeira senha com a pessoa presente, em ops.access first-password:")
         print("  " + "\n  ".join(lost))

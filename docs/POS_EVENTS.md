@@ -70,6 +70,8 @@ A procura guarda em que página está, continua dali e recomeça depois da últi
 - com mais de 5 mil vendas em dois dias, a volta para na página 50 e se declara incompleta;
 - nada anterior a ontem é procurado.
 
+**Que tempo ficou coberto.** Uma procura que leu até a última página guarda um intervalo em `pos_covered_spans`: do começo do primeiro dia procurado (5h em UTC, para não contar um pedaço do dia anterior) até a hora em que ela *começou*. O que entrou durante a leitura é da seguinte. Se encosta no intervalo anterior, ele cresce; se não, fica um buraco, e o [painel](PANEL.md#quanto-do-período-foi-acompanhado) o mostra. Uma procura interrompida, cortada ou de uma conexão que já mudou não guarda nada. Quando a primeira procura de uma conexão nova começa, `covered_at` e `covered_whole` da anterior são apagados.
+
 Se o Bling pedir uma pausa, a rodada para. A conferência nunca gera uma recomendação.
 
 **As consultas dos avisos dividem o ritmo com as da página, sem uma via reservada** ([DT-19](TECHNICAL_DEBT.md)). Um total longo pede uma página de cada vez, então um aviso espera no máximo a vez de quem já está na fila. Reservar um terço do ritmo deixaria as pessoas mais lentas o dia todo por um ganho de menos de um segundo.
@@ -102,3 +104,4 @@ O comando pede a senha da pessoa e o segredo do aplicativo, que fica cifrado com
 | Migração `0028` | `bling_event_sources`, `bling_events` e as funções |
 | Migração `0029` | `pos_orders`, `pos_companies`, o serviço e as funções |
 | Migração `0037` | Identidade por conexão, ordem das travas, espera e procura por trechos |
+| Migração `0058` | Os intervalos cobertos, e a prova que não passa de uma conexão para outra |

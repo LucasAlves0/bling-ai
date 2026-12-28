@@ -477,6 +477,7 @@ class Session(Base):
     # Quando a conferência da senha começou, e não quando a sessão foi gravada.
     password_confirmed_at: Mapped[datetime]
     factor_confirmed_at: Mapped[datetime | None]  # quando a pessoa apresentou o segundo fator, se o fez
+    epoch: Mapped[int] = mapped_column(server_default=text("1"))  # quantas empresas já passaram; só o gatilho o muda
     ended_at: Mapped[datetime | None]
     end_reason: Mapped[str | None] = mapped_column(String(20))
     # Os códigos anteriores e a hora em que cada um foi trocado, na mesma ordem. Por dois minutos, servem
@@ -715,6 +716,7 @@ class BlingAttempt(Base):
     id: Mapped[uuid.UUID] = mapped_column(unique=True)
     user_id: Mapped[uuid.UUID]
     session_id: Mapped[uuid.UUID]  # sem chave estrangeira: as sessões são temporárias
+    session_epoch: Mapped[int]  # voltar à empresa não devolve a tentativa
     base_generation: Mapped[int]
     started_at: Mapped[datetime]
     seen_at: Mapped[datetime]  # o último sinal do processo que a conduz
@@ -1293,6 +1295,29 @@ class PosCompany(Base):
     covered_whole: Mapped[bool | None]  # falso: parou antes da última página
 
 
+class PosCoveredSpan(Base):
+    """Um intervalo em que nenhuma venda pode ter passado sem ser vista. O que não está em nenhum não se sabe.
+
+    Só as funções da 0058 a leem e escrevem. Entre dois há um buraco: uma falha maior do que a procura alcança.
+    """
+
+    __tablename__ = "pos_covered_spans"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("ended_at > began_at", name="forward"),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    connector: Mapped[str] = mapped_column(String(20), primary_key=True)
+    generation: Mapped[int] = mapped_column(primary_key=True)
+    began_at: Mapped[datetime] = mapped_column(primary_key=True)
+    ended_at: Mapped[datetime]
+
+
 class PosOrder(Base):
     """Uma venda acompanhada: o que o Bling respondeu por último, e a dúvida que houver sobre isso.
 
@@ -1639,6 +1664,17 @@ class ChatMemoryItem(Base):
     conversation_id: Mapped[uuid.UUID | None]  # nulo depois que a conversa é apagada
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     changed_at: Mapped[datetime | None]
+
+
+class Erasure(Base):
+    """O que foi apagado, sem dizer o que era nem de quem. Só gatilhos escrevem, e só `ops/quarantine.py` lê."""
+
+    __tablename__ = "erasures"
+    __table_args__ = (CheckConstraint("kind::text IN ('journal', 'conversation', 'memory')", name="kind_known"),)
+
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    target: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    erased_at: Mapped[datetime]
 
 
 class AssistantSettings(Base):

@@ -69,11 +69,16 @@ def _seconds(value) -> float | None:
     return None if value is None else float(value)
 
 
-def judge_worker(now: datetime, seen: datetime | None) -> Part:
+def judge_worker(now: datetime, seen: datetime | None, queue: Mapping) -> Part:
+    """O sinal de vida prova que o processo existe. Que ele trabalha, só a fila andando prova."""
     if seen is None:
         state, reason = State.DOWN, "Nenhum worker em execução. Vendas, sugestões, arquivos e e-mails esperam."
     elif now - seen > WORKER_SILENCE:
         state, reason = State.DOWN, "O worker parou de dar sinal."
+    elif queue["late"] and not queue["moving"]:
+        state, reason = State.DOWN, "O worker dá sinal, mas nenhuma tarefa começa nem termina."
+    elif queue["late"]:
+        state, reason = State.DEGRADED, "Em execução, com tarefas esperando há mais de dois minutos."
     else:
         state, reason = State.WORKING, "Em execução."
     return Part("worker", "Tarefas em segundo plano", state, reason, last_at=seen)
@@ -112,7 +117,7 @@ def judge_events(now: datetime, feed: FeedView, found: Mapping, worker: State) -
     elif feed.avisos is FeedState.CONFIRM:
         state, reason = State.DOWN, "A conexão mudou. O proprietário precisa cadastrar os avisos de novo."
     elif _late(now, since) and worker is State.DOWN:
-        state, reason = State.DOWN, "Há avisos esperando, e nenhum worker para tratá-los."
+        state, reason = State.DOWN, "Há avisos esperando, e nenhum worker trabalhando."
     elif _late(now, since):
         state, reason = State.DEGRADED, "Há avisos esperando há mais de dois minutos."
     elif found["insisting"] >= ENOUGH:
@@ -134,13 +139,18 @@ def judge_events(now: datetime, feed: FeedView, found: Mapping, worker: State) -
 _OFFER_FAULTS = ("estoque_desconhecido", "sem_consulta_de_estoque", "conexao_antiga")
 
 
-def judge_offers(mode: Mode, report: Report, worker: State) -> Part:
+def judge_offers(now: datetime, mode: Mode, report: Report, worker: State) -> Part:
     failures = {code: times for code in _OFFER_FAULTS if (times := report.outcomes.get(code, 0))}
     failed, steps = sum(failures.values()), report.steps["aviso_ate_decisao"]
+    late = _late(now, report.waiting_since)
     if mode is Mode.OFF:
         state, reason = State.OFF, "A avaliação das vendas está desligada."
     elif report.waiting and worker is State.DOWN:
-        state, reason = State.DOWN, "Há vendas para avaliar, e nenhum worker em execução."
+        state, reason = State.DOWN, "Há vendas para avaliar, e nenhum worker trabalhando."
+    elif late and (report.finished_at is None or report.finished_at < report.waiting_since):
+        state, reason = State.DOWN, "Há vendas esperando há mais de dois minutos, e nenhuma foi avaliada desde então."
+    elif late:
+        state, reason = State.DEGRADED, "Há vendas esperando avaliação há mais de dois minutos."
     elif _often(failed, report.total):
         state, reason = State.DEGRADED, "Muitas vendas ficaram sem uma consulta de estoque que sirva."
     elif not report.total:
@@ -149,7 +159,7 @@ def judge_offers(mode: Mode, report: Report, worker: State) -> Part:
         state, reason = State.WORKING, "As vendas estão sendo avaliadas."
     return Part(
         "sugestoes", "Avaliação das vendas", state, reason, total=report.total, failed=failed, failures=failures,
-        waiting=report.waiting, p50=steps.p50, p95=steps.p95, measured=steps.count,
+        waiting=report.waiting, waiting_since=report.waiting_since, p50=steps.p50, p95=steps.p95, measured=steps.count,
     )  # fmt: skip
 
 
@@ -217,14 +227,14 @@ async def diagnose(
         feed = await read_feed(session, identity, enabled=events_enabled)
     mode, report = await read_mode(database, identity), await read_report(database, identity, period)
     on = (await assistant_settings.read(database, identity)).enabled
-    worker = judge_worker(now, found.worker_seen_at)
+    worker = judge_worker(now, found.worker_seen_at, found.queue)
     return Diagnosis(
         now,
         (
             worker,
             bling,
             judge_events(now, feed, found.events, worker.state),
-            judge_offers(mode.mode, report, worker.state),
+            judge_offers(now, mode.mode, report, worker.state),
             judge_calls(on, assistant_installed, resting, found.calls),
             judge_files(now, files_enabled, found.files, worker.state),
         ),

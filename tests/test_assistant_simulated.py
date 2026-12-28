@@ -9,7 +9,7 @@ from app.assistant.tools import REGISTRY
 
 class ProposalTests(unittest.TestCase):
     def test_a_phrase_becomes_a_lookup(self):
-        orders, total, product, missing = REGISTRY
+        orders, total, product, missing, _ = REGISTRY
         cases = (
             ("Quais pedidos foram registrados entre 1 e 7 de dezembro de 2026?", orders, "2026-12-01", "2026-12-07"),
             ("Pedidos de 01/12/2026 a 07/12/26", orders, "2026-12-01", "2026-12-07"),
@@ -33,7 +33,7 @@ class ProposalTests(unittest.TestCase):
         self.assertEqual(propose("A máquina não centrifuga", list(REGISTRY)), GENERAL)
 
     def test_a_phrase_continues_the_lookup_before(self):
-        orders, total, product, _ = REGISTRY
+        orders, total, product, *_ = REGISTRY
         made = [
             Message(Speaker.PERSON, "x"),
             Message(Speaker.ASSISTANT, f"[A aplicação respondeu com a consulta {orders}, de"),

@@ -99,19 +99,34 @@ Um modelo pode propor uma consulta válida que ninguém pediu: janeiro no lugar 
 | Código | Igual, com zeros e hifens. Um número curto sozinho pode ser uma quantidade, e só vale depois de "código" ou "peça" |
 | Descrição | Cada palavra foi escrita pela pessoa ou conferida por ela em um arquivo |
 
-- Dois períodos, uma data que não existe ou uma correção que não fecha viram pergunta. Em "de 1 a 7, quer dizer, de 1 a 8", vale o que veio depois.
+- Dois períodos, uma data que não existe ou uma correção que não fecha viram pergunta. Também uma data junto de "ontem", de um dia da semana ou de outro ano; uma comparação; "menos", "sem contar" ou "até hoje"; e "o período anterior". Nenhum deles ganhou uma regra: só o proprietário pode dizer o que significam. Em "de 1 a 7, quer dizer, de 1 a 8", vale o que veio depois.
 - **O custo desta escolha é uma pergunta a mais** quando alguém usa uma forma que a leitura não conhece. O contrário seria um total do período errado.
 - `POST /chat` usa a mesma leitura.
 
 ### O que o modelo escreve antes de aparecer
 
-O modelo não tem os dados da loja, mas pode inventá-los. As orientações pedem que não, e isso não basta (`app/assistant/speech.py`):
+O modelo não tem os dados da loja, mas pode inventá-los. As orientações pedem que não, e isso não basta. Reconhecer a invenção também não: sempre haverá um jeito novo de escrevê-la.
+
+**De um modelo de verdade, nenhum texto aparece.** Nem um trecho, nem para uma saudação. O texto é descartado sem ser lido, então não há uma regra para enganar. O que chega à tela e ao histórico vem de três lugares, todos da aplicação:
+
+| O modelo | O que a pessoa vê |
+| --- | --- |
+| Propõe uma consulta, e ela [bate com a pergunta](#a-proposta-precisa-bater-com-a-pergunta) | A frase e os dados montados pelo código, com o que a consulta devolveu |
+| Escolhe um tema de orientação (`orientar`) | Um dos textos escritos em `app/assistant/guidance.py`, sem preço, saldo, prazo ou "serve" |
+| Não faz nenhum dos dois | "Não consultei os dados da loja…", ou um pedido para refazer a pergunta |
+
+- **Vale para tudo:** conversa guardada, temporária, memória, outro modelo depois de uma falha e transmissão aos poucos.
+- **O histórico não leva invenção adiante:** só entram nele frases da aplicação.
+- **O preço:** um modelo de verdade não conversa livremente. As orientações são poucas e fixas, e quem conhece o balcão precisa revisar os textos. Abrir o texto livre exige outra prova, com o modelo escolhido, e uma decisão do proprietário (DT-55).
+- **O que isto não garante:** que o modelo escolha a melhor consulta ou o melhor tema. Ele pode errar a escolha, mas não o dado.
+
+**O modelo simulado da demonstração** ainda mostra o próprio texto, que é fixo e nosso. Ele passa por regras (`app/assistant/speech.py`), que não são uma garantia:
 
 - **A pergunta fala da loja:** nenhum trecho aparece enquanto o modelo escreve. Se ele propõe a consulta, o texto é descartado. Se não propõe, só passa o que for pergunta ou recusa. O resto dá lugar a uma frase da aplicação: "Não consultei os dados da loja…".
 - **Pergunta se uma peça serve:** o texto espera o fim, e só passa se orientar sem dizer "sim" ou "não".
 - **Outras perguntas:** o texto continua chegando aos poucos, agora frase por frase. Ele para na primeira que afirmar preço, saldo, vendas ou compatibilidade.
 
-**Limite:** a primeira regra não depende de reconhecer uma mentira. A terceira depende de uma lista de expressões, e uma afirmação escrita de outro jeito pode passar em uma pergunta geral. Por isso a tela sempre diz que aquela resposta não consultou a loja.
+A última depende de uma lista de expressões, e uma afirmação escrita de outro jeito passaria. Por isso ela só vale para o simulado, que a produção recusa.
 
 O assistente é ligado na criação da aplicação, em `create_app`. Hoje só existe o simulado, que a produção recusa.
 
@@ -152,6 +167,7 @@ Três coisas diferentes, que nunca se misturam:
 - **O texto não é guardado:** nem a pergunta, nem a resposta, nem no log. Um teste procura em todas as tabelas. Ela existe só na página, e some ao sair, atualizar ou abrir outra.
 - Não usa a memória e não aparece no histórico.
 - O banco guarda só um número de controle enquanto a resposta é escrita, para parar, conferir o acesso e contar no limite de respostas ao mesmo tempo. Ele some no fim.
+- **Prazo e parada valem até a entrega.** A instrução que entrega a resposta é a mesma que confere os dois, como na conversa guardada. Uma resposta que vence ou é parada no último instante não aparece.
 - **O provedor do modelo recebe o texto**, como em qualquer conversa. O que ele guarda depende do contrato com ele.
 - A página devolve as trocas anteriores a cada pergunta, até seis. Por isso elas são tratadas como texto da pessoa: servem de contexto e não provam nada.
 
@@ -233,4 +249,4 @@ Os limites de conversas e de fixadas valem com várias abas e vários processos 
 ## Pendente
 
 - **O prazo de guarda**, que é uma decisão do proprietário. Quando houver um, a tela precisa informá-lo antes de ele valer.
-- O que foi apagado continua nos backups feitos antes, até eles vencerem. Restaurar um deles traz de volta o que a pessoa apagou.
+- O que foi apagado continua nos backups feitos antes, até eles vencerem. Ao restaurar um deles, o que já tinha sido apagado [é apagado de novo](BACKUP.md#o-que-alguém-apagou) antes de alguém entrar.

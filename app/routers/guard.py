@@ -9,23 +9,24 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from functools import partial
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from fastapi import Request
+from fastapi import Request, Security
 from fastapi.responses import JSONResponse
+from fastapi.security import APIKeyHeader
 from starlette.responses import Response
 
 from app.access.capabilities import UNIT_NOT_SEPARATED, refusal
-from app.access.context import Identity
+from app.access.context import ContextOver, Identity
 from app.access.permissions import Access, AccessDenied, Permission
 from app.access.sessions import CurrentSession, SessionIncomplete, Step, current_access, read_session
 from app.bling_mcp import BlingConnection, BlingConnections, BlingReading
 from app.business_rules.versions import RulesUnreadable, RulesVersion, current_rules
 from app.config import AccessSettings
 from app.database.engine import Database
-from app.database.errors import DatabaseUnavailable
-from app.http_security import SESSION_COOKIE
+from app.database.errors import DatabaseError, DatabaseUnavailable
+from app.http_security import CONTEXT_HEADER, SESSION_COOKIE
 from app.mcp_auth import ConnectionChanged
 from app.route_rules import RouteAccess, RouteMap
 
@@ -47,6 +48,7 @@ class Reason(StrEnum):
     PASSWORD = "confirmar_senha"  # noqa: S105 (não é uma senha)
     NOT_ALLOWED = "sem_permissao"
     CHANGED = "sessao_mudou"
+    CONTEXT = "contexto_mudou"  # a aba está em uma sessão ou empresa que não é mais a deste navegador
     REFUSED = "senha_recusada"
     WEAK = "senha_fraca"
     LINK = "link_recusado"
@@ -71,6 +73,29 @@ async def explain_refusal(_: Request, exc: AccessRefused) -> JSONResponse:
         body["espera"] = exc.wait
         headers = {"Retry-After": str(exc.wait)}
     return JSONResponse(body, exc.status_code, headers)
+
+
+def refuse_context() -> AccessRefused:
+    return AccessRefused(
+        409, Reason.CONTEXT, "A empresa ou a sessão mudou em outra aba, e nada foi feito aqui. Confira e tente de novo."
+    )
+
+
+async def explain_denied(request: Request, exc: AccessDenied) -> JSONResponse:
+    """O guard já tinha aceitado a requisição: se a transação a recusa, o acesso mudou no meio dela."""
+    if isinstance(exc, ContextOver):
+        return await explain_refusal(request, await _why_over(request))
+    return await explain_refusal(request, AccessRefused(403, Reason.NOT_ALLOWED, str(exc)))
+
+
+async def _why_over(request: Request) -> AccessRefused:
+    """Quem foi desligado ou saiu precisa entrar de novo. Dizer que a empresa mudou em outra aba o confundiria."""
+    token = request.cookies.get(SESSION_COOKIE, "")
+    try:
+        current = await read_session(database_of(request), request.app.state.access, token, activity=False)
+    except DatabaseError:  # a recusa já foi decidida: falta só a explicação
+        return refuse_context()
+    return refuse_context() if current.step.alive else refuse_step(current.step)
 
 
 async def explain_unreadable_rules(_: Request, exc: RulesUnreadable) -> JSONResponse:
@@ -127,10 +152,8 @@ class CompanyUse:
 
     async def connection(self, permission: Permission) -> BlingConnection:
         """A conexão da empresa desta sessão. É o único caminho até uma: ninguém a pede por identificador."""
-        return self._connection_of(await self.require(permission))
-
-    def _connection_of(self, access: Access) -> BlingConnection:
-        return self.connections.of(Identity(access.user_id, access.company_id))
+        await self.require(permission)
+        return self.connections.of(self.current.identity())
 
     async def run[T](
         self, permission: Permission, call: Callable[[BlingReading], Awaitable[T]], *, unit: UUID | None = None
@@ -143,7 +166,9 @@ class CompanyUse:
         access = await self.require(permission)
         only_whole_company(unit)
         allowed = partial(still_allowed, self.database, self.settings, self.current, permission)
-        reading = self._connection_of(access).reading(allowed)
+        # Quem confere a sessão é `allowed`, antes de cada consulta, e as duas perguntas em volta. A anotação e a
+        # renovação do acesso são da empresa: não se perdem porque a pessoa foi para outra.
+        reading = self.connections.of(Identity(access.user_id, access.company_id)).reading(allowed)
         try:
             async with reading.kept_open():
                 result = await call(reading)
@@ -157,8 +182,8 @@ class CompanyUse:
 
     async def rules(self) -> RulesVersion:
         """As regras de negócio em vigor na empresa desta sessão. Uma consulta as lê uma vez e usa só estas."""
-        access = await self.access()
-        return await current_rules(self.database, Identity(access.user_id, access.company_id))
+        await self.access()
+        return await current_rules(self.database, self.current.identity())
 
     async def access(self) -> Access:
         return await read_access(self.database, self.settings, self.current)
@@ -228,6 +253,10 @@ class SessionGuard:
             if current.step is Step.READY:  # um botão antigo em outra aba: a pessoa já passou por ali
                 raise AccessRefused(409, Reason.DONE, "Esta etapa da entrada já foi concluída.")
             raise refuse_step(current.step)
+        # Antes de qualquer consulta ou efeito. O cookie é do navegador inteiro: sozinho, ele leva o pedido de uma aba
+        # parada em uma empresa para a empresa em que outra aba acabou de entrar.
+        if not rule.without_context and request.headers.get(CONTEXT_HEADER) != current.context:
+            raise refuse_context()
         if rule.recent_password and not current.password_is_recent:
             raise AccessRefused(403, Reason.PASSWORD, "Confirme sua senha para continuar.")
         if rule.permission is not None:
@@ -237,6 +266,10 @@ class SessionGuard:
         request.state.session = current
 
 
-async def guard_every_route(request: Request) -> None:
+# Só descreve o cabeçalho em /docs, para quem testa a API por lá. Quem o confere é o guard.
+_CONTEXT = APIKeyHeader(name=CONTEXT_HEADER, auto_error=False, description="O `contexto` de GET /sessao.")
+
+
+async def guard_every_route(request: Request, _: Annotated[str | None, Security(_CONTEXT)] = None) -> None:
     """A dependência global. O guard só existe depois de a tabela ser conferida com todas as rotas."""
     await request.app.state.guard(request)

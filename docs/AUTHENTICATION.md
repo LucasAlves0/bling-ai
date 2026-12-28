@@ -143,6 +143,8 @@ sequenceDiagram
 
 A empresa é o único identificador que o navegador escolhe, e o banco confere o vínculo. O prazo total da sessão não recomeça.
 
+**As outras abas não agem na empresa nova sem perceber.** Cada pedido diz [em que empresa a aba está](SESSIONS.md#em-que-empresa-a-aba-está), e o servidor recusa o que ficou para trás, mesmo que a pessoa volte à primeira.
+
 **A tela da empresa anterior sai antes de a nova chegar.** Se a leitura da nova falhar, a página mostra o erro, e não os dados antigos.
 
 ## Confirmar a senha de novo
@@ -268,6 +270,7 @@ Toda recusa traz `detail`, a frase para a pessoa, e `motivo`, para o código da 
 | 409 | `etapa_concluida` | A pessoa já passou desta etapa, por exemplo com um segundo clique |
 | 409 | `nao_se_aplica` | O que estava na tela mudou, ou o endereço novo já é de outra conta |
 | 422 | `corrigir` | A mudança pedida na equipe não é possível, com o motivo |
+| 409 | `contexto_mudou` | A aba estava em outra empresa, em outra sessão ou antes de uma troca. Nada foi feito; a página pergunta onde está |
 | 409 | `sessao_mudou` | Sair de todos com um código já trocado: nada foi encerrado |
 | 429 | `aguardar` | Muitas tentativas. Traz `espera` e o cabeçalho `Retry-After` |
 | 503 | `ocupado`, ou sem motivo | Muitas senhas em cálculo, ou banco fora do ar |

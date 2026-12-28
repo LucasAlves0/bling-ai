@@ -22,7 +22,7 @@ Os limites ficam em `app/attachments/files.py` e são conferidos de novo no banc
 
 1. A página cria a conversa, se ainda não houver uma, e manda cada arquivo sozinho no corpo do pedido.
 2. A rota confere a sessão, a empresa e a permissão antes de ler o corpo.
-3. Ela lê aos poucos e para no limite. O tamanho que o navegador declara só serve para recusar mais cedo.
+3. Ela lê aos poucos e para no limite, de tamanho ou de tempo (60 s para o arquivo inteiro). O tamanho que o navegador declara só serve para recusar mais cedo.
 4. Os primeiros bytes dizem o formato. O nome e o tipo informados não valem nada.
 5. Terminada a leitura, a pessoa é conferida outra vez, na transação que grava. Quem saiu ou perdeu o acesso no meio não deixa nada guardado.
 6. O arquivo fica em quarentena. Ninguém consegue abri-lo, nem quem o mandou.
@@ -155,7 +155,7 @@ Não há "tentar de novo" para um arquivo recusado: os bytes já foram apagados,
 
 ### Depois de restaurar um backup
 
-Os anexos não são copiados, então um arquivo apagado nunca volta por uma restauração. As conversas voltam, e uma resposta que usou um arquivo mostra "um arquivo que foi apagado". Para conferir:
+Os anexos não são copiados, então um arquivo apagado nunca volta por uma restauração. As conversas que ninguém apagou voltam, e uma resposta que usou um arquivo mostra "um arquivo que foi apagado". Para conferir:
 
 1. Restaure para um banco novo, como em [BACKUP.md](BACKUP.md). A restauração já recusa uma cópia que traga anexos.
 2. Inicie o worker. A primeira limpeza acontece em seguida e se repete a cada hora.

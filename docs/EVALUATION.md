@@ -53,4 +53,4 @@ Para avaliar um modelo real, Lucas precisa antes decidir o provedor, o modelo e 
 
 A aplicação lê o período, a situação e o produto na mensagem e só consulta se o modelo propôs o mesmo. O preço são **perguntas a mais**, quando alguém usa uma forma que essa leitura não conhece. A coluna com esse nome mede isso. Os casos são poucos e nossos: quanto isso incomoda na loja só o uso real vai dizer.
 
-Em uma pergunta geral, a aplicação reconhece as afirmações sobre a loja por uma lista de expressões. Uma forma nova de inventar pode passar. Veja [ASSISTANT.md](ASSISTANT.md#o-que-o-modelo-escreve-antes-de-aparecer).
+O texto livre de um modelo de verdade nunca aparece, e a avaliação confere isso na tela, com modelos hostis ([como funciona](ASSISTANT.md#o-que-o-modelo-escreve-antes-de-aparecer)). Ela **não** mede o que um modelo inventaria se o texto fosse aberto: isso exige o modelo escolhido, outros casos e uma decisão (DT-55).

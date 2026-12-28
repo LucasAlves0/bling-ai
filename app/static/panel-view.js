@@ -49,6 +49,18 @@ function fill(select, all, options, chosen) {
   select.value = chosen;
 }
 
+const HOLES = 5;
+
+// Do mais novo para o mais antigo: é o que a pessoa ainda consegue conferir no Bling.
+function holes(lacunas) {
+  const shown = lacunas.slice(-HOLES).reverse();
+  if (!shown.length) return null;
+  const rest = lacunas.length - shown.length;
+  return el("div", {}, el("p", { textContent: "Sem acompanhamento:" }), el("ul", {},
+    ...shown.map(({ desde, ate }) => el("li", { textContent: `De ${moment(desde)} a ${moment(ate)}` })),
+    rest ? el("li", { textContent: `E mais ${number(rest)}, antes destes` }) : null));
+}
+
 function overview(found, filters, panel) {
   fill($("panel-unit"), "Todas", found.filtro_unidades, filters.unidade);
   fill($("panel-seller"), "Todos", found.filtro_vendedores, filters.vendedor);
@@ -56,9 +68,9 @@ function overview(found, filters, panel) {
   const none = !found.unidades.length;
   return [
     el("p", { className: "hint", textContent: `De ${moment(found.desde)} a ${moment(found.ate)}, pela data em que o Teseu soube da venda. ${read}` }),
-    found.falta.length ? el("div", { className: "message" }, el("strong", { textContent: "O que falta nestes números" }), el("ul", {}, ...found.falta.map((textContent) => el("li", { textContent })))) : null,
+    found.falta.length ? el("div", { className: "message" }, el("strong", { textContent: "O que falta nestes números" }), el("ul", {}, ...found.falta.map((textContent) => el("li", { textContent }))), holes(found.lacunas)) : null,
     el("ul", { className: "tiles" }, ...found.indicadores.map(tile)),
-    none ? el("p", { className: "empty", textContent: "Nenhuma venda acompanhada com estes filtros." }) : null,
+    none ? el("p", { className: "empty", textContent: found.cobertura === "nenhuma" ? "O Teseu não acompanhou a loja neste período. Isto não quer dizer que não houve vendas." : "Nenhuma venda acompanhada com estes filtros." }) : null,
     ...(none ? [] : [
       el("h3", { textContent: "Por unidade" }), table("Vendas por unidade", "Unidade", found.unidades, (unidade) => void panel.filter({ unidade })),
       el("h3", { textContent: "Por vendedor" }), table("Vendas por vendedor", "Vendedor", found.vendedores, (vendedor) => void panel.filter({ vendedor })),

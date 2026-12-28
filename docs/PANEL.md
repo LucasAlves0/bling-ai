@@ -34,21 +34,36 @@ Sem nenhum caso, o valor é "Sem dados", e não zero.
 
 ### Quando a conta é incompleta
 
-A tela diz qual destes motivos vale: Bling desconectado, avisos desligados, período que começa antes da conexão atual, procura por vendas sem aviso atrasada ou cortada, vendas sem confirmação, regras de negócio que mudaram no meio ou mais de 20 mil vendas.
+A tela diz qual destes motivos vale: Bling desconectado, avisos desligados, período que começa antes da conexão atual, tempo em que o Teseu não acompanhou a loja, procura por vendas sem aviso atrasada ou cortada, vendas sem confirmação, regras de negócio que mudaram no meio ou mais de 20 mil vendas.
+
+### Quanto do período foi acompanhado
+
+Uma procura que terminou há um minuto não diz nada sobre os dias de antes: ela só volta até ontem. Por isso o Teseu guarda [os intervalos realmente cobertos](POS_EVENTS.md#até-onde-se-procurou), e compara cada período pedido com eles.
+
+| `cobertura` | Quer dizer | O que a tela mostra |
+| --- | --- | --- |
+| `completa` | Os intervalos cobrem o período inteiro, menos até 1 hora no fim | Zero é zero |
+| `parcial` | Há buracos | "Incompleto", e de quando a quando cada buraco foi (`lacunas`) |
+| `nenhuma` | Nada do período foi coberto | Sem vendas conhecidas, "Sem dados" no lugar de zero |
+
+- **Um buraco não some.** Se a loja ficou parada por mais tempo do que a procura alcança, as vendas daqueles dias não são buscadas depois, e o período continua incompleto enquanto as incluir.
+- O período usa a data em que o Teseu soube da venda. Uma venda feita durante uma queda e encontrada depois conta na hora em que foi encontrada. A tela diz isso quando há um buraco.
+- Sem intervalo guardado, o tempo aparece como não acompanhado. Vale para tudo o que é anterior à migração `0058`.
 
 ## Saúde
 
-`GET /painel/saude`, para proprietário e administrador, na última hora, em 24 horas ou em 7 dias. **Nada é consultado fora do banco.** Do worker, que atende todas as empresas, sai só quando ele deu o último sinal; o resto é da própria empresa, em contagens e tempos. Nenhum pedido, nome, identificador, texto ou mensagem de erro.
+`GET /painel/saude`, para proprietário e administrador, na última hora, em 24 horas ou em 7 dias. **Nada é consultado fora do banco.** Do worker, que atende todas as empresas, saem só o horário do último sinal e duas respostas, sim ou não: se há uma tarefa atrasada e se alguma andou nos últimos dois minutos. O resto é da própria empresa, em contagens e tempos. Nenhum pedido, nome, identificador, texto ou mensagem de erro.
 
 | Situação | Quer dizer |
 | --- | --- |
 | Funcionando | Há movimento, sem atraso nem falhas demais |
 | Com problemas | Espera de mais de 2 minutos, três ou mais avisos na terceira tentativa, ou falhas em pelo menos 3 casos e 10% do total |
-| Parado | Ninguém está trabalhando nisso: worker sem sinal há 1 minuto, Bling sem acesso ou conexão trocada |
+| Parado | Ninguém está trabalhando nisso: worker sem sinal há 1 minuto, ou com sinal e nenhuma tarefa andando; vendas esperando avaliação há mais de 2 minutos e nenhuma avaliada desde então; Bling sem acesso ou conexão trocada |
 | Sem movimento | Está pronto, e nada chegou. Pode ser só falta de vendas |
 | Desligado | Alguém o desligou, ou este servidor não o oferece |
 
-- O que espera conta mesmo se chegou antes do período: é o mais antigo que mostra uma fila parada.
+- O que espera conta mesmo se chegou antes do período, nos avisos, nos arquivos e nas sugestões: é o mais antigo que mostra uma fila parada.
+- **Sinal de vida não é progresso.** O sinal só prova que o processo existe. O estado vem da idade do que espera e do que terminou desde então.
 - A metade mais rápida (p50) aparece sempre; o limite de 95% dos casos (p95), só com 20 medidas ou mais, junto com a quantidade.
 - Os tempos medidos até hoje são de simulação. **Eles não são uma promessa de velocidade.**
 - O descanso de um provedor de IA vale para o processo que o percebeu. Com mais de uma API, cada uma mostra o próprio.

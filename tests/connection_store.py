@@ -10,7 +10,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 
-from app.access.context import Identity
+from app.access.context import Identity, SessionMark
 from app.integrations.contracts import (
     AccountMismatch,
     AttemptView,
@@ -136,11 +136,11 @@ class MemoryConnections:
                 mine.link = replace(mine.link, remote_revocation=RemoteRevocation.DONE)
         return True
 
-    async def begin(self, who: Identity, session_id: uuid.UUID, attempt: uuid.UUID) -> bool:
+    async def begin(self, who: Identity, mark: SessionMark, attempt: uuid.UUID) -> bool:
         mine = self.companies[who.company_id]
         if mine.attempt is not None:
             return False
-        mine.attempt, mine.session_id, mine.state, mine.answer = attempt, session_id, None, None
+        mine.attempt, mine.session_id, mine.state, mine.answer = attempt, mark.session_id, None, None
         mine.base = mine.link.generation if mine.link else 0
         mine.view = AttemptView(running=True)
         return True

@@ -69,10 +69,31 @@ _UNDEFINED = re.compile(
     r"(?:segunda|terca|quarta|quinta|sexta)(?:-feira| feira)|sabado|domingo|"
     r"desde|a partir de|em diante|dia \d+|dias \d+)\b"
 )
+# Só ao lado de uma data escrita. Sozinhas, "segunda" e "quarta" também são páginas.
+_WEEKDAY = re.compile(r"\b(?:segunda|terca|quarta|quinta|sexta)\b(?! pagina)")
 # Uma parte de um mês ou de um ano: "a primeira quinzena de dezembro" não é dezembro.
 _PART = re.compile(
     r"\b(?:semanas?|quinzenas?|metade|inicio|comeco|meados?|fim|final|dezena|bimestre|trimestre|semestre|feriados?|"
     r"primeir[oa]s?|ultim[oa]s?|uteis)\b"
+)
+# O mesmo dia, mês ou período em relação a outro: "o período anterior" não é o da consulta anterior.
+_BESIDE = re.compile(
+    r"\b(?:dias?|semanas?|mes|meses|anos?|periodos?|datas?) (?:anterior(?:es)?|passad[oa]s?|seguintes?|que vem)\b|"
+    r"\b(?:proxim|outr)[oa]s? (?:dias?|semanas?|mes|meses|anos?|periodos?|datas?)\b"
+)
+# Compara com alguma coisa. Uma consulta traz um período só, e escolher um deles responderia outra pergunta.
+_COMPARED = re.compile(
+    r"\b(?:compar\w+|versus|vs|em relacao a|(?:mais|menos|maior|menor|melhor|pior) (?:do )?que|diferencas?|"
+    r"cresc\w+|aument\w+|diminui\w*|ca(?:iu|iram)|subi(?:u|ram))\b"
+)
+_NOT_THIS = (
+    r"\b(?:nao|exceto|menos|fora|tirando|excluindo|sem(?: contar)?|alem|salvo)\s+"
+    r"(?:(?:contar|em|e|foi|d?[eao]s?|n[ao]s?|dias?|mes)\s+){0,3}"
+)
+_EXCLUDED = re.compile(rf"{_NOT_THIS}{_MARK}|{_MARK}\s*,?\s*nao\b")
+# "No mês de 12/2026", "na semana de 1 a 7": a palavra só apresenta a data que vem depois.
+_INTRODUCES = re.compile(
+    rf"\b(?:dias?|semana|mes|periodo|ano|data)\s+(?:de\s+|do\s+|entre\s+)?(?:dias?\s+)?(?={_MARK})"
 )
 _CORRECTED = re.compile(r"\b(?:quer dizer|alias|corrigindo|correcao|na verdade|ou melhor|digo|e sim|mas sim)\b")
 _ONLY_YEAR = re.compile(r"(?<![\w./-])(?:19|20)\d{2}(?![\w/-]|\.\d)")
@@ -174,12 +195,20 @@ def read_when(message: str, known: tuple[date, date] | None = None) -> When:
     said = after_correction(whole)
     text, parts = _marked(said)
     named = [one for one, shape in _NAMED.items() if shape.search(text)]
+    if _BESIDE.search(text) or ((parts or named) and _COMPARED.search(text)):
+        return When(Time.UNCLEAR)
     if not parts:
+        if len(named) == 1 and _around(_NAMED[named[0]], text):
+            return When(Time.UNCLEAR)
         if len(named) == 1 and not _UNDEFINED.search(_NAMED[named[0]].sub("", text)):
             return When(Time.NAMED, named=named[0])
         if named or _UNDEFINED.search(text) or _ONLY_YEAR.search(text):
             return _whole_year(text) if not named else When(Time.UNCLEAR)
         return When(Time.NONE)
+    # Uma data escrita e outro tempo na mesma frase: "ontem e em dezembro de 2026", "sexta, 07/12/2026".
+    left = _INTRODUCES.sub("", text)
+    if named or _EXCLUDED.search(text) or _UNDEFINED.search(left) or _WEEKDAY.search(left):
+        return When(Time.UNCLEAR)
     spans = [(int(a), int(b)) for a, b in [*_BETWEEN.findall(text), *_RANGE.findall(text)]]
     in_spans = [number for span in spans for number in span]
     # "De 1 a 7 a 9" usa uma marca em duas ligações; "até o dia 7" e "do dia 1 em diante" têm só uma ponta.
@@ -192,9 +221,17 @@ def read_when(message: str, known: tuple[date, date] | None = None) -> When:
     if len(found) != 1 or None in found:
         return When(Time.UNCLEAR)
     (one,) = found
+    if any(year not in (one.start.year, one.end.year) for year in map(int, _ONLY_YEAR.findall(text))):
+        return When(Time.UNCLEAR)  # "dezembro de 2026 e 2025": o segundo ano não pode sumir
     if any(part.day is None for part in parts) and _PART.search(text):
         return When(Time.UNCLEAR)
     return one
+
+
+def _around(shape: re.Pattern, text: str) -> bool:
+    """O nome aparece excluído, ou como a ponta de um período: “até hoje”, “sem contar hoje”, “hoje não”."""
+    marked = shape.sub("⟦0⟧", text)
+    return _EXCLUDED.search(marked) is not None or _OPEN.search(marked) is not None
 
 
 def _whole_year(text: str) -> When:

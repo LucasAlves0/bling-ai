@@ -167,7 +167,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 61)
+        self.assertEqual(len(tables), 63)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -268,6 +268,7 @@ class PermissionTests(DatabaseTestCase):
                 ("confirm_email_change", True, safe_path, api),
                 ("confirm_recovery_codes", True, safe_path, api),
                 ("count_assistant_withdrawals", True, safe_path, []),
+                ("count_company_changes", False, safe_path, []),
                 ("count_refusal", False, safe_path, []),
                 ("current_rules_number", True, safe_path, []),
                 ("delivery_state", False, safe_path, []),
@@ -316,6 +317,7 @@ class PermissionTests(DatabaseTestCase):
                 ("needs_factor", False, safe_path, []),
                 ("next_pos_version", True, safe_path, []),
                 ("note_bling_call", True, safe_path, both),
+                ("note_erasure", True, safe_path, []),
                 ("note_listed_pos_orders", True, safe_path, worker),
                 ("note_offered_item", True, safe_path, []),
                 ("offer_inbox", True, safe_path, api),
@@ -392,6 +394,7 @@ class PermissionTests(DatabaseTestCase):
                 ("see_alerts", True, safe_path, api),
                 ("service_health", True, safe_path, api),
                 ("session_access", True, safe_path, api),
+                ("session_holds", True, safe_path, api),
                 ("session_is_idle", False, safe_path, []),
                 ("session_step", False, safe_path, []),
                 ("session_to_leave", False, safe_path, []),

@@ -18,7 +18,7 @@ from bling_support import CODE, ISSUER, FakeBling
 from cryptography.fernet import Fernet
 from invitation_support import PASSWORD, WRONG
 from mail_support import code_for
-from session_support import ANA, FABIO, SETTINGS, A, B, SessionTestCase, approve
+from session_support import ANA, FABIO, SETTINGS, A, B, SessionTestCase, approve, context_of
 
 from app import bling_mcp
 from app.access import passwords
@@ -30,7 +30,7 @@ from app.bling_mcp import BlingConnections
 from app.chat_model import LIST_ORDERS, Configured, ToolProposal
 from app.config import BlingSettings
 from app.database.errors import DatabaseUnavailable
-from app.http_security import SESSION_COOKIE
+from app.http_security import CONTEXT_HEADER, SESSION_COOKIE
 from app.integrations.storage import DatabaseConnections
 from app.sales_orders import SalesOrdersPage
 
@@ -46,7 +46,7 @@ class Browser:
         self.http, self.code = http, code
 
     async def send(self, method: str, path: str, body: dict | None = None, **headers) -> httpx.Response:
-        sent = {"origin": BASE, "sec-fetch-site": "same-origin", **headers}
+        sent = {"origin": BASE, "sec-fetch-site": "same-origin", CONTEXT_HEADER: context_of(self.code), **headers}
         if self.code:
             sent["cookie"] = f"{SESSION_COOKIE}={self.code}"
         response = await self.http.request(method, path, json=body, headers=sent)
@@ -57,7 +57,9 @@ class Browser:
 
     async def upload(self, path: str, content, **headers) -> httpx.Response:
         """Um corpo que não é JSON; `content` pode ser um gerador, sem o tamanho declarado."""
-        sent = {"origin": BASE, "sec-fetch-site": "same-origin", "cookie": f"{SESSION_COOKIE}={self.code}", **headers}
+        cookie = f"{SESSION_COOKIE}={self.code}"
+        known = {"origin": BASE, "sec-fetch-site": "same-origin", CONTEXT_HEADER: context_of(self.code)}
+        sent = {**known, "cookie": cookie, **headers}
         return await self.http.request("POST", path, content=content, headers=sent)
 
     async def get(self, path: str) -> httpx.Response:
@@ -574,7 +576,7 @@ class EmailRouteTests(SessionRouteTestCase):
         entered = await browser.post("/sessao", email=self.email(FABIO), senha=PASSWORD)
         self.assertEqual(entered.json(), {"etapa": "email"})
         view = (await browser.get("/sessao")).json()
-        self.assertEqual({key for key, value in view.items() if value}, {"etapa", "email", "expira_em"})
+        self.assertEqual({key for key, value in view.items() if value}, {"etapa", "email", "expira_em", "contexto"})
         for path, body in (("/sessao/empresa", {"empresa": str(A)}), ("/sessao/confirmacao", {"senha": PASSWORD})):
             self.refused(await browser.post(path, **body), 403, "confirmar_email")
         self.refused(await browser.get(ORDERS), 403, "confirmar_email")

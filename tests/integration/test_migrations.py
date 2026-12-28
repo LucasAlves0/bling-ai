@@ -17,7 +17,7 @@ from app.database.seed import seed
 from ops.backup import describe, differences
 
 REVISIONS = Path(__file__).with_name("revisions")
-HEAD = "0056"
+HEAD = "0060"
 # Uma sessão como a API abriria na versão atual.
 OPENED = (
     "SELECT open_session(email, '$argon2id$ficticio', NULL, clock_timestamp(), sha256(email::bytea), NULL, false, "
@@ -68,7 +68,7 @@ class MigrationTests(DatabaseTestCase):
         command.check(alembic_config(self.settings(MigrationDatabase)))
         tables = "SELECT count(*) FROM pg_tables WHERE schemaname IN ('public', 'fila')"
         functions = "SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace"
-        self.assertEqual(self.value(tables), 61)
+        self.assertEqual(self.value(tables), 63)
         command.downgrade(self.config, "base")
         # Sobra só a tabela de controle, vazia.
         self.assertEqual((self.value(tables), self.value(functions)), (1, 0))
@@ -371,7 +371,8 @@ class MigrationTests(DatabaseTestCase):
         command.downgrade(self.config, "0013")
         self.assertEqual(self.value("SELECT count(DISTINCT token_hash) FROM invitations"), 2)
         command.upgrade(self.config, HEAD)
-        self.assertEqual(differences(before, self.snapshot()), [])
+        # Um diário refeito é outro diário, porque não sabe do que foi apagado enquanto não existia.
+        self.assertEqual(differences(before, self.snapshot()), ["tabelas: public.erasures"])
 
     async def test_reversal_that_would_forget_proven_emails_is_refused(self):
         command.upgrade(self.config, HEAD)
@@ -460,6 +461,20 @@ class MigrationTests(DatabaseTestCase):
         self.assertEqual(self.value("SELECT count(*) FROM ai_usage WHERE origin_id = attempt_id"), 1)
         command.downgrade(self.config, "0055")
         self.assertEqual(self.query(kept), before)
+
+    async def test_a_session_already_open_starts_to_be_counted(self):
+        """Quem estava dentro continua, e a primeira troca depois da 0057 já é outro contexto."""
+        command.upgrade(self.config, "0056")
+        self.query(FORMER_RECORDS)
+        self.query(OPENED + " = 'Ana'")
+        command.upgrade(self.config, "0057")
+        epoch = "SELECT epoch FROM sessions"
+        self.assertEqual(self.value(epoch), 1)
+        self.query("UPDATE sessions SET company_id = NULL")  # só há uma empresa, e a sessão já nasceu nela
+        self.assertEqual(self.value(epoch), 2)
+        command.downgrade(self.config, "0056")
+        command.upgrade(self.config, "0057")
+        self.assertEqual(self.value(epoch), 1)
 
     async def test_reversal_waits_for_whoever_is_writing(self):
         """Sem o bloqueio antes da pergunta, a reversão não veria o registro e o apagaria."""
