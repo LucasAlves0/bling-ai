@@ -61,8 +61,94 @@ Tokens, chamadas de ferramenta e subagentes vêm das transcrições. O **tempo n
 - O mesmo agente escreve as skills, monta o gabarito e julga. O embaralhamento reduz a preferência, e não a elimina. A auditoria do GPT é que é independente.
 - O isolamento da pasta é uma instrução verificada depois, e não uma barreira: o subagente genérico tem ferramentas para sair dela.
 - Comentários do código corrigido explicam a proteção, o que ajuda qualquer revisor a não errar nos controles.
-- Subagentes recebem o `CLAUDE.md` do projeto e o índice da memória do usuário, iguais nos dois braços.
+- Subagentes recebem o `CLAUDE.md` do projeto, o índice da memória do usuário e o **pedido desta entrega**, que lista as categorias dos defeitos. É igual nos dois braços, e favorece os dois.
 
 ## Desvios do plano
 
 - **Os subagentes registrados não puderam ser chamados.** O Claude Code só os registra em uma sessão aberta depois que `.claude/agents` existe. Na avaliação, cada especialista é um agente genérico que lê o texto exato do subagente e da metodologia. Isso mede o **conteúdo** do toolkit; a restrição de ferramentas e o carregamento pelo campo `skills` não são exercitados.
+- **Cinco casos com defeito e dois controles.** H1, H2 e H3 têm correção publicada. H4 e H5 vêm da segunda auditoria e ainda não tinham correção quando o gabarito foi escrito; a estabilização os confirmou depois.
+- **SSE, agrupamento de alertas, orçamento e limites simultâneos ficaram no desenvolvimento.** K3 e K4 foram montados e não executados, para conter o consumo.
+- **Uma repetição por caso e braço.** Não há medida de variação.
+- **Três execuções do toolkit pararam no limite de uso** (H4, H5 e H7) e foram retomadas três dias depois, do ponto em que estavam. O tempo delas não é informado.
+- A primeira auditoria de leituras acusou um caminho fora da pasta. Era `for f in F:` em um script do revisor, e não um arquivo.
+
+## Resultado
+
+Conjunto reservado, 14 execuções, skills em `290992c`. Achado por achado em [results.json](../tools/teseu/bench/results.json).
+
+| | Genérica | Toolkit |
+| --- | --- | --- |
+| Defeitos do gabarito encontrados | 4 de 10 | **5 de 10** |
+| Recall | 40% | 50% |
+| Falsos negativos | 6 | 5 |
+| Falsos positivos (`wrong`) | 0 | 0 |
+| Não confirmáveis (`unproven`) | 0 | 0 |
+| Achados | 22 | 27 |
+| Fora do gabarito, confirmados (`valid`) | 18 | 22 |
+| Precisão | 100% | 100% |
+| Precisão estrita | 18% | 19% |
+| F1 | 0,57 | 0,67 |
+| Repetidos na mesma execução | 0 | 0 |
+| Achados com todas as citações corretas | 22 de 22 | 27 de 27 |
+| Contextos usados | 7 | 18 |
+| Tokens de saída | 124 mil | 346 mil |
+| Tokens gravados no cache | 1,04 milhão | 3,62 milhões |
+| Tokens lidos do cache | 6,0 milhões | 14,2 milhões |
+
+Nenhuma execução foi descartada, e nenhuma leu algo fora da própria pasta.
+
+| Defeito | Categoria | Genérica | Toolkit |
+| --- | --- | --- | --- |
+| H1-A | Revogação de autorização | Não | Não |
+| H2-A | Vazamento entre contas | Não | Não |
+| H2-B | Condição de corrida | Sim | Sim |
+| H2-C | Integridade de indicadores | Não | Não |
+| H3-A | Vazamento entre unidades | Não | Não |
+| H3-B | Integridade de indicadores | Sim | Sim |
+| H4-A | Integridade de indicadores | Sim | Sim |
+| H4-B | Saúde de filas | Não | **Sim** |
+| H5-A | Expiração de conversa temporária | Não | Não |
+| H5-B | Fundamentação comercial | Sim | Sim |
+
+Nos controles, nenhum dos dois acusou o defeito já corrigido. Os achados neles são outros defeitos, que existem no código.
+
+## O que isso permite dizer
+
+**O critério definido antes foi cumprido por um único defeito.** O recall foi maior e a precisão não caiu. É um indício fraco, que uma segunda rodada poderia inverter, e **não prova que o toolkit acha mais defeitos**.
+
+- **Os dois falharam no que mais importa.** Nenhum encontrou a revogação, a mistura de contas, o vazamento entre unidades nem a expiração. O especialista de segurança atuou em H1, H2, H3 e H5 e não mudou isso. **Uma revisão favorável não é prova de isolamento.**
+- **O custo foi de 2,4 a 3,5 vezes maior**, conforme o tipo de token, para sete temas a mais: dois médios e cinco baixos. A genérica achou dois que o toolkit não achou, os dois baixos.
+- **A precisão não separou os braços, e 100% merece desconfiança.** Quem julgou é o mesmo modelo que revisou. Os achados sobre leitura de mensagens foram executados e reproduzidos; os outros foram confirmados só por leitura.
+- **Não foi medido** o que o toolkit tem de diferente fora dos achados: SHAs conferidos, citações validadas, parecer que não pode contrariar o achado, gate e ausência de escrita. Isso é provado por testes, e não por esta avaliação.
+
+### Recomendação
+
+| Situação | Sugestão |
+| --- | --- |
+| Mudança comum | `quick`, ou a revisão genérica: o ganho medido não paga três contextos |
+| Segurança, dados, assistente, migração | `standard` ou `deep`, **sem dispensar** os testes de isolamento e a auditoria independente |
+| Antes do aceite | `/teseu-release-gate`: o valor dele está nos fatos conferidos, e não nesta medição |
+
+As skills **não foram ajustadas** com estes resultados. Quem as mudar precisa de casos novos para avaliar de novo.
+
+## Defeitos fora do gabarito que continuam no produto
+
+Conferidos no topo da segunda estabilização, `cb21210`. Os de leitura de mensagens foram executados; os outros, só lidos. **Nada foi corrigido aqui**, e cabe a Lucas decidir se viram Issues.
+
+| Onde | O que acontece | Severidade relatada |
+| --- | --- | --- |
+| `app/bling_mcp.py`, `_perform` | Em uma repetição, a fila local cheia é gravada como pausa pedida pelo Bling e para todas as consultas da empresa | Média |
+| `settle_pos_order` (0029, 0037) | As cinco tentativas rápidas da tarefa contam como falhas da venda: cerca de 30 s sem resposta adiam a releitura em 80 min, ou a abandonam com dois avisos | Alta |
+| `open_pos_claim` (0029) | Depois de 10 falhas, um aviso novo não recomeça a contagem, ao contrário do que diz `POS_EVENTS.md` | Média |
+| `settle_pos_order` (0037) | Uma leitura sem mudança cancela a releitura de 6 h da venda encerrada | Média |
+| `claim_pos_order` (0037) | A ordem das travas ainda se inverte quando a venda não tem linha | Baixa |
+| `Projection.check_due` | Um aviso antigo descartado encerra a rodada inteira | Baixa |
+| `app/insights/health.py`, `judge_offers` | Procura as falhas de estoque e de conexão onde elas nunca aparecem, e mostra zero | Alta |
+| `app/insights/health.py`, `judge_files` | Arquivos recusados por falha da própria análise não contam | Baixa |
+| `app/insights/overview.py` | Uma venda com aviso ainda não lido entra na soma como confirmada | Média |
+| `app/insights/overview.py` | Se todas as vendas foram lidas com as regras antigas, não há aviso de que as regras mudaram | Média |
+| `app/offers/results.py` | "Oportunidades" conta avisos, e não vendas | Média |
+| `app/assistant/heard.py`, `after_correction` | "Quer dizer" e "digo" descartam a situação ou o período ditos antes | Alta |
+| `app/assistant/heard.py`, `read_when` | "E na sexta?", "e em nov?" e "últimos sete dias" são lidos como mensagem sem tempo | Média |
+| `app/assistant/heard.py`, `read_when` | "Começo deste mês", "desde o ano de 2025" e "sábados de dezembro" viram o período inteiro | Média |
+| `app/assistant/heard.py` | "Que não foram cancelados" é lido como canceladas; "somente" conta como pedido de soma; o dia zero vira o mês inteiro; o limite 1 é aceito sem ter sido dito | Baixa |

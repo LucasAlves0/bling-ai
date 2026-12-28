@@ -125,6 +125,22 @@ class Harness(unittest.TestCase):
                 for defect in answers[case["id"]]["defects"]:
                     self.assertNotIn(defect["summary"], text)
 
+    def test_published_numbers_come_from_the_published_labels(self):
+        answers = json.loads((build.HERE / "answers.json").read_text(encoding="utf-8"))
+        kept = json.loads((build.HERE / "results.json").read_text(encoding="utf-8"))
+        for arm, published in kept["summary"].items():
+            scores = [
+                measure.score(
+                    [found["label"] for found in run["findings"]],
+                    [defect["key"] for defect in answers[run["case"]]["defects"]],
+                )
+                for run in kept["runs"]
+                if run["arm"] == arm
+            ]
+            for name, value in measure.totals(scores).items():
+                with self.subTest(arm=arm, metric=name):
+                    self.assertEqual(published[name], value)
+
     def test_both_arms_receive_the_same_material(self):
         case = build.cases()[0]
         generic, toolkit = (build.prompt(Path("/x"), case, arm) for arm in build.ARMS)

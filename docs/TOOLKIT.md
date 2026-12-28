@@ -142,11 +142,11 @@ Ele não está ativo, e ativá-lo é uma decisão de Lucas. Para experimentar s�
 - Um diff acima de 2.500 linhas é dividido por assunto, e o que não foi lido é declarado.
 - No máximo três especialistas, um de cada tipo.
 
-O consumo medido está na [avaliação](TOOLKIT_BENCHMARK.md).
+Na [avaliação](TOOLKIT_BENCHMARK.md), o toolkit usou cerca de três vezes os tokens da revisão genérica e achou 5 de 10 defeitos, contra 4. **Nenhum dos dois achou os de isolamento.** Reserve `standard` e `deep` para mudanças de risco, e não troque por eles os testes nem a auditoria.
 
 ## Instalar, atualizar e desligar
 
-**Instalar:** nada. Com a branch aberta, o Claude Code 2.1.355 encontra as skills e os subagentes do projeto. Se a pasta `.claude/skills` não existia quando a sessão começou, abra outra.
+**Instalar:** nada. Com a branch aberta, o Claude Code 2.1.355 encontra as skills e os subagentes do projeto. Se as pastas não existiam quando a sessão começou, abra outra: sem isso, os subagentes não são encontrados, e a revisão deve dizer que os especialistas não atuaram.
 
 ```powershell
 python -m tools.teseu config
