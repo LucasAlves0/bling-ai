@@ -189,6 +189,23 @@ Sem o subagente registrado, a revisão declara `unavailable` e não pode ser fav
 python -m tools.teseu config
 ```
 
+### Validação nativa, pendente
+
+A descoberta pelo terminal foi vista. **Nenhuma revisão real rodou ainda com os subagentes registrados** ([Issue 172](https://github.com/LucasAlves0/bling-ai/issues/172)), e só uma pessoa pode iniciá-la:
+
+1. Abra um terminal fora do aplicativo, na pasta de um worktree com a versão final do toolkit.
+2. Confira a versão com `git rev-parse HEAD` e `git status --short`, que não deve mostrar nada. Rode `python -m tools.teseu config`, que deve dizer `"ok": true`.
+3. Abra `claude`. Digite `/teseu-` e veja as cinco skills. Pergunte quais tipos `teseu-*` a ferramenta de subagentes oferece: são três.
+4. Envie `/teseu-review standard --pr 160`.
+
+| Está provado se | Onde ver |
+| --- | --- |
+| O `teseu-quality-reviewer` foi chamado por esse nome, e respondeu | Na chamada, dentro da sessão. Um agente genérico não conta |
+| O relatório está no formato atual e passou | A saída de `tools.teseu report` diz `"ok": true` e onde gravou |
+| Nada mudou no repositório | `state compare` diz `"ok": true`, e `git status --short` continua vazio |
+
+O parecer pode ser qualquer um: a prova é do caminho, e não de que a mudança é boa. Guarde o relatório, a versão do Claude Code e o SHA.
+
 **Desligar em uma máquina,** sem mudar o repositório: em `.claude/settings.local.json`, use `skillOverrides` com `"teseu-review": "off"` e as demais, ou `permissions.deny` com `Skill(teseu-review)` e `Agent(teseu-security-reviewer)`.
 
 **Retirar do projeto:** apague `.claude/skills/teseu-*`, `.claude/agents/teseu-*`, `tools/`, `tests/test_toolkit_*`, `tests/toolkit_support.py`, estes dois documentos e a exceção do `.gitignore`. O produto não usa nada disso.
