@@ -461,9 +461,10 @@ class RelativePeriodsResponse(BaseModel):
     periodos: list[NamedPeriod]
 
 
-async def periods_of(use: Company, now: datetime) -> RelativePeriodsResponse:
+async def periods_of(use: Company, now: datetime, rules: RulesVersion | None = None) -> RelativePeriodsResponse:
+    """`rules` é a versão que quem pergunta já leu e vai usar até o fim. Sem ela, vale a que estiver em vigor."""
     await use.require(Permission.VIEW_ORDERS)
-    defined = (await use.rules()).policy.periodos
+    defined = (rules or await use.rules()).policy.periodos
     if defined is None:
         return RelativePeriodsResponse(fuso=None, periodos=[])
     found = {name: relative_period(defined, name, now) for name in defined_periods(defined)}

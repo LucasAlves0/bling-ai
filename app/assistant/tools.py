@@ -586,12 +586,12 @@ def _proposed(found: _Analysis) -> Meaning | None:
     )  # fmt: skip
 
 
-async def _span(asked: Asked, when: When | None, read: Meaning) -> tuple[date, date] | None:
+async def _span(asked: Asked, when: When | None, read: Meaning, rules: RulesVersion) -> tuple[date, date] | None:
     if when is None or when.time is Time.NONE:
         return None
     if when.time is Time.DATES:
         return when.start, when.end
-    for one in (await periods_of(asked.use, asked.now)).periodos:
+    for one in (await periods_of(asked.use, asked.now, rules)).periodos:
         if one.nome is when.named:
             return one.data_inicial, one.data_final
     text = f"A empresa ainda não definiu o que é “{SPOKEN[when.named]}”. {planning.QUESTIONS[Waits.PERIOD]}"
@@ -660,13 +660,13 @@ async def _analysed(asked: Asked, found: _Analysis) -> Outcome:
         return clarify(
             "O estoque e as orientações são os de agora, sem período. Se quer as vendas, diga o que mostrar."
         )
-    rules = await asked.use.rules()
+    rules = await asked.use.rules()  # uma vez: o período, a medida e a conta saem da mesma versão
     ranking = rules.policy.mais_vendidos_por
     where = found.unidade is not None or heard.names_a_unit(asked.message, units)
     everywhere = heard.everywhere(asked.message)
     plan = planning.complete(
         read,
-        (await _span(asked, read.when, read), await _span(asked, read.base, read)),
+        (await _span(asked, read.when, read, rules), await _span(asked, read.base, read, rules)),
         earlier,
         Metric(ranking) if ranking else None,
         elsewhere=where or everywhere,
@@ -693,8 +693,9 @@ async def _analysed(asked: Asked, found: _Analysis) -> Outcome:
         return clarify(  # em outra conta, a mesma identidade pode ser outra peça
             "A conta do Bling mudou desde a pergunta anterior. " + planning.QUESTIONS[Waits.PRODUCT]
         )
-    seen = Witness(asked.use, asked.still)
-    done = await analysis.carry_out(plan, seen, analysis.Sources(asked.products, asked.sold, scope, unit))
+    # A conta que acabou de ser comparada pode mudar antes da leitura: a consulta só sai na mesma.
+    seen = Witness(asked.use, asked.still, earlier.generation if plan.products else None)
+    done = await analysis.carry_out(plan, seen, analysis.Sources(asked.products, asked.sold, scope, unit, rules))
     asked.reused.extend(plan.reused)
     text, table, warnings = analysis.describe(plan, done)
     if plan.earlier and Operation.RANK in plan.operations and "análise" in plan.reused:
