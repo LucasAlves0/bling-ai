@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 
 import { JSDOM } from "jsdom";
 
-import { createBrowserNotices } from "../../app/static/browser-notices.js";
+import { BLOCKED, createBrowserNotices } from "../../app/static/browser-notices.js";
 import { createOffers } from "../../app/static/offers.js";
 
 const read = (path) => readFile(new URL(`../../app/static/${path}`, import.meta.url), "utf8");
@@ -268,7 +268,10 @@ function browser({ permission = "default", answer = "granted" } = {}) {
     isSecureContext: true,
     PushManager: {},
     Notification: { permission, requestPermission: async () => { page.Notification.permission = answer; return answer; } },
-    navigator: { serviceWorker: { register: async (path) => log.push(path), getRegistration: async () => registration } },
+    navigator: {
+      locks: { request: (_, work) => work() },
+      serviceWorker: { register: async (path) => log.push(path), getRegistration: async () => registration },
+    },
   };
   return { page, log };
 }
@@ -312,6 +315,25 @@ test("a inscrição só nasce do consentimento, troca a anterior e vai no format
   assert.equal(yes.log.length, kept); // sem a resposta do servidor, a inscrição fica
   await notices.unsubscribe(async () => {});
   assert.equal(yes.log.at(-1), "unsubscribe");
+});
+
+test("sem trava entre as abas nada é ligado, e o que já estava ligado ainda pode ser desligado", async () => {
+  const { page, log } = browser();
+  const allowed = { ...ready, navegador: { ...ready.navegador, ligados: true } };
+  await createBrowserNotices(page).subscribe(async () => "AQ", async () => {}); // de quando havia trava
+  const { locks: _, ...navigator } = page.navigator;
+  const asked = [];
+  const old = { ...page, navigator, Notification: { ...page.Notification, requestPermission: async () => { asked.push("permissão"); return "granted"; } } };
+  const notices = createBrowserNotices(old);
+  const before = log.length;
+  await notices.subscribe(async () => { asked.push("chave"); return "AQ"; }, async () => { asked.push("envio"); });
+  assert.deepEqual([asked, log.length], [[], before]);
+  assert.equal(await notices.state(allowed), "on");
+  await notices.unsubscribe(async () => false); // de outra sessão: o servidor não desligou
+  assert.equal(await notices.state(allowed), "on");
+  await notices.unsubscribe(async () => {});
+  assert.deepEqual([log.at(-1), await notices.state(allowed), await notices.state(ready)], ["unsubscribe", "alone", "alone"]);
+  assert.match(BLOCKED.alone, /sugestões aparecem nesta página/);
 });
 
 test("a inscrição que o servidor recusou é desfeita; sem resposta, ela fica, porque ele pode tê-la guardado", async () => {

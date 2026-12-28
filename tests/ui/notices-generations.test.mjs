@@ -54,7 +54,7 @@ const serviceWorker = Object.assign(new window.EventTarget(), {
 Object.defineProperty(window, "isSecureContext", { value: true });
 Object.assign(window, { PushManager: {}, Notification });
 Object.defineProperty(window.navigator, "serviceWorker", { value: serviceWorker });
-Object.defineProperty(window.navigator, "locks", { value: locks });
+Object.defineProperty(window.navigator, "locks", { value: locks, configurable: true });
 
 // --- o servidor ---
 
@@ -290,6 +290,25 @@ test("sem a aba saber da troca, desligar é recusado e não tira a inscrição d
   const mine = subscription.endpoint;
   await press();
   assert.deepEqual([subscription?.endpoint, registered, log], [mine, mine, []]);
+});
+
+test("sem trava entre as abas, a caixa continua e não há como ligar", async () => {
+  offered = [];
+  Object.defineProperty(window.navigator, "locks", { value: undefined, configurable: true });
+  try {
+    await arrive(session("b", "b9"), session("a", "a9"));
+    assert.equal(button().hidden, true);
+    assert.match($("offers-notices-text").textContent, /Atualize o Chrome/);
+    assert.match($("offers-inbox").textContent, /Nenhuma sugestão agora/);
+    const other = anotherTab();
+    await settle();
+    calls = [];
+    await other.allowNotices(); // um clique que já estava a caminho
+    await settle();
+    assert.deepEqual([posts(), subscription, log], [[], null, []]);
+  } finally {
+    Object.defineProperty(window.navigator, "locks", { value: locks, configurable: true });
+  }
 });
 
 test("desligar e ligar ao mesmo tempo em duas abas: o que foi pedido por último vale, inteiro", async () => {
