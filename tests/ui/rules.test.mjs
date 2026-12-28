@@ -9,10 +9,10 @@ import { statusRows } from "../../app/static/rules-view.js";
 
 const HOSTILE = "<img src=x onerror=alert(1)>";
 const WHEN = "2026-12-24T12:00:00Z";
-const PERIODS = { fuso: "America/Sao_Paulo", semana_comeca_em: "segunda", vai_ate: "hoje" };
+const PERIODS = { fuso: "America/Sao_Paulo", semana_comeca_em: "segunda", vai_ate: "hoje", anteriores: null };
 const rule = (included, more = {}) => ({
   incluidas: included.map((nome) => ({ nome, id: null })), excluidas: [], canceladas: [], abertas: [], valor: "total", data: "data",
-  agrupamento: "consolidado", periodos: null, ...more,
+  agrupamento: "consolidado", periodos: null, mais_vendidos_por: null, ...more,
 });
 const version = (numero, regra, more = {}) => ({
   id: `v${numero}`, numero, regra, publicada_em: WHEN, terminou_em: null, publicada_por: HOSTILE, restaurada_da: null, ...more,
@@ -130,8 +130,18 @@ describe("regras de negócio", { concurrency: false }, () => {
     await submit("rules-form");
     const one = (nome) => [{ nome, id: null }];
     assert.deepEqual(sent("POST /regras/rascunho"), [{
-      versao: null, regra: { incluidas: one("Atendido"), excluidas: one("Cancelado"), canceladas: [], abertas: one("Em aberto"), periodos: PERIODS },
+      versao: null, regra: { incluidas: one("Atendido"), excluidas: one("Cancelado"), canceladas: [], abertas: one("Em aberto"), periodos: PERIODS, mais_vendidos_por: null },
     }]);
+    // O que a empresa já decidiu volta marcado, e não se perde ao gravar outra coisa.
+    await click("rules-relative");
+    $("rules-zone").value = PERIODS.fuso;
+    $("rules-week").value = "segunda";
+    $("rules-end").value = "hoje";
+    $("rules-previous").checked = true;
+    $("rules-ranking").value = "quantidade";
+    await submit("rules-form");
+    const { regra } = sent("POST /regras/rascunho").at(-1);
+    assert.deepEqual([regra.periodos.anteriores, regra.mais_vendidos_por], ["calendario", "quantidade"]);
     assert.match($("team-notice").textContent, /Rascunho gravado/);
   });
 

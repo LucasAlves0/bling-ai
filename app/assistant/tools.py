@@ -103,6 +103,14 @@ _ASK = {
     "limite": f"Quantos pedidos por página? Informe um número de 1 a {MAX_LIMIT}.",
     "consulta": "Você quer a lista de pedidos ou o total das vendas? Informe também o período, com o ano.",
 }
+SPOKEN = {
+    Relative.TODAY: "hoje",
+    Relative.WEEK: "esta semana",
+    Relative.MONTH: "este mês",
+    Relative.YESTERDAY: "ontem",
+    Relative.LAST_WEEK: "semana passada",
+    Relative.LAST_MONTH: "mês passado",
+}
 ONE_STATUS = "O total segue a regra da empresa e não separa uma situação. Posso listar os pedidos por situação."
 
 
@@ -193,7 +201,8 @@ _DATES = {
     "data_final": _text("Último dia, incluído, em YYYY-MM-DD. null se a mensagem não informar dia, mês e ano."),
     "periodo": _choice(
         [one.value for one in Relative],
-        "Só se a pessoa disser hoje, esta semana ou este mês. As datas ficam null: quem as calcula é a aplicação.",
+        "Só se a pessoa disser hoje, ontem, esta semana, a semana passada, este mês ou o mês passado. As datas ficam "
+        "null: quem as calcula é a aplicação.",
     ),
 }
 _NO_GUESS = "Nunca suponha datas nem o ano. "
@@ -245,7 +254,7 @@ async def _dates(asked: Asked, found: _Period) -> tuple[date, date] | Outcome:
         for one in named.periodos:
             if one.nome is found.periodo:
                 return one.data_inicial, one.data_final
-        return clarify("A empresa ainda não definiu o que são hoje, esta semana e este mês. " + _ASK["periodo"])
+        return clarify(f"A empresa ainda não definiu o que é “{SPOKEN[found.periodo]}”. " + _ASK["periodo"])
     if said.time is Time.NONE and known and proposed in ((None, None), known):
         asked.reused.append("período")
         return known

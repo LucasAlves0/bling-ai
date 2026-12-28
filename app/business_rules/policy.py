@@ -44,12 +44,20 @@ class PeriodEnd(StrEnum):
     WHOLE = "fim"  # a semana ou o mês inteiro, com os dias que ainda não chegaram
 
 
+class PreviousPeriods(StrEnum):
+    CALENDAR = "calendario"  # o dia, a semana ou o mês do calendário logo antes do atual, inteiros
+
+
 class RelativePeriods(_Strict):
-    """O que “hoje”, “esta semana” e “este mês” querem dizer. Ou tudo está decidido, ou nenhum deles é oferecido."""
+    """O que “hoje”, “esta semana” e “este mês” querem dizer. Ou tudo está decidido, ou nenhum deles é oferecido.
+
+    `anteriores` é uma decisão à parte: “semana passada” também pode querer dizer os últimos sete dias.
+    """
 
     fuso: Annotated[str, AfterValidator(_known_zone)]
     semana_comeca_em: WeekStart
     vai_ate: PeriodEnd
+    anteriores: PreviousPeriods | None = None  # vazio: a empresa ainda não disse, e a aplicação pergunta as datas
 
 
 Statuses = Annotated[tuple[StatusRef, ...], Field(max_length=50)]
@@ -67,6 +75,7 @@ class Policy(_Strict):
     data: Literal["data"] = "data"
     agrupamento: Literal["consolidado"] = "consolidado"
     periodos: RelativePeriods | None = None
+    mais_vendidos_por: Literal["quantidade", "valor"] | None = None  # vazio: a aplicação pergunta a cada vez
 
     def _cited(self) -> tuple[StatusRef, ...]:
         return *self.incluidas, *self.excluidas, *self.canceladas, *self.abertas
@@ -137,17 +146,37 @@ class Relative(StrEnum):
     TODAY = "hoje"
     WEEK = "semana"
     MONTH = "mes"
+    YESTERDAY = "ontem"
+    LAST_WEEK = "semana_passada"
+    LAST_MONTH = "mes_passado"
+
+
+PREVIOUS = frozenset({Relative.YESTERDAY, Relative.LAST_WEEK, Relative.LAST_MONTH})
+
+
+def defined_periods(rules: RelativePeriods) -> tuple[Relative, ...]:
+    """Os nomes que a empresa definiu."""
+    return tuple(one for one in Relative if one not in PREVIOUS or rules.anteriores is not None)
 
 
 def relative_period(rules: RelativePeriods, wanted: Relative, now: datetime) -> tuple[date, date]:
     """As datas de um período relativo no fuso da empresa. `now` precisa ter fuso."""
     if now.tzinfo is None:
         raise ValueError("o momento precisa ter um fuso")
+    if wanted not in defined_periods(rules):
+        raise ValueError("a empresa não definiu este período")
     today = now.astimezone(ZoneInfo(rules.fuso)).date()
     if wanted is Relative.TODAY:
         return today, today
+    if wanted is Relative.YESTERDAY:
+        return today - timedelta(days=1), today - timedelta(days=1)
+    passed = today.weekday() if rules.semana_comeca_em is WeekStart.MONDAY else (today.weekday() + 1) % 7
+    if wanted is Relative.LAST_WEEK:
+        return today - timedelta(days=passed + 7), today - timedelta(days=passed + 1)
+    if wanted is Relative.LAST_MONTH:
+        end = today.replace(day=1) - timedelta(days=1)
+        return end.replace(day=1), end
     if wanted is Relative.WEEK:
-        passed = today.weekday() if rules.semana_comeca_em is WeekStart.MONDAY else (today.weekday() + 1) % 7
         start = today - timedelta(days=passed)
         end = start + timedelta(days=6)
     else:

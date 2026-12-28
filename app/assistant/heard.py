@@ -67,7 +67,16 @@ _NAMED = {
     Relative.TODAY: re.compile(r"\b(?:hoje|hj)\b"),
     Relative.WEEK: re.compile(r"\b(?:n?esta|n?essa|desta|dessa) semana\b|\bsemana (?:atual|corrente)\b"),
     Relative.MONTH: re.compile(r"\b(?:n?este|n?esse|deste|desse) mes\b|\bmes (?:atual|corrente)\b"),
+    Relative.YESTERDAY: re.compile(r"\bontem\b(?! a (?:tarde|noite))"),
+    Relative.LAST_WEEK: re.compile(r"\bsemana passada\b"),
+    Relative.LAST_MONTH: re.compile(r"\bmes passado\b"),
 }
+# “A semana anterior” é a de antes desta ou a de antes da que se consultou: só vale sem uma consulta anterior.
+_BEFORE_THIS = {
+    Relative.LAST_WEEK: re.compile(r"\bsemana anterior\b"),
+    Relative.LAST_MONTH: re.compile(r"\bmes anterior\b"),
+}
+_ONE_DAY = frozenset({Relative.TODAY, Relative.YESTERDAY})
 # --- o que sobra da frase depois de tirar o período ---
 #
 # Um período só vale se a frase não disser mais nada sobre tempo. Cada lista abaixo é um jeito de dizer, e basta um para
@@ -292,6 +301,18 @@ def _versions(message: str) -> list[str]:
     return [one for one in reversed(_CORRECTED.split(folded)) if re.search(r"\w", one)] or [folded]
 
 
+def corrected(message: str) -> bool:
+    return _CORRECTED.search(fold(message)) is not None
+
+
+def without_time(folded: str) -> str:
+    """A frase sem o período que `read_when` leu nela, para se ver o que mais ela diz."""
+    text, _ = _marked(folded)
+    for shape in (*_NAMED.values(), *_BEFORE_THIS.values(), _ONLY_YEAR):
+        text = shape.sub("⟦0⟧", text)
+    return re.sub(_MARK, " , ", _INTRODUCES.sub("", text))
+
+
 def _marked(text: str) -> tuple[str, list[_Part]]:
     parts: list[_Part] = []
 
@@ -343,6 +364,9 @@ def _newest_period(versions: Sequence[str], known: tuple[date, date] | None) -> 
 
 def _read_period(folded: str, known: tuple[date, date] | None) -> When:
     text, parts = _marked(_OTHER_SENSE.sub(" ", folded))
+    if known is None:
+        for one, shape in _BEFORE_THIS.items():
+            text = shape.sub("semana passada" if one is Relative.LAST_WEEK else "mes passado", text)
     named = [one for one, shape in _NAMED.items() if shape.search(text)]
     years = _ONLY_YEAR.findall(text)
     if not (parts or named or years):
@@ -351,7 +375,7 @@ def _read_period(folded: str, known: tuple[date, date] | None) -> When:
         # Um nome e uma data, um ano ou outro nome: "hoje e em 2025" são dois períodos.
         one = named[0]
         rest = _INTRODUCES.sub("", _NAMED[one].sub("⟦0⟧", text))
-        whole = one is not Relative.TODAY and _PART.search(_SOME_ORDERS.sub(" ", rest))
+        whole = one not in _ONE_DAY and _PART.search(_SOME_ORDERS.sub(" ", rest))
         alone = len(named) == 1 and not parts and not years and not whole and _alone(rest, dated=False)
         return When(Time.NAMED, named=one) if alone else When(Time.UNCLEAR)
     if not parts:
@@ -578,17 +602,17 @@ _IS_CODE = (
 )
 
 
-def _listed(words: str) -> frozenset[str]:
+def listed(words: str) -> frozenset[str]:
     return frozenset(words.split())
 
 
-_SMALL_WORDS = _listed(
+_SMALL_WORDS = listed(
     """
     a o as os um uma uns umas de do da dos das e ou em no na nos nas para pra por com sem ao
     """
 )
 # O resto de uma pergunta sobre o mesmo produto. Qualquer outra palavra pode ser outro produto.
-_ABOUT_THE_SAME = _listed(
+_ABOUT_THE_SAME = listed(
     """
     agora ai ainda aqui algum alguma bom boa dia tarde noite ola oi obrigado obrigada valeu certo ok sim nao voce
     voces me mim eu ele ela dele dela deles delas esse essa esses essas este esta isso isto mesmo mesma mesmos que

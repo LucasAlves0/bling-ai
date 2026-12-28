@@ -41,6 +41,14 @@ _ABOUT = re.compile(
 _MADE = re.compile(r"\[A aplicação respondeu com a consulta (\w+)")
 _WHERE = re.compile(r"\s*\b(?:na|da|no|em)\s+(?:(outra)(?: unidade| loja)?|(?:unidade\s+|loja\s+)?([A-ZÀ-Ú][\wà-ú]+))")
 
+_NAMES = (
+    ("hoje", "hoje"),
+    ("esta semana", "semana"),
+    ("este mes", "mes"),
+    ("ontem", "ontem"),
+    ("semana passada", "semana_passada"),
+    ("mes passado", "mes_passado"),
+)
 GENERAL = (
     "Em geral, comece pelo mais simples: confira a tomada, as mangueiras e se há algo preso. Depois, veja o código "
     "gravado na peça antiga e compare as medidas antes de escolher outra."
@@ -82,7 +90,7 @@ def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) 
     place = (where[1] or where[2]).strip() if where else None
     message = _WHERE.sub("", message)
     named = next(
-        (name for word, name in (("hoje", "hoje"), ("esta semana", "semana"), ("este mes", "mes")) if word in said),
+        (name for word, name in _NAMES if word in said),
         None,
     )
     common: dict[str, Any] = {"continua": follows, "unidade": place}

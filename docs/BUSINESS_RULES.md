@@ -16,6 +16,8 @@ Desde a 7.1, cada empresa guarda as próprias regras em [versões](RULES.md), e 
 ### Ainda pendentes
 
 - **Pedidos em aberto:** quais situações formam esse grupo.
+- **Mais vendidos:** definir se a lista é por quantidade ou por valor. Sem a decisão, o assistente pergunta.
+- **Períodos anteriores:** definir se “ontem”, “semana passada” e “mês passado” são os do calendário.
 - **Períodos e fuso:** definir “hoje”, “esta semana” e “este mês”, com os limites de datas e o fuso da empresa. `America/Sao_Paulo` é a referência local a validar.
 
 Registre essas decisões quando forem tomadas e use os mesmos critérios em todas as ferramentas e respostas. Não proponha fine-tuning para resolver uma definição de negócio pendente.

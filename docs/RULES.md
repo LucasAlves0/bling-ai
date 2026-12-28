@@ -14,6 +14,8 @@ Como uma empresa muda o que conta como venda sem alterar o programa nem perder a
 | `data` | `data` | É a data do pedido, com os dois limites. Os outros filtros não foram provados |
 | `agrupamento` | `consolidado` | Todas as lojas somadas |
 | `periodos` | Fuso, começo da semana e até onde vão a semana e o mês | **A empresa ainda não definiu.** Ou os três estão decididos, ou nenhum vale |
+| `periodos.anteriores` | Se "ontem", "semana passada" e "mês passado" são o dia, a semana e o mês inteiros do calendário | **A empresa ainda não definiu.** "Semana passada" também pode ser os últimos sete dias. Vazio, a aplicação pergunta as datas |
+| `mais_vendidos_por` | Quantidade ou valor | **A empresa ainda não definiu.** Vazio, a aplicação pergunta a cada vez |
 
 **Fora do total não é o mesmo que cancelada.** Uma devolução pode ficar fora da conta e, mesmo assim, a venda aconteceu. `excluidas` só decide a conta. O que a Central de Operações e os resultados das sugestões chamam de cancelada vem de `canceladas`; uma situação que só está em `excluidas` aparece como desconhecida. Regras publicadas antes desta separação continuam valendo, sem nenhuma cancelada. **Decisão pendente do proprietário:** quais situações da conta são cancelamentos, e o que é uma devolução.
 

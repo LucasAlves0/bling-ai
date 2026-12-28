@@ -12,7 +12,16 @@ from pydantic import ValidationError
 
 from app.access.permissions import Role
 from app.business_rules import versions
-from app.business_rules.policy import INITIAL, Policy, Problem, Relative, RelativePeriods, relative_period, resolve
+from app.business_rules.policy import (
+    INITIAL,
+    Policy,
+    Problem,
+    Relative,
+    RelativePeriods,
+    defined_periods,
+    relative_period,
+    resolve,
+)
 from app.business_rules.versions import Draft, RulesUnreadable, RulesVersion
 from app.pos.projection import Stage, stage_of
 
@@ -31,8 +40,8 @@ def policy(*included: str, **other) -> Policy:
     return Policy.model_validate({"incluidas": [{"nome": name} for name in included], **other})
 
 
-def periods(zone="America/Sao_Paulo", week="segunda", end="hoje") -> RelativePeriods:
-    return RelativePeriods(fuso=zone, semana_comeca_em=week, vai_ate=end)
+def periods(zone="America/Sao_Paulo", week="segunda", end="hoje", previous="calendario") -> RelativePeriods:
+    return RelativePeriods(fuso=zone, semana_comeca_em=week, vai_ate=end, anteriores=previous)
 
 
 class PolicyTests(unittest.TestCase):
@@ -115,11 +124,32 @@ class PolicyTests(unittest.TestCase):
             (periods("UTC", end="fim"), Relative.MONTH, turn, ("2027-01-01", "2027-01-31")),
             (periods(end="fim"), Relative.MONTH, datetime(2028, 2, 10, 12, tzinfo=UTC), ("2028-02-01", "2028-02-29")),
             (periods(week="domingo"), Relative.WEEK, datetime(2026, 12, 27, 12, tzinfo=UTC), ("2026-12-27",) * 2),
+            (periods(), Relative.YESTERDAY, turn, ("2026-12-30",) * 2),
+            (periods("UTC"), Relative.YESTERDAY, turn, ("2026-12-31",) * 2),
+            (periods(), Relative.LAST_WEEK, turn, ("2026-12-21", "2026-12-27")),
+            (periods(week="domingo"), Relative.LAST_WEEK, turn, ("2026-12-20", "2026-12-26")),
+            (periods(), Relative.LAST_MONTH, turn, ("2026-11-01", "2026-11-30")),
+            (periods("UTC"), Relative.LAST_MONTH, turn, ("2026-12-01", "2026-12-31")),
+            (periods(), Relative.LAST_MONTH, datetime(2028, 3, 31, 12, tzinfo=UTC), ("2028-02-01", "2028-02-29")),
+            (periods(), Relative.YESTERDAY, datetime(2028, 3, 1, 12, tzinfo=UTC), ("2028-02-29",) * 2),
         ):
             with self.subTest(wanted=wanted, now=now, rules=rules):
                 self.assertEqual(relative_period(rules, wanted, now), tuple(map(date.fromisoformat, expected)))
         with self.assertRaises(ValueError):
             relative_period(periods(), Relative.TODAY, datetime(2026, 12, 24))  # noqa: DTZ001 (é o caso testado)
+
+    def test_what_came_before_is_offered_only_if_the_company_said_what_it_is(self):
+        now = datetime(2026, 12, 24, 12, tzinfo=UTC)
+        before = periods(previous=None)
+        self.assertEqual(defined_periods(before), (Relative.TODAY, Relative.WEEK, Relative.MONTH))
+        self.assertEqual(defined_periods(periods()), tuple(Relative))
+        for wanted in (Relative.YESTERDAY, Relative.LAST_WEEK, Relative.LAST_MONTH):
+            with self.subTest(wanted=wanted), self.assertRaises(ValueError):
+                relative_period(before, wanted, now)
+        # Uma regra publicada antes desta escolha continua válida, e nada é suposto por ela.
+        old = {"fuso": "America/Sao_Paulo", "semana_comeca_em": "segunda", "vai_ate": "hoje"}
+        self.assertEqual(policy("Atendido", periodos=old).periodos, before)
+        self.assertIsNone(policy("Atendido").mais_vendidos_por)
 
     def test_a_stored_rule_that_is_not_understood_is_not_replaced(self):
         with self.assertRaises(RulesUnreadable):

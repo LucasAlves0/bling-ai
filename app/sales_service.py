@@ -20,7 +20,16 @@ from pydantic import BaseModel, BeforeValidator, Field
 from app.access.permissions import AccessDenied, Permission
 from app.bling_failures import describe_failure
 from app.bling_mcp import BlingReader
-from app.business_rules.policy import Policy, Problem, Relative, StatusProblem, StatusRef, relative_period, resolve
+from app.business_rules.policy import (
+    Policy,
+    Problem,
+    Relative,
+    StatusProblem,
+    StatusRef,
+    defined_periods,
+    relative_period,
+    resolve,
+)
 from app.business_rules.versions import RulesVersion
 from app.database.errors import DatabaseError
 from app.mcp_auth import AuthorizationInProgress, AuthorizationRequired
@@ -62,7 +71,7 @@ class QueryFailed(Exception):
 _WHY = {Problem.MISSING: "não foi encontrada na conta", Problem.AMBIGUOUS: "aparece mais de uma vez na conta"}
 
 
-def _does_not_apply(problem: StatusProblem, consequence: str) -> QueryFailed:
+def does_not_apply(problem: StatusProblem, consequence: str) -> QueryFailed:
     logger.error("A regra da empresa não se aplica à conta.")
     return QueryFailed(Failure.BLING, f"A situação “{problem.nome}” {_WHY[problem.problema]}, e {consequence}.")
 
@@ -216,7 +225,7 @@ def _statuses_of(group: StatusGroup, policy: Policy, catalog: SalesStatusCatalog
         catalog.statuses,
     )
     for problem in only.blocking:
-        raise _does_not_apply(problem, "este grupo depende dela")
+        raise does_not_apply(problem, "este grupo depende dela")
     return sorted(only.included)
 
 
@@ -280,7 +289,7 @@ async def compute_totals(
     for version in rules:
         found = resolve(version.policy, catalog.statuses)
         for problem in found.blocking:
-            raise _does_not_apply(problem, "o total depende dela")
+            raise does_not_apply(problem, "o total depende dela")
         accumulators.append(TotalAccumulator(data_inicial, data_final, found.included, known))
     pages = 0
 
@@ -446,7 +455,7 @@ class NamedPeriod(BaseModel):
 
 
 class RelativePeriodsResponse(BaseModel):
-    """“Hoje”, “esta semana” e “este mês” em datas. Vazio até a empresa dizer o que eles são."""
+    """“Hoje”, “esta semana”, “ontem” e os outros nomes, em datas. Só os que a empresa disse o que são."""
 
     fuso: str | None
     periodos: list[NamedPeriod]
@@ -457,7 +466,7 @@ async def periods_of(use: Company, now: datetime) -> RelativePeriodsResponse:
     defined = (await use.rules()).policy.periodos
     if defined is None:
         return RelativePeriodsResponse(fuso=None, periodos=[])
-    found = {name: relative_period(defined, name, now) for name in Relative}
+    found = {name: relative_period(defined, name, now) for name in defined_periods(defined)}
     return RelativePeriodsResponse(
         fuso=defined.fuso,
         periodos=[NamedPeriod(nome=name, data_inicial=start, data_final=end) for name, (start, end) in found.items()],
