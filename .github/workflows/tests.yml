@@ -44,6 +44,9 @@ jobs:
         run: docker compose --env-file tests/integration/banco.env -p bling-ai-test up -d --wait
       - name: Testes de integração
         run: python -m tests.parallel --jobs 4 --coverage  # todos, em quatro processos; docs/TESTING.md
+      # A imagem da aplicação, a perda do servidor e a volta em outro, só com dados sorteados; docs/HOMOLOGATION.md.
+      - name: Ensaio de homologação e recuperação
+        run: coverage run --append -m ops.homologation rehearse
       - name: Log dos contêineres
         if: failure()
         run: docker compose --env-file tests/integration/banco.env -p bling-ai-test logs --tail 100

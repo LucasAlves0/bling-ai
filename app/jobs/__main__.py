@@ -34,6 +34,7 @@ from app.config import (
 from app.database.engine import Database
 from app.database.errors import DatabaseError, DatabaseFailure
 from app.insights.alerts import alert_chore
+from app.jobs.alive import SILENCE_SECONDS
 from app.jobs.demo import EVENT, FILE, register_demo_tasks
 from app.jobs.mail import register_mail_tasks
 from app.jobs.queue import create_queue, enqueue
@@ -68,7 +69,6 @@ ORDER BY id DESC LIMIT 10
 """
 
 
-WORKER_SILENCE = 60  # segundos; o worker dá sinal a cada 10
 _CHECK = """
 SELECT EXISTS (SELECT FROM fila.procrastinate_workers
                WHERE last_heartbeat > now() - make_interval(secs => :silence)) AS alive,
@@ -164,7 +164,7 @@ async def status(database: Database, job_id: int | None) -> None:
 async def check(database: Database) -> None:
     """Para um agendador do computador: o código de saída diz se alguém precisa olhar."""
     async with database.transaction() as session:
-        found = (await session.execute(text(_CHECK), {"silence": WORKER_SILENCE})).one()
+        found = (await session.execute(text(_CHECK), {"silence": SILENCE_SECONDS})).one()
     problems = [
         said
         for wrong, said in (
