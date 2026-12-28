@@ -47,7 +47,7 @@ python -m tools.teseu scope <modo> [--pr N]... [--base X] [--head Y] [--issue N]
 
 - Pode **acrescentar** um especialista se o diff mostrar um risco que a triagem não viu. Diga o porquê. Não retire um de `agents` para economizar.
 - Um de cada tipo, no máximo três. Não chame dois para a mesma pergunta.
-- Com um diff grande, divida por `groups` e diga a cada um a parte dele. O que ninguém leu entra em `coverage.not_read`.
+- Com um diff grande, divida por `groups` e diga a cada um a parte dele. O que ninguém leu entra em `coverage.not_read`, e pode impedir o parecer favorável.
 - `deep` aprofunda a mudança. Não é uma auditoria do repositório inteiro.
 - No modo `quick`, siga a seção "Como procurar" de [teseu-quality](../teseu-quality/SKILL.md) e não chame ninguém.
 
@@ -86,7 +86,7 @@ python -m tools.teseu report - --out <temp>/report.md
 python -m tools.teseu state compare <temp>/state.json
 ```
 
-- O validador confere cada citação no commit, refaz a lista de obrigatórios e recusa um parecer melhor que os achados e a cobertura. Corrija o relatório, e não a regra.
+- O validador confere cada citação no commit, refaz a lista de obrigatórios e recusa um parecer melhor que os achados e a cobertura. Corrija o relatório, e não a regra. Se `lacking` disser que faltou ler, **leia**, ou declare `insufficient_evidence`. Não mude `coverage` para passar.
 - Se o estado mudou, diga o que mudou antes de qualquer conclusão.
 - Entregue o parecer primeiro, depois os achados. Não repita o relatório inteiro se ele já foi gravado: diga onde está. Inclua o CI só se o consultou: `python -m tools.teseu ci <sha>`.
 - **Seja curto.** Cada campo de um achado cabe em até três frases, e uma informação aparece em um campo só.

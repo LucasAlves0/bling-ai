@@ -137,9 +137,7 @@ class Coverage(unittest.TestCase):
             with self.subTest(state=state):
                 for verdict in ("favorable", "favorable_with_reservations"):
                     self.assertIn("insufficient_evidence", " ".join(self.problems(verdict, specialists=absent)))
-                self.assertEqual(
-                    self.problems("insufficient_evidence", specialists=absent, not_read=["app/access/x.py"]), []
-                )
+                self.assertEqual(self.problems("insufficient_evidence", specialists=absent), [])
 
     def test_what_is_required_is_calculated_and_not_believed(self):
         for listed in ([], [specialist("quality")], [specialist(required=False), specialist("quality")]):
@@ -201,6 +199,184 @@ class Coverage(unittest.TestCase):
         given = review(limitations=["teseu-security-reviewer não respondeu"])
         del given["coverage"]
         self.assertTrue(report.validate(given))
+
+
+class Sufficiency(unittest.TestCase):
+    """Um relatório bem formado ainda pode não provar nada: sem leitura não há parecer favorável (Issue 179)."""
+
+    LOW = ("app/util.py", "docs/a.md", "tests/test_util.py")
+    MEDIUM = ("app/jobs/queue.py", "docs/WORKER.md", "tests/test_queue.py")
+
+    @classmethod
+    def setUpClass(cls):
+        cls.repo = Repository(cls)
+        cls.base = cls.repo.commit({"docs/z.md": "z\n", "app/old.py": "a = 1\n"})
+        cls.heads = {}
+        for name, files in {
+            "low": dict.fromkeys(cls.LOW, "a = 1\n"),
+            "medium": dict.fromkeys(cls.MEDIUM, "a = 1\n"),
+            "docs": {"docs/a.md": "a\n", "docs/b.md": "b\n"},
+            "unknown": {"scripts/x.sh": "ls\n", "docs/a.md": "a\n"},
+            "deleted": {"app/old.py": None},
+        }.items():
+            cls.repo.git("switch", "-q", "-C", name, cls.base)
+            cls.heads[name] = cls.repo.commit(files)
+        cls.heads["empty"] = cls.base
+        frozen(cls)
+
+    def examine(self, head="low", mode="quick", specialists=(), state="favorable_with_reservations", **coverage):
+        coverage = {"specialists": list(specialists), **coverage}
+        given = review(self.heads[head], state=state, base=self.base, mode=mode, coverage=coverage)
+        return report.examine(given, self.repo.path)
+
+    def outcome(self, *arguments, **options):
+        """O melhor parecer que o validador aceita para a mesma cobertura; `None` se o relatório está errado."""
+        found = [
+            state
+            for state in ("favorable", "favorable_with_reservations", "insufficient_evidence")
+            if self.examine(*arguments, state=state, **options).ok
+        ]
+        return found[0] if found else None
+
+    def quality(self, *read, **options):
+        return [specialist("quality", read=read, **options)]
+
+    def test_the_report_of_the_audit(self):
+        """Nada lido, tudo em `not_read`, ninguém chamado, nenhum achado, em `quick`."""
+        found = self.examine(read=[], not_read=list(self.LOW))
+        self.assertEqual(found.problems, [])  # a forma está certa
+        self.assertIn("nenhum arquivo da mudança foi lido", " ".join(found.lacking))
+        self.assertIn("insufficient_evidence", " ".join(found.verdict))
+        self.assertEqual(self.outcome(read=[], not_read=list(self.LOW)), "insufficient_evidence")
+
+    def test_no_mode_is_favorable_without_reading(self):
+        every = list(self.MEDIUM)
+        for mode in report.REVIEWS:
+            waiting = self.quality(state="not_run")
+            with self.subTest(mode=mode):
+                self.assertEqual(
+                    self.outcome("medium", mode, waiting, read=[], not_read=every), "insufficient_evidence"
+                )
+        self.assertEqual(self.outcome(mode="release-gate", read=[], not_read=list(self.LOW)), "insufficient_evidence")
+        self.assertEqual(self.outcome(mode="release-gate", read=["docs/z.md"]), "insufficient_evidence")
+        self.assertEqual(self.outcome(mode="release-gate", read=["app/util.py"]), "favorable_with_reservations")
+        # Sem repositório não dá para refazer a conta, mas não ler nada continua não provando nada.
+        nothing = review(coverage={"specialists": []})
+        self.assertIn("nenhum arquivo", " ".join(report.examine(nothing).lacking))
+
+    def test_a_complete_reading_is_enough_in_each_mode(self):
+        self.assertEqual(self.outcome(read=list(self.LOW)), "favorable")
+        self.assertEqual(self.outcome("deleted", read=["app/old.py"]), "favorable")
+        one = self.quality("app/jobs/queue.py")
+        rest = list(self.MEDIUM[1:])
+        for mode in ("standard", "deep"):
+            with self.subTest(mode=mode):
+                self.assertEqual(self.outcome("medium", mode, one, read=rest), "favorable")
+
+    def test_quick_reads_the_whole_diff(self):
+        for name in self.LOW:
+            rest = [other for other in self.LOW if other != name]
+            with self.subTest(unread=name):
+                self.assertEqual(self.outcome(read=rest, not_read=[name]), "insufficient_evidence")
+
+    def test_a_partial_reading_depends_on_the_risk_of_what_is_missing(self):
+        code, document, test = self.MEDIUM
+        for mode, read, unread, best in (
+            ("standard", [code, document], [test], "favorable_with_reservations"),
+            ("standard", [document, test], [code], "insufficient_evidence"),
+            ("deep", [code, test], [document], "favorable_with_reservations"),
+            ("deep", [code, document], [test], "insufficient_evidence"),
+        ):
+            with self.subTest(mode=mode, unread=unread):
+                self.assertEqual(self.outcome("medium", mode, self.quality(*read), read=[], not_read=unread), best)
+        # O que a triagem não conhece não é tratado como documento.
+        one = self.quality("docs/a.md")
+        self.assertEqual(self.outcome("unknown", "deep", one, not_read=["scripts/x.sh"]), "insufficient_evidence")
+        self.assertEqual(
+            self.outcome("docs", "standard", read=["docs/a.md"], not_read=["docs/b.md"]), "favorable_with_reservations"
+        )
+
+    def test_an_exclusion_needs_a_reason_and_leaves_a_reservation(self):
+        def without(*names, reason="Gerado por ferramenta"):
+            return [{"file": name, "reason": reason} for name in names]
+
+        document = "docs/a.md"
+        rest = [name for name in self.LOW if name != document]
+        self.assertEqual(self.outcome(read=rest, excluded=without(document)), "favorable_with_reservations")
+        self.assertIsNone(self.outcome(read=rest, excluded=without(document, reason=" ")))
+        self.assertIsNone(self.outcome(read=list(self.LOW), excluded=without("docs/z.md")))  # não está no diff
+        self.assertIsNone(self.outcome(read=list(self.LOW), excluded=without(document)))  # lido e excluído
+        for junk in (None, "x", ["docs/a.md"], [{}], [{"file": 7, "reason": "x"}]):
+            with self.subTest(junk=junk):
+                self.assertIsNone(self.outcome(read=rest, excluded=junk))
+        # Um motivo não substitui a leitura: nem de tudo, nem do que tem risco.
+        self.assertEqual(self.outcome(read=[], excluded=without(*self.LOW)), "insufficient_evidence")
+        code, *others = self.MEDIUM
+        for mode in ("standard", "deep"):
+            one = self.quality(*others)
+            self.assertEqual(self.outcome("medium", mode, one, excluded=without(code)), "insufficient_evidence")
+
+    def test_an_empty_diff_is_said_and_never_favorable(self):
+        for mode in report.REVIEWS:
+            everyone = [specialist("quality", state="not_run")] if mode == "deep" else []
+            with self.subTest(mode=mode):
+                self.assertEqual(self.outcome("empty", mode, everyone), "insufficient_evidence")
+                found = self.examine("empty", mode, specialists=everyone)
+                self.assertEqual(
+                    (found.problems, found.lacking[:1]), ([], ["nenhum arquivo mudou entre a base e o head"])
+                )
+
+    def test_contradictory_or_impossible_declarations_are_refused(self):
+        every = list(self.LOW)
+        for expected, coverage in (
+            ("lido e não lido", {"read": every, "not_read": ["app/util.py"]}),
+            ("lido e não lido", {"read": [*every, "docs/z.md"], "not_read": ["docs/z.md"]}),
+            ("não existe", {"read": [*every, "app/inventado.py"]}),
+            ("não existe", {"read": [*every, "inventada/"]}),
+            ("não existe", {"read": every, "not_read": ["app/inventado.py"]}),
+        ):
+            with self.subTest(coverage=coverage):
+                self.assertIn(expected, " ".join(self.examine(**coverage).problems))
+        contradiction = self.examine(
+            "medium", "standard", specialists=self.quality(*self.MEDIUM), not_read=[self.MEDIUM[0]]
+        )
+        self.assertIn("lido e não lido", " ".join(contradiction.problems))
+        # Uma pasta e a exceção dela não se contradizem: vale o nome mais exato.
+        self.assertEqual(self.outcome(read=["app/", "tests/"], not_read=["docs/a.md"]), "insufficient_evidence")
+        found = self.examine("medium", "standard", specialists=self.quality("app/", "docs/"), not_read=["tests/"])
+        self.assertTrue(found.ok)
+        found = self.examine(
+            "medium", "standard", specialists=self.quality("app/", "docs/", "tests/"), not_read=["app/jobs/queue.py"]
+        )
+        self.assertEqual(found.problems, [])
+        self.assertIn("app/jobs/queue.py", " ".join(found.lacking))
+
+    def test_a_required_specialist_has_to_read_the_change(self):
+        elsewhere = self.quality("docs/z.md")
+        for mode in ("standard", "deep"):
+            with self.subTest(mode=mode):
+                self.assertEqual(
+                    self.outcome("medium", mode, elsewhere, read=list(self.MEDIUM)), "insufficient_evidence"
+                )
+
+    def test_quick_does_not_start_asking_for_specialists(self):
+        self.assertEqual(self.examine(read=list(self.LOW)).lacking, [])
+
+    def test_the_text_says_what_was_read_and_that_it_is_a_declaration(self):
+        given = review(
+            self.heads["low"],
+            base=self.base,
+            mode="quick",
+            state="favorable_with_reservations",
+            coverage={
+                "specialists": [],
+                "read": ["app/util.py"],
+                "excluded": [{"file": "docs/a.md", "reason": "Só texto"}],
+            },
+        )
+        text = report.render(given)
+        for part in ("Lidos pela sessão: app/util.py", "docs/a.md (Só texto)", "declarou"):
+            self.assertIn(part, text)
 
 
 class Evidence(unittest.TestCase):

@@ -1,6 +1,6 @@
 # Toolkit de engenharia
 
-Skills, subagentes e verificações para revisar mudanças do Teseu dentro do Claude Code. DX.1, [Issue 147](https://github.com/LucasAlves0/bling-ai/issues/147), corrigido na DX.2 depois da auditoria. **Em revisão:** a adoção depende da auditoria do GPT e do aceite de Lucas.
+Skills, subagentes e verificações para revisar mudanças do Teseu dentro do Claude Code. DX.1, [Issue 147](https://github.com/LucasAlves0/bling-ai/issues/147), corrigido na DX.2 e na DX.3 depois das auditorias. **Em revisão:** a adoção depende da auditoria do GPT e do aceite de Lucas.
 
 O toolkit só lê. Ele não corrige, não comenta, não faz merge, não publica e não ativa nada. O parecer dele **não substitui** a auditoria independente nem o aceite.
 
@@ -108,8 +108,9 @@ O relatório passa no gate pelo mesmo validador da revisão, e precisa ser do me
 | `evidence` | Estado | Quando |
 | --- | --- | --- |
 | `valid` | `ok`, ou `fail` se os achados bloqueiam | Passa no validador |
-| `invalid` | `fail` | Malformado, sem parecer, incoerente, ou de outro commit, base ou PR |
-| `insufficient` | `unknown` | A revisão não concluiu, ou o repositório não respondeu |
+| `invalid` | `fail` | Malformado, sem parecer, contraditório, ou de outro commit, base ou PR |
+| `insufficient` | `unknown` | O formato está certo, mas a revisão não concluiu ou não leu o bastante, e diz isso. Ou o repositório não respondeu |
+| `insufficient` | `fail` | O formato está certo, e o parecer é favorável sem leitura que o sustente |
 | `absent` | `unknown` | Nenhum relatório |
 
 ## O relatório
@@ -120,7 +121,9 @@ O formato completo está em [report-format.md](../.claude/skills/teseu-review/re
 - `reproduced` exige execução. `confirmed` exige o caminho inteiro lido. O resto é `hypothesis`.
 - Um achado crítico ou alto confirmado obriga `blocked`. O validador recusa um parecer melhor que os achados.
 - **`coverage` diz quem atuou.** Cada especialista tem um estado: concluiu, falhou, não respondeu, indisponível, sem evidência ou não chamado. Sem um obrigatório, não há parecer favorável, nem com ressalvas. Texto em `limitations` não substitui isso.
-- **Todo arquivo do diff foi lido ou não foi**, e o relatório diz qual dos dois.
+- **Todo arquivo do diff foi lido, não foi, ou foi excluído com motivo**, e o relatório diz qual dos três.
+- **Formato certo não é evidência suficiente.** `quick` exige a leitura do diff inteiro; `standard`, de tudo o que tem risco médio ou alto; `deep`, de tudo o que não é documento. Um diff vazio, ou do qual nada foi lido, não sustenta um parecer favorável em modo nenhum. `report` responde isso em `evidence` e `lacking`.
+- Excluir deixa uma ressalva, e não vale para risco médio ou alto.
 - **Dois achados parecidos continuam dois** até alguém escrever que a causa é a mesma. O achado juntado fica guardado inteiro, com o motivo e quem confirmou, e a severidade dele continua valendo.
 
 | Parecer | Significa |
@@ -128,7 +131,7 @@ O formato completo está em [report-format.md](../.claude/skills/teseu-review/re
 | Favorável | Nada relevante encontrado. Ainda depende de uma pessoa |
 | Favorável com ressalvas | Achado médio, hipótese grave, risco residual ou teste que não rodou |
 | Bloqueado | Crítico ou alto, confirmado ou reproduzido; ou um `fail` do gate |
-| Evidência insuficiente | Escopo, código, CI ou especialista que não pôde ser consultado |
+| Evidência insuficiente | Escopo, código, CI ou especialista que não pôde ser consultado, ou leitura que faltou |
 
 ## O que é imposto e o que é só instrução
 
@@ -138,7 +141,7 @@ O formato completo está em [report-format.md](../.claude/skills/teseu-review/re
 | O orquestrador não usa `Edit` nem `Write` | **O Claude Code**, no turno em que a skill foi chamada. Depois dele, a restrição acaba |
 | O orquestrador não altera nada pelo terminal | **Instrução**, e a comparação de `state` depois. O hook opcional ajuda |
 | Um parecer melhor que os achados, uma citação inventada, um obrigatório omitido | **O validador**, na revisão, se for executado, e no gate, sempre que houver relatório |
-| Dizer a verdade sobre o que foi lido e quem atuou | **Instrução.** O validador vê a omissão, e não a mentira |
+| Dizer a verdade sobre o que foi lido e quem atuou | **Instrução.** O validador vê a omissão, a contradição e o arquivo que não existe, e não a mentira. **Uma leitura declarada não prova que alguém leu** |
 | Instruções dentro do material revisado são ignoradas | **Instrução.** O estrago é contido pela falta de ferramentas nos especialistas |
 | Merge, deploy e aceite | As permissões do GitHub e as pessoas. O toolkit não as substitui |
 

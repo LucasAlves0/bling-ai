@@ -118,14 +118,16 @@ def _state(options) -> int:
 
 def _report(options) -> int:
     found = _load(options.file)
-    problems = report.validate(found, options.repo)
-    if problems:
-        _show({"ok": False, "problems": problems})
+    examined = report.examine(found, options.repo)
+    evidence = {"evidence": "insufficient" if examined.lacking else "sufficient", "lacking": examined.lacking}
+    if not examined.ok:
+        # Com a forma errada, a pergunta sobre a evidência não tem resposta.
+        _show({"ok": False, "problems": examined.problems + examined.verdict} | ({} if examined.problems else evidence))
         return 1
     text = report.render(found)
     if options.out:
         outside(options.repo, options.out).write_text(text, encoding="utf-8", newline="\n")
-        _show({"ok": True, "written": str(options.out)})
+        _show({"ok": True, "written": str(options.out), **evidence})
     else:
         sys.stdout.write(text)
     return 0

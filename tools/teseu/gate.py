@@ -139,19 +139,19 @@ def _report(repo: Path, given, found: dict) -> dict:
     if identity.get("mode") == "release-gate":
         return result(FAIL, "invalid", "um parecer do próprio gate não é uma revisão")
     try:
-        problems = report.validate(given, repo)
+        examined = report.examine(given, repo)
     except Unavailable as error:
         return result(UNKNOWN, "insufficient", f"não foi possível conferir o relatório: {error}")
+    problems = examined.problems + examined.verdict
     if problems:
         more = f" (e mais {len(problems) - 3})" if len(problems) > 3 else ""
-        return result(FAIL, "invalid", "; ".join(problems[:3]) + more)
+        # Bem formado, mas o parecer passa da evidência: também reprova, e o motivo é outro.
+        beyond = not examined.problems and examined.lacking and report.strongest(given) != "blocked"
+        return result(FAIL, "insufficient" if beyond else "invalid", "; ".join(problems[:3]) + more)
     state = given["verdict"]["state"]
     if "blocked" in (state, report.strongest(given)):
         # Quem escreveu pode dizer "evidência insuficiente", mas um defeito grave confirmado continua bloqueando.
         return result(FAIL, "valid", f"parecer: {state}; os achados bloqueiam")
     if state == "insufficient_evidence":
-        absent = report.missing(given)
-        return result(
-            UNKNOWN, "insufficient", f"parecer: {state}" + (f"; faltou {', '.join(absent)}" if absent else "")
-        )
-    return result(OK, "valid", f"parecer: {state}, modo {identity['mode']}")
+        return result(UNKNOWN, "insufficient", "; ".join([f"parecer: {state}", *examined.lacking]))
+    return result(OK, "valid", f"parecer: {state}, modo {identity['mode']}; leitura declarada, e não provada")

@@ -24,7 +24,7 @@ PRs de uma pilha vão da base para o topo. O resultado traz `checks` e `ceiling`
 - `fail`: bloqueia. Diga o que resolve.
 - `unknown`: a ferramenta não respondeu ou falta algo. **Não é aprovado.** CI pendente, ausente ou inacessível entra aqui.
 - `human`: só uma pessoa resolve.
-- Em `review`, `evidence` separa os casos: `absent`, sem relatório; `invalid`, o relatório não passa no validador ou é de outro commit, base ou PR; `insufficient`, a revisão não concluiu; `valid`. Um relatório inválido bloqueia: ele precisa ser refeito, e não explicado.
+- Em `review`, `evidence` separa os casos: `absent`, sem relatório; `invalid`, o relatório não passa no validador ou é de outro commit, base ou PR; `insufficient`, o formato está certo, mas a revisão não concluiu ou não leu o bastante; `valid`. Um relatório inválido, ou com parecer favorável sem leitura que o sustente, bloqueia: ele precisa ser refeito, e não explicado. `valid` se apoia no que a revisão **declarou** ter lido.
 - Saída 2 sem `checks`: o escopo não foi provado. Pare e peça o que falta.
 
 ## 2. O que exige leitura

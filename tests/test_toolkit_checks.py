@@ -295,6 +295,24 @@ class Gate(unittest.TestCase):
             with self.subTest(expected=expected):
                 self.assertEqual(self.reviewed(change), expected)
 
+    def test_a_well_formed_report_that_proves_nothing_is_not_ok(self):
+        """O relatório da auditoria (Issue 179): `quick`, nada lido, ninguém chamado e nenhum achado."""
+        low = {"app/util.py": "a = 1\n", "tests/test_util.py": "b = 1\n", "docs/a.md": "c\n"}
+        found = {**self.deliver(low), "prs": [7]}
+        frozen(self)
+        nothing = {"specialists": [], "read": [], "not_read": list(low)}
+        everything = {"specialists": [], "read": list(low), "not_read": []}
+        for coverage, state, expected in (
+            (nothing, "favorable", ("fail", "insufficient")),
+            (nothing, "favorable_with_reservations", ("fail", "insufficient")),
+            (nothing, "insufficient_evidence", ("unknown", "insufficient")),
+            (everything, "favorable", ("ok", "valid")),
+        ):
+            with self.subTest(state=state, read=coverage["read"]):
+                given = review(found["head_sha"], (), state, base=self.first, prs=[7], mode="quick", coverage=coverage)
+                item = gate._report(self.repo.path, given, found)
+                self.assertEqual((item["state"], item["evidence"]), expected)
+
     def test_a_repository_that_does_not_answer_is_not_a_wrong_report(self):
         with mock.patch.object(gate.report, "planned", side_effect=Unavailable("git: fora do ar")):
             self.assertEqual(self.reviewed(lambda same: same), ("unknown", "insufficient", "insufficient_evidence"))

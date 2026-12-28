@@ -14,7 +14,8 @@ JSON em UTF-8. As chaves são em inglês; os textos, em português. `python -m t
       "state": "completed | failed | timeout | unavailable | no_evidence | not_run",
       "read": ["app/x.py"], "detail": "obrigatório se não for completed"
     }],
-    "read": ["o que a própria sessão leu"], "not_read": ["o que ninguém leu"]
+    "read": ["o que a própria sessão leu"], "not_read": ["o que ninguém leu"],
+    "excluded": [{"file": "package-lock.json", "reason": "por que não precisava ser lido"}]
   },
   "findings": [{
     "id": "SEC-01",
@@ -48,8 +49,22 @@ JSON em UTF-8. As chaves são em inglês; os textos, em português. `python -m t
 ## Cobertura
 
 - `specialists` traz todos os de `required`, também no modo `quick`, em que o estado é `not_run`. O validador refaz a lista a partir do diff.
-- Todo arquivo do diff aparece em `read` ou `not_read`. Uma pasta inteira pode ser dita com barra no fim: `docs/`.
+- Todo arquivo do diff aparece em `read`, `not_read` ou `excluded`. Uma pasta inteira pode ser dita com barra no fim: `docs/`. Se uma pasta e um arquivo dela discordarem, vale o arquivo.
+- O mesmo nome em `read` e em `not_read` é recusado, também quando quem leu foi um especialista. Um nome que não existe no commit também.
+- `excluded` é opcional, e só aceita arquivos do diff, um a um, com o motivo. Deixa uma ressalva, e não dispensa o que tem risco médio ou alto.
+- **Escreva só o que foi lido de verdade.** O validador não tem como saber se alguém leu.
 - `no_evidence` é quem respondeu sem dizer o que leu. Uma lista de achados vazia **com** `read` é `completed`.
+
+**O que cada modo precisa ter lido para o parecer ser favorável, com ou sem ressalvas:**
+
+| Modo | Leitura exigida | O que pode ficar sem ler, com ressalva |
+| --- | --- | --- |
+| `quick` | O diff inteiro | Só o que está em `excluded` |
+| `standard` | Tudo o que tem risco médio ou alto | O resto |
+| `deep` | Tudo o que não é documento | Documentos, e o que está em `excluded` |
+| `release-gate` | Algum arquivo da mudança | O resto |
+
+Em todos, alguém leu pelo menos um arquivo da mudança, e cada especialista obrigatório também. Senão, o parecer é `insufficient_evidence`. Um diff vazio também.
 
 ## Severidade
 
@@ -63,8 +78,8 @@ JSON em UTF-8. As chaves são em inglês; os textos, em português. `python -m t
 ## Parecer
 
 - `blocked`: há um achado crítico ou alto confirmado ou reproduzido.
-- `insufficient_evidence`: um especialista obrigatório não concluiu, ou o escopo ou o código não pôde ser lido.
-- `favorable_with_reservations`: há um achado médio, uma hipótese grave, um risco residual, um teste que não rodou, um arquivo não lido, um opcional que falhou ou um modo menor que o recomendado. É o melhor parecer de `release-gate`.
+- `insufficient_evidence`: um especialista obrigatório não concluiu, faltou uma leitura que o modo exige, ou o escopo ou o código não pôde ser lido.
+- `favorable_with_reservations`: há um achado médio, uma hipótese grave, um risco residual, um teste que não rodou, um arquivo não lido ou excluído, um opcional que falhou ou um modo menor que o recomendado. É o melhor parecer de `release-gate`.
 - `favorable`: nada disso. Continua dependendo de uma pessoa.
 
 Pode ser mais cauteloso que os achados. Nunca mais favorável.

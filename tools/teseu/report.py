@@ -3,6 +3,7 @@
 import copy
 import re
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from tools.teseu import risk, scope
@@ -40,14 +41,34 @@ _LISTS = ("tests_run", "tests_not_run", "deterministic", "limitations", "residua
 _NEAR = 5
 
 
+@dataclass
+class Examined:
+    """Três perguntas separadas (Issue 179): está bem formado? Prova o bastante? O parecer respeita as duas?"""
+
+    problems: list[str] = field(default_factory=list)  # malformado, contraditório ou diferente do commit
+    lacking: list[str] = field(default_factory=list)  # bem formado, mas sem evidência para um parecer favorável
+    verdict: list[str] = field(default_factory=list)  # o parecer diz mais do que os achados e a cobertura sustentam
+
+    @property
+    def ok(self) -> bool:
+        """Pode ser um relatório honesto que declara evidência insuficiente. Não quer dizer que a evidência basta."""
+        return not self.problems and not self.verdict
+
+
 def validate(report, repo: Path | None = None) -> list[str]:
-    """Os problemas do relatório. Com `repo`, as citações e a cobertura são conferidas no intervalo revisado.
+    """Todos os problemas, de forma e de parecer. Uma lista vazia não diz que a evidência basta: veja `examine`."""
+    found = examine(report, repo)
+    return found.problems + found.verdict
+
+
+def examine(report, repo: Path | None = None) -> Examined:
+    """Com `repo`, as citações e a cobertura são conferidas no intervalo revisado.
 
     Quem não consegue consultar o repositório recebe `Unavailable`: não saber é diferente de estar errado.
     """
     problems = _shape(report)
     if problems:
-        return problems  # sem a forma certa, o resto da leitura não quer dizer nada
+        return Examined(problems)  # sem a forma certa, o resto da leitura não quer dizer nada
     identity = report["identification"]
     for key in ("base_sha", "head_sha"):
         if not SHA.fullmatch(str(identity.get(key, ""))):
@@ -66,7 +87,7 @@ def validate(report, repo: Path | None = None) -> list[str]:
     if repo and not problems:
         head = commit(repo, identity["head_sha"])
         plan = planned(report, repo)
-        problems += _planned(report, plan)
+        problems += _planned(report, plan) + _named(report, plan, repo, head)
         read = lambda path: file_at(repo, head, path)  # noqa: E731
     else:
         plan = None
@@ -85,8 +106,9 @@ def validate(report, repo: Path | None = None) -> list[str]:
     problems += [f"validation.{k}: precisa ser uma lista" for k in _LISTS if not isinstance(validation.get(k), list)]
     if not validation.get("ci"):
         problems.append("validation.ci: ausente; escreva `não consultado` se for o caso")
-    # Sem saber quem atuou, não há como dizer que parecer a cobertura sustenta.
-    return problems if uncovered else problems + _verdict(report, plan)
+    if uncovered:
+        return Examined(problems)  # sem saber quem atuou, não há como dizer que parecer a cobertura sustenta
+    return Examined(problems, insufficiency(report, plan), _verdict(report, plan))
 
 
 def _shape(report) -> list[str]:
@@ -132,6 +154,11 @@ def _coverage(coverage: dict, mode) -> list[str]:
     for key in ("read", "not_read"):
         if not _names(coverage.get(key)):
             problems.append(f"coverage.{key}: precisa ser uma lista de arquivos, mesmo vazia")
+    excluded = coverage.get("excluded", [])
+    if not isinstance(excluded, list) or not all(
+        isinstance(one, dict) and _names([one.get("file"), one.get("reason")]) for one in excluded
+    ):
+        problems.append("coverage.excluded: precisa ser uma lista de objetos com `file` e `reason`")
     if not isinstance(listed, list) or not all(isinstance(one, dict) for one in listed):
         return [*problems, "coverage.specialists: precisa ser uma lista de objetos, mesmo vazia"]
     seen = set()
@@ -158,18 +185,20 @@ def _names(value) -> bool:
     return isinstance(value, list) and all(isinstance(one, str) and one.strip() for one in value)
 
 
-def planned(report: dict, repo: Path) -> dict | None:
+def planned(report: dict, repo: Path) -> dict:
     """O que a triagem exige para este intervalo e este modo, calculado de novo, e não lido do relatório."""
     identity = report["identification"]
-    if identity["mode"] not in REVIEWS:
-        return None
     head = commit(repo, identity["head_sha"])
     start = git(repo, "merge-base", commit(repo, identity["base_sha"]), head).strip()
-    return {**scope.plan(repo, start, head, identity["mode"]), "files": scope.changed(repo, start, head)}
+    files = scope.changed(repo, start, head)
+    if identity["mode"] not in REVIEWS:
+        return {"mode": identity["mode"], "files": files, "required": []}
+    diff = git(repo, "diff", "--no-color", "--no-ext-diff", "--no-renames", start, head)
+    return {**scope.plan(repo, start, head, identity["mode"]), "files": files, "weights": risk.weights(files, diff)}
 
 
-def _planned(report: dict, plan: dict | None) -> list[str]:
-    if plan is None:
+def _planned(report: dict, plan: dict) -> list[str]:
+    if plan["mode"] not in REVIEWS:
         return []
     coverage = report["coverage"]
     declared = {item["name"] for item in coverage["specialists"] if item["required"]}
@@ -178,17 +207,94 @@ def _planned(report: dict, plan: dict | None) -> list[str]:
         for name in plan["required"]
         if name not in declared
     ]
-    if not plan["files"]:
-        problems.append("nenhum arquivo mudou entre a base e o head")
-    said = [*coverage["read"], *coverage["not_read"]]
-    said += [name for item in coverage["specialists"] if item["state"] == "completed" for name in item["read"]]
-    # Uma pasta vale pelo que está dentro dela, se terminar com barra.
-    folders = tuple(name for name in said if name.endswith("/"))
-    silent = [name for name in plan["files"] if name not in said and not (folders and name.startswith(folders))]
+    said = [*_read(coverage), *coverage["not_read"], *_excluded(coverage)]
+    silent = [name for name in plan["files"] if not _closest(name, said)]
     if silent:
-        more = f" e mais {len(silent) - 5}" if len(silent) > 5 else ""
-        problems.append(f"coverage: não diz se foram lidos: {', '.join(silent[:5])}{more}")
+        problems.append(f"coverage: não diz se foram lidos: {_some(silent)}")
     return problems
+
+
+def _named(report: dict, plan: dict, repo: Path, head: str) -> list[str]:
+    """O que o relatório diz ter lido precisa existir, e o mesmo nome não pode estar lido e não lido.
+
+    Pega uma declaração impossível. Uma declaração possível e falsa continua passando.
+    """
+    coverage = report["coverage"]
+    read, unread, excluded = _read(coverage), coverage["not_read"], _excluded(coverage)
+    known = {*git(repo, "ls-tree", "-r", "-z", "--name-only", head).split("\0"), *plan["files"]} - {""}
+    folders = {f"{part}/" for name in known for part in _parents(name)}
+    problems = []
+    unknown = sorted({*read, *unread} - known - folders)
+    if unknown:
+        problems.append(f"coverage: não existe no código revisado: {_some(unknown)}")
+    both = sorted({*read} & {*unread, *excluded} | {*unread} & {*excluded})
+    if both:
+        problems.append(f"coverage: o mesmo nome aparece como lido e não lido, ou excluído: {_some(both)}")
+    strange = sorted({*excluded} - {*plan["files"]})
+    if strange:
+        problems.append(f"coverage.excluded: use o nome de cada arquivo que mudou: {_some(strange)}")
+    return problems
+
+
+def _parents(name: str) -> list[str]:
+    parts = name.split("/")[:-1]
+    return ["/".join(parts[: count + 1]) for count in range(len(parts))]
+
+
+def _some(names: list[str]) -> str:
+    return ", ".join(names[:5]) + (f" e mais {len(names) - 5}" if len(names) > 5 else "")
+
+
+def _read(coverage: dict) -> list[str]:
+    """O que a sessão e os especialistas que concluíram declararam ter lido."""
+    done = [item["read"] for item in coverage["specialists"] if item["state"] == "completed"]
+    return [*coverage["read"], *(name for names in done for name in names)]
+
+
+def _excluded(coverage: dict) -> list[str]:
+    return [item["file"] for item in coverage.get("excluded", [])]
+
+
+def _closest(path: str, names: list[str]) -> str:
+    """O nome mais exato que fala deste arquivo. Uma pasta vale pelo que está dentro dela, se terminar com barra."""
+    return max((n for n in names if n == path or n.endswith("/") and path.startswith(n)), key=len, default="")
+
+
+def _was_read(path: str, coverage: dict) -> bool:
+    read = _closest(path, _read(coverage))
+    return len(read) > len(_closest(path, [*coverage["not_read"], *_excluded(coverage)]))
+
+
+def insufficiency(report: dict, plan: dict | None = None) -> list[str]:
+    """Por que a evidência não sustenta um parecer favorável. Lê o que foi declarado: não prova que alguém leu.
+
+    `quick` lê o diff inteiro. `standard` lê tudo o que tem risco médio ou alto. `deep` lê tudo o que não é documento.
+    Nos três, e no gate, alguém precisa ter lido alguma coisa da própria mudança.
+    """
+    coverage = report["coverage"]
+    reasons = [f"faltou {name}" for name in missing(report, plan)]
+    if plan is None:
+        return reasons if _read(coverage) else [*reasons, "nenhum arquivo foi lido"]
+    files = plan["files"]
+    if not files:
+        return ["nenhum arquivo mudou entre a base e o head", *reasons]
+    if not any(_was_read(path, coverage) for path in files):
+        return [*reasons, "nenhum arquivo da mudança foi lido"]
+    if plan["mode"] not in REVIEWS:
+        return reasons
+    for item in coverage["specialists"]:
+        needed = item["name"] in plan["required"] and item["state"] == "completed"
+        if needed and not any(_closest(path, item["read"]) for path in files):
+            reasons.append(f"{item['name']} não leu nenhum arquivo da mudança")
+    limit, excluded = risk.MUST_READ[plan["mode"]], _excluded(coverage)
+    unread = [
+        path
+        for path, weight in plan["weights"].items()
+        if weight >= limit and not _was_read(path, coverage) and not (path in excluded and weight < risk.NEVER_EXCLUDED)
+    ]
+    if unread:
+        reasons.append(f"o modo {plan['mode']} exige a leitura de: {_some(unread)}")
+    return reasons
 
 
 def all_findings(report: dict) -> list[dict]:
@@ -256,7 +362,11 @@ def _verdict(report: dict, plan: dict | None) -> list[str]:
         return []
     if worst == "favorable" and state == "favorable_with_reservations":
         return []
-    return [f"verdict: `{state}` não combina com os achados e a cobertura, que levam a `{worst}`"]
+    why = "; ".join(insufficiency(report, plan)) if worst == "insufficient_evidence" else ""
+    return [
+        f"verdict: `{state}` não combina com os achados e a cobertura, que levam a `{worst}`"
+        + (f" ({why})" if why else "")
+    ]
 
 
 def strongest(report: dict, plan: dict | None = None) -> str:
@@ -265,14 +375,21 @@ def strongest(report: dict, plan: dict | None = None) -> str:
     serious = [f for f in findings if f.get("severity") in ("critical", "high")]
     if any(f.get("status") != "hypothesis" for f in serious):
         return "blocked"
-    if missing(report, plan):
+    if insufficiency(report, plan):
         return "insufficient_evidence"
     coverage, validation = report["coverage"], report["validation"]
     # Um opcional que foi chamado e não respondeu também deixa uma pergunta aberta.
     silent = any(item["state"] not in ("completed", "not_run") for item in coverage["specialists"])
-    shallow = plan and risk.MODES.index(plan["mode"]) < risk.MODES.index(plan["recommended_mode"])
+    shallow = (
+        plan and plan["mode"] in REVIEWS and risk.MODES.index(plan["mode"]) < risk.MODES.index(plan["recommended_mode"])
+    )
     reserved = (
-        serious or silent or shallow or coverage["not_read"] or any(f.get("severity") == "medium" for f in findings)
+        serious
+        or silent
+        or shallow
+        or coverage["not_read"]
+        or coverage.get("excluded")
+        or any(f.get("severity") == "medium" for f in findings)
     )
     # O gate sempre deixa dívidas e o aceite para pessoas: o melhor parecer dele é com ressalvas.
     reserved = reserved or report["identification"].get("mode") == "release-gate"
@@ -411,7 +528,10 @@ def render(report: dict) -> str:
             + (f" — {one['detail']}" if one.get("detail") else "")
             for one in covered["specialists"]
         ],
+        f"- Lidos pela sessão: {_join(covered['read'])}",
         f"- Não lidos: {_join(covered['not_read'])}",
+        *[f"- Excluído: {one['file']} ({one['reason']})" for one in covered.get("excluded", [])],
+        "- Isto é o que a revisão declarou, e não uma prova de que cada leitura aconteceu.",
         "",
         f"## Achados ({len(report['findings'])})",
         "",

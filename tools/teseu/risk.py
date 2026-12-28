@@ -101,6 +101,10 @@ _DOCS = (
 MAX_DOCS = 5
 # Acima disto, uma mudança de risco baixo já não é pequena, e `quick` deixa de bastar.
 SMALL_DIFF = 400
+# O menor peso que cada modo não pode deixar sem ler. `quick` serve a um diff pequeno: lê tudo.
+MUST_READ = {"quick": 0, "standard": 2, "deep": 1}
+# A partir daqui, nenhum motivo dispensa a leitura.
+NEVER_EXCLUDED = 2
 # Acima disto, o diff é dividido por assunto em vez de lido de uma vez.
 LARGE_DIFF = 2500
 
@@ -182,6 +186,16 @@ def parts(files: list[str], diff: str, chosen: list[str]) -> dict[str, list[str]
         owners = [name for name in chosen if scores[name]]
         for name in owners or ["session"]:
             found[name].append(path)
+    return found
+
+
+def weights(files: list[str], diff: str) -> dict[str, int]:
+    """O maior peso de cada arquivo. Um documento sem assunto vale 0; o que a triagem não conhece vale 1, e não 0."""
+    texts = by_file(diff)
+    found = {}
+    for path in files:
+        document = path.endswith(".md") or path.startswith("docs/")
+        found[path] = max(0 if document else 1, *classify([path], texts.get(path, "")).scores.values())
     return found
 
 
