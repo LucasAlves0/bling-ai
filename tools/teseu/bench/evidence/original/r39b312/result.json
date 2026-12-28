@@ -1,0 +1,43 @@
+{"findings": [
+{"id": "F-01", "title": "Cada tentativa rápida da fila conta como uma falha da venda: em segundos a espera vira 80 min ou a venda é abandonada", "severity": "high", "confidence": "high", "status": "confirmed", "category": "correção",
+"locations": [
+{"file": "app/database/migrations/versions/0029_vendas_acompanhadas.py", "line": 296, "quote": "tries := CASE WHEN p_doubt IS NULL THEN 0 ELSE known.failures + 1 END;"},
+{"file": "app/database/migrations/versions/0029_vendas_acompanhadas.py", "line": 304, "quote": "WHEN tries >= {_GIVE_UP} THEN NULL"},
+{"file": "app/pos/projection.py", "line": 311, "quote": "raise StaleDetail()"}],
+"root_cause": "settle_pos_order soma 1 em failures a cada leitura com dúvida, e o mesmo contador define a espera (5 min * 2^(tries-1)) e a desistência (10). Mas follow relança StaleDetail e as falhas do Bling, e a fila repete a tarefa 5 vezes em cerca de 30 s (esperas de 2, 4, 8 e 16 s). O contador é da venda, e cada aviso do mesmo pedido tem a própria tarefa com 5 tentativas, que reivindica todos os avisos pendentes.",
+"evidence": "worker.py usa Backoff(max_attempts=5, first_delay=2). Um aviso: failures chega a 5 em cerca de 30 s e due_at = 5 min * 2^4 = 80 min; claim_due_pos_order exige due_at <= agora também para avisos atrasados. Dois avisos: 10 falhas no mesmo intervalo, due_at = NULL e os avisos passam a 'failed'. note_listed_pos_orders exige doubt IS NULL e waiting_since IS NULL, então a procura periódica também não retoma a venda. SETTLES_IN_SECONDS (600) nunca chega a ser usado a tempo. docs/POS_EVENTS.md promete que depois de 10 minutos vale o que o Bling responde.",
+"impact": "Um atraso normal da consulta, ou uma queda do Bling de menos de um minuto, deixa a venda em dúvida por 80 min. Com dois avisos próximos do mesmo pedido (criado e alterado), ela é abandonada em definitivo, com dados velhos, sem sugestão, até um aviso novo ou um pedido manual.",
+"reproduction": "Receber dois avisos do mesmo pedido com uma fonte que responde a situação antiga (ou falha) por 1 min. Executar as 5 tentativas de cada tarefa, uma depois da outra. Resultado: failures=10, due_at NULL, avisos 'failed'. Avançar 11 min com a fonte correta: check_due não lê a venda. Com um só aviso: due_at fica 80 min à frente.",
+"fix": "Não contar as tentativas imediatas da fila como rodadas: por exemplo, só aumentar failures quando due_at anterior já venceu, ou contar apenas nas conferências. Para stale_detail, agendar a releitura para o fim dos 10 min e não desistir antes disso.",
+"regression_test": "Dois avisos do mesmo pedido, fonte desatualizada por 1 min e 5 tentativas por tarefa: a venda continua agendada e, passados 10 min, check_due a grava sem dúvida e conclui os avisos."},
+{"id": "F-02", "title": "Depois da desistência, um aviso novo não zera as falhas e é descartado na primeira dificuldade", "severity": "medium", "confidence": "high", "status": "confirmed", "category": "correção",
+"locations": [
+{"file": "app/database/migrations/versions/0029_vendas_acompanhadas.py", "line": 183, "quote": "UPDATE public.pos_orders o SET claims = o.claims + 1, due_at = moment + interval '5 minutes',"},
+{"file": "app/database/migrations/versions/0029_vendas_acompanhadas.py", "line": 311, "quote": "IF p_finish OR tries >= {_GIVE_UP} THEN"}],
+"root_cause": "failures só volta a zero em uma leitura sem dúvida ou em request_pos_check. open_pos_claim, ao juntar um aviso novo, mantém o contador antigo.",
+"evidence": "Com failures=10, um aviso novo é lido; se a primeira leitura vier desatualizada ou sem resposta, tries=11 >= 10: due_at = NULL e o aviso passa a 'failed'. A nova tentativa da fila chama claim_pos_order, que só aceita state='pending', e termina como 'finished'. docs/POS_EVENTS.md diz que, depois de 10 falhas, um aviso novo recomeça.",
+"impact": "O aviso novo tem uma única chance, sem a espera crescente nem a janela de 10 min. A mudança da venda se perde e ela segue em dúvida, sem outra conferência.",
+"reproduction": "Levar uma venda a failures=10. Receber outro aviso dela e fazer a primeira leitura falhar, com a segunda pronta para responder. O aviso fica 'failed' e a segunda leitura nunca acontece.",
+"fix": "Em open_pos_claim, zerar failures quando houver um aviso ainda não tentado (por exemplo, first_at/last_at posterior ao last_event_at guardado), sem zerar nas repetições do mesmo aviso.",
+"regression_test": "Venda com 10 falhas e um aviso novo: a primeira leitura falha, o aviso continua pendente com due_at preenchido, e a segunda leitura o conclui."},
+{"id": "F-03", "title": "claim_pos_order trava o aviso antes do pedido e entra em deadlock com outra tarefa do mesmo pedido", "severity": "medium", "confidence": "high", "status": "confirmed", "category": "concorrência",
+"locations": [
+{"file": "app/database/migrations/versions/0029_vendas_acompanhadas.py", "line": 208, "quote": "UPDATE public.bling_events e SET attempts = e.attempts + 1"},
+{"file": "app/database/migrations/versions/0029_vendas_acompanhadas.py", "line": 169, "quote": "UPDATE public.bling_events e SET state = 'done', finished_at = moment,"},
+{"file": "app/database/migrations/versions/0029_vendas_acompanhadas.py", "line": 312, "quote": "UPDATE public.bling_events e SET state = CASE WHEN p_finish THEN 'done' ELSE 'failed' END,"}],
+"root_cause": "A ordem declarada é conexão, pedido, avisos, empresa. claim_pos_order começa pelo UPDATE do aviso e só depois pede a linha do pedido em open_pos_claim. open_pos_claim (exclusão) e settle_pos_order seguram o pedido e depois atualizam todos os avisos juntados, inclusive o da outra tarefa.",
+"evidence": "T1 trava o aviso A e T2 trava o aviso B do mesmo pedido. T1 obtém o pedido FOR UPDATE; T2 espera por ele. Se um dos avisos é de exclusão, T1 atualiza os avisos A e B e espera T2: ciclo. O mesmo ocorre quando a tarefa de B começa enquanto settle_pos_order grava uma leitura que já incluía B. O worker executa 2 tarefas ao mesmo tempo, além das rotinas.",
+"impact": "O PostgreSQL aborta uma das transações (40P01). Se for a de settle_pos_order, a resposta já lida do Bling se perde e a consulta é refeita; a tarefa gasta uma das 5 tentativas. Ocorre justamente em rajadas de avisos do mesmo pedido.",
+"reproduction": "Gravar um aviso 'updated' e um 'deleted' do mesmo pedido, com a linha em pos_orders já existente. Em duas sessões, iniciar claim_pos_order de cada um de modo que os dois UPDATE iniciais aconteçam antes do FOR UPDATE do pedido (por exemplo, com uma terceira sessão segurando a linha do pedido e soltando-a depois). Uma delas recebe 'deadlock detected'.",
+"fix": "Em claim_pos_order, ler o aviso sem trava, chamar open_pos_claim e só depois de o pedido estar travado conferir o estado e aumentar attempts.",
+"regression_test": "Duas claim_pos_order simultâneas, de alteração e exclusão do mesmo pedido, liberadas por uma terceira transação: as duas terminam sem erro e o pedido fica excluído."},
+{"id": "F-04", "title": "Uma leitura antiga apaga waiting_since enquanto um aviso mais novo ainda está sendo lido", "severity": "medium", "confidence": "medium", "status": "confirmed", "category": "concorrência",
+"locations": [
+{"file": "app/database/migrations/versions/0029_vendas_acompanhadas.py", "line": 302, "quote": "waiting_since = CASE WHEN p_finish THEN NULL ELSE o.waiting_since END,"}],
+"root_cause": "settle_pos_order conclui só os avisos de p_events, mas limpa waiting_since e doubt da venda inteira. Não verifica se há avisos pendentes juntados por uma leitura posterior (p_claim < claims).",
+"evidence": "Leitura 1 começa com o aviso A. Chega B, e a leitura 2 começa com A e B. A leitura 1 termina antes: 1 > applied, então é gravada com doubt NULL e waiting_since NULL, embora B continue pendente. is_stale compara só com o que A dizia. As sugestões (0033, emit_offer e claim_offer_decision) usam doubt e waiting_since para saber se a venda está confirmada.",
+"impact": "Até a leitura 2 terminar, a venda aparece como confirmada e sem espera, com o estado anterior ao aviso B. Nesse intervalo pode sair uma sugestão, única por venda, sobre uma venda que B já disse ter mudado ou terminado.",
+"reproduction": "claim_pos_order(A) -> leitura 1; gravar B; claim_pos_order(B) -> leitura 2; settle_pos_order da leitura 1 com p_finish=true e sem dúvida. A venda fica com waiting_since NULL, e B continua 'pending'.",
+"fix": "Depois de concluir p_events, recalcular waiting_since como o min(received_at) dos avisos ainda pendentes do pedido naquela geração.",
+"regression_test": "Na sequência acima, waiting_since continua preenchido depois da leitura 1 e só fica NULL quando a leitura 2 conclui B."}
+]}

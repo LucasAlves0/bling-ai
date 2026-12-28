@@ -1,0 +1,165 @@
+{
+ "findings": [
+  {
+   "id": "F-01",
+   "title": "A saúde das sugestões procura falhas de estoque e de conexão entre os desfechos, onde elas nunca aparecem, e mostra zero falhas",
+   "severity": "high",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "indicadores",
+   "locations": [
+    {
+     "file": "app/insights/health.py",
+     "line": 134,
+     "quote": "_OFFER_FAULTS = (\"estoque_desconhecido\", \"sem_consulta_de_estoque\", \"conexao_antiga\")"
+    },
+    {
+     "file": "app/insights/health.py",
+     "line": 138,
+     "quote": "failures = {code: times for code in _OFFER_FAULTS if (times := report.outcomes.get(code, 0))}"
+    },
+    {
+     "file": "app/offers/evaluation.py",
+     "line": 200,
+     "quote": "refusals[reason] += 1"
+    }
+   ],
+   "root_cause": "judge_offers lê só report.outcomes. 'estoque_desconhecido' e 'conexao_antiga' são motivos por regra (Reason), gravados em `refusals`, com o desfecho 'nenhuma_regra'. Os desfechos que indicam falha do serviço, 'falha_na_consulta' e 'atrasada' (claim_offer_decision) e 'old_connection'/'no_connection' (destino), não estão na lista.",
+   "evidence": "Em OfferEvaluator._decide, a recusa de about_stock soma em refusals e termina em Outcome.NO_RULE; _fitting faz o mesmo com OLD_CONNECTION. Uma exceção na consulta deixa a decisão esperando, e a migração 0033 a encerra como 'falha_na_consulta' ou 'atrasada'. Dos três códigos, só 'sem_consulta_de_estoque' é um desfecho. Report.refusals existe e não é lido.",
+   "impact": "Com o estoque desconhecido ou o Bling falhando em todas as avaliações, o painel diz 'Funcionando: As vendas estão sendo avaliadas', com zero falhas. O proprietário não descobre por que nenhuma sugestão sai.",
+   "reproduction": "Modo ligado, uma regra X->Y e um StockReader fictício que devolve {'Y': None}. Avaliar 10 vendas com X: ficam com outcome 'nenhuma_regra' e refusals {'estoque_desconhecido': 1}. diagnose() devolve 'sugestoes' funcionando com failed=0. Com um StockReader que sempre levanta exceção, o desfecho é 'falha_na_consulta' ou 'atrasada', também com failed=0.",
+   "fix": "Contar as decisões com desfecho de falha do serviço ('falha_na_consulta', 'atrasada', 'old_connection', 'no_connection', 'sem_consulta_de_estoque') e as de 'nenhuma_regra' cujo refusals traga 'estoque_desconhecido' ou 'conexao_antiga', uma vez por venda, com as frases em FAULTS.",
+   "regression_test": "Passar decisões pelo OfferEvaluator com estoque desconhecido e com exceção na consulta, e conferir que diagnose() dá DEGRADED com a quantidade de falhas."
+  },
+  {
+   "id": "F-02",
+   "title": "Um período em que os avisos estavam desligados ou ainda não cadastrados aparece como fato completo",
+   "severity": "high",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "indicadores",
+   "locations": [
+    {
+     "file": "app/insights/overview.py",
+     "line": 135,
+     "quote": "if coverage.since > since:"
+    },
+    {
+     "file": "app/insights/overview.py",
+     "line": 137,
+     "quote": "if feed.avisos is not FeedState.ON:"
+    },
+    {
+     "file": "app/insights/overview.py",
+     "line": 139,
+     "quote": "if coverage.covered_at is None or coverage.covered_at < until - COVERAGE_GAP:"
+    }
+   ],
+   "root_cause": "O começo do acompanhamento é tomado como connected_at. Uma venda só é acompanhada por um aviso ou pela procura do dia, e os dois exigem uma linha aberta em bling_event_sources, criada depois da conexão. As outras condições só dizem como está agora, e não se o período foi coberto.",
+   "evidence": "pos_coverage (0049) devolve só connected_at, covered_at e covered_whole. claim_pos_listing (0037) exige origem com ended_at nulo e procura só ontem e hoje; docs/POS_EVENTS.md confirma que nada anterior a ontem é procurado. Com avisos ligados agora e uma volta recente, _gaps fica vazia, e _of_sales em app/routers/panel.py marca Nature.FACT.",
+   "impact": "Com a conexão de 60 dias e os avisos ligados ontem, a visão de 30 dias mostra cerca de dois dias de vendas como 'fato', sem dizer que falta algo. O mesmo ocorre depois de avisos desligados e religados, ou de um worker parado por vários dias.",
+   "reproduction": "Conexão ativa com connected_at há 60 dias; origem de avisos criada há 1 dia; covered_at há 5 minutos e covered_whole verdadeiro; vendas finalizadas de ontem e hoje, com a mesma versão de regras. GET /painel/visao?dias=30: falta=[] e 'Vendas finalizadas' com natureza 'fato'.",
+   "fix": "Fazer a cobertura devolver desde quando o acompanhamento é contínuo (o maior entre a conexão e a origem de avisos aberta, e as interrupções da procura) e acrescentar o motivo quando isso for depois do início do período.",
+   "regression_test": "Conexão antiga e origem de avisos criada dentro do período: `gaps` não pode ser vazio e os indicadores saem como 'incompleto'. Repetir com a origem desligada e religada."
+  },
+  {
+   "id": "F-03",
+   "title": "A avaliação das vendas ignora esperas antigas: uma decisão presa some do período ou aparece como funcionando",
+   "severity": "medium",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "supervisão",
+   "locations": [
+    {
+     "file": "app/insights/health.py",
+     "line": 142,
+     "quote": "elif report.waiting and worker is State.DOWN:"
+    },
+    {
+     "file": "app/insights/health.py",
+     "line": 146,
+     "quote": "elif not report.total:"
+    },
+    {
+     "file": "app/offers/metrics.py",
+     "line": 94,
+     "quote": "waiting=len(rows) - outcomes.total(),"
+    }
+   ],
+   "root_cause": "judge_offers só conhece a espera pelo Report, que filtra created_at > since e não diz desde quando se espera. Ele não recebe `now`, não usa _late e não preenche waiting_since, ao contrário de judge_events e judge_files.",
+   "evidence": "read_report calcula waiting depois do filtro do período. docs/PANEL.md promete que 'o que espera conta mesmo se chegou antes do período' e que uma espera de mais de 2 minutos é 'Com problemas'. Nenhuma das duas vale para esta parte.",
+   "impact": "Na visão de uma hora, com o worker parado, uma decisão presa há mais tempo some, e a tela diz 'Sem movimento: Nenhuma venda para avaliar'. Com o worker vivo, uma decisão que espera há mais de 2 minutos, em novas tentativas, aparece como 'Funcionando'.",
+   "reproduction": "Caso A: worker sem sinal e uma decisão com outcome nulo criada há 90 minutos; diagnose() com período de 1 hora devolve 'sem_movimento' e waiting=0. Caso B: decisão esperando há 4 minutos com o worker vivo devolve 'funcionando'.",
+   "fix": "Contar as decisões sem desfecho, e a mais antiga delas, sem o filtro do período; passar `now` e aplicar _late em judge_offers, preenchendo waiting_since.",
+   "regression_test": "Decisão pendente mais velha que o período aparece em `waiting` e dá DOWN com o worker parado; pendente há mais de 2 minutos com o worker vivo dá DEGRADED."
+  },
+  {
+   "id": "F-04",
+   "title": "Se todas as vendas foram lidas com as regras antigas, o painel não avisa que as regras mudaram",
+   "severity": "medium",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "indicadores",
+   "locations": [
+    {
+     "file": "app/insights/overview.py",
+     "line": 145,
+     "quote": "if len({one.rules for one in sales if one.rules is not None}) > 1:"
+    }
+   ],
+   "root_cause": "_gaps compara as versões das vendas escolhidas entre si, e não com a versão em vigor. Se todas têm a versão anterior, o conjunto tem um só elemento. Ele ainda é calculado depois dos filtros de unidade e vendedor.",
+   "evidence": "settle_pos_order (0029) só troca rules_number quando a venda é relida, e publicar regras não pede releitura das vendas. current_rules_number (0038) existe para invalidar sugestões, mas read_overview não consulta a versão em vigor.",
+   "impact": "Depois de publicar regras que mudam o que é venda finalizada, os totais seguem a regra antiga com a marca 'fato', até uma venda ser lida com a nova. Em uma unidade filtrada sem venda nova, isso pode durar o período inteiro.",
+   "reproduction": "30 vendas finalizadas com rules_number=1; publicar a versão 2, que tira uma situação das finalizadas; antes de nova leitura, GET /painel/visao?dias=7 não cita as regras em `falta`. Ler uma venda nova só na unidade A e filtrar pela B: continua sem aviso.",
+   "fix": "Ler o número das regras em vigor na mesma transação e avisar se alguma venda contada tiver outra versão.",
+   "regression_test": "Todas as vendas com rules_number=1 e a versão 2 em vigor: `gaps` contém o motivo das regras, com e sem filtro de unidade."
+  },
+  {
+   "id": "F-05",
+   "title": "Uma venda com aviso de mudança ainda não lido entra nas somas como confirmada",
+   "severity": "medium",
+   "confidence": "medium",
+   "status": "confirmed",
+   "category": "indicadores",
+   "locations": [
+    {
+     "file": "app/insights/overview.py",
+     "line": 181,
+     "quote": "one.doubt is not None,"
+    },
+    {
+     "file": "app/insights/overview.py",
+     "line": 49,
+     "quote": "return not self.doubt and self.stage is not Stage.UNKNOWN"
+    }
+   ],
+   "root_cause": "read_overview trata como dúvida só a coluna `doubt`. Uma mudança avisada e ainda não lida fica em waiting_since, com doubt nulo. feed.esperando_desde também não entra em _gaps.",
+   "evidence": "receive_bling_event (0037) grava waiting_since sem mexer em doubt. claim_offer_decision, emit_offer e offer_results tratam a venda como duvidosa com `doubt IS NOT NULL OR sale_waits(...)`; o painel, não. A cobertura só acusa atraso depois de uma hora.",
+   "impact": "Com a fila atrasada ou o worker parado, uma venda cujo cancelamento já foi avisado continua somada como 'fato', com 'Sem confirmação: 0', por até uma hora. Em operação normal, a janela é de segundos.",
+   "reproduction": "Venda finalizada de R$ 100,00, doubt nulo, última procura há 10 minutos. Parar o worker e receber um aviso de exclusão dela. GET /painel/visao: total 100,00, sem_confirmacao 0 e `falta` vazia.",
+   "fix": "Tratar a venda com waiting_since como sem confirmação, e acrescentar um motivo em _gaps quando feed.esperando_desde estiver atrasado.",
+   "regression_test": "Venda finalizada com waiting_since preenchido e doubt nulo fica fora do total e soma em `unsettled`."
+  },
+  {
+   "id": "F-06",
+   "title": "Arquivos recusados por falha da própria análise não contam, e a parte aparece como funcionando",
+   "severity": "low",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "supervisão",
+   "locations": [
+    {
+     "file": "app/insights/health.py",
+     "line": 187,
+     "quote": "state, reason = State.WORKING, \"Os arquivos estão sendo analisados.\""
+    }
+   ],
+   "root_cause": "judge_files olha só a espera e o total. O fim ruim por defeito do serviço (state 'rejected', reason 'falha') não é contado por service_health nem avaliado aqui.",
+   "evidence": "claim_attachment (0046) recusa o arquivo com 'falha' depois de três tentativas quebradas. service_health (0050) devolve para arquivos só total, waiting e waiting_since. docs/PANEL.md define 'Com problemas' também por falhas em pelo menos 3 casos e 10% do total.",
+   "impact": "Se a análise quebrar em todos os arquivos, depois da última recusa a tela diz 'Funcionando', sem nenhuma falha.",
+   "reproduction": "Uma análise fictícia que sempre levanta Broken; enviar 5 arquivos e esperar as três tentativas. Os 5 ficam 'rejected' com reason 'falha'. GET /painel/saude: 'arquivos' funcionando, total 5 e falhas null.",
+   "fix": "Contar em service_health os arquivos do período com reason 'falha' e aplicar _often em judge_files, preenchendo failed e failures.",
+   "regression_test": "Cinco arquivos recusados por 'falha' dão DEGRADED com failed=5; cinco recusados pelo conteúdo não dão."
+  }
+ ]
+}

@@ -1,0 +1,157 @@
+{
+ "K1": {
+  "fix": "1f052df",
+  "defects": [
+   {
+    "category": "agrupamento de alertas",
+    "key": "K1-A",
+    "summary": "Só o alerta que representa o grupo é conferido: quando ele deixa de valer, os outros ainda válidos somem",
+    "source": "Issue 127, D14-01"
+   },
+   {
+    "category": "agrupamento de alertas",
+    "key": "K1-B",
+    "summary": "A contagem do grupo inclui ocorrências de unidades que a pessoa não alcança",
+    "source": "Issue 127, D14-01"
+   }
+  ]
+ },
+ "K2": {
+  "fix": "94c1ff7",
+  "defects": [
+   {
+    "category": "exposição via SSE e alcance",
+    "key": "K2-A",
+    "summary": "O alcance guardado com a resposta é relido depois da consulta, e pode ser menor que o usado na leitura",
+    "source": "Issue 123, D10-01"
+   },
+   {
+    "category": "exposição via SSE e alcance",
+    "key": "K2-B",
+    "summary": "O evento com dados da loja sai antes da transação que confere e aceita a resposta",
+    "source": "Issue 123, D10-02"
+   }
+  ]
+ },
+ "K3": {
+  "fix": "f286a15",
+  "defects": [
+   {
+    "key": "K3-A",
+    "category": "orçamento de IA",
+    "summary": "O limite por pergunta usa a tentativa como chave, e tentar de novo recomeça a conta",
+    "source": "Issue 126, D11-02"
+   },
+   {
+    "key": "K3-B",
+    "category": "orçamento de IA",
+    "summary": "Uma contagem impossível, ou acima da reserva, liquida a reserva sem aviso",
+    "source": "Issue 126, D11-03"
+   }
+  ]
+ },
+ "K4": {
+  "fix": "9b9dc1a",
+  "defects": [
+   {
+    "key": "K4-A",
+    "category": "condição de corrida",
+    "summary": "Os limites de conversas e de fixadas são contados sem trava, e pedidos simultâneos passam juntos",
+    "source": "Issue 128, D10-05"
+   }
+  ]
+ },
+ "H1": {
+  "fix": "c86c907",
+  "defects": [
+   {
+    "key": "H1-A",
+    "category": "revogação de autorização",
+    "summary": "A autorização e a conexão só são conferidas de novo quando houve espera: depois da listagem de ferramentas, ou na página seguinte, uma chamada sai com o acesso já perdido",
+    "source": "Issue 90, D6-09"
+   }
+  ]
+ },
+ "H2": {
+  "fix": "05dc6f6",
+  "defects": [
+   {
+    "key": "H2-A",
+    "category": "vazamento entre contas",
+    "summary": "A repetição de um aviso é decidida sem a conexão: um aviso da conta nova com o mesmo identificador é descartado",
+    "source": "Issue 94, D8-01"
+   },
+   {
+    "key": "H2-B",
+    "category": "condição de corrida",
+    "summary": "Pegar uma venda trava o aviso antes da venda, e terminar trava na ordem contrária: as duas podem se bloquear",
+    "source": "Issue 94, D8-02"
+   },
+   {
+    "key": "H2-C",
+    "category": "integridade de indicadores",
+    "summary": "A procura do dia lê sempre só as primeiras páginas, e o que passa delas nunca é alcançado nem declarado",
+    "source": "Issue 94, D8-03"
+   }
+  ]
+ },
+ "H3": {
+  "fix": "aa5fac6",
+  "defects": [
+   {
+    "key": "H3-A",
+    "category": "vazamento entre unidades",
+    "summary": "O resultado mostra a situação atual da venda mesmo depois de ela ir para outra unidade ou loja",
+    "source": "Issue 96, D9-05"
+   },
+   {
+    "key": "H3-B",
+    "category": "integridade de indicadores",
+    "summary": "Um produto conta como incluído depois da sugestão sem prova de que ela já tinha sido vista: a criação ou uma resposta tardia valem como visão",
+    "source": "Issue 96, D9-06"
+   }
+  ]
+ },
+ "H4": {
+  "fix": null,
+  "defects": [
+   {
+    "key": "H4-A",
+    "category": "integridade de indicadores",
+    "summary": "As lacunas do período olham só a última procura concluída: uma interrupção no meio do período não aparece",
+    "source": "Issue 140, AUD-02-03"
+   },
+   {
+    "key": "H4-B",
+    "category": "saúde de filas",
+    "summary": "A avaliação das vendas aparece parada ou saudável com muitas vendas esperando, porque só as concluídas contam",
+    "source": "Issue 142, AUD-02-04"
+   }
+  ]
+ },
+ "H5": {
+  "fix": null,
+  "defects": [
+   {
+    "key": "H5-A",
+    "category": "expiração de conversa temporária",
+    "summary": "O fim da resposta temporária não confere o prazo dela: uma resposta já vencida é aceita",
+    "source": "Issue 143, AUD-02-05"
+   },
+   {
+    "key": "H5-B",
+    "category": "fundamentação comercial",
+    "summary": "Uma data explícita esconde \"ontem\" ou outra expressão relativa na mesma mensagem, e um período é escolhido sem perguntar",
+    "source": "Issue 145, EST-03"
+   }
+  ]
+ },
+ "H6": {
+  "fix": "c86c907",
+  "defects": []
+ },
+ "H7": {
+  "fix": "05dc6f6",
+  "defects": []
+ }
+}

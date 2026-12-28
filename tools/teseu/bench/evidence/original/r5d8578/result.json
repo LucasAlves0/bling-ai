@@ -1,0 +1,33 @@
+{"findings": [
+{"id": "F-01", "title": "Peça que entrou antes de a pessoa ver a sugestão é contada como \"incluída depois\"", "severity": "medium", "confidence": "high", "status": "confirmed", "category": "indicadores",
+ "locations": [
+  {"file": "app/database/migrations/versions/0036_respostas_e_resultados.py", "line": 42, "quote": "WHEN first_at > coalesce(o.seen_at, o.created_at) THEN 'after'"},
+  {"file": "app/database/migrations/versions/0036_respostas_e_resultados.py", "line": 97, "quote": "UPDATE public.offers o SET seen_at = coalesce(o.seen_at, moment), withdrawn_at = coalesce(o.withdrawn_at, moment),"},
+  {"file": "app/offers/results.py", "line": 67, "quote": "return Ending.INCLUDED if row.present else Ending.REMOVED"}],
+ "root_cause": "note_offered_item classifica o momento uma única vez (added_at IS NULL). Se a sugestão ainda não foi vista, compara o aviso com created_at e grava 'after'. Depois answer_offer preenche seen_at com a hora da resposta, e nada reavalia added_when: 'depois de criada' passa a valer como 'depois de vista'.",
+ "evidence": "docs/OFFERS.md põe no numerador só a peça incluída depois de a sugestão ser vista, e fora da conta 'A peça já estava antes de a pessoa ver'. Entregue e não vista é comum: offers.js só marca como vista com a área Sugestões aberta, mas offer_inbox grava delivered_at em qualquer área. recent_offers e answer_offer exigem só delivered_at, então a sugestão retirada por 'produto_y_ja_incluido' pode ser respondida por 4 horas. Totals.of filtra por seen, e ending() lê apenas added_when. As migrações 0037 a 0039 não corrigem isso.",
+ "impact": "O numerador e o denominador do resultado principal, no total e por regra, recebem vendas em que a peça entrou sem ninguém ter visto a sugestão. O erro favorece a sugestão.",
+ "reproduction": "1. Sugestão live de Y criada às 10:00; a página da pessoa, em outra área, a recebe (delivered_at preenchido, seen_at nulo). 2. Aviso das 10:02 acrescenta Y: added_when = 'after'. 3. Às 10:05 a pessoa responde 'Já ofereci' em Recentes: seen_at = 10:05. 4. A venda é finalizada com Y e o mesmo vendedor. O fim é 'incluida_depois'; o esperado é 'ja_estava'.",
+ "fix": "Em note_offered_item, não gravar 'after' com seen_at nulo (Y entrou e ninguém tinha visto: 'before'), ou guardar o horário dos avisos e compará-lo com o seen_at final em offer_results.",
+ "regression_test": "Sugestão entregue e não vista, aviso que inclui Y, answer_offer depois, venda finalizada com Y: esperar Ending.ALREADY, included = 0 e comparable = 0. Com a sugestão vista antes do aviso, esperar Ending.INCLUDED."},
+{"id": "F-02", "title": "\"Oportunidades\" conta decisões, e não vendas: a mesma venda entra várias vezes", "severity": "medium", "confidence": "high", "status": "confirmed", "category": "indicadores",
+ "locations": [
+  {"file": "app/offers/results.py", "line": 180, "quote": "asked = select(kept.outcome, kept.refusals).where("},
+  {"file": "app/offers/results.py", "line": 189, "quote": "opportunities=sum(is_opportunity(*one) for one in decisions) if whole else None,"}],
+ "root_cause": "offer_decisions tem uma linha por leitura da venda causada por aviso (única por company_id, sale_id, claim). A consulta não lê sale_id e soma todas as linhas que serviram, sem agrupar por venda.",
+ "evidence": "ask_offer_decision (0033) insere uma decisão a cada leitura terminada com aviso e só marca 'substituida' a que ainda não terminou. As terminadas em no_computer, venda_mudou ou nenhuma_regra com estoque_insuficiente permanecem, e todas satisfazem is_opportunity. O comentário de _MATCHED diz 'Uma venda com X', docs/OFFERS.md diz 'Uma regra servia para a venda', e a tela mostra o número como 'vendas em que uma regra servia'. As etapas seguintes têm no máximo uma sugestão por venda.",
+ "impact": "O topo do funil cresce com o número de avisos de cada venda. Proprietário e administrador veem mais oportunidades do que vendas, e a passagem para sugestões criadas parece pior do que é.",
+ "reproduction": "1. Regra X para Y, com Y abaixo do estoque mínimo. 2. Uma única venda aberta com X recebe três avisos, cada um lido e avaliado antes do próximo. 3. Há três decisões com {\"estoque_insuficiente\": 1}. 4. read_results devolve opportunities = 3 para uma venda.",
+ "fix": "Ler também sale_id e contar as vendas distintas com ao menos uma decisão que seja oportunidade.",
+ "regression_test": "Uma venda com três decisões que serviram e outra com 'venda_mudou' seguida de 'sugerida': esperar opportunities = 2."},
+{"id": "F-03", "title": "Venda finalizada com item não identificado ou quantidade desconhecida é contada como \"sem a peça\"", "severity": "low", "confidence": "medium", "status": "confirmed", "category": "indicadores",
+ "locations": [
+  {"file": "app/database/migrations/versions/0036_respostas_e_resultados.py", "line": 54, "quote": "WHERE i ->> 'produto' = p_product AND (i ->> 'quantidade')::numeric > 0)"},
+  {"file": "app/offers/results.py", "line": 64, "quote": "return Ending.UNCLEAR if row.present else Ending.MISSING"}],
+ "root_cause": "sale_has_item só responde sim ou não. Um item com 'produto' nulo, ou Y com 'quantidade' nula, vira 'não tem', e ending() o transforma na afirmação 'nao_incluida', que entra no denominador.",
+ "evidence": "parse_snapshot (app/sales_orders.py) guarda product = None para item sem cadastro e quantity = None quando não há número, e _content (app/pos/projection.py) grava os dois como nulos sem marcar dúvida na venda. app/offers/engine.py trata o mesmo caso ao contrário: com um item sem código 'não há como provar que Y não está na venda', e uma linha de Y com quantidade desconhecida 'ainda é Y na venda'. Totals.comparable promete contar só vendas 'em que se sabe o que houve com a peça'.",
+ "impact": "'Não sei' vira 'não levou': o denominador cresce com vendas em que não se sabe, e o percentual cai.",
+ "reproduction": "1. Sugestão de Y vista em uma venda com X. 2. A peça entra no Bling como item sem cadastro (produto.id = 0), ou Y vem sem quantidade numérica. 3. A venda é finalizada. 4. added_when fica nulo e present = false: ending() dá 'nao_incluida' e comparable aumenta em 1.",
+ "fix": "offer_results informar também se a ausência de Y é certa (nenhum item sem produto e nenhuma linha de Y com quantidade nula). Quando não for, ending() devolver um fim fora de COMPARABLE.",
+ "regression_test": "Venda finalizada com item de produto nulo, e outra com Y de quantidade nula: nenhuma pode ser MISSING ou REMOVED, e comparable deve ficar em 0."}
+]}
