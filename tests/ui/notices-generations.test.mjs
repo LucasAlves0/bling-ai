@@ -230,6 +230,23 @@ for (const [name, path] of Object.entries(PATHS)) {
     assert.equal(posts().at(-1), "a3");
   });
 
+  test(`${name}: desligar que esperava a vez de outra aba não desliga a geração nova`, async () => {
+    await press();
+    const other = anotherTab();
+    await settle();
+    const slow = deferred();
+    holds.registro = slow; // a outra aba está ligando, e o navegador demora
+    const first = other.allowNotices();
+    await settle();
+    await press();
+    await arrive(...path);
+    calls = [];
+    slow.resolve();
+    await first;
+    await settle();
+    assert.deepEqual(posts("POST /sugestoes/navegador/desligamento"), []);
+  });
+
   test(`${name}: respostas e erros antigos não mexem na tela nova`, async () => {
     const endings = [new TypeError("rede"), { status: 500, data: { detail: "defeito antigo" } }, { status: 200, data: { resultado: "feito" } }];
     for (const route of ["POST /sugestoes/navegador", "GET /sugestoes"]) {
