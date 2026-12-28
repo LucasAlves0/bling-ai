@@ -96,6 +96,8 @@ Chegar à página (`delivered_at`) e ficar à vista (`seen_at`) são guardados n
 - **Cada aviso toca uma vez.** Só o primeiro recebimento o mostra, e só pela inscrição para a qual ele foi enviado. Se a resposta do Teseu se perder nesse instante, ele não toca: a sugestão continua na página. Uma entrega exatamente única pelo serviço do Google não é prometida.
 - **No máximo um aviso por minuto para cada pessoa**, contando as novas tentativas, mesmo com vários workers. As outras sugestões aparecem na página.
 - **Um navegador avisa uma pessoa só.** Quando outra liga os avisos nele, a anterior deixa de receber. Retirar o computador encerra a inscrição, e ele não volta a avisar sem um novo clique.
+- **Ligar e desligar valem para a sessão em que foram pedidos.** O Chrome espera a pessoa decidir, e nesse tempo ela pode ter trocado de empresa e voltado. Antes de mexer na inscrição do navegador, a página pergunta ao servidor se a sessão ainda é a mesma ([geração](SESSIONS.md#em-que-empresa-a-aba-está)). Uma permissão antiga não liga nada depois.
+- **Uma mudança por vez entre as abas.** A inscrição é uma só para o navegador inteiro. Ligar e desligar esperam a vez, para a limpeza de uma aba não apagar o que a outra acabou de ligar.
 - **O endereço do navegador é cifrado** com as mesmas chaves dos acessos do Bling, e apagado ao encerrar. O Teseu só envia para `fcm.googleapis.com`.
 - **Quando o navegador não pode avisar, a tela diz por quê:** servidor desligado, endereço inseguro, navegador sem suporte, computador sem autorização ou permissão negada.
 

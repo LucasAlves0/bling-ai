@@ -20,7 +20,7 @@ export function createOffers({
   onChange = () => {},
 }) {
   const state = { ...EMPTY };
-  let visit = 0; // cada limpeza muda o número: uma resposta de antes dela não chega à tela de outra pessoa
+  let visit = 0; // cada limpeza muda o número, e cada geração da sessão é uma limpeza: o que é de antes não age mais
   let here = false; // há uma pessoa que pode receber
   let visible = false; // a aba está à vista
   let shown = false; // e a área das sugestões, aberta
@@ -51,12 +51,13 @@ export function createOffers({
   async function mark() {
     const ids = valid().filter(({ id, vista_em: seen }) => !seen && !marked.has(id)).map(({ id }) => id);
     if (!visible || !shown || !ids.length) return;
-    for (const id of ids) marked.add(id);
+    const mine = marked; // as desta geração: uma falha atrasada não desfaz as da próxima
+    for (const id of ids) mine.add(id);
     onChange(state); // o número de novas some já
     try {
       await request("/sugestoes/vistas", { method: "POST", body: { ids } });
     } catch {
-      for (const id of ids) marked.delete(id); // na próxima resposta, tenta de novo
+      for (const id of ids) mine.delete(id); // na próxima resposta, tenta de novo
       onChange(state);
     }
   }
@@ -126,15 +127,16 @@ export function createOffers({
     allowNotices: () =>
       act(async () => {
         const mine = visit;
-        const made = await notices.subscribe(state.view.navegador.chave);
-        // O navegador espera a pessoa decidir. Se ela trocou de empresa nesse meio, a permissão era para a outra.
-        if (made && mine === visit) await post("navegador", made);
+        // O navegador espera a pessoa decidir. Se a sessão mudou nesse meio, a permissão era para a outra. Quem sabe
+        // disso é o servidor: a troca pode ter sido em outra aba.
+        const confirm = async () => {
+          if (mine !== visit) return null;
+          const { navegador } = await request("/sugestoes");
+          return mine === visit ? navegador.chave : null;
+        };
+        await notices.subscribe(confirm, async (made) => mine === visit && post("navegador", made));
       }),
     // Primeiro o servidor: se o navegador falhar depois, nada mais é enviado para ele.
-    stopNotices: () =>
-      act(async () => {
-        await post("navegador/desligamento");
-        await notices.unsubscribe();
-      }),
+    stopNotices: () => act(() => notices.unsubscribe(() => post("navegador/desligamento"))),
   };
 }

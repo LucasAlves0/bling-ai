@@ -164,6 +164,7 @@ npm audit
 | `integration/test_demo.py` | A [demonstração local](DEMO.md) abre, funciona e apaga o próprio banco |
 | `ui/sales.test.mjs` | Estado das vendas e chamadas à API |
 | `ui/auth.test.mjs` | Estado de quem entrou: respostas fora de ordem, várias abas, espera e falta de confirmação |
+| `ui/notices-generations.test.mjs` | Ligar e desligar os avisos do navegador quando a sessão muda no meio, nesta aba ou em outra. O navegador é simulado |
 | `ui/generations.test.mjs`, `ui/generations-page.test.mjs` | Ir a outra empresa e voltar, sair e entrar: a resposta, a recusa, a transmissão e o arquivo antigos são descartados, também na página real |
 | `ui/entry.test.mjs` | Página real de entrada: cada etapa, foco, teclado, erros e o que some ao sair |
 | `ui/factor.test.mjs` | Página real do segundo fator: código, cadastro, códigos de emergência, troca e o que some ao perder a sessão |

@@ -241,7 +241,7 @@ test("ligar os avisos só chega ao servidor se a pessoa permitir, e desligar com
   await settle();
   await refused.offers.allowNotices();
   assert.deepEqual(refused.posts, []);
-  const allowed = store(view, { subscribe: async (key) => ({ endereco: key }), unsubscribe: async () => order.push(...allowed.posts, "navegador") });
+  const allowed = store(view, { subscribe: async (confirm, send) => { await send({ endereco: await confirm() }); }, unsubscribe: async (confirm) => { await confirm(); order.push(...allowed.posts, "navegador"); } });
   allowed.offers.follow(here);
   await settle();
   await allowed.offers.allowNotices();
@@ -292,17 +292,35 @@ test("cada impedimento do navegador tem o seu motivo, do que não depende da pes
 
 test("a inscrição só nasce do consentimento, troca a anterior e vai no formato do servidor", async () => {
   const no = browser({ answer: "denied" });
-  assert.equal(await createBrowserNotices(no.page).subscribe("AQ-_"), null);
+  const key = async () => "AQ-_";
+  const sent = [];
+  const send = async (target) => { sent.push(target); };
+  await createBrowserNotices(no.page).subscribe(key, send);
+  assert.deepEqual(sent, []);
   assert.deepEqual(no.log, []);
   const yes = browser();
   const notices = createBrowserNotices(yes.page);
-  assert.deepEqual(await notices.subscribe("AQ-_"), { endereco: "https://fcm.googleapis.com/x", chave: "AQ", segredo: "-_8" });
-  await notices.subscribe("AQ-_");
+  await notices.subscribe(key, send);
+  assert.deepEqual(sent.pop(), { endereco: "https://fcm.googleapis.com/x", chave: "AQ", segredo: "-_8" });
+  await notices.subscribe(key, send);
   const made = ["subscribe", true, [1, 15, 191]];
   assert.deepEqual(yes.log, ["/static/push-worker.js", made, "/static/push-worker.js", "unsubscribe", made]);
   assert.equal(await notices.state({ ...ready, navegador: { ...ready.navegador, ligados: true } }), "on");
-  await notices.unsubscribe();
+  const kept = yes.log.length;
+  await notices.subscribe(async () => null, send);
+  await assert.rejects(notices.unsubscribe(async () => { throw new Error("servidor"); }), /servidor/);
+  assert.equal(yes.log.length, kept); // sem a resposta do servidor, a inscrição fica
+  await notices.unsubscribe(async () => {});
   assert.equal(yes.log.at(-1), "unsubscribe");
+});
+
+test("a inscrição que o servidor recusou é desfeita; sem resposta, ela fica, porque ele pode tê-la guardado", async () => {
+  const endings = [[async () => false, "unsubscribe"], [async () => { throw Object.assign(new Error(), { status: 409 }); }, "unsubscribe"], [async () => { throw Object.assign(new Error(), { status: 0 }); }, "subscribe"]];
+  for (const [send, last] of endings) {
+    const { page, log } = browser();
+    await createBrowserNotices(page).subscribe(async () => "AQ", send).catch(() => {});
+    assert.equal([log.at(-1)].flat()[0], last);
+  }
 });
 
 // --- o service worker -----------------------------------------------------------------

@@ -1,5 +1,7 @@
 // As sessões abertas e o e-mail da própria pessoa. Sem acesso à página.
 
+import { STALE } from "./http.js";
+
 const SECONDS = 15;
 
 export function createOwn({ request, state, update, change, look, lookAgain, explain, askProof, secure }) {
@@ -84,7 +86,8 @@ export function createOwn({ request, state, update, change, look, lookAgain, exp
       try {
         await request(path, { method: "POST", body, seconds: SECONDS });
       } catch (failure) {
-        await present(); // sem resposta, só o servidor sabe como ficou
+        // Sem resposta, só o servidor sabe como ficou. Uma sessão nova se apresenta sozinha.
+        if (failure.reason !== STALE) await present();
         return refused(failure);
       }
       await present();

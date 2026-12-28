@@ -263,10 +263,11 @@ function followOperations(state) {
   operations.watch(here && document.visibilityState === "visible");
 }
 
-// A caixa é da pessoa, neste computador. Ela é perguntada em qualquer área, para o aviso aparecer no meio de uma venda.
+// A caixa é da pessoa, neste computador e nesta geração da sessão: permitir avisos espera a pessoa, e o que ela decide
+// depois de uma troca não vale na sessão nova. É perguntada em qualquer área, para o aviso aparecer no meio de uma venda.
 function followInbox(state) {
   const { step, person, company, can, computer } = state;
-  const next = step === "ready" && can.includes("sugestoes") ? [person.email, company.id, computer?.situacao].join(" ") : null;
+  const next = step === "ready" && can.includes("sugestoes") ? [person.email, company.id, state.context, computer?.situacao].join(" ") : null;
   if (next !== receiver) {
     receiver = next;
     offers.reset();

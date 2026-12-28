@@ -75,6 +75,7 @@ Referência extraída do AGENTS anterior (24/12/2026). Estas regras continuam ob
 - **Uma venda gera no máximo uma sugestão**, para uma pessoa. A chave única é da venda, e não da regra.
 - **Nenhuma IA participa** da avaliação, e nenhuma transação fica aberta enquanto o Bling responde.
 - **`PDV_EVENTS`, `PDV_OFFERS` e `PDV_PUSH` começam desligadas** e são recusadas em produção. Não afrouxe `PosSettings.check` antes da 8.5 e da 9.6.
+- **Os avisos do navegador são ligados e desligados dentro de `alone`**, em `app/static/browser-notices.js`, e só depois de o servidor confirmar a sessão. Não faça um pedido novo depois de um `await` sem conferir `visit`: ele sairia com a geração de agora.
 - **O aviso do navegador só leva um identificador.** O conteúdo é pedido na hora de mostrar, por quem está com a sessão aberta. O endereço do navegador é cifrado e nunca vai para o log.
 - **Um resultado é observado, e nunca prova causa.** Não troque "incluída depois da sugestão" por "venda gerada". Um momento desconhecido fica fora da conta.
 - **Um modelo só recebe uma pergunta se a empresa o aprovou.** A aprovação é relida a cada tentativa e no fim. Não tente outro modelo quando a falha pode já ter custado, nem quando a pessoa escolheu um.

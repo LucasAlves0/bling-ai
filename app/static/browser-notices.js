@@ -1,6 +1,7 @@
 // Os avisos do Chrome deste computador. Só liga com um pedido claro da pessoa, e diz por que não dá quando não dá.
 
 const WORKER = "/static/push-worker.js";
+const LOCK = "teseu-avisos";
 
 export const BLOCKED = {
   server: "Os avisos do navegador ainda não estão liberados neste servidor. As sugestões aparecem nesta página.",
@@ -17,6 +18,15 @@ export function createBrowserNotices(window) {
   const { navigator } = window;
   const registered = () => navigator.serviceWorker.getRegistration(WORKER);
 
+  // A inscrição é uma só para todas as abas. Uma mudança por vez: sem isto, a limpeza que uma pediu antes cancelaria o
+  // que outra acabou de ligar. Sem essa função no navegador, a fila é só desta aba.
+  let queue = Promise.resolve();
+  function alone(work) {
+    if (navigator.locks) return navigator.locks.request(LOCK, work);
+    queue = queue.then(work, work);
+    return queue;
+  }
+
   return {
     // Um dos motivos de BLOCKED, "on" ou "off".
     async state({ navegador, computador_autorizado: authorized }) {
@@ -29,18 +39,33 @@ export function createBrowserNotices(window) {
       const local = navegador.ligados && window.Notification.permission === "granted" && (await (await registered())?.pushManager.getSubscription());
       return local ? "on" : "off";
     },
-    // Nulo se a pessoa não permitiu.
-    async subscribe(key) {
-      if ((await window.Notification.requestPermission()) !== "granted") return null;
-      await navigator.serviceWorker.register(WORKER);
-      const { pushManager } = await registered();
-      // Uma inscrição antiga pode ser de outra pessoa ou de outra chave: a nova tem outro endereço.
-      await (await pushManager.getSubscription())?.unsubscribe();
-      const made = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decode(key) });
-      return { endereco: made.endpoint, chave: encode(made.getKey("p256dh")), segredo: encode(made.getKey("auth")) };
+    // `confirm` traz a chave, ou nada: a pessoa pode ter demorado a decidir, e a inscrição que está aqui agora pode ser
+    // de outra sessão. Nada é cancelado antes dessa resposta. `send` entrega a nova ao servidor, ou devolve falso.
+    async subscribe(confirm, send) {
+      if ((await window.Notification.requestPermission()) !== "granted") return;
+      await alone(async () => {
+        const key = await confirm();
+        if (!key) return;
+        await navigator.serviceWorker.register(WORKER);
+        const { pushManager } = await registered();
+        // Uma inscrição antiga pode ser de outra pessoa ou de outra chave: a nova tem outro endereço.
+        await (await pushManager.getSubscription())?.unsubscribe();
+        const made = await pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: decode(key) });
+        const target = { endereco: made.endpoint, chave: encode(made.getKey("p256dh")), segredo: encode(made.getKey("auth")) };
+        try {
+          if ((await send(target)) === false) await made.unsubscribe();
+        } catch (error) {
+          // Recusada, ela não serve a ninguém. Sem resposta, o servidor pode tê-la guardado, e ela fica.
+          if (error.status >= 400) await made.unsubscribe();
+          throw error;
+        }
+      });
     },
-    async unsubscribe() {
-      await (await (await registered())?.pushManager.getSubscription())?.unsubscribe();
-    },
+    // `confirm` desliga no servidor. Se falhar, nada muda aqui.
+    unsubscribe: (confirm) =>
+      alone(async () => {
+        await confirm();
+        await (await (await registered())?.pushManager.getSubscription())?.unsubscribe();
+      }),
   };
 }
