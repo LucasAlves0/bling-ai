@@ -94,6 +94,7 @@ COLUMNS = {
     # A pergunta e de quem ela é não mudam. Um gatilho recusa mudar uma resposta que já terminou.
     ("bling_ai_api", "public.attachments", "UPDATE"): {"question_id"},
     ("bling_ai_api", "public.attachment_fields", "UPDATE"): {"confirmed", "confirmed_at"},
+    ("bling_ai_api", "public.chat_questions", "UPDATE"): {"shown_attempt"},  # só a versão escolhida
     ("bling_ai_api", "public.chat_answers", "UPDATE"): {
         "state",
         "kind",
