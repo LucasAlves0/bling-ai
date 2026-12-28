@@ -55,14 +55,22 @@ class Chain(unittest.TestCase):
             (right + "depends_on = '777'\n", "`depends_on` não é usada"),
             (right + "branch_labels = ('x',)\n", "`branch_labels`"),
             (right + "down_revision = '009'\n", "mais de uma vez"),
-            (right + "if True:\n    down_revision = '009'\n", "sem executar"),
+            (right + "if True:\n    down_revision = '009'\n", "comando no topo"),
             (right + "revision, down_revision = '9', '8'\n", "sem executar"),
             (right + "from outro import down_revision\n", "sem executar"),
             (right + "from outro import *\n", "sem executar"),
             (right + "globals()['down_revision'] = '009'\n", "sem executar"),
             (right + "def down_revision():\n    pass\n", "sem executar"),
             (right + "def f():\n    global revision\n    revision = '9'\n", "sem executar"),
-            (right + "down_revision += '1'\n", "sem executar"),
+            (right + "down_revision += '1'\n", "comando no topo"),
+            (right + "for revision in ['9']:\n    pass\n", "comando no topo"),
+            (right + "import sys\nsys.modules[__name__].revision = '9'\n", "sem executar"),
+            (right + "__dict__['revision'] = '9'\n", "sem executar"),
+            (right + "x = sys.modules[__name__].__setattr__('revision', '9')\n", "sem executar"),
+            (right + "x = (revision := '9')\n", "sem executar"),
+            (right + "def f():\n    globals()['revision'] = '9'\nx = f()\n", "sem executar"),
+            (right + "def f(x=exec('')):\n    pass\n", "sem executar"),
+            (right + "print('x')\n", "comando no topo"),
             ("revision = '002'\ndown_revision = previous\n", "não é um texto simples"),
             ("revision = '00' + '2'\ndown_revision = '001'\n", "não é um texto simples"),
             ("revision = None\ndown_revision = '001'\n", "vazia"),
@@ -112,7 +120,7 @@ class InTheRepository(unittest.TestCase):
         mark = self.repo.path.parent / "executada"
         head = self.repo.commit(
             {
-                f"{VERSIONS}/b.py": f"open({str(mark)!r}, 'w').close()\n" + migration("002", "003"),
+                f"{VERSIONS}/b.py": f"x = open({str(mark)!r}, 'w').close()\n" + migration("002", "003"),
                 f"{VERSIONS}/sub/c.py": migration("003", "002"),
                 f"{VERSIONS}/d.py": migration("003", "002"),
             }

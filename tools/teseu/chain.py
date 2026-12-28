@@ -5,8 +5,10 @@ import re
 
 # O que o Alembic lê no topo de cada arquivo. A política do projeto é uma linha só (docs/DATABASE.md).
 _NAMES = ("revision", "down_revision", "branch_labels", "depends_on")
-# No topo do arquivo, estas podem trocar um valor sem que ele apareça como atribuição.
-_HIDDEN = ("globals", "locals", "vars", "exec", "eval", "setattr", "__import__")
+# O topo de uma migração do projeto só tem isto. Aceitar o conhecido é mais seguro do que proibir truques um a um.
+_SHAPES = (ast.Assign, ast.AnnAssign, ast.Import, ast.ImportFrom, ast.FunctionDef, ast.AsyncFunctionDef)
+# Estas podem trocar um valor sem que ele apareça como atribuição.
+_HIDDEN = ("globals", "locals", "vars", "exec", "eval", "setattr", "delattr")
 
 
 def problems(files: dict[str, str], folder: str) -> tuple[list[str], str | None]:
@@ -94,6 +96,9 @@ def read(text: str) -> tuple[str, str | None]:
     values: dict[str, ast.expr] = {}
     simple = set()
     for node in tree.body:
+        text_only = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        if not isinstance(node, _SHAPES) and not text_only:
+            raise ValueError(f"comando no topo do arquivo, na linha {node.lineno}: não se lê sem executar")
         if isinstance(node, ast.Assign) and len(node.targets) == 1:
             target = node.targets[0]
         elif isinstance(node, ast.AnnAssign) and node.value is not None:
@@ -107,7 +112,8 @@ def read(text: str) -> tuple[str, str | None]:
             simple.add(target)
     for name in _bound(tree, simple):
         if name in (*_NAMES, *_HIDDEN, "*"):
-            raise ValueError(f"`{name}` é definida de um jeito que não se lê sem executar")
+            shown = "o arquivo muda o próprio módulo" if name == "*" else f"`{name}` é definida ou usada"
+            raise ValueError(f"{shown} de um jeito que não se lê sem executar")
     for name in ("revision", "down_revision"):
         if name not in values:
             raise ValueError(f"`{name}` não encontrada")
@@ -136,17 +142,25 @@ def _bound(tree: ast.Module, simple: set[ast.Name]) -> list[str]:
     waiting: list[ast.AST] = list(tree.body)
     while waiting:
         node = waiting.pop()
-        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
             found.append(node.name)
-            # Dentro de uma função o nome é outro, a não ser que ela o declare global.
-            found += [n for inner in ast.walk(node) if isinstance(inner, ast.Global) for n in inner.names]
+            for inner in ast.walk(node):
+                # Dentro de uma função o nome é outro, a não ser que ela o declare global ou mexa no módulo.
+                if isinstance(inner, ast.Global):
+                    found += inner.names
+                elif isinstance(inner, ast.Name) and inner.id in _HIDDEN:
+                    found.append(inner.id)
             continue
         if isinstance(node, ast.Name) and node not in simple:
+            # `__file__` é só leitura; os outros nomes assim dão acesso ao próprio módulo.
             if not isinstance(node.ctx, ast.Load) or node.id in _HIDDEN:
                 found.append(node.id)
+            elif node.id.startswith("__") and node.id != "__file__":
+                found.append("*")
+        elif isinstance(node, ast.Attribute | ast.Subscript):
+            if not isinstance(node.ctx, ast.Load) or str(getattr(node, "attr", "")).startswith("__"):
+                found.append("*")
         elif isinstance(node, ast.alias):
             found.append(node.asname or node.name.split(".")[0])
-        elif isinstance(node, ast.ExceptHandler | ast.MatchAs | ast.MatchStar) and node.name:
-            found.append(node.name)
         waiting += ast.iter_child_nodes(node)
     return found
