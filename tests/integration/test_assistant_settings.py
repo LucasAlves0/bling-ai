@@ -57,7 +57,7 @@ class SettingsTests(AssistantTestCase):
         return (await (tab or self.ana).get("/assistente/modelos")).json()
 
     async def test_nothing_is_on_until_the_owner_decides(self):
-        self.assertEqual(await self.choices(), {"ligado": False, "anexos": False, "modelos": []})
+        self.assertEqual(await self.choices(), {"ligado": False, "anexos": False, "modelos": [], "indisponiveis": []})
         conversation = await self.new()
         refused = await self.ana.post(
             f"/conversas/{conversation}/perguntas", chave=str(uuid.uuid4()), mensagem="Quanto vendemos?"
@@ -78,6 +78,10 @@ class SettingsTests(AssistantTestCase):
             [one["id"] for one in (await self.choices(fabio))["modelos"]], ["simulado-reserva", "simulado"]
         )
         self.assertNotIn("versao", await self.choices(fabio))
+        await self.save(version=1, modelos=["openai-gpt-6-luna", "simulado"])  # aprovado, e sem a chave no servidor
+        found = await self.choices(fabio)
+        self.assertEqual([one["id"] for one in found["modelos"]], ["simulado"])
+        self.assertEqual(found["indisponiveis"], [{"nome": "GPT-6 Luna", "motivo": "sem_provedor"}])
 
     async def test_only_the_owner_of_this_company(self):
         for person in (FABIO, HUGO):  # vendedor e administrador

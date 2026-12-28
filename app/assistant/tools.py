@@ -889,6 +889,23 @@ def offered(access: Access, products: ProductSource | None, sold: SoldSource | N
     return (*found, analysis_) if analysis_ else found
 
 
+def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tuple[ToolSpec, ...]:
+    """Das permitidas, só as que a aplicação aceitaria para esta mensagem. Cada uma custa texto em toda pergunta.
+
+    Não é um palpite sobre a intenção: é a mesma leitura que depois recusaria a proposta. Na dúvida, vão todas.
+    """
+    if ANALYSIS not in {one.name for one in allowed}:
+        return allowed
+    if earlier.lost or (earlier.lookup and earlier.lookup.tool == ANALYSIS):
+        return allowed
+    if meaning.is_an_analysis(message):
+        return tuple(one for one in allowed if one.name not in (ORDERS, TOTAL, PRODUCT))
+    read = meaning.read(message)
+    if read.refers or len(read.codes) > 1:
+        return allowed
+    return tuple(one for one in allowed if one.name != ANALYSIS)
+
+
 async def run(name: str, arguments: dict[str, Any], asked: Asked) -> Outcome:
     """Confere a proposta e consulta. O nome já foi conferido com o que foi oferecido."""
     tool = REGISTRY[name]

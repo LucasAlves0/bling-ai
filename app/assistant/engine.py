@@ -93,8 +93,10 @@ FAILURES = {
 def history(turns: Sequence[Turn]) -> list[Message]:
     """As últimas trocas, das mais antigas para as mais novas, até um limite de texto.
 
-    Uma consulta vira um aviso com os critérios dela: o que ela trouxe não sai daqui.
+    Uma consulta vira um aviso: o que ela trouxe não sai daqui. Só a última leva os critérios, porque é a única que a
+    próxima pergunta pode continuar (`context.before`).
     """
+    told = False
     chosen: list[Message] = []
     room = MAX_HISTORY_CHARS
     for turn in reversed(turns[-MAX_HISTORY:]):
@@ -103,7 +105,8 @@ def history(turns: Sequence[Turn]) -> list[Message]:
             continue
         said = answer.body or ""
         if answer.kind is Kind.LOOKUP or answer.withheld:
-            made = None if answer.withheld else context.read((answer.detail or {}).get("consulta"))
+            made = None if answer.withheld or told else context.read((answer.detail or {}).get("consulta"))
+            told = True
             said = _LOOKED_UP_WITH.format(made.summary()) if made else _LOOKED_UP
         room -= len(turn.question) + len(said)
         if room < 0:
@@ -205,7 +208,7 @@ class ChatAssistant:
         if begun.grant is None:
             begun = replace(begun, grant=(await settings.read(use.database, who)).grant)
         access = await use.access()
-        offered = tools.offered(access, self._products, self._sold)
+        allowed = tools.offered(access, self._products, self._sold)
         remembered: tuple[str, ...] = ()
         if begun.before is not None:  # temporária: nem lê nem usa o que está guardado
             before = begun.before
@@ -217,13 +220,14 @@ class ChatAssistant:
         if len(sources) != len(begun.attachments):
             raise AnswerFailed(Failure.SOURCE)
         question = f"{begun.text}\n\n{described(sources)}" if sources else begun.text
+        earlier = context.before(before)
+        offered = tools.narrowed(allowed, begun.text, earlier)
         prompt = Prompt(
             instructed(remembered), (*history(before), Message(Speaker.PERSON, question)), offered, MAX_OUTPUT_TOKENS
         )
-        earlier = context.before(before)
         speech = Speech(subject(begun.text, earlier))
         model, said, over = None, None, {}
-        async with aclosing(self._answered(use, who, prompt, begun)) as parts:
+        async with aclosing(self._answered(use, who, prompt, begun, {one.name for one in allowed})) as parts:
             async for part in parts:
                 if not isinstance(part, Piece):
                     model, said, over = part  # os trechos que chegam aqui são só os do modelo da demonstração
@@ -244,12 +248,12 @@ class ChatAssistant:
                 raise AnswerFailed(Failure.FORMAT)
             if not model.simulated:  # o texto nem é lido: nenhuma regra decidiria com certeza se ele inventou algo
                 about = subject(begun.text, earlier)
-                text = guidance.ELSE if about is Subject.GENERAL else instead({spec.name for spec in offered})
+                text = guidance.ELSE if about is Subject.GENERAL else instead({spec.name for spec in allowed})
                 yield Whole(Kind.CLARIFY, text, by, uses=uses, approval=approval)
                 return
             if passed := speech.end():
                 yield Piece(passed)
-            text, by_the_model = speech.said(said.text, {spec.name for spec in offered})
+            text, by_the_model = speech.said(said.text, {spec.name for spec in allowed})
             if not by_the_model:  # afirmou um dado da loja sem consulta: quem termina a resposta é a aplicação
                 logger.warning("Assistente: o texto do modelo %s foi retido por falta de consulta.", model.key)
                 yield Whole(Kind.CLARIFY, text, by, uses=uses, approval=approval)
@@ -274,7 +278,7 @@ class ChatAssistant:
         yield replace(outcome.whole, detail=(outcome.whole.detail or {}) | by, uses=uses, approval=approval)
 
     async def _answered(
-        self, use: tools.Use, who: Identity, prompt: Prompt, begun: Begun
+        self, use: tools.Use, who: Identity, prompt: Prompt, begun: Begun, allowed: Collection[str]
     ) -> AsyncIterator[Piece | tuple[Model, Said, dict[str, Why]]]:
         """Os trechos e, no fim, quem respondeu e o quê.
 
@@ -305,7 +309,7 @@ class ChatAssistant:
                     use.database, who, feature, begun.task, model, most, left, fence.inside, begun.answer.id
                 ) as spent:
                     try:
-                        async with aclosing(self._attempt(model, prompt, left)) as parts:
+                        async with aclosing(self._attempt(model, prompt, left, allowed)) as parts:
                             async for part in parts:
                                 spent.wrote = spent.wrote or isinstance(part, Piece) or part.proposed is not None
                                 if isinstance(part, Piece):
@@ -335,8 +339,11 @@ class ChatAssistant:
         )  # fmt: skip
         yield model, said, ahead
 
-    async def _attempt(self, model: Model, prompt: Prompt, seconds: float) -> AsyncIterator[Piece | Said]:
-        offered = {spec.name for spec in prompt.tools}
+    async def _attempt(
+        self, model: Model, prompt: Prompt, seconds: float, allowed: Collection[str]
+    ) -> AsyncIterator[Piece | Said]:
+        """`allowed` é o que a pessoa pode consultar. Uma consulta que não foi oferecida desta vez ainda é recusada
+        com uma frase útil, por `tools.run`; uma que ela não pode fazer é uma resposta inválida."""
         text, proposed, ended = "", None, None
         limited = replace(prompt, max_output_tokens=min(prompt.max_output_tokens, model.max_output_tokens))
         provider = self._providers[model.provider]
@@ -350,7 +357,7 @@ class ChatAssistant:
                         if proposed is None:
                             yield Piece(clean)
                 elif isinstance(event, ToolProposed):
-                    if proposed is not None or event.name not in offered:
+                    if proposed is not None or event.name not in allowed:
                         logger.error("Assistente: o modelo propôs algo que não foi oferecido.")
                         raise ProviderFailed(Fault.FORMAT)
                     proposed = event

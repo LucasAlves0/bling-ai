@@ -68,7 +68,7 @@ Uma resposta com dados carrega a **prova** do que foi lido (`app/assistant/proof
 
 O modelo escreve texto ou **propõe uma consulta**. A aplicação decide se ela acontece, faz a leitura e escreve o resultado.
 
-1. O modelo recebe a pergunta, as anteriores da conversa e as consultas que **aquela pessoa** pode fazer. Uma consulta que ela não pode fazer nem é oferecida.
+1. O modelo recebe a pergunta, as anteriores da conversa e as consultas que **aquela pessoa** pode fazer. Uma consulta que ela não pode fazer nem é oferecida, e uma que não serve para aquela mensagem também não vai.
 2. Ele responde a uma pergunta geral, pede um dado que falta ou propõe **uma** consulta. É uma chamada por pergunta.
 3. A aplicação confere a proposta contra uma lista fechada, valida cada campo e confere de novo a permissão.
 4. O resultado sai do Bling direto para a página. **O modelo nunca recebe pedidos, produtos, saldos nem totais**, nem nas perguntas seguintes.
@@ -254,7 +254,11 @@ Um modelo só aparece para a equipe quando três coisas valem: está no catálog
 - **Limite:** uma chamada que já saiu para o provedor não volta, e o que ela custou continua na conta.
 - Desligar interrompe, na mesma transação, tudo o que estiver sendo escrito na empresa, inclusive nas conversas temporárias. Não pede a senha recente: contém um problema. Aprovar ou ligar pede.
 - Uma pergunta que se sabe que ninguém vai responder é recusada antes de ser guardada, e o texto volta para a caixa.
-- Cada resposta diz qual modelo a escreveu, em `detail`.
+- Cada resposta diz qual modelo a escreveu, em `detail`. **No modo automático, também diz quem foi pulado e por quê:** não lê imagens, a conversa não cabe, passaria do limite por pergunta, está instável ou recusou sem responder.
+- Um modelo escolhido que não cabe na conversa ou no limite é recusado com uma frase. Ele não é trocado.
+- As tentativas de uma pergunta somam no mesmo limite de custo e no mesmo prazo, de 30 segundos.
+- A lista da equipe avisa quando um modelo aprovado está sem configuração no servidor, saiu de uso ou está instável.
+- As razões estão na [decisão 0006](decisions/0006-roteamento-contexto-e-cache.md).
 
 ## Orçamento
 
