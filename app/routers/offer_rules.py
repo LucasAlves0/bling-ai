@@ -60,6 +60,7 @@ class RuleView(BaseModel):
     id: UUID
     revisao: int
     pausada: bool
+    aprendida: bool = Field(description="Nasceu de uma análise das vendas: só muda por uma publicação de lá.")
     publicada: VersionView | None
     rascunho: VersionView | None
 
@@ -69,6 +70,7 @@ class RulesList(BaseModel):
     produtos_disponiveis: bool = Field(description="false: sem a consulta de produtos, uma regra não pode ser escrita.")
     motivo: str | None
     unidades: list[UnitName]
+    aprendizado: bool = Field(description="Há recomendações aprendidas para ver: o recurso está ligado, ou já esteve.")
 
 
 class History(BaseModel):
@@ -195,6 +197,7 @@ async def read(request: Request) -> RulesList:
                 id=one.id,
                 revisao=one.revision,
                 pausada=one.paused_at is not None,
+                aprendida=one.learned,
                 publicada=_view(one.current),
                 rascunho=_view(one.draft),
             )
@@ -203,6 +206,7 @@ async def read(request: Request) -> RulesList:
         produtos_disponiveis=available,
         motivo=None if available else NO_SOURCE,
         unidades=[UnitName(id=unit.id, nome=unit.name) for unit in units],
+        aprendizado=request.app.state.pos.learned or any(one.learned for one in found),
     )
 
 
@@ -358,6 +362,8 @@ async def simulate(wanted: Scenario, request: Request) -> SimulationView:
     now = wanted.quando or datetime.now(UTC)
     with team_refusals():
         found = await rules.read_rules(database, who)
+    if not request.app.state.pos.learned:  # como a avaliação das vendas
+        found = [one for one in found if not one.learned]
     chosen = [(one, one.draft or one.current) for one in found]
     known = [
         rules.as_rule(version.row, paused=one.paused_at is not None, holds=version.holds)

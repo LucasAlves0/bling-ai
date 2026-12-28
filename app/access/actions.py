@@ -29,6 +29,7 @@ class Resource(StrEnum):
     ASSISTANT_SETTINGS = "assistant_settings"  # os modelos aprovados; o registro é o da empresa
     ALERT_RULE = "alert_rule"  # quando avisar quem acompanha a loja
     ALERT_SETTINGS = "alert_settings"  # se a loja recebe alertas; o registro é o da empresa
+    LEARNING = "learning"  # o que as vendas passadas sugerem: a análise, a decisão ou a publicação
     EVENT_SOURCE = "event_source"  # por onde chegam os avisos de venda do Bling
     COMPUTER = "computer"  # onde uma pessoa atua, autorizado por quem administra
 
@@ -85,6 +86,10 @@ class Action(StrEnum):
     ALERT_RULE_PAUSED = "alert_rule.paused"
     ALERT_RULE_ARCHIVED = "alert_rule.archived"
     ALERT_SETTINGS_CHANGED = "alert_settings.changed"
+    LEARNING_REQUESTED = "learning.requested"  # uma análise das vendas passadas
+    LEARNING_REVIEWED = "learning.reviewed"  # um par aceito, corrigido ou rejeitado
+    LEARNING_PUBLISHED = "learning.published"  # as regras das decisões aceitas, de uma vez
+    LEARNING_REVERTED = "learning.reverted"
 
     @property
     def resource(self) -> Resource:

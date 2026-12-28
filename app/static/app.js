@@ -15,6 +15,8 @@ import { createBrowserNotices } from "./browser-notices.js";
 import { createOffers } from "./offers.js";
 import { installOffersView } from "./offers-view.js";
 import { createOfferRules } from "./offer-rules.js";
+import { createLearning } from "./learning.js";
+import { installLearningView } from "./learning-view.js";
 import { installOperationsView } from "./operations-view.js";
 import { createOperations } from "./operations.js";
 import { createFiles, createUpload } from "./files.js";
@@ -60,6 +62,7 @@ let filesView = { render() {} };
 let productsView = { render() {}, forget() {} };
 let operationsView = { render() {}, forget() {} };
 let offerRulesView = { render() {}, forget() {} };
+let learningView = { render() {}, forget() {} };
 let offersView = { render() {}, forget() {} };
 let offerResultsView = { render() {}, forget() {} };
 let offerChecksView = { render() {}, forget() {}, allow() {} };
@@ -135,7 +138,19 @@ const operations = createOperations({
 
 const offerRules = createOfferRules({
   request,
-  onChange: (state) => offerRulesView.render(state),
+  onChange: (state) => {
+    offerRulesView.render(state);
+    // O servidor diz se há recomendações aprendidas. Sem elas, a seção não aparece e nada mais é pedido.
+    const learned = Boolean(state.view?.aprendizado);
+    $("learning").hidden = !learned;
+    if (learned) void learning.start();
+  },
+});
+
+const learning = createLearning({
+  request,
+  onChange: (state) => learningView.render(state),
+  onPublished: () => void offerRules.refresh(),
 });
 
 const offerChecks = createOfferChecks({
@@ -291,6 +306,8 @@ function followOffers(state) {
     curator = next;
     offerRules.reset();
     offerRulesView.forget();
+    learning.reset();
+    learningView.forget();
   }
   $("offers-rules").hidden = !next;
   const here = step === "ready" && ["curadoria", "auditoria"].some((one) => can.includes(one)) ? [person.email, company.id, ...can].join(" ") : null;
@@ -373,6 +390,7 @@ productsView = installProductsView(products);
 operationsView = installOperationsView(operations);
 offersView = installOffersView(offers, { open: () => auth.openArea("offers") });
 offerRulesView = installOfferRulesView(offerRules);
+learningView = installLearningView(learning);
 offerResultsView = installOfferResultsView(offerResults);
 offerChecksView = installOfferChecksView(offerChecks);
 panelView = installPanelView(panel);

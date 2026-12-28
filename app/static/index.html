@@ -451,6 +451,50 @@
           <div id="offer-simulation" role="status"></div>
         </form>
       </section>
+      <section id="learning" class="stack" aria-labelledby="learning-title" hidden>
+        <h3 id="learning-title" tabindex="-1">Aprendizado</h3>
+        <p class="hint">Produtos que saíram juntos nas vendas passadas, mais do que o acaso explicaria. Sair junto não prova que uma peça serve na outra, nem que sugerir aumenta as vendas. Nada vale sem uma pessoa aceitar e publicar.</p>
+        <p id="learning-why" class="message" hidden></p>
+        <p id="learning-loading" class="loading" role="status"></p>
+        <p id="learning-error" class="message warning" role="alert"></p>
+        <div id="learning-current" class="card"></div>
+        <form id="learning-ask" class="filters narrow" method="post" aria-label="Pedir uma análise" hidden>
+          <label>Vendas de <select id="learning-unit" name="unidade"></select></label>
+          <button id="learning-send" type="submit">Pedir análise</button>
+        </form>
+        <div class="actions">
+          <button id="learning-refresh" type="button" class="secondary">Atualizar</button>
+          <button id="learning-rehearse" type="button" class="secondary" hidden>Ver o ensaio do experimento</button>
+        </div>
+        <div id="learning-runs"></div>
+        <form id="learning-form" class="card" method="post" aria-labelledby="learning-form-title" hidden>
+          <h4 id="learning-form-title">Decidir</h4>
+          <div class="filters narrow">
+            <label>Decisão <select name="decisao"><option value="aceitar">Aceitar</option><option value="rejeitar">Rejeitar</option></select></label>
+          </div>
+          <div id="learning-accepting" class="stack">
+            <div class="filters">
+              <label>Nome da regra <input name="titulo" type="text" maxlength="80" autocomplete="off" required></label>
+              <label>Compatibilidade <select name="compatibilidade"><option value="unknown">Ainda não confirmada</option><option value="confirmed">Confirmada</option></select></label>
+              <label>Como foi confirmada <input name="evidencia" type="text" maxlength="500" autocomplete="off" placeholder="Obrigatório para publicar"></label>
+            </div>
+            <div class="filters">
+              <label>Estoque mínimo <input name="estoque_minimo" type="number" min="0.0001" max="1000000" step="any" value="1" required></label>
+              <label>Prioridade (1 vem primeiro) <input name="prioridade" type="number" min="1" max="100" step="1" value="50" required></label>
+            </div>
+          </div>
+          <div id="learning-rejecting" class="filters narrow" hidden>
+            <label>Por que rejeitar <input name="motivo" type="text" maxlength="500" autocomplete="off"></label>
+          </div>
+          <div class="actions">
+            <button id="learning-save" type="submit">Gravar decisão</button>
+            <button id="learning-cancel" type="button" class="secondary">Cancelar</button>
+          </div>
+        </form>
+        <div id="learning-details" class="card" hidden></div>
+        <div id="learning-former"></div>
+        <div id="learning-rehearsal" class="card" hidden></div>
+      </section>
     </section>
     <section id="products" class="stack" aria-labelledby="products-title" hidden>
       <div class="title">
