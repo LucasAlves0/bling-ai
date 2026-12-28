@@ -23,6 +23,7 @@ class ScriptedAssistant:
 
     simulated = True
     providers = frozenset({"simulado"})
+    resting: frozenset[str] = frozenset()
 
     def __init__(self) -> None:
         self.script: list = [Piece("Ol"), Piece("á!"), Whole(Kind.GENERAL, "Olá!")]

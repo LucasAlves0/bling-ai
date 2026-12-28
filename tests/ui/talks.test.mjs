@@ -54,7 +54,7 @@ beforeEach(async () => {
   }
   let next = 0;
   talks = createTalks({ request, stream, newId: () => `chave-${++next}`, wait: async () => { waited += 1; }, onChange: (state) => view.render(state) });
-  view = view ?? installTalksView({ get state() { return talks.state; }, ...Object.fromEntries(["search", "more", "start", "show", "earlier", "ask", "again", "stop", "rate", "change", "erase", "choose"].map((name) => [name, (...given) => talks[name](...given)])) },
+  view = view ?? installTalksView({ get state() { return talks.state; }, ...Object.fromEntries(["search", "more", "start", "show", "earlier", "ask", "again", "another", "version", "stop", "rate", "change", "erase", "choose"].map((name) => [name, (...given) => talks[name](...given)])) },
     { clipboard: { writeText: async (value) => { copied.push(value); } }, confirm: () => agreed, files: { state: { kept }, blocked: () => false, ready: () => [], follow: async () => {}, load: async () => {} } });
   view.forget();
   talks.reset();
@@ -71,6 +71,15 @@ test("a resposta diz de que arquivo e de que dados ela partiu, e o que foi apaga
   routes.set("GET /conversas/c1", { ...line("c1"), perguntas: [turn(1, answer({ detalhes: { anexos: ["a1", "a2", "a3"] } }))], anteriores: false });
   await talks.show("c1");
   assert.match(shown(), /a1 .*\(versão ab12cd34\): Código 000123; a2 .*, sem nenhum dado conferido; um arquivo que foi apagado\./);
+  assert.equal($("talk-turns").querySelectorAll("img").length, 0);
+});
+
+test("uma orientação diz de onde vem e que ainda não foi revisada", async () => {
+  const from = (revisada) => answer({ detalhes: { origem: { nome: HOSTILE, versao: 1, revisada } } });
+  routes.set("GET /conversas/c1", { ...line("c1"), perguntas: [turn(1, from(false)), turn(2, from(true))], anteriores: null });
+  await talks.show("c1");
+  assert.ok(shown().includes(`Fonte: ${HOSTILE}, ainda sem a revisão de quem conhece o assunto.`));
+  assert.ok(shown().includes(`Fonte: ${HOSTILE}.`));
   assert.equal($("talk-turns").querySelectorAll("img").length, 0);
 });
 
@@ -307,6 +316,75 @@ test("uma conversa temporária não pede nem guarda nada além da resposta", asy
   assert.equal(calls.some(([, path]) => path.startsWith("/conversas/")), false);
   $("talk-new").click();
   assert.deepEqual([$("talk-passing").hidden, shown()], [true, ""]);
+});
+
+const versioned = (attempt, all, more = {}) => ({ ...turn(1, answer({ id: `r${attempt}`, tentativa: attempt, texto: `Versão ${attempt}` })), versoes: all, pendente: null, ...more });
+const versionButtons = () => [...document.querySelectorAll('[aria-label="Versões da resposta"] button')];
+
+test("outra versão só vem com um gesto, guarda a anterior e a que falha não toma o lugar dela", async () => {
+  routes.set("GET /conversas/c1", { ...line("c1"), perguntas: [versioned(1, [1])], anteriores: null });
+  await talks.show("c1");
+  assert.equal(calls.some(([method]) => method === "STREAM"), false);
+  assert.equal(versionButtons().length, 0); // com uma só, não há o que escolher
+  events = [START, end({ id: "r2", tentativa: 2, texto: "Versão 2" })];
+  click("Gerar outra resposta");
+  await settle();
+  assert.deepEqual(calls.at(-1), ["STREAM", "/conversas/c1/perguntas/p1/tentativa", { tentativa: 1, outra_versao: true }]);
+  assert.match(shown(), /Versão 2.*Versão 2 de 2/);
+  events = [START, { kind: "fim", data: { ...end().data, situacao: answer({ id: "r3", tentativa: 3, estado: "falhou", tipo: null, texto: null }), mensagem: "O provedor não respondeu." } }];
+  click("Gerar outra resposta");
+  await settle();
+  assert.match(shown(), /Versão 2.*Outra versão: O provedor não respondeu\..*Versão 2 de 2/);
+  assert.equal($("talk-done").textContent, "O provedor não respondeu.");
+  events = [START, end({ id: "r4", tentativa: 4, texto: "Versão 4" })];
+  click("Gerar outra resposta");
+  await settle();
+  assert.equal(calls.at(-1)[2].tentativa, 3); // a que falhou também conta: dois cliques não geram duas
+  assert.match(shown(), /Versão 4.*Versão 3 de 3/);
+  assert.equal(shown().includes("Outra versão:"), false);
+});
+
+test("trocar de versão pede ao servidor, mantém o foco e não perde a tabela desta tela", async () => {
+  routes.set("GET /conversas/c1", { ...line("c1"), perguntas: [versioned(1, [1])], anteriores: null });
+  await talks.show("c1");
+  events = [START, { kind: "dados", data: { titulo: "Tabela", colunas: ["A"], linhas: [[HOSTILE]], nota: null } }, end({ id: "r2", tentativa: 2, texto: "Versão 2" })];
+  await talks.another();
+  routes.set("POST /conversas/c1/perguntas/p1/versao", versioned(1, [1, 2]));
+  versionButtons()[0].focus();
+  versionButtons()[0].click();
+  await settle();
+  assert.deepEqual(calls.at(-1).slice(0, 2), ["POST", "/conversas/c1/perguntas/p1/versao"]);
+  assert.match(shown(), /Versão 1.*Versão 1 de 2/);
+  assert.equal($("talk-turns").querySelector("table"), null);
+  assert.equal(document.activeElement, versionButtons()[0]);
+  const before = calls.length;
+  versionButtons()[0].click(); // já é a primeira
+  assert.equal(calls.length, before);
+  routes.set("POST /conversas/c1/perguntas/p1/versao", versioned(2, [1, 2]));
+  versionButtons()[1].click();
+  await settle();
+  assert.equal($("talk-turns").querySelector("td").textContent, HOSTILE);
+  routes.set("POST /conversas/c1/perguntas/p1/versao", new Error("Esta conversa não existe mais."));
+  versionButtons()[0].click();
+  await settle();
+  assert.equal($("talk-note").textContent, "Esta conversa não existe mais.");
+});
+
+test("as versões de uma conversa temporária ficam só na página, e a escolhida vai com a próxima pergunta", async () => {
+  talks.start({ temporary: true });
+  events = [START, end({ id: "r1", texto: "Primeira", tipo: "geral" })];
+  await talks.ask("Oi");
+  events = [{ ...START, data: { ...START.data, pergunta: "p9" } }, { ...end({ id: "r9", texto: "Segunda", tipo: "geral" }), data: { ...end({ id: "r9", texto: "Segunda", tipo: "geral" }).data, pergunta: "p9" } }];
+  await talks.another();
+  assert.deepEqual(calls.at(-1), ["STREAM", "/conversa-temporaria", { chave: "chave-1", mensagem: "Oi", anteriores: [] }]);
+  assert.equal(talks.state.talk.turns.length, 1);
+  assert.match(shown(), /Segunda.*Versão 2 de 2/);
+  versionButtons()[0].click();
+  assert.match(shown(), /Primeira.*Versão 1 de 2/);
+  events = [START, end({ texto: "Ok" })];
+  await talks.ask("E agora?");
+  assert.equal(calls.at(-1)[2].anteriores[0].resposta, "Primeira");
+  assert.equal(calls.some(([method]) => method === "POST"), false);
 });
 
 test("uma conversa temporária que cai devolve a pergunta para a caixa", async () => {

@@ -26,6 +26,8 @@ const PASSED = {
   instavel: "está instável", recusou: "recusou a pergunta sem responder",
 };
 
+const origin = ({ nome, revisada }) => `Fonte: ${nome}${revisada ? "" : ", ainda sem a revisão de quem conhece o assunto"}.`;
+
 // Quem respondeu. No modo automático, também quem ficou de fora, e por quê: a troca nunca é em silêncio.
 export function writtenBy({ nome, no_lugar_de: passed = [] }) {
   const why = passed.map((one) => `${one.nome} (${PASSED[one.motivo] ?? "não pôde responder"})`).join(", ");
@@ -83,6 +85,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
         row.append(rate);
       }
     }
+    if (last && answer.estado === "concluida") row.append(button("Gerar outra resposta", "plus", renew));
     if (last && ["parada", "interrompida", "falhou"].includes(answer.estado)) {
       row.append(button("Tentar de novo", "send", () => void talks.again()));
     }
@@ -101,18 +104,55 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     if (answer.estado !== "concluida") {
       return reply(el("p", { className: "message warning", textContent: answer.mensagem ?? STATES[answer.estado] }), actions(turn, last));
     }
-    if (answer.retida) return reply(el("p", { className: "message warning", textContent: WITHHELD }));
+    if (answer.retida) return reply(el("p", { className: "message warning", textContent: WITHHELD }), ...versions(turn), actions(turn, last));
     const note = KINDS[answer.tipo];
     return reply(
       el("p", { className: "message answer", textContent: answer.texto }),
       ...(answer.tabelas ?? []).map(table),
+      answer.detalhes?.origem ? el("p", { className: "hint", textContent: origin(answer.detalhes.origem) }) : null,
       note ? el("p", { className: "hint", textContent: note }) : null,
       answer.detalhes?.memoria ? el("p", { className: "hint", textContent: "Usou o que está na sua memória." }) : null,
       answer.detalhes?.modelo ? el("p", { className: "hint", textContent: writtenBy(answer.detalhes.modelo) }) : null,
       answer.detalhes?.anexos ? fromFiles(answer.detalhes.anexos) : null,
       sources(answer.detalhes),
+      ...versions(turn),
       actions(turn, last),
     );
+  }
+
+  // Qual versão está na tela, e como ir para as outras. Uma que não terminou é só dita.
+  function versions(turn) {
+    const { versoes = [], pendente, resposta } = turn;
+    const place = versoes.indexOf(resposta.tentativa);
+    const made = [];
+    if (pendente) {
+      const why = pendente.mensagem ?? STATES[pendente.estado];
+      made.push(el("p", { className: "message warning", textContent: `Outra versão: ${why}` }));
+    }
+    if (versoes.length < 2) return made;
+    const move = (label, name, step) => {
+      const one = el("button", { type: "button", className: "secondary", textContent: label });
+      const off = !versoes[place + step];
+      one.setAttribute("aria-label", name);
+      one.setAttribute("aria-disabled", String(off)); // e não `disabled`: o foco fica onde estava
+      one.dataset.rating = `${turn.id} versao ${step}`;
+      one.addEventListener("click", () => (off ? undefined : void talks.version(turn, versoes[place + step])));
+      return one;
+    };
+    const said = el("span", { textContent: `Versão ${place + 1} de ${versoes.length}` });
+    said.setAttribute("role", "status");
+    const row = el("div", { className: "actions answer-actions" }, move("Anterior", "Ver a versão anterior", -1), said, move("Próxima", "Ver a próxima versão", 1));
+    row.setAttribute("role", "group");
+    row.setAttribute("aria-label", "Versões da resposta");
+    return [...made, row];
+  }
+
+  // Outra versão, e o anúncio dela para quem não a vê chegar.
+  async function renew() {
+    $("talk-done").textContent = "";
+    await talks.another();
+    announce();
+    if (document.activeElement === document.body) box.focus();
   }
 
   // O que foi enviado com a pergunta. Um arquivo apagado simplesmente não aparece.
@@ -149,7 +189,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
       if (focused) document.querySelector(`[data-rating="${focused}"]`)?.focus();
     }
     // Uma nova tentativa toma o lugar da resposta que falhou.
-    const replaced = writing?.turn.id && turns.some((turn) => turn.id === writing.turn.id);
+    const replaced = writing?.turn.id && turns.some((turn) => turn.id === writing.turn.id || turn === writing.turn.anterior);
     $("talk-turns").lastElementChild?.classList.toggle("retrying", Boolean(replaced));
     const live = $("talk-writing");
     live.hidden = !writing;
@@ -254,7 +294,8 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
 
   // Anunciada inteira, no fim: letra por letra, um leitor de tela não a acompanharia.
   function announce() {
-    const last = talks.state.talk?.turns.at(-1)?.resposta;
+    const turn = talks.state.talk?.turns.at(-1);
+    const last = turn?.pendente ?? turn?.resposta;
     if (last) $("talk-done").textContent = last.estado === "concluida" ? `Resposta: ${last.texto ?? WITHHELD}` : (last.mensagem ?? STATES[last.estado]);
   }
 

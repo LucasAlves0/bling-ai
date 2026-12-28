@@ -1467,6 +1467,7 @@ class ChatQuestion(Base):
         _owned("chat_questions", "conversations", "conversation_id"),
         CheckConstraint("length(body) BETWEEN 1 AND 1000", name="body_bounded"),
         CheckConstraint("number > 0", name="number_positive"),
+        CheckConstraint("shown_attempt > 0", name="shown_positive"),
         UniqueConstraint("company_id", "user_id", "id", name="uq_chat_questions_owner"),
         UniqueConstraint("conversation_id", "number", name="uq_chat_questions_number"),
         UniqueConstraint("conversation_id", "request_key", name="uq_chat_questions_request"),
@@ -1480,6 +1481,7 @@ class ChatQuestion(Base):
     number: Mapped[int]
     body: Mapped[str] = mapped_column(Text)
     asked_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    shown_attempt: Mapped[int | None] = mapped_column(SmallInteger)  # a escolhida. Nula: a última que terminou
 
 
 class Attachment(Base):

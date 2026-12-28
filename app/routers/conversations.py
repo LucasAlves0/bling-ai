@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field, StringConstraints
 from app.access.context import Identity
 from app.access.permissions import AccessDenied, Permission
 from app.assistant import conversations as store
-from app.assistant.conversations import Answer, BadCursor, Begun, Conflict, Kind, NotFound, State, Summary
+from app.assistant.conversations import Answer, BadCursor, Begun, Conflict, Kind, NotFound, State, Summary, Turn
 from app.assistant.streaming import AnswerFailed, EventStream, Failure, Kept, Place, Written, answer_events
 from app.attachments.files import MAX_PER_QUESTION
 from app.routers.guard import AccessRefused, CompanyUse, Reason, company_use, database_of
@@ -86,7 +86,9 @@ class TurnView(BaseModel):
     numero: int
     pergunta: str
     perguntada_em: datetime
-    resposta: AnswerView | None
+    resposta: AnswerView | None = Field(description="A versão que vale, ou a última tentativa, se nenhuma terminou.")
+    versoes: list[int] = Field(description="As tentativas que terminaram. Nenhuma é apagada por outra.")
+    pendente: AnswerView | None = Field(description="Uma versão mais nova, em andamento ou que não terminou.")
 
 
 class ConversationView(ConversationLine):
@@ -110,6 +112,18 @@ def conversation_refusals() -> Iterator[None]:
         raise AccessRefused(409, Reason.CONFLICT, str(exc)) from None
     except BadCursor:
         raise AccessRefused(422, Reason.REJECTED, "A lista mudou de lugar. Comece de novo.") from None
+
+
+def turn_view(turn: Turn) -> TurnView:
+    return TurnView(
+        id=turn.id,
+        numero=turn.number,
+        pergunta=turn.question,
+        perguntada_em=turn.asked_at,
+        resposta=answer_view(turn.answer) if turn.answer else None,
+        versoes=list(turn.versions),
+        pendente=answer_view(turn.pending) if turn.pending else None,
+    )
 
 
 def _line(found: Summary) -> dict[str, Any]:
@@ -178,16 +192,7 @@ async def open_conversation(
     return ConversationView(
         **_line(found.summary),
         anteriores=found.before,
-        perguntas=[
-            TurnView(
-                id=turn.id,
-                numero=turn.number,
-                pergunta=turn.question,
-                perguntada_em=turn.asked_at,
-                resposta=answer_view(turn.answer) if turn.answer else None,
-            )
-            for turn in found.turns
-        ],
+        perguntas=[turn_view(turn) for turn in found.turns],
     )
 
 
@@ -237,8 +242,15 @@ class NewQuestion(BaseModel):
 
 
 class NewAttempt(BaseModel):
-    tentativa: Annotated[int, Field(ge=1, le=1000)] = Field(description="A que falhou. A nova é a seguinte.")
+    tentativa: Annotated[int, Field(ge=1, le=1000)] = Field(
+        description="A mais nova que a página conhece. A nova é a seguinte."
+    )
     modelo: ModelChoice = None
+    outra_versao: bool = Field(False, description="A pessoa pediu outra versão de uma resposta que terminou.")
+
+
+class Version(BaseModel):
+    tentativa: Annotated[int, Field(ge=1, le=1000)] = Field(description="Uma das `versoes` da pergunta.")
 
 
 class Rating(BaseModel):
@@ -322,13 +334,29 @@ async def ask(id_conversa: UUID, asked: NewQuestion, request: Request) -> EventS
 
 @router.post("/{id_conversa}/perguntas/{id_pergunta}/tentativa", response_class=EventStream)
 async def try_again(id_conversa: UUID, id_pergunta: UUID, wanted: NewAttempt, request: Request) -> EventStream:
-    """Outra tentativa da última pergunta, só depois de ela falhar, ser parada ou interrompida."""
+    """Outra tentativa da última pergunta: depois de uma falha, ou outra versão, se a pessoa pedir."""
     assistant = await ready(request, wanted.modelo)
     with conversation_refusals():
         begun = await store.retry(
-            database_of(request), identity_of(request), id_conversa, id_pergunta, wanted.tentativa
+            database_of(request),
+            identity_of(request),
+            id_conversa,
+            id_pergunta,
+            wanted.tentativa,
+            another=wanted.outra_versao,
         )
     return answer_stream(request, assistant, replace(begun, choice=wanted.modelo))
+
+
+@router.post("/{id_conversa}/perguntas/{id_pergunta}/versao")
+async def choose_version(id_conversa: UUID, id_pergunta: UUID, wanted: Version, request: Request) -> TurnView:
+    """Mostra outra versão pronta. É ela que a próxima pergunta continua, com o acesso conferido de novo."""
+    with conversation_refusals():
+        return turn_view(
+            await store.show_version(
+                database_of(request), identity_of(request), id_conversa, id_pergunta, wanted.tentativa
+            )
+        )
 
 
 @router.post("/respostas/{id_resposta}/parada")

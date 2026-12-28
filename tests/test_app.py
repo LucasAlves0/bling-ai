@@ -76,6 +76,7 @@ PUBLIC_API = {
     ("POST", "/conversas/{id_conversa}/exclusao"),
     ("POST", "/conversas/{id_conversa}/perguntas"),
     ("POST", "/conversas/{id_conversa}/perguntas/{id_pergunta}/tentativa"),
+    ("POST", "/conversas/{id_conversa}/perguntas/{id_pergunta}/versao"),
     ("POST", "/conversas/respostas/{id_resposta}/parada"),
     ("POST", "/conversas/respostas/{id_resposta}/avaliacao"),
     ("GET", "/memoria"),

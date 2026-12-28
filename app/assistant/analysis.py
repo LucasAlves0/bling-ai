@@ -425,7 +425,7 @@ def _title(plan: Plan, found: Found) -> str:
 
 def criteria(plan: Plan, found: Found) -> list[tuple[str, str]]:
     """O que foi feito, para conferir: períodos, medida, produtos, regra e depósitos."""
-    listed: list[tuple[str, str]] = []
+    listed: list[tuple[str, str]] = [("O que foi feito", _steps_said(plan, found))]
     if found.span and found.base:
         listed += [("Período mais novo", _short(found.span)), ("Período mais antigo", _short(found.base))]
     elif found.span:
@@ -446,6 +446,20 @@ def criteria(plan: Plan, found: Found) -> list[tuple[str, str]]:
     if found.stock:
         listed.append(("Depósitos", found.stock.places))
     return listed
+
+
+def _steps_said(plan: Plan, found: Found) -> str:
+    """Os passos que aconteceram, na ordem deles."""
+    does = {*plan.operations}
+    steps = [
+        ("produtos conferidos no cadastro", found.asked),
+        ("vendas lidas", found.span),
+        ("lista montada", found.ranked),
+        ("períodos comparados", found.changed),
+        ("estoque consultado", found.stock),
+        ("orientação escolhida pelo tipo da peça", Operation.PURPOSE in does and found.targets),
+    ]
+    return "; ".join(text for text, done in steps if done)
 
 
 def _short_names(found: Found) -> str:

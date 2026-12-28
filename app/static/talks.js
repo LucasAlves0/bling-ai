@@ -25,6 +25,10 @@ function past(turns) {
   return chosen;
 }
 
+// A tentativa mais nova que esta página conhece: é ela que diz ao servidor se o pedido já foi atendido.
+const newest = ({ resposta, pendente, versoes = [] }) => Math.max(resposta?.tentativa ?? 0, pendente?.tentativa ?? 0, ...versoes);
+const unfinished = (turn) => (turn?.pendente ?? turn?.resposta)?.estado === "escrevendo";
+
 export function createTalks({
   request,
   stream,
@@ -48,6 +52,7 @@ export function createTalks({
   let current = 0;
   let listing = 0;
   let controller = null;
+  const tables = new Map(); // o que cada resposta mostrou nesta tela: trocar de versão não o perde
 
   function update(changes) {
     Object.assign(state, changes);
@@ -89,6 +94,7 @@ export function createTalks({
     current += 1;
     controller?.abort();
     controller = null;
+    tables.clear();
   }
 
   function start({ temporary = false } = {}) {
@@ -105,7 +111,7 @@ export function createTalks({
       const view = await request(`/conversas/${id}`);
       if (mine !== current) return;
       update({ opening: false, talk: { ...known(view), turns: view.perguntas, before: view.anteriores } });
-      if (view.perguntas.at(-1)?.resposta?.estado === "escrevendo") await reconcile(mine);
+      if (unfinished(view.perguntas.at(-1))) await reconcile(mine);
     } catch (error) {
       if (mine === current) update({ opening: false, note: error.message });
     }
@@ -131,7 +137,7 @@ export function createTalks({
       try {
         const view = await request(`/conversas/${id}`);
         if (mine !== current) return;
-        const waiting = view.perguntas.at(-1)?.resposta?.estado === "escrevendo";
+        const waiting = unfinished(view.perguntas.at(-1));
         const old = state.talk.turns.filter((one) => one.numero < (view.perguntas[0]?.numero ?? Infinity));
         const talk = { ...known(view), turns: [...old, ...view.perguntas], before: old.length ? state.talk.before : view.anteriores };
         update({ talk, writing: null, note });
@@ -147,8 +153,20 @@ export function createTalks({
 
   const replaceLast = (turn) => {
     const { talk } = state;
-    return { ...talk, turns: [...talk.turns.filter((one) => one.id !== turn.id), turn] };
+    return { ...talk, turns: [...talk.turns.filter((one) => one.id !== turn.id && (!turn.chave || one.chave !== turn.chave)), turn] };
   };
+
+  // Como a pergunta fica. Uma versão que não terminou não tira a que já estava pronta.
+  function settled(asked, id, answer) {
+    const before = asked.anterior;
+    const { anterior, ...turn } = asked;
+    if (before && answer.estado !== "concluida") return { ...turn, id: before.id, resposta: before.resposta, pendente: answer };
+    if (!state.talk.temporary) return { ...turn, id, resposta: answer, pendente: null, versoes: answer.estado === "concluida" ? [...(turn.versoes ?? []), answer.tentativa] : [] };
+    // Só esta página tem as versões de uma conversa temporária: o número é a ordem delas.
+    const guardadas = answer.estado === "concluida" ? [...(turn.guardadas ?? []), answer] : [];
+    const numbered = guardadas.map((one, index) => ({ ...one, tentativa: index + 1 }));
+    return { ...turn, id, resposta: numbered.at(-1) ?? answer, pendente: null, guardadas: numbered, versoes: numbered.map((one) => one.tentativa) };
+  }
 
   // Lê uma resposta até o fim. Só o evento `fim` diz como ela terminou.
   async function follow(mine, path, body, asked) {
@@ -179,7 +197,8 @@ export function createTalks({
           }
           // As tabelas ficam só nesta tela. Ao reabrir, a conversa mostra o que foi consultado, sem os registros.
           const answer = { ...data.situacao, tabelas: data.situacao.estado === "concluida" ? writing.tables : [], mensagem: data.mensagem };
-          update({ talk: replaceLast({ ...writing.turn, id: data.pergunta, resposta: answer }), writing: null });
+          if (answer.tabelas.length) tables.set(answer.id, answer.tabelas);
+          update({ talk: replaceLast(settled(writing.turn, data.pergunta, answer)), writing: null });
         }
       }
     } catch (error) {
@@ -251,6 +270,36 @@ export function createTalks({
     }
     const path = `/conversas/${state.talk.id}/perguntas/${last.id}/tentativa`;
     await follow(current, path, { tentativa: last.resposta.tentativa, ...choice() }, { ...last, resposta: null });
+  }
+
+  // Outra versão de uma resposta pronta, só com um gesto da pessoa. A anterior fica guardada.
+  async function another() {
+    const last = state.talk?.turns.at(-1);
+    if (last?.resposta?.estado !== "concluida" || state.writing) return;
+    const asked = { ...last, anterior: last, resposta: null, pendente: null };
+    if (state.talk.temporary) {
+      await follow(current, "/conversa-temporaria", { chave: last.chave, mensagem: last.pergunta, anteriores: past(state.talk.turns.slice(0, -1)), ...choice() }, asked);
+      return;
+    }
+    const path = `/conversas/${state.talk.id}/perguntas/${last.id}/tentativa`;
+    await follow(current, path, { tentativa: newest(last), outra_versao: true, ...choice() }, asked);
+  }
+
+  // A versão escolhida passa a valer também para a próxima pergunta.
+  async function version(turn, number) {
+    const mine = current;
+    const place = (found) => update({ talk: { ...state.talk, turns: state.talk.turns.map((one) => (one.id === turn.id ? { ...one, ...found } : one)) }, note: null });
+    if (state.writing || !turn.versoes?.includes(number)) return;
+    if (state.talk.temporary) {
+      place({ resposta: turn.guardadas[number - 1] });
+      return;
+    }
+    try {
+      const found = await request(`/conversas/${state.talk.id}/perguntas/${turn.id}/versao`, { method: "POST", body: { tentativa: number } });
+      if (mine === current) place({ ...found, resposta: { ...found.resposta, tabelas: tables.get(found.resposta.id) ?? [] } });
+    } catch (error) {
+      if (mine === current) update({ note: error.message });
+    }
   }
 
   // O servidor encerra a transmissão com o que valeu: se a resposta terminou antes, é ela que fica.
@@ -336,6 +385,8 @@ export function createTalks({
     ensure,
     ask,
     again,
+    another,
+    version,
     stop,
     rate,
     change,

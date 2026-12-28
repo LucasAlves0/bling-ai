@@ -45,7 +45,7 @@ button.danger:hover:not(:disabled) { background: var(--hover); }
 button.quiet { background: transparent; color: var(--text); font-weight: 400; }
 button.link { min-height: 1.75rem; padding: .125rem 0; border: 0; background: none; color: var(--accent-text); text-underline-offset: .2em; }
 button.link:hover:not(:disabled) { background: none; text-decoration: underline; }
-button:disabled { opacity: .55; cursor: not-allowed; }
+:is(button:disabled, button[aria-disabled="true"]) { opacity: .55; cursor: not-allowed; }
 .icon-button { display: grid; place-items: center; width: var(--touch); min-height: var(--touch); padding: 0; border: 0; border-radius: var(--radius-small); background: transparent; color: var(--text); }
 .icon-button:hover:not(:disabled) { background: var(--hover); }
 

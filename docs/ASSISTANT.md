@@ -47,6 +47,12 @@ De uma pessoa, em uma empresa. **Ninguém mais a lê:** nem o proprietário, nem
 - Sair, trocar de empresa, ser bloqueado ou perder o perfil encerra a resposta, mesmo com o modelo em silêncio.
 - **Se a transmissão cair, releia a conversa.** Ela diz o que ficou guardado. Nada é gerado de novo sozinho.
 - Tentar de novo é um gesto da pessoa, e só da última pergunta que falhou, foi parada ou interrompida.
+- **"Gerar outra resposta"** faz outra versão de uma resposta pronta, também só da última pergunta. São até 10, e todas somam no limite de custo da pergunta.
+  - Nenhuma versão é apagada nem mudada. A pessoa escolhe qual vale (`POST …/versao`), e a próxima pergunta continua dela.
+  - Uma versão que falha, é parada ou cai não toma o lugar da anterior.
+  - Cada versão tem a própria permissão: escolher uma que a pessoa já não pode ver mostra só o aviso.
+  - Se um arquivo usado antes foi apagado, a pergunta precisa ser feita outra vez.
+  - Na conversa temporária, as versões ficam só na página.
 - As falhas têm uma lista fechada, em `Failure`. O texto do provedor não chega ao banco, à página nem ao log.
 
 A área **Conversas** só aparece quando `/sessao` devolve `conversas`, isto é, com um assistente ativado.
@@ -164,6 +170,7 @@ O modelo não tem os dados da loja, mas pode inventá-los. As orientações pede
 | Escolhe um tema de orientação (`orientar`) | Um dos textos escritos em `app/assistant/guidance.py`, sem preço, saldo, prazo ou "serve" |
 | Não faz nenhum dos dois | "Não consultei os dados da loja…", ou um pedido para refazer a pergunta |
 
+- **Uma orientação diz a fonte** e que ainda não foi revisada por quem conhece o assunto. O caminho para outras fontes está na [decisão 0007](decisions/0007-respostas-gerais-com-fonte.md).
 - **Vale para tudo:** conversa guardada, temporária, memória, outro modelo depois de uma falha e transmissão aos poucos.
 - **O histórico não leva invenção adiante:** só entram nele frases da aplicação.
 - **O preço:** um modelo de verdade não conversa livremente. As orientações são poucas e fixas, e quem conhece o balcão precisa revisar os textos. Abrir o texto livre exige outra prova, com o modelo escolhido, e uma decisão do proprietário (DT-55).

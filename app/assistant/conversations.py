@@ -14,7 +14,7 @@ from enum import StrEnum
 from typing import Any
 
 from sqlalchemy import Row, delete, exists, func, or_, select, tuple_, update
-from sqlalchemy.dialects.postgresql import distinct_on, insert
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.capabilities import refusal
@@ -31,6 +31,7 @@ MESSAGES = 30
 MAX_PINNED = 20
 MAX_CONVERSATIONS = 1000
 MAX_QUESTIONS = 300
+MAX_VERSIONS = 10  # respostas prontas de uma pergunta. O custo tem o limite dele, somado em todas
 MAX_RUNNING = 2  # respostas de uma pessoa ao mesmo tempo, em conversas diferentes
 TITLE = 60
 ANSWER_SECONDS = 60
@@ -102,7 +103,9 @@ class Turn:
     number: int
     question: str
     asked_at: datetime
-    answer: Answer | None  # só a última tentativa
+    answer: Answer | None  # a que vale: a escolhida, a última que terminou ou, sem nenhuma, a última tentativa
+    versions: tuple[int, ...] = ()  # as tentativas que terminaram
+    pending: Answer | None = None  # uma tentativa mais nova que a última versão, em andamento ou sem terminar
 
 
 @dataclass(frozen=True)
@@ -299,19 +302,66 @@ async def opened(database: Database, who: Identity, conversation: uuid.UUID, bef
             )
         ).all()
         page = questions[:MESSAGES]
-        answers = await session.scalars(
-            select(ChatAnswer)
-            .where(ChatAnswer.question_id.in_([question.id for question in page]))
-            .ext(distinct_on(ChatAnswer.question_id))
-            .order_by(ChatAnswer.question_id, ChatAnswer.attempt.desc())
-        )
-        now = await session.scalar(select(func.clock_timestamp()))
-        last = {row.question_id: _answer(row, operation.access, now) for row in answers}
-    turns = tuple(
-        Turn(question.id, question.number, question.body, question.asked_at, last.get(question.id))
-        for question in reversed(page)
-    )
+        turns = await _turns(session, page[::-1], operation.access)
     return Opened(_summary(found), turns, page[-1].number if len(questions) > MESSAGES else None)
+
+
+async def _turns(session: AsyncSession, questions: Sequence[ChatQuestion], access: Access) -> tuple[Turn, ...]:
+    """Cada pergunta com a versão que vale. Das outras, só o número: o texto delas é lido quando a pessoa as escolhe."""
+    tried: dict[uuid.UUID, list[Any]] = {}
+    for row in await session.execute(
+        select(ChatAnswer.id, ChatAnswer.question_id, ChatAnswer.attempt, ChatAnswer.state)
+        .where(ChatAnswer.question_id.in_([question.id for question in questions]))
+        .order_by(ChatAnswer.question_id, ChatAnswer.attempt)
+    ):
+        tried.setdefault(row.question_id, []).append(row)
+    picked = {}
+    for question in questions:
+        rows = tried.get(question.id, [])
+        done = [row for row in rows if row.state == State.DONE]
+        chosen = [row for row in done if row.attempt == question.shown_attempt]
+        shown = (chosen or done or rows)[-1:]
+        newer = [rows[-1]] if done and rows[-1].state != State.DONE else []
+        picked[question.id] = shown, tuple(row.attempt for row in done), newer
+    wanted = [row.id for shown, _, newer in picked.values() for row in (*shown, *newer)]
+    now = await session.scalar(select(func.clock_timestamp()))
+    full = {
+        row.id: _answer(row, access, now)
+        for row in await session.scalars(select(ChatAnswer).where(ChatAnswer.id.in_(wanted)))
+    }
+    return tuple(
+        Turn(
+            question.id,
+            question.number,
+            question.body,
+            question.asked_at,
+            next((full[row.id] for row in picked[question.id][0]), None),
+            picked[question.id][1],
+            next((full[row.id] for row in picked[question.id][2]), None),
+        )
+        for question in questions
+    )
+
+
+async def show_version(
+    database: Database, who: Identity, conversation: uuid.UUID, question: uuid.UUID, attempt: int
+) -> Turn:
+    """A versão que passa a valer, também para o que a próxima pergunta aproveita. Nenhuma é apagada nem mudada."""
+    async with company_transaction(database, who) as operation:
+        session = operation.session
+        await _found(session, conversation, lock=True)
+        done = exists().where(
+            ChatAnswer.question_id == question, ChatAnswer.attempt == attempt, ChatAnswer.state == State.DONE
+        )
+        changed = await session.scalar(
+            update(ChatQuestion)
+            .where(ChatQuestion.id == question, ChatQuestion.conversation_id == conversation, done)
+            .values(shown_attempt=attempt)
+            .returning(ChatQuestion)
+        )
+        if changed is None:
+            raise NotFound
+        return (await _turns(session, [changed], operation.access))[0]
 
 
 async def change(
@@ -537,8 +587,13 @@ async def retry(
     question: uuid.UUID,
     attempt: int,
     seconds: float = ANSWER_SECONDS,
+    *,
+    another: bool = False,
 ) -> Begun:
-    """Outra tentativa, pedida pela pessoa. `attempt` é a que ela viu falhar: dois cliques não geram duas."""
+    """Outra tentativa, pedida pela pessoa. `attempt` é a mais nova que ela viu: dois cliques não geram duas.
+
+    `another`: ela quer outra versão de uma resposta que já terminou. A anterior continua guardada, como estava.
+    """
     async with company_transaction(database, who) as operation:
         session = operation.session
         found = await _found(session, conversation, lock=True)
@@ -550,14 +605,30 @@ async def retry(
             raise NotFound
         if known.answer.attempt != attempt or known.answer.state is State.RUNNING:
             return known
-        if known.answer.state is State.DONE:
+        if known.answer.state is State.DONE and not another:
             raise Conflict("Esta pergunta já foi respondida.")
         latest = await session.scalar(
             select(func.max(ChatQuestion.number)).where(ChatQuestion.conversation_id == conversation)
         )
         if asked.number != latest:
             raise Conflict("Só a última pergunta pode ser tentada de novo. Faça a pergunta outra vez.")
+        await _another_fits(session, asked)
         return await _start(session, who, found, asked, operation.access, seconds)
+
+
+async def _another_fits(session: AsyncSession, question: ChatQuestion) -> None:
+    """Sem passar do limite de versões, e com os mesmos arquivos: sem um deles, seria a resposta de outra pergunta."""
+    done = (
+        await session.scalars(
+            select(ChatAnswer.detail).where(ChatAnswer.question_id == question.id, ChatAnswer.state == State.DONE)
+        )
+    ).all()
+    if len(done) >= MAX_VERSIONS:
+        raise Conflict(f"Esta pergunta já tem {MAX_VERSIONS} versões. Faça a pergunta outra vez.")
+    used = {uuid.UUID(one) for detail in done for one in (detail or {}).get("anexos", ())}
+    kept = await session.scalars(select(Attachment.id).where(Attachment.question_id == question.id))
+    if used - set(kept):
+        raise Conflict("Um arquivo desta pergunta foi apagado. Faça a pergunta outra vez.")
 
 
 async def still_running(database: Database, who: Identity, answer: uuid.UUID) -> State | None:
@@ -601,7 +672,15 @@ async def finish(database: Database, who: Identity, answer: uuid.UUID, whole: Wh
             )
             .returning(ChatAnswer)
         )
-        return _answer(row, operation.access, row.started_at) if row else None
+        if row is None:
+            return None
+        # Uma versão nova passa a valer. Se ela falhar, a escolhida antes continua.
+        await operation.session.execute(
+            update(ChatQuestion)
+            .where(ChatQuestion.id == row.question_id, ChatQuestion.shown_attempt.is_not(None))
+            .values(shown_attempt=None)
+        )
+        return _answer(row, operation.access, row.started_at)
 
 
 async def close(database: Database, who: Identity, answer: uuid.UUID, state: State, failure: str | None = None) -> bool:

@@ -200,6 +200,9 @@ RULES: Mapping[str, Rule] = {
     "POST /conversas/{id_conversa}/perguntas/{id_pergunta}/tentativa": _company(
         Permission.USE_CHAT, "Tenta de novo a última pergunta da própria conversa"
     ),
+    "POST /conversas/{id_conversa}/perguntas/{id_pergunta}/versao": _company(
+        Permission.USE_CHAT, "Escolhe qual versão da resposta vale na própria conversa"
+    ),
     "GET /conversas/{id_conversa}/anexos": _company(
         Permission.USE_CHAT, "A página confere sozinha a análise dos próprios arquivos", activity=False
     ),
