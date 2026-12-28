@@ -254,7 +254,8 @@
             <button id="talk-send" type="submit" class="round" aria-label="Enviar a pergunta" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#send"></use></svg></button>
             <button id="talk-stop" type="button" class="round" aria-label="Parar a resposta" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"></use></svg></button>
           </div>
-          <label id="talk-model-row" class="composer-option" hidden>Modelo <select id="talk-model"></select></label>
+          <label id="talk-model-row" class="composer-option" hidden>Modelo <select id="talk-model" aria-describedby="talk-model-absent"></select></label>
+          <p id="talk-model-absent" class="hint" hidden></p>
           <p id="talk-help" class="help">Só você vê suas conversas. Evite escrever dados de clientes.</p>
         </form>
       </div>

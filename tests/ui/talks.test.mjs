@@ -343,6 +343,7 @@ test("escolher um modelo vale para as próximas perguntas, e a resposta diz quem
   await talks.open();
   assert.equal($("talk-model-row").hidden, false);
   assert.deepEqual([...$("talk-model").options].map((one) => one.textContent), ["Automático", "Modelo Um", HOSTILE]);
+  assert.equal($("talk-model-absent").hidden, true);
   events = [START, end({ detalhes: { modelo: { id: "m2", nome: HOSTILE } } })];
   await talks.ask("Oi");
   assert.equal("modelo" in calls.find(([method]) => method === "STREAM")[2], false); // automático
@@ -351,6 +352,21 @@ test("escolher um modelo vale para as próximas perguntas, e a resposta diz quem
   await talks.ask("De novo");
   assert.equal(calls.findLast(([method]) => method === "STREAM")[2].modelo, "m2");
   assert.ok(shown().includes(`Respondido por ${HOSTILE}.`));
+  assert.equal(document.querySelector("#talks img"), null);
+});
+
+test("a troca de modelo e o que falta no servidor são ditos, com texto e nunca como HTML", async () => {
+  routes.set("GET /assistente/modelos", {
+    ligado: true, modelos: [{ ...MODEL, instavel: true }, { ...MODEL, id: "m2", nome: "Dois" }],
+    indisponiveis: [{ nome: HOSTILE, motivo: "sem_provedor" }, { nome: "Outro", motivo: "motivo-novo" }],
+  });
+  await talks.open();
+  assert.deepEqual([...$("talk-model").options].map((one) => one.textContent), ["Automático", "Modelo Um (instável agora)", "Dois"]);
+  assert.equal($("talk-model-absent").textContent, `${HOSTILE}: falta configurar no servidor. Outro: indisponível.`);
+  const passed = [{ nome: HOSTILE, motivo: "recusou" }, { nome: "Outro", motivo: "motivo-novo" }];
+  events = [START, end({ detalhes: { modelo: { id: "m2", nome: "Dois", no_lugar_de: passed } } })];
+  await talks.ask("Oi");
+  assert.ok(shown().includes(`Respondido por Dois, no lugar de ${HOSTILE} (recusou a pergunta sem responder), Outro (não pôde responder).`));
   assert.equal(document.querySelector("#talks img"), null);
 });
 

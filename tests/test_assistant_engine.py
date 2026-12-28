@@ -11,7 +11,7 @@ from product_support import SimulatedProducts
 
 from app.access.context import Identity
 from app.access.permissions import Access, Permission, Role
-from app.assistant import engine, tools
+from app.assistant import engine, routing, tools
 from app.assistant.context import Lookup, Place, pick, read
 from app.assistant.contracts import (
     Ended,
@@ -62,7 +62,7 @@ class ScriptedProvider:
             yield event
 
 
-BY = {"modelo": {"id": "simulado", "nome": "Simulado"}}
+BY = {"modelo": {"id": "simulado", "nome": "Simulado", "modo": "automatico", "regra": routing.VERSION}}
 
 
 class FakeUse:

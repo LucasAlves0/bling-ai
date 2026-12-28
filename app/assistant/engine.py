@@ -7,10 +7,12 @@ resposta paga por pergunta, e nenhum dado da loja sai daqui.
 
 import logging
 import re
+import time
 from collections.abc import AsyncIterator, Callable, Collection, Iterable, Mapping, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from itertools import takewhile
 
 from app.access.context import Identity
 from app.assistant import context, conversations, guidance, ledger, memory, settings, tools
@@ -31,7 +33,7 @@ from app.assistant.contracts import (
 from app.assistant.conversations import Begun, Kind, State, Turn, Whole
 from app.assistant.cooldown import Cooldown
 from app.assistant.fence import Fence
-from app.assistant.routing import available, choose
+from app.assistant.routing import VERSION, Load, Why, available, choose, passed_over
 from app.assistant.speech import Speech, Subject, instead, subject
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown, Written
 from app.attachments import store as attachments
@@ -69,7 +71,8 @@ NAMES = {
 MAX_OUTPUT_TOKENS = 800
 MAX_HISTORY = context.MAX_TURNS
 MAX_HISTORY_CHARS = 6000
-PROVIDER_SECONDS = 30.0
+PROVIDER_SECONDS = 30.0  # de todas as tentativas de uma pergunta, somadas
+LEAST_SECONDS = 5.0  # com menos que isto, outro modelo não é tentado
 RESTING = "O provedor do assistente está instável. Tente de novo em um minuto."
 _LOOKED_UP = "[A aplicação respondeu com uma consulta aos dados da loja.]"
 _LOOKED_UP_WITH = "[A aplicação respondeu com a consulta {}. O resultado não está aqui.]"
@@ -169,9 +172,30 @@ class ChatAssistant:
         needs: Collection[Capability],
         choice: str | None,
         grant: settings.Grant | None = None,
+        prompt: Prompt | None = None,
+        over: dict[str, Why | None] | None = None,
     ) -> tuple[Model, ...]:
+        """`over` recebe os aprovados, na ordem, com o que impede esta pergunta de usar cada um."""
         policy = await settings.read(use.database, who)
-        return choose(available(self._catalog, self._providers, policy), policy, needs, choice, grant)
+        models = available(self._catalog, self._providers, policy)
+        load = None
+        if prompt:
+            load = Load(prompt.bytes, prompt.max_output_tokens, policy.limits.question if policy.limits else None)
+            if over is not None:
+                for key, why in passed_over(models, needs, load).items():
+                    over[key] = over.get(key) or why
+        return choose(models, policy, needs, choice, grant, load)
+
+    def _written_by(self, model: Model, choice: str | None, over: Mapping[str, Why]) -> dict[str, object]:
+        """Quem respondeu, por escolha de quem, e no lugar de quem. Só nomes e motivos desta lista fechada."""
+        by: dict[str, object] = {"id": model.key, "nome": model.label, "modo": "escolhido" if choice else "automatico"}
+        if not choice:
+            by["regra"] = VERSION
+            if over:
+                by["no_lugar_de"] = [
+                    {"nome": self._catalog[key].label, "motivo": why.value} for key, why in over.items()
+                ]
+        return by
 
     async def check(self, use: tools.Use, who: Identity, choice: str | None) -> None:
         """Antes de guardar a pergunta: se já se sabe que ninguém vai respondê-la, ela volta para a caixa."""
@@ -198,15 +222,15 @@ class ChatAssistant:
         )
         earlier = context.before(before)
         speech = Speech(subject(begun.text, earlier))
-        model, said = None, None
+        model, said, over = None, None, {}
         async with aclosing(self._answered(use, who, prompt, begun)) as parts:
             async for part in parts:
                 if not isinstance(part, Piece):
-                    model, said = part  # os trechos que chegam aqui são só os do modelo da demonstração
+                    model, said, over = part  # os trechos que chegam aqui são só os do modelo da demonstração
                 elif passed := speech.hear(part.text):
                     yield Piece(passed)
         approval = (begun.grant, model.key)
-        by: dict[str, object] = {"modelo": {"id": model.key, "nome": model.label}}
+        by: dict[str, object] = {"modelo": self._written_by(model, begun.choice, over)}
         uses = frozenset(one.id for one in sources)
         if sources:  # só os identificadores: apagar o arquivo leva embora o que saiu dele
             by["anexos"] = sorted(str(one) for one in uses)
@@ -251,31 +275,37 @@ class ChatAssistant:
 
     async def _answered(
         self, use: tools.Use, who: Identity, prompt: Prompt, begun: Begun
-    ) -> AsyncIterator[Piece | tuple[Model, Said]]:
+    ) -> AsyncIterator[Piece | tuple[Model, Said, dict[str, Why]]]:
         """Os trechos e, no fim, quem respondeu e o quê.
 
         Outro modelo só é tentado se a empresa deixou e se o primeiro recusou antes de gerar. Depois de um trecho,
         de um corte ou de um prazo vencido, a pergunta pode já ter custado: tentar de novo é uma decisão da pessoa.
         """
         tried: set[str] = set()
+        over: dict[str, Why | None] = {}
+        started = time.monotonic()
         while True:
             # De novo a cada tentativa: a aprovação pode ter mudado enquanto a anterior esperava.
-            chosen = await self._choose(use, who, prompt.needs, begun.choice, begun.grant)
+            chosen = await self._choose(use, who, prompt.needs, begun.choice, begun.grant, prompt, over)
+            for one in chosen:
+                if self._cooldown.resting(one.provider):
+                    over[one.key] = over.get(one.key) or Why.RESTING
             models = [one for one in chosen if one.key not in tried and not self._cooldown.resting(one.provider)]
             if not models:
                 raise AnswerFailed(Failure.LIMITED, RESTING) if chosen else AnswerFailed(Failure.NO_MODEL)
             model = models[0]
             tried.add(model.key)
+            left = PROVIDER_SECONDS - (time.monotonic() - started)
             fence = Fence(use.database, who, model.key, begun.grant)
             feature = ledger.Feature.TEMPORARY if begun.temporary else ledger.Feature.CONVERSATION
             most = ledger.ceiling(model, prompt.bytes, prompt.max_output_tokens)
             said = None
             try:
                 async with ledger.spending(
-                    use.database, who, feature, begun.task, model, most, PROVIDER_SECONDS, fence.inside, begun.answer.id
+                    use.database, who, feature, begun.task, model, most, left, fence.inside, begun.answer.id
                 ) as spent:
                     try:
-                        async with aclosing(self._attempt(model, prompt)) as parts:
+                        async with aclosing(self._attempt(model, prompt, left)) as parts:
                             async for part in parts:
                                 spent.wrote = spent.wrote or isinstance(part, Piece) or part.proposed is not None
                                 if isinstance(part, Piece):
@@ -289,21 +319,28 @@ class ChatAssistant:
             except ProviderFailed as exc:
                 self._cooldown.failed(model.provider, exc.fault)
                 logger.error("Assistente: o provedor %s falhou (%s).", model.provider, exc.fault)
-                if exc.charged is False and len(models) > 1:
+                in_time = time.monotonic() - started <= PROVIDER_SECONDS - LEAST_SECONDS
+                if exc.charged is False and len(models) > 1 and in_time:
+                    over[model.key] = Why.REFUSED
                     continue
                 raise AnswerFailed(FAILURES[exc.fault]) from None
             self._cooldown.worked(model.provider)
             break
         # Retirado enquanto escrevia: a resposta não vale, mesmo que ele já tenha voltado.
         await self._choose(use, who, prompt.needs, model.key, begun.grant)
-        yield model, said
+        ahead = {key: why for key, why in takewhile(lambda one: one[0] != model.key, over.items()) if why}
+        logger.info(
+            "Assistente: %s respondeu em %.1f s, com %d bytes enviados e %d modelos pulados.",
+            model.key, time.monotonic() - started, prompt.bytes, len(ahead),
+        )  # fmt: skip
+        yield model, said, ahead
 
-    async def _attempt(self, model: Model, prompt: Prompt) -> AsyncIterator[Piece | Said]:
+    async def _attempt(self, model: Model, prompt: Prompt, seconds: float) -> AsyncIterator[Piece | Said]:
         offered = {spec.name for spec in prompt.tools}
         text, proposed, ended = "", None, None
         limited = replace(prompt, max_output_tokens=min(prompt.max_output_tokens, model.max_output_tokens))
         provider = self._providers[model.provider]
-        async with aclosing(provider.stream(model.api_name, limited, seconds=PROVIDER_SECONDS)) as events:
+        async with aclosing(provider.stream(model.api_name, limited, seconds=seconds)) as events:
             async for event in events:
                 if ended is not None:
                     raise ProviderFailed(Fault.FORMAT)

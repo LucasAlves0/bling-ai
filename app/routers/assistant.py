@@ -1,7 +1,7 @@
 """O assistente da empresa: quais modelos cada pessoa pode escolher, e o que o proprietário aprovou."""
 
 from decimal import Decimal
-from typing import Annotated, Self
+from typing import Annotated, Literal, Self
 
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, StringConstraints, model_validator
@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 from app.assistant import settings, usage
 from app.assistant.catalog import CATALOG, Model, Status
 from app.assistant.contracts import Capability
-from app.assistant.routing import available
+from app.assistant.routing import available, missing
 from app.assistant.settings import Limits
 from app.assistant.usage import Total
 from app.routers.guard import AccessRefused, Reason, database_of
@@ -28,10 +28,20 @@ class ModelView(BaseModel):
     le_imagens: bool
 
 
+class Choice(ModelView):
+    instavel: bool = Field(description="O provedor falhou há pouco e está descansando.")
+
+
+class Absent(BaseModel):
+    nome: str
+    motivo: Literal["sem_provedor", "aposentado", "sem_preco"]
+
+
 class Choices(BaseModel):
     ligado: bool
     anexos: bool = Field(description="Se esta instalação recebe e analisa arquivos.")
-    modelos: list[ModelView] = Field(description="Os aprovados e disponíveis agora, na ordem do modo automático.")
+    modelos: list[Choice] = Field(description="Os aprovados e disponíveis agora, na ordem do modo automático.")
+    indisponiveis: list[Absent] = Field(description="Os aprovados que este servidor não consegue usar.")
 
 
 class KnownModel(ModelView):
@@ -134,9 +144,17 @@ def _view(model: Model) -> dict:
 @router.get("/modelos")
 async def list_models(request: Request) -> Choices:
     policy = await settings.read(database_of(request), identity_of(request))
-    found = available(CATALOG, _providers(request), policy) if policy.enabled else ()
+    providers = _providers(request)
+    resting = request.app.state.assistant.resting if providers else ()
+    found = available(CATALOG, providers, policy) if policy.enabled else ()
     return Choices(
-        ligado=policy.enabled, anexos=request.app.state.attachments, modelos=[ModelView(**_view(one)) for one in found]
+        ligado=policy.enabled,
+        anexos=request.app.state.attachments,
+        modelos=[Choice(**_view(one), instavel=one.provider in resting) for one in found],
+        indisponiveis=[
+            Absent(nome=one.label, motivo=why.value)
+            for one, why in (missing(CATALOG, providers, policy) if policy.enabled else ())
+        ],
     )
 
 

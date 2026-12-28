@@ -20,6 +20,18 @@ const NO_FILES = { state: { kept: [] }, ready: () => [], blocked: () => false, l
 const BUSY = "Espere a análise dos arquivos, ou tire os que foram recusados.";
 const WITHHELD = "Você não tem mais acesso aos dados desta resposta.";
 
+const ABSENT = { sem_provedor: "falta configurar no servidor", aposentado: "saiu de uso", sem_preco: "sem preço conferido" };
+const PASSED = {
+  capacidade: "não lê o que foi enviado", contexto: "a conversa não cabe", orcamento: "passaria do limite por pergunta",
+  instavel: "está instável", recusou: "recusou a pergunta sem responder",
+};
+
+// Quem respondeu. No modo automático, também quem ficou de fora, e por quê: a troca nunca é em silêncio.
+export function writtenBy({ nome, no_lugar_de: passed = [] }) {
+  const why = passed.map((one) => `${one.nome} (${PASSED[one.motivo] ?? "não pôde responder"})`).join(", ");
+  return why ? `Respondido por ${nome}, no lugar de ${why}.` : `Respondido por ${nome}.`;
+}
+
 export function table({ titulo, colunas, linhas, nota }) {
   const head = el("tr", {}, ...colunas.map((name) => el("th", { scope: "col", textContent: name })));
   const rows = linhas.map((cells) => el("tr", {}, ...cells.map((cell) => el("td", { textContent: cell ?? "Não informado" }))));
@@ -96,7 +108,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
       ...(answer.tabelas ?? []).map(table),
       note ? el("p", { className: "hint", textContent: note }) : null,
       answer.detalhes?.memoria ? el("p", { className: "hint", textContent: "Usou o que está na sua memória." }) : null,
-      answer.detalhes?.modelo ? el("p", { className: "hint", textContent: `Respondido por ${answer.detalhes.modelo.nome}.` }) : null,
+      answer.detalhes?.modelo ? el("p", { className: "hint", textContent: writtenBy(answer.detalhes.modelo) }) : null,
       answer.detalhes?.anexos ? fromFiles(answer.detalhes.anexos) : null,
       sources(answer.detalhes),
       actions(turn, last),
@@ -201,7 +213,10 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     if (drawn.models !== models) {
       drawn.models = models;
       $("talk-model").replaceChildren(el("option", { value: "", textContent: "Automático" }),
-        ...(models?.modelos ?? []).map(({ id, nome }) => el("option", { value: id, textContent: nome })));
+        ...(models?.modelos ?? []).map(({ id, nome, instavel }) => el("option", { value: id, textContent: instavel ? `${nome} (instável agora)` : nome })));
+      const absent = models?.indisponiveis ?? [];
+      $("talk-model-absent").hidden = !absent.length;
+      $("talk-model-absent").textContent = absent.map(({ nome, motivo }) => `${nome}: ${ABSENT[motivo] ?? "indisponível"}.`).join(" ");
     }
     $("talk-model").value = model ?? "";
   }
