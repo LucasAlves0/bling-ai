@@ -100,7 +100,7 @@ def _gate(options) -> int:
 
 def _config(options) -> int:
     problems = config.validate(options.repo)
-    _show({"ok": not problems, "problems": problems})
+    _show({"ok": not problems, "problems": problems, "notes": config.notes(options.repo)})
     return 1 if problems else 0
 
 

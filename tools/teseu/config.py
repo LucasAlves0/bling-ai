@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 
 from tools.teseu import checks, risk
+from tools.teseu.shell import git
 
 SKILLS = ("teseu-review", "teseu-security", "teseu-ai-review", "teseu-quality", "teseu-release-gate")
 METHOD = {
@@ -59,6 +60,29 @@ def validate(root: Path) -> list[str]:
         if name == "settings.json" and (root / ".claude" / name).is_file():
             problems.append(".claude/settings.json versionado: hooks e permissões valeriam sem aprovação")
     return problems
+
+
+def notes(root: Path) -> list[str]:
+    """O aplicativo desktop abre um worktree com a configuração da pasta principal (visto na 2.1.358).
+
+    As skills e os subagentes do worktree ficam invisíveis ali, sem erro nenhum. O terminal lê os do worktree.
+    """
+    here = Path(git(root, "rev-parse", "--show-toplevel").strip()).resolve()
+    main = Path(git(root, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).resolve().parent
+    if here == main:
+        return []
+    different = [
+        path.relative_to(here).as_posix()
+        for path in [*here.glob(".claude/skills/teseu-*/SKILL.md"), *here.glob(".claude/agents/teseu-*.md")]
+        if not (main / path.relative_to(here)).is_file()
+        or (main / path.relative_to(here)).read_bytes() != path.read_bytes()
+    ]
+    if not different:
+        return []
+    return [
+        f"worktree: no aplicativo desktop valem as skills e os subagentes da pasta principal, e {len(different)} "
+        "arquivos deste worktree não existem lá ou diferem. Para usar os daqui, abra `claude` em um terminal aqui"
+    ]
 
 
 def frontmatter(text: str) -> tuple[dict, str]:

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.toolkit_support import finding
+from tests.toolkit_support import Repository, finding
 from tools.teseu import config, risk
 from tools.teseu.bench import build, measure
 
@@ -91,6 +91,24 @@ class Configuration(unittest.TestCase):
         for debt in ("DT-27", "DT-52", "DT-54", "DT-55"):
             self.assertIn(debt, texts["teseu-release-gate"])
         self.assertIn("Nenhum parecer autoriza", texts["teseu-release-gate"])
+
+
+class Worktree(unittest.TestCase):
+    def test_the_skills_the_desktop_app_would_not_see_are_said(self):
+        """Visto na validação nativa (Issue 172): o aplicativo lê a configuração da pasta principal, e não avisa."""
+        repo = Repository(self)
+        repo.commit({"x": "x\n"})
+        other = repo.path.parent / "outro"
+        repo.git("worktree", "add", "-q", "-b", "toolkit", str(other))
+        self.assertEqual(config.notes(other), [])
+        skill = ".claude/skills/teseu-review/SKILL.md"
+        (other / skill).parent.mkdir(parents=True)
+        (other / skill).write_text("nova\n", encoding="utf-8", newline="\n")
+        self.assertIn("1 arquivos", config.notes(other)[0])
+        repo.write({skill: "antiga\n"})
+        self.assertIn("1 arquivos", config.notes(other)[0])
+        repo.write({skill: "nova\n"})
+        self.assertEqual((config.notes(other), config.notes(repo.path)), ([], []))
 
 
 class Harness(unittest.TestCase):

@@ -170,7 +170,17 @@ Na [avaliação](TOOLKIT_BENCHMARK.md), o toolkit usou cerca de três vezes os t
 
 ## Instalar, atualizar e desligar
 
-**Instalar:** nada. Com a branch aberta, o Claude Code 2.1.355 encontra as skills e os subagentes do projeto. Se as pastas não existiam quando a sessão começou, abra outra: sem isso, os subagentes não são encontrados, e a revisão deve dizer que os especialistas não atuaram.
+**Instalar:** nada, mas a pasta certa importa. Visto na versão 2.1.358:
+
+| Onde a sessão é aberta | Skills e subagentes que valem |
+| --- | --- |
+| `claude` em um terminal, em qualquer worktree | Os da pasta aberta |
+| Aplicativo desktop, na pasta principal | Os da pasta principal |
+| Aplicativo desktop, em um worktree dele | **Os da pasta principal, e não os do worktree** |
+
+No último caso, se a pasta principal estiver em uma branch sem o toolkit, `/teseu-review` não existe e **nenhum erro aparece**. Se ela tiver uma versão antiga, é a antiga que roda. `config` avisa em `notes`. O mesmo vale se as pastas não existiam quando a sessão começou: abra outra.
+
+Sem o subagente registrado, a revisão declara `unavailable` e não pode ser favorável.
 
 ```powershell
 python -m tools.teseu config
@@ -182,7 +192,7 @@ python -m tools.teseu config
 
 ## Worktrees paralelos
 
-- As skills são lidas do worktree aberto. A partir da versão 2.1.277, um worktree **sem** `.claude/skills` usa as da pasta principal. Depois do merge, branches antigas também verão o toolkit.
+- No terminal, as skills são lidas do worktree aberto; a partir da versão 2.1.277, um worktree **sem** `.claude/skills` usa as da pasta principal. No aplicativo desktop, valem sempre as da pasta principal. Depois do merge, branches antigas também verão o toolkit.
 - `scope` avisa quando o head não é o commit aberto. Nesse caso, leia a cópia de `--export`, e não o worktree de outra sessão.
 - `state` compara só a branch aberta: outra sessão pode mover as dela durante a revisão.
 - Um worktree separa arquivos. **Não separa** `stash`, referências, bancos, portas nem contêineres. O toolkit não usa nenhum deles.
