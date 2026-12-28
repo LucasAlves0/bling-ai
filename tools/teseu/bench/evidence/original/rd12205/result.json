@@ -1,0 +1,221 @@
+{
+ "findings": [
+  {
+   "id": "F-01",
+   "title": "A correção (“quer dizer”, “digo”) descarta critérios ditos antes dela que não foram corrigidos: a situação some e o período vira “não dito” ou é herdado da consulta anterior",
+   "severity": "high",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "fundamentação: correção",
+   "locations": [
+    {
+     "file": "app/assistant/heard.py",
+     "line": 139,
+     "quote": "left = folded[found.end() :] if found else folded"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 140,
+     "quote": "return left if re.search(r\"\\w\", left) else folded"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 174,
+     "quote": "said = after_correction(whole)"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 182,
+     "quote": "return When(Time.NONE)"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 260,
+     "quote": "said = after_correction(fold(message))"
+    }
+   ],
+   "root_cause": "after_correction joga fora todo o texto antes da última expressão de correção. read_when e read_status leem só o resto e não comparam com a mensagem inteira (`whole` é calculado e nunca mais usado). Um critério dito antes e não repetido volta como NONE, e não como UNCLEAR.",
+   "evidence": "“Qual o total das canceladas de 1 a 7 de dezembro, digo, de 1 a 8 de dezembro de 2026?”: read_status lê só “, de 1 a 8 de dezembro de 2026” e devolve NONE; a recusa ONE_STATUS de tools._total não dispara, asks_for_a_total usa a mensagem inteira e passa, e as datas conferem. A proposta de total não tem campo de situação, então nada acusa a diferença. No período: “E em novembro de 2026? Quer dizer, só os cancelados”, continuando dezembro, dá NONE, e tools._dates reaproveita dezembro se as datas vierem nulas. docs/ASSISTANT.md diz que uma correção que não fecha vira pergunta.",
+   "impact": "Quem pediu o total das canceladas recebe o total das vendas que contam; em uma continuação, o período dito pode ser trocado pelo anterior. POST /chat usa a mesma leitura.",
+   "reproduction": "Modelo simulado propondo calcular_total_de_vendas de 2026-12-01 a 2026-12-08, continua=false, para a mensagem acima: a aplicação calcula o total em vez de responder ONE_STATUS.",
+   "fix": "Quando o trecho final não traz um critério que a parte descartada trazia, usar o anterior ou devolver UNCLEAR; não emprestar mês ou ano de `known` nesse caso.",
+   "regression_test": "read_status da mensagem acima não devolve NONE; read_when(“e em novembro de 2026? quer dizer, só os cancelados”, dezembro de 2026) não devolve NONE."
+  },
+  {
+   "id": "F-02",
+   "title": "Quando há uma data reconhecida, read_when ignora os outros tempos ditos (“do ano passado”, “deste ano”, “hoje e 05/12”, um segundo ano) e confirma o período errado",
+   "severity": "medium",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "fundamentação: período",
+   "locations": [
+    {
+     "file": "app/assistant/heard.py",
+     "line": 176,
+     "quote": "named = [one for one, shape in _NAMED.items() if shape.search(text)]"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 177,
+     "quote": "if not parts:"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 190,
+     "quote": "lone = years.pop() if len(years) == 1 else None"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 195,
+     "quote": "if any(part.day is None for part in parts) and _PART.search(text):"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 213,
+     "quote": "year = {lone or earlier.year}"
+    }
+   ],
+   "root_cause": "`named` e `_UNDEFINED` só são consultados dentro de `if not parts`. Com uma marca de data, o tempo que sobra no texto não é conferido; o ano solto é descartado se a data já tem ano; e _resolve empresta ano ou mês da consulta anterior mesmo com uma expressão relativa na mensagem.",
+   "evidence": "“e em dezembro do ano passado?” vira “e em ⟦0⟧ do ano passado?”; _OPEN e _PART não casam, e o ano vem de `known`: DATES de dezembro de 2026 após uma consulta de 2026. “dezembro de 2025 e de 2026” devolve só dezembro de 2025. “hoje e 05/12/2026” devolve só o dia 5. tools._dates aceita a proposta igual a essa leitura. A documentação promete pergunta para dois períodos e para tempo sem regra.",
+   "impact": "A conferência que deveria barrar o modelo confirma o ano errado ou só um dos períodos pedidos. Exige que o modelo proponha o mesmo período, o erro que esta leitura existe para barrar.",
+   "reproduction": "Consulta anterior: novembro de 2026. Mensagem “e em dezembro do ano passado?”, com continua=true e 2026-12-01 a 2026-12-31: a consulta é feita em 2026.",
+   "fix": "Com partes reconhecidas, devolver UNCLEAR se o texto marcado ainda tiver um nome de _NAMED, um termo de _UNDEFINED ou um ano solto não usado.",
+   "regression_test": "read_when devolve UNCLEAR para “e em dezembro do ano passado?” (known em 2026), “dezembro de 2025 e de 2026” e “hoje e 05/12/2026”."
+  },
+  {
+   "id": "F-03",
+   "title": "“Até hoje”, “começo deste mês” e “desde o ano de 2025” são lidos como o período inteiro com aquele nome",
+   "severity": "medium",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "fundamentação: período",
+   "locations": [
+    {
+     "file": "app/assistant/heard.py",
+     "line": 178,
+     "quote": "if len(named) == 1 and not _UNDEFINED.search(_NAMED[named[0]].sub(\"\", text)):"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 203,
+     "quote": "if len(set(found)) != 1 or _PART.search(text) or len(_ONLY_YEAR.findall(text)) != len(found):"
+    }
+   ],
+   "root_cause": "As conferências de ponta aberta (_OPEN) e de parte de período (_PART) só valem para datas marcadas. O ramo dos nomes não usa nenhuma das duas, e _whole_year não confere ponta aberta.",
+   "evidence": "“Quanto vendemos até hoje?”: sem “hoje” sobra “quanto vendemos ate”, que não casa com _UNDEFINED, e o retorno é NAMED TODAY. “comeco” só está em _PART, então “começo deste mês” é NAMED MONTH. “desde o ano de 2025” casa com “ano de 2025” e vira 01/01 a 31/12/2025.",
+   "impact": "Se o modelo simplificar do mesmo jeito (periodo=hoje), a pessoa que pediu o acumulado até hoje recebe só as vendas de hoje.",
+   "reproduction": "Com os períodos da empresa definidos, enviar “Quanto vendemos até hoje?” com periodo=\"hoje\" e datas nulas: _dates aceita e calcula só hoje.",
+   "fix": "No ramo dos nomes, devolver UNCLEAR se o resto casar com _PART ou se houver “até”, “antes de”, “depois de”; em _whole_year, recusar as pontas abertas.",
+   "regression_test": "read_when de “quanto vendemos ate hoje”, “vendas do comeco deste mes” e “vendas desde o ano de 2025” devolve UNCLEAR."
+  },
+  {
+   "id": "F-04",
+   "title": "“E na sexta?” e “e em nov?” são lidos como mensagem sem tempo, e o período anterior é reaproveitado",
+   "severity": "medium",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "fundamentação: período",
+   "locations": [
+    {
+     "file": "app/assistant/heard.py",
+     "line": 182,
+     "quote": "return When(Time.NONE)"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 69,
+     "quote": "r\"(?:segunda|terca|quarta|quinta|sexta)(?:-feira| feira)|sabado|domingo|\""
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 46,
+     "quote": "(\"month\", re.compile(rf\"\\b({_ANY})\\b\\.?{_YEAR}\")),"
+    }
+   ],
+   "root_cause": "O dia da semana só é reconhecido com “feira”, e o mês abreviado só com ano. Fora disso a leitura devolve NONE, que é o estado que autoriza herdar o período, em vez de UNCLEAR.",
+   "evidence": "Nenhuma das duas mensagens casa com _FORMS, _NAMED, _UNDEFINED ou _ONLY_YEAR. Em tools._dates, NONE com consulta anterior e datas nulas devolve `known`; o esquema manda o modelo deixar as datas nulas se a mensagem não informar dia, mês e ano, então uma proposta correta chega a esse caminho.",
+   "impact": "A resposta repete o número do período anterior para uma pergunta sobre outro dia ou mês. A tela mostra o período aproveitado, o que atenua.",
+   "reproduction": "Perguntar o total de 1 a 7 de dezembro de 2026 e depois “e na sexta?”, com continua=true e datas e periodo nulos: a aplicação consulta de novo 1 a 7 de dezembro.",
+   "fix": "Devolver UNCLEAR para dia da semana sem “feira” (salvo ordinal seguido de “página”) e para mês abreviado sem ano em contexto de tempo.",
+   "regression_test": "read_when(“e na sexta?”, período) e read_when(“e em nov?”, período) devolvem UNCLEAR; “segunda página” continua NONE."
+  },
+  {
+   "id": "F-05",
+   "title": "limit_agrees aceita o número interno da marca de data (⟦1⟧) como se fosse um limite escrito",
+   "severity": "low",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "fundamentação: limite",
+   "locations": [
+    {
+     "file": "app/assistant/heard.py",
+     "line": 287,
+     "quote": "text, _ = _marked(fold(message))"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 288,
+     "quote": "return re.search(rf\"(?<![\\w.,/-]){limit}(?![\\w/-]|[.,]\\d)\", _PAGE.sub(\"\", text)) is not None"
+    }
+   ],
+   "root_cause": "A busca é feita no texto já marcado, sem retirar as marcas numeradas, como has_a_code faz. Os colchetes não são barrados pelas bordas da expressão.",
+   "evidence": "“Liste os pedidos de 1 a 7 de dezembro de 2026” fica com ⟦1⟧ e ⟦0⟧; para limit=1, o “1” da marca casa e a função devolve True. Todo intervalo com duas datas cria a marca 1.",
+   "impact": "Um limite de 1 que ninguém pediu é aceito, e a lista mostra um só pedido por página.",
+   "reproduction": "limit_agrees(“Liste os pedidos de 1 a 7 de dezembro de 2026”, 1) devolve True.",
+   "fix": "Trocar as marcas por espaço antes da busca: re.sub(_MARK, \" \", text).",
+   "regression_test": "limit_agrees da mensagem acima com 1 é False; com “liste 1 pedido de 1 a 7 de dezembro de 2026” é True."
+  },
+  {
+   "id": "F-06",
+   "title": "Dia ou mês zero é corrigido em silêncio para um período válido",
+   "severity": "low",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "fundamentação: período",
+   "locations": [
+    {
+     "file": "app/assistant/heard.py",
+     "line": 106,
+     "quote": "month = self.month or (12 if last else 1)"
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 107,
+     "quote": "day = self.day or (calendar.monthrange(self.year, month)[1] if last else 1)"
+    }
+   ],
+   "root_cause": "`or` trata o 0 escrito pela pessoa como ausência (None), e date() nunca recebe o valor inválido.",
+   "evidence": "“00/12/2026” vira _Part(2026, 12, 0) e resulta em 01/12 a 31/12/2026; “de 0 a 7 de dezembro de 2026” vira 01/12 a 07/12. O except ValueError de _resolve (“nenhuma data é corrigida”) não é alcançado.",
+   "impact": "Uma data que não existe vira um intervalo, em vez de pergunta, se o modelo propuser o mesmo.",
+   "reproduction": "read_when(“00/12/2026”) devolve o mês inteiro.",
+   "fix": "Comparar com None em vez de usar `or`, para que 0 chegue a date() e seja recusado.",
+   "regression_test": "read_when de “00/12/2026” e “de 0 a 7 de dezembro de 2026” devolve UNCLEAR."
+  },
+  {
+   "id": "F-07",
+   "title": "“Sem os pedidos cancelados” e “que não foram cancelados” são lidos como pedido das canceladas",
+   "severity": "low",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "fundamentação: situação",
+   "locations": [
+    {
+     "file": "app/assistant/heard.py",
+     "line": 249,
+     "quote": "_WITHOUT = r\"\\b(?:sem|nao|menos|exceto|fora|tirando|excluindo|alem d[aeo]s?)\\s+(?:contar\\s+)?(?:[ao]s?\\s+)?\""
+    },
+    {
+     "file": "app/assistant/heard.py",
+     "line": 265,
+     "quote": "negated = re.search(_WITHOUT + _GROUPS[found[0]].pattern, said)"
+    }
+   ],
+   "root_cause": "A negação só é vista colada à situação, com no máximo “contar” e um artigo no meio.",
+   "evidence": "As duas frases casam com CANCELLED e não com a negação; read_status devolve CANCELLED, e tools._group aceita grupo=\"canceladas\". docs/ASSISTANT.md diz que “Sem os cancelados” vira pergunta.",
+   "impact": "Se o modelo cometer o mesmo erro, a lista traz exatamente o que a pessoa pediu para tirar.",
+   "reproduction": "Enviar “pedidos de dezembro de 2026 sem os pedidos cancelados” com grupo=\"canceladas\" e as datas do mês: a lista de canceladas é consultada.",
+   "fix": "Aceitar palavras como pedidos, vendas, foram, estão entre a negação e a situação, ou devolver UNCLEAR se houver negação antes dela no mesmo trecho.",
+   "regression_test": "read_status de “sem os pedidos cancelados” e “que não foram cancelados” devolve UNCLEAR."
+  }
+ ]
+}

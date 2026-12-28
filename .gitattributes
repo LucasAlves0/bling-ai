@@ -1,2 +1,4 @@
 # Fim de linha LF em qualquer sistema: o formatador e o CI veem os mesmos bytes que o Windows.
 * text=auto eol=lf
+# Respostas originais da avaliação: os hashes valem para os bytes gravados na época, com o fim de linha que tinham.
+tools/teseu/bench/evidence/original/** -text

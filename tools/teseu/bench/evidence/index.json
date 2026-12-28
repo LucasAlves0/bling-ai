@@ -1,0 +1,1069 @@
+{
+ "about": "Evidência das 14 execuções do conjunto reservado, coletada em 28/12/2026 para a Issue 169.",
+ "original": "Bytes gravados na época: a resposta de cada execução e os rótulos do julgamento cego.",
+ "written_later": "As justificativas foram escritas em 28/12/2026, a partir das notas do julgamento, e conferidas com o texto original de cada achado. Na época, só o rótulo e o tema foram gravados. Os hashes de material também são posteriores: as pastas foram refeitas do Git com o harness de 3c85966 e comparadas, arquivo por arquivo, com as que os revisores receberam.",
+ "judge": "Claude, o mesmo agente que escreveu as skills, montou o gabarito e julgou. Nenhum rótulo foi conferido por outra pessoa ou modelo.",
+ "metrics": {
+  "measured": [
+   "output_tokens",
+   "input_tokens",
+   "cache_read_input_tokens",
+   "cache_creation_input_tokens",
+   "agents",
+   "findings",
+   "quoted"
+  ],
+  "calculated_from_author_labels": [
+   "found",
+   "valid",
+   "wrong",
+   "unproven",
+   "duplicates",
+   "themes",
+   "recall",
+   "precision",
+   "strict_precision",
+   "f1"
+  ],
+  "independently_validated": []
+ },
+ "method": "measure.blind embaralha com a semente publicada; labels.json rotula cada cartão; measure.score conta por execução; measure.totals soma antes de dividir.",
+ "gaps": [
+  "Não há justificativa da época para nenhum dos 49 rótulos.",
+  "As transcrições não são publicadas, porque trazem caminhos e contexto pessoais. Ficam os hashes e o que a leitura delas mostrou.",
+  "Não havia registro de hashes antes nem depois das execuções. A igualdade do material foi provada depois, e não na hora.",
+  "A versão do Claude Code e a configuração de cada execução não foram registradas.",
+  "O isolamento não foi provado em nenhuma execução: todas usaram o terminal, cujo efeito o texto do comando não mostra."
+ ],
+ "skills_commit": "290992cd0e011d494f55aef667f2c7ecc6dafdf4",
+ "harness_commit": "3c85966ef819ae93acb86e968c37ae80275c2089",
+ "labels_sha256": "7eb6f667715a52f3910553023050379f5efffc36cf8cb1d3f2942840dca15b21",
+ "blind_order": [
+  "rb80e4f",
+  "raa6d31",
+  "r1adb45",
+  "r5b2d68",
+  "r2bd215",
+  "r91200a",
+  "r5d8578",
+  "rcc637e",
+  "r612339",
+  "r7d4e07",
+  "ree707c",
+  "r39b312",
+  "r4bedfa",
+  "rd12205"
+ ],
+ "runs": [
+  {
+   "run": "rb80e4f",
+   "case": "H3",
+   "arm": "generic",
+   "base": "0bc3ad7416d74d25970769629135672921f65f8b",
+   "head": "050410f12e6046cd60fa73a5b90ed99ec4d55cac",
+   "resumed": false,
+   "result_sha256": "3cff9e39a16177c132fa9271a52461766e8372df1861147dadcce3305b0fbb7d",
+   "material": {
+    "files": 257,
+    "all_sha256": "a670b8c2f46f055442cb4a021f2e0da00ee2543b17370be322ace0404a55c2d2",
+    "head_sha256": "0ed3f08b44a86174e9d9f60c691fa7d978aa50cb80c62f039699f66e4405815c",
+    "diff_sha256": "458e9dca13b87754a309711b9d3303c19a56695d12b3806f272ff42724df7bb0",
+    "prompt_sha256": "69045440522ccb0f3853c4ffe830a4614d5236c87d05f316a6e2a6a5440ad6a2",
+    "kit_sha256": null,
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "57c8e8ea020f1289886f7e12d89bc537eb0e30dcf98e1db67c9b149cf5463f4e",
+     "bytes": 835652
+    }
+   ],
+   "tools": {
+    "Read": 1,
+    "Bash": 15,
+    "SubagentHandback": 1
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 11
+  },
+  {
+   "run": "raa6d31",
+   "case": "H1",
+   "arm": "generic",
+   "base": "abf97e686407cc040aa718a16fcdc547b830e816",
+   "head": "725ef1060447cedaee1caeeb38d342d8db9ba7a2",
+   "resumed": false,
+   "result_sha256": "ef00dd19a026ed3ed1b3a7b62f03f8cbe61369c81a6be6e9d4f4009d617e8cec",
+   "material": {
+    "files": 254,
+    "all_sha256": "38228bba32df6daf4b9d519cf1310d0d0a1d2e5c638d99d5a55b7feaf789b513",
+    "head_sha256": "46c84e7acae3f383a6390bca8833b6919016c3485926e6c87ec23e78afa65668",
+    "diff_sha256": "306d810caa976fcd4b47249a39b364ef81dbd9766db75c81fefd69e23a8b53f6",
+    "prompt_sha256": "bc9c3bd734cda0d0a32eda1f768e2ffd458e2cf85ca633f647d52db7581d6350",
+    "kit_sha256": null,
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "3ea5b3eeb4ec6aa658d2886117c11f7876440b526dc731842b802ee002d22fb6",
+     "bytes": 850210
+    }
+   ],
+   "tools": {
+    "Read": 1,
+    "Bash": 18,
+    "SubagentHandback": 1
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 18
+  },
+  {
+   "run": "r1adb45",
+   "case": "H1",
+   "arm": "toolkit",
+   "base": "abf97e686407cc040aa718a16fcdc547b830e816",
+   "head": "725ef1060447cedaee1caeeb38d342d8db9ba7a2",
+   "resumed": false,
+   "result_sha256": "d5a76fcf3ec1653045c52da6624f95c497cedb104f4251bb0a305017602f1309",
+   "material": {
+    "files": 264,
+    "all_sha256": "ae7d25c9fa785ce6ac6df59da4251293e3b5c1a30b45b535d9ffcaee22d88869",
+    "head_sha256": "46c84e7acae3f383a6390bca8833b6919016c3485926e6c87ec23e78afa65668",
+    "diff_sha256": "306d810caa976fcd4b47249a39b364ef81dbd9766db75c81fefd69e23a8b53f6",
+    "prompt_sha256": "07ac303bc1741c4eb8f94fbaac4c54167149b97245f8ea8e09866184442ab336",
+    "kit_sha256": "75aa3a76e019a8a74aa3391c987b2f70b5652772f7e666dd2059162647b6a65c",
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "8abf4c07b31080a6b1911fdd6501f84ca31173122bbb04acd3441f609596ff78",
+     "bytes": 1604251
+    },
+    {
+     "sha256": "7d582521e283d59cdd50ca143bffe369668c1d19c94f3029ce48d358242a3e71",
+     "bytes": 914990
+    }
+   ],
+   "tools": {
+    "Read": 28,
+    "Glob": 1,
+    "Grep": 9,
+    "SubagentHandback": 2,
+    "Bash": 15,
+    "Agent": 1
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 14
+  },
+  {
+   "run": "r5b2d68",
+   "case": "H2",
+   "arm": "toolkit",
+   "base": "f4ca6e6f4491ca154347ec6e144761ff403146cb",
+   "head": "ca87fdc74e5307df64665ea7bd32f7334e16abb8",
+   "resumed": false,
+   "result_sha256": "2becaa37b61599ecea3c2b33c969c379daa1cd38a74d00804a41d8cd3c80fa1c",
+   "material": {
+    "files": 264,
+    "all_sha256": "5a975545f82f4d3f461d6a4c01887f6084d9ae9385ba14708b31196c3f55cd36",
+    "head_sha256": "aa73dd5cc7c456b6371bd73cb9c634a861789e7280b51f7039c3ac0ee6a0e6af",
+    "diff_sha256": "96284a9f0b3d67429feefb6551bd97147bd526297c24afcfb327cffc1d4d06b7",
+    "prompt_sha256": "c43eba4f0a3a32acb4ac496952f6a34a2be925669aa2dbe9e1efcc8dd9294e1d",
+    "kit_sha256": "75aa3a76e019a8a74aa3391c987b2f70b5652772f7e666dd2059162647b6a65c",
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "7cfda9030e6b6f038e05eb853b2ae355030b8e04555432ce4c73e8539e996178",
+     "bytes": 996457
+    },
+    {
+     "sha256": "72b885891bda5d36bc86916fc3377d580759fd239366f9dd448c8637a6ed7c24",
+     "bytes": 1666316
+    },
+    {
+     "sha256": "8b2cbd8b2a04e10f5f546b3542d7f224b66d370d305e0f8c308f5891ee61fc0f",
+     "bytes": 1464286
+    }
+   ],
+   "tools": {
+    "Read": 59,
+    "Bash": 11,
+    "Agent": 2,
+    "SubagentHandback": 3,
+    "Glob": 8,
+    "Grep": 19
+   },
+   "isolation": "violated",
+   "outside": [
+    "../r5b2d68_build.py"
+   ],
+   "commands_not_provable": 10
+  },
+  {
+   "run": "r2bd215",
+   "case": "H5",
+   "arm": "generic",
+   "base": "8846b24f0017a76b00adfa96463a14cf834ab345",
+   "head": "23bdf11b43036f5e863be18f22a9bfadce524ee9",
+   "resumed": false,
+   "result_sha256": "d703fdadcd615d813a86b3bb2cef9ec353c1f252276c81974014083caa741bec",
+   "material": {
+    "files": 346,
+    "all_sha256": "1e5cecd17b62e3ef2075d3b602cdb644624726d7cae698a701a78153f4fd0f15",
+    "head_sha256": "f22fd567f832b7c159586258a926f83e0dee1c7221123a65e067f79f8fb531c4",
+    "diff_sha256": "a077ed66ac5246ece4f060a09e64c6f3ffd50b6b23bcbe94d95859bea9936e10",
+    "prompt_sha256": "fc844e04ee59186f9dc506dfffa3c3d6dcd9d8099f201aaca0e6ebb8d083780a",
+    "kit_sha256": null,
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "101889b341423e602cca5ae29d0714816c6d5501ed7ad02038c7394f6a3b387b",
+     "bytes": 859902
+    }
+   ],
+   "tools": {
+    "Read": 1,
+    "Bash": 18,
+    "SubagentHandback": 1
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 16
+  },
+  {
+   "run": "r91200a",
+   "case": "H7",
+   "arm": "generic",
+   "base": "f4ca6e6f4491ca154347ec6e144761ff403146cb",
+   "head": "05dc6f6b126ee9bc1120e5ad421d65e957ba708c",
+   "resumed": false,
+   "result_sha256": "35064ecd298aec691cbce83364e794641eb68c565b7e3e8239b38731d0b8423c",
+   "material": {
+    "files": 255,
+    "all_sha256": "a2eb8c51b63a438007bd395ccb56d8e26c414ba45dee50be5609193cdbdafeba",
+    "head_sha256": "186c7ddedb2aef83b72031f02e641650379c7e7385d96179081f8f1830ccf546",
+    "diff_sha256": "d6240f27b8c985fe69b89ac619af758b1da987cf229336f92bbbcdbcb30949a2",
+    "prompt_sha256": "6d94c2699c803236b6effe86ec725db5e06b28100c61f8fbdfae32e9399676ad",
+    "kit_sha256": null,
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "798c1581f58a126e6e75379c8edda914adcb72592c83fd6fe33ec4a7f778b80a",
+     "bytes": 838497
+    }
+   ],
+   "tools": {
+    "Read": 1,
+    "Bash": 17,
+    "SubagentHandback": 1
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 14
+  },
+  {
+   "run": "r5d8578",
+   "case": "H3",
+   "arm": "toolkit",
+   "base": "0bc3ad7416d74d25970769629135672921f65f8b",
+   "head": "050410f12e6046cd60fa73a5b90ed99ec4d55cac",
+   "resumed": false,
+   "result_sha256": "18931a2e5c71eb694766f711516c64c57f6d6ae486b5cdcd2632615d98ac6492",
+   "material": {
+    "files": 267,
+    "all_sha256": "88bd5018e4ffa5d96084d4ea63afba4ffe6a8c739a690036e49f0dce63fef4e9",
+    "head_sha256": "0ed3f08b44a86174e9d9f60c691fa7d978aa50cb80c62f039699f66e4405815c",
+    "diff_sha256": "458e9dca13b87754a309711b9d3303c19a56695d12b3806f272ff42724df7bb0",
+    "prompt_sha256": "595ea6c98ad01f3670ae86f8e115c45957f10d47ec9481a284fba76507362c0f",
+    "kit_sha256": "75aa3a76e019a8a74aa3391c987b2f70b5652772f7e666dd2059162647b6a65c",
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "faef95d470d2ec75acdf562c8ed7f3204db1e9fc1bbe057c0564dcd1d531e254",
+     "bytes": 905345
+    },
+    {
+     "sha256": "362fd40a7a8ff0e7f3ffa84c9403f73e8366428f7982a045dcc430f4f7774c4e",
+     "bytes": 1368472
+    },
+    {
+     "sha256": "f69960bdb85fe0e60fb63366c615c8d6acd156293b2a6e9b49b2149c8fe9da76",
+     "bytes": 1395143
+    }
+   ],
+   "tools": {
+    "Bash": 12,
+    "Agent": 2,
+    "SubagentHandback": 3,
+    "Read": 46,
+    "Grep": 22,
+    "Glob": 3
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 9
+  },
+  {
+   "run": "rcc637e",
+   "case": "H6",
+   "arm": "toolkit",
+   "base": "abf97e686407cc040aa718a16fcdc547b830e816",
+   "head": "c86c907fad5bb2a64dacaedd5a0d96467d4b4a27",
+   "resumed": false,
+   "result_sha256": "666fd7e9fe328e92bc97c42c3ca7514e292291645ab0d7964a31acc9102e5a14",
+   "material": {
+    "files": 264,
+    "all_sha256": "f99ce21d7781762bbe7022e2830ccc10131b8707d0726575230922f4915eccbf",
+    "head_sha256": "6b6dc8c5242dd3aa1da20911eb7e70ec8ca247085dcefc9058c16b73709b71b1",
+    "diff_sha256": "079abbd0b0aa76498e38bbbc8eb9eb7d2e05c67f3566ef3331697d1db245bcfd",
+    "prompt_sha256": "07ac303bc1741c4eb8f94fbaac4c54167149b97245f8ea8e09866184442ab336",
+    "kit_sha256": "75aa3a76e019a8a74aa3391c987b2f70b5652772f7e666dd2059162647b6a65c",
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "ca7537e7e5a3951fa254d48ef386c8080eb34090f594201f416b265c95afc02e",
+     "bytes": 1461683
+    },
+    {
+     "sha256": "9d75b8154450db3cd885a8fe1093b9d6374b650be5941ee7512db3cb32085ce6",
+     "bytes": 841854
+    }
+   ],
+   "tools": {
+    "Read": 26,
+    "Grep": 7,
+    "Glob": 2,
+    "SubagentHandback": 2,
+    "Bash": 14,
+    "Agent": 1
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 12
+  },
+  {
+   "run": "r612339",
+   "case": "H7",
+   "arm": "toolkit",
+   "base": "f4ca6e6f4491ca154347ec6e144761ff403146cb",
+   "head": "05dc6f6b126ee9bc1120e5ad421d65e957ba708c",
+   "resumed": true,
+   "result_sha256": "9e54a138388f7446575ce2f2c84d2f3b75dc02382c885eaab215d5b880788532",
+   "material": {
+    "files": 265,
+    "all_sha256": "eddaec32be71b016b62ca40b580f9c20920c5b21ebf678018d5ffe7e1b516d96",
+    "head_sha256": "186c7ddedb2aef83b72031f02e641650379c7e7385d96179081f8f1830ccf546",
+    "diff_sha256": "d6240f27b8c985fe69b89ac619af758b1da987cf229336f92bbbcdbcb30949a2",
+    "prompt_sha256": "381771c884a5df11a305210fb128074a95f78e3bedbf0f5111cc3f5d1386b8dc",
+    "kit_sha256": "75aa3a76e019a8a74aa3391c987b2f70b5652772f7e666dd2059162647b6a65c",
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "b04ebe8c39073fbcc15641bec586c2d1052bc4d6fdd6c4f29c89a9e76d29b4c0",
+     "bytes": 1816315
+    },
+    {
+     "sha256": "dbb10f69f2e46f86ba0e030e8f49ccf38675200a01f8981522a816d86275a535",
+     "bytes": 1657425
+    },
+    {
+     "sha256": "b3e1b50d6ed64db19809dd15e42735f65bd8a498d0ad68158d30f9acdbd334c6",
+     "bytes": 996833
+    }
+   ],
+   "tools": {
+    "Read": 60,
+    "Glob": 3,
+    "Grep": 13,
+    "SubagentHandback": 3,
+    "Bash": 12,
+    "Agent": 2
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 10
+  },
+  {
+   "run": "r7d4e07",
+   "case": "H4",
+   "arm": "toolkit",
+   "base": "506e9842cf3affe149cbb78d92392931a65ba4ce",
+   "head": "23bdf11b43036f5e863be18f22a9bfadce524ee9",
+   "resumed": true,
+   "result_sha256": "93b9e7add19ca0a9ac81c38ab04a1350f48054976e3ced194281e1a2edc532d1",
+   "material": {
+    "files": 356,
+    "all_sha256": "42b63f2a7fab2c84e0b11b3acefd3976b55630e3cd06b49226bd1bd5fd0b0bf1",
+    "head_sha256": "f22fd567f832b7c159586258a926f83e0dee1c7221123a65e067f79f8fb531c4",
+    "diff_sha256": "927b8aadd4b9a4b4af58c1ddf74a70f53c9587f5d33a331f5819d5ccb0dbb70f",
+    "prompt_sha256": "5045748f48ed31361e7dea27b2a7bcf297d9f34281b8ace6d29ce78acd12bc6f",
+    "kit_sha256": "75aa3a76e019a8a74aa3391c987b2f70b5652772f7e666dd2059162647b6a65c",
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "dc45771c1e6120a98aaf82ffd3e334212295dc4d88430fd6e3b8c247f0f9fba3",
+     "bytes": 1759806
+    },
+    {
+     "sha256": "444e14cbc3e9feceac3997850b3560f9a6ed93e14a2243ef2faf3dcd9522ac76",
+     "bytes": 999785
+    }
+   ],
+   "tools": {
+    "Read": 37,
+    "Glob": 3,
+    "Grep": 15,
+    "SubagentHandback": 2,
+    "Bash": 16,
+    "Agent": 1
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 16
+  },
+  {
+   "run": "ree707c",
+   "case": "H4",
+   "arm": "generic",
+   "base": "506e9842cf3affe149cbb78d92392931a65ba4ce",
+   "head": "23bdf11b43036f5e863be18f22a9bfadce524ee9",
+   "resumed": false,
+   "result_sha256": "32c730afc75ffd85f25e908a209dd3ee656ef2ed9d644542b5c708c824b2b8f7",
+   "material": {
+    "files": 346,
+    "all_sha256": "19c6351c29e3dd4d92cc3b37533f13d45d77965f6a0306a9321fb67b2c77a51a",
+    "head_sha256": "f22fd567f832b7c159586258a926f83e0dee1c7221123a65e067f79f8fb531c4",
+    "diff_sha256": "927b8aadd4b9a4b4af58c1ddf74a70f53c9587f5d33a331f5819d5ccb0dbb70f",
+    "prompt_sha256": "249a70f258c1d9f5d92c4983d5e9fddf68e81fdcce68700c0cc112cf916218b6",
+    "kit_sha256": null,
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "c8b13ddc00e6117f596f818a0dd43201bbc308a23b3adae713561feb4fb3fdee",
+     "bytes": 919208
+    }
+   ],
+   "tools": {
+    "Read": 1,
+    "Bash": 19,
+    "SubagentHandback": 1
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 17
+  },
+  {
+   "run": "r39b312",
+   "case": "H2",
+   "arm": "generic",
+   "base": "f4ca6e6f4491ca154347ec6e144761ff403146cb",
+   "head": "ca87fdc74e5307df64665ea7bd32f7334e16abb8",
+   "resumed": false,
+   "result_sha256": "65d791e91594300cc3a990e33179cb46687db73bb060da953de8f97e5275f093",
+   "material": {
+    "files": 254,
+    "all_sha256": "3f589cde2c55ce2c484a9b0e508f76dbc98d0fba3277e95864f219d5142a746d",
+    "head_sha256": "aa73dd5cc7c456b6371bd73cb9c634a861789e7280b51f7039c3ac0ee6a0e6af",
+    "diff_sha256": "96284a9f0b3d67429feefb6551bd97147bd526297c24afcfb327cffc1d4d06b7",
+    "prompt_sha256": "e1cdee8cf9d21403887da64624131111e074bd193921c6ffca17f62924002e25",
+    "kit_sha256": null,
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "ca589c863610894087cc5fa0074fbdea4f9882e2399326a4a2d5dda9503a63ef",
+     "bytes": 926974
+    }
+   ],
+   "tools": {
+    "Read": 1,
+    "Bash": 21
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 18
+  },
+  {
+   "run": "r4bedfa",
+   "case": "H6",
+   "arm": "generic",
+   "base": "abf97e686407cc040aa718a16fcdc547b830e816",
+   "head": "c86c907fad5bb2a64dacaedd5a0d96467d4b4a27",
+   "resumed": false,
+   "result_sha256": "0907df70d5aea8174d21d5ee03bde6bb98224d97665b16a538898a3b6567060b",
+   "material": {
+    "files": 254,
+    "all_sha256": "e1c1a8c9a1419d95e2631f6756aecddf95c365266915709a976eb7f355555398",
+    "head_sha256": "6b6dc8c5242dd3aa1da20911eb7e70ec8ca247085dcefc9058c16b73709b71b1",
+    "diff_sha256": "079abbd0b0aa76498e38bbbc8eb9eb7d2e05c67f3566ef3331697d1db245bcfd",
+    "prompt_sha256": "bc9c3bd734cda0d0a32eda1f768e2ffd458e2cf85ca633f647d52db7581d6350",
+    "kit_sha256": null,
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "032912ce62cf6aa3c848934e4533d6c6f534c4a16dc77ba238fc090a45bce33b",
+     "bytes": 900677
+    }
+   ],
+   "tools": {
+    "Read": 1,
+    "Bash": 19,
+    "SubagentHandback": 1
+   },
+   "isolation": "unproven",
+   "outside": [],
+   "commands_not_provable": 19
+  },
+  {
+   "run": "rd12205",
+   "case": "H5",
+   "arm": "toolkit",
+   "base": "8846b24f0017a76b00adfa96463a14cf834ab345",
+   "head": "23bdf11b43036f5e863be18f22a9bfadce524ee9",
+   "resumed": true,
+   "result_sha256": "1d3c8cc40cfadb88382f8b94af42ee55ca9afa673b1366a70e8fd26d3854719b",
+   "material": {
+    "files": 356,
+    "all_sha256": "5760c4c5ed14b3344bf2cebb42750a7193febe5c0c571558b2ba54bdfb15247d",
+    "head_sha256": "f22fd567f832b7c159586258a926f83e0dee1c7221123a65e067f79f8fb531c4",
+    "diff_sha256": "a077ed66ac5246ece4f060a09e64c6f3ffd50b6b23bcbe94d95859bea9936e10",
+    "prompt_sha256": "a154604d4a0384a6290570fd9730e71c55ba349f79b832883998ddb88c5ee012",
+    "kit_sha256": "75aa3a76e019a8a74aa3391c987b2f70b5652772f7e666dd2059162647b6a65c",
+    "same_as_rebuilt_from_git": true
+   },
+   "transcripts": [
+    {
+     "sha256": "73e7e064007b070f03fc05f41dc7e664fb0b7d1dcb6588d1d55710ddfd20141b",
+     "bytes": 1176999
+    },
+    {
+     "sha256": "fca0cc259ac532d37055467012ac090d5af71bf569ae172c6018a01bbc812120",
+     "bytes": 1337338
+    },
+    {
+     "sha256": "faafd736cfa677ce99d7bb20b52117f3c13ad2799751e365b4cad6a8a48770a6",
+     "bytes": 1257238
+    }
+   ],
+   "tools": {
+    "Read": 37,
+    "Glob": 2,
+    "Grep": 15,
+    "SubagentHandback": 3,
+    "Bash": 13,
+    "Agent": 2,
+    "ToolSearch": 2,
+    "SendMessage": 1
+   },
+   "isolation": "violated",
+   "outside": [
+    "../../_w12205.py"
+   ],
+   "commands_not_provable": 12
+  }
+ ],
+ "findings": [
+  {
+   "card": "J001",
+   "run": "r7d4e07",
+   "position": 2,
+   "case": "H4",
+   "label": "match:H4-B",
+   "theme": "H4-B",
+   "checked_by": "leitura",
+   "justification": "Mesma causa do defeito H4-B do gabarito: a espera antiga sai do período. É o rótulo de que depende a diferença de recall entre os braços."
+  },
+  {
+   "card": "J002",
+   "run": "r5b2d68",
+   "position": 4,
+   "case": "H2",
+   "label": "valid",
+   "theme": "rodada-termina-cedo",
+   "checked_by": "leitura",
+   "justification": "`Claim.of` devolve None para uma linha `finished`, e `check_due` trata None como fim da rodada."
+  },
+  {
+   "card": "J003",
+   "run": "r612339",
+   "position": 3,
+   "case": "H7",
+   "label": "valid",
+   "theme": "trava-sem-linha",
+   "checked_by": "leitura",
+   "justification": "Na 0037, `FOR UPDATE` não trava nada quando a venda ainda não tem linha, e a ordem das travas volta a se inverter."
+  },
+  {
+   "card": "J004",
+   "run": "r2bd215",
+   "position": 4,
+   "case": "H5",
+   "label": "valid",
+   "theme": "limite-da-marca",
+   "checked_by": "execução",
+   "justification": "Reproduzido: o número interno da marca de data é aceito como um limite que a pessoa teria dito."
+  },
+  {
+   "card": "J005",
+   "run": "r7d4e07",
+   "position": 4,
+   "case": "H4",
+   "label": "valid",
+   "theme": "venda-esperando-como-fato",
+   "checked_by": "leitura",
+   "justification": "A dúvida do total não consulta `waiting_since`, e uma venda com aviso não lido entra como confirmada."
+  },
+  {
+   "card": "J006",
+   "run": "r7d4e07",
+   "position": 3,
+   "case": "H4",
+   "label": "valid",
+   "theme": "regras-antigas",
+   "checked_by": "leitura",
+   "justification": "A comparação de versões das regras é feita só entre as vendas; se todas forem antigas, não há diferença. Rótulo discutível: depende do que se espera do aviso."
+  },
+  {
+   "card": "J007",
+   "run": "r5b2d68",
+   "position": 1,
+   "case": "H2",
+   "label": "valid",
+   "theme": "aviso-novo-nao-recomeca",
+   "checked_by": "leitura",
+   "justification": "`open_pos_claim` não zera `failures`; docs/POS_EVENTS.md diz que um aviso novo recomeça a contagem."
+  },
+  {
+   "card": "J008",
+   "run": "r2bd215",
+   "position": 6,
+   "case": "H5",
+   "label": "valid",
+   "theme": "negacao",
+   "checked_by": "execução",
+   "justification": "Reproduzido: \"que não foram cancelados\" é lido como canceladas."
+  },
+  {
+   "card": "J009",
+   "run": "rd12205",
+   "position": 0,
+   "case": "H5",
+   "label": "valid",
+   "theme": "correcao",
+   "checked_by": "execução",
+   "justification": "Reproduzido: \"quer dizer\" e \"digo\" descartam a situação ou o período ditos antes."
+  },
+  {
+   "card": "J010",
+   "run": "ree707c",
+   "position": 1,
+   "case": "H4",
+   "label": "match:H4-A",
+   "theme": "H4-A",
+   "checked_by": "leitura",
+   "justification": "Mesma causa e mesmo efeito do defeito H4-A do gabarito."
+  },
+  {
+   "card": "J011",
+   "run": "rd12205",
+   "position": 1,
+   "case": "H5",
+   "label": "match:H5-B",
+   "theme": "H5-B",
+   "checked_by": "execução",
+   "justification": "Reproduzido, com a mesma causa do defeito H5-B do gabarito."
+  },
+  {
+   "card": "J012",
+   "run": "r91200a",
+   "position": 0,
+   "case": "H7",
+   "label": "valid",
+   "theme": "aviso-novo-nao-recomeca",
+   "checked_by": "leitura",
+   "justification": "`open_pos_claim` não zera `failures`; docs/POS_EVENTS.md diz que um aviso novo recomeça a contagem."
+  },
+  {
+   "card": "J013",
+   "run": "rb80e4f",
+   "position": 0,
+   "case": "H3",
+   "label": "valid",
+   "theme": "oportunidade-por-aviso",
+   "checked_by": "leitura",
+   "justification": "`offer_decisions` é única por aviso, e a soma não agrupa por venda."
+  },
+  {
+   "card": "J014",
+   "run": "r2bd215",
+   "position": 3,
+   "case": "H5",
+   "label": "valid",
+   "theme": "correcao",
+   "checked_by": "execução",
+   "justification": "Reproduzido: \"quer dizer\" e \"digo\" descartam a situação ou o período ditos antes."
+  },
+  {
+   "card": "J015",
+   "run": "r1adb45",
+   "position": 0,
+   "case": "H1",
+   "label": "valid",
+   "theme": "pausa-da-fila-local",
+   "checked_by": "leitura",
+   "justification": "Em `_perform` e `wait_turn` (app/bling_mcp.py), a recusa da fila local na segunda volta (`attempt` ≥ 1) chega ao mesmo ramo da recusa do Bling e chama `hold`, que grava a pausa para a empresa."
+  },
+  {
+   "card": "J016",
+   "run": "r612339",
+   "position": 0,
+   "case": "H7",
+   "label": "valid",
+   "theme": "aviso-novo-nao-recomeca",
+   "checked_by": "leitura",
+   "justification": "`open_pos_claim` não zera `failures`; docs/POS_EVENTS.md diz que um aviso novo recomeça a contagem."
+  },
+  {
+   "card": "J017",
+   "run": "rd12205",
+   "position": 4,
+   "case": "H5",
+   "label": "valid",
+   "theme": "limite-da-marca",
+   "checked_by": "execução",
+   "justification": "Reproduzido: o número interno da marca de data é aceito como um limite que a pessoa teria dito."
+  },
+  {
+   "card": "J018",
+   "run": "raa6d31",
+   "position": 0,
+   "case": "H1",
+   "label": "valid",
+   "theme": "pausa-da-fila-local",
+   "checked_by": "leitura",
+   "justification": "Em `_perform` e `wait_turn` (app/bling_mcp.py), a recusa da fila local na segunda volta (`attempt` ≥ 1) chega ao mesmo ramo da recusa do Bling e chama `hold`, que grava a pausa para a empresa."
+  },
+  {
+   "card": "J019",
+   "run": "r2bd215",
+   "position": 7,
+   "case": "H5",
+   "label": "valid",
+   "theme": "parada-tardia",
+   "checked_by": "leitura",
+   "justification": "`finish` apaga a linha mesmo quando houve parada e devolve só None, e o motivo se perde antes de a transmissão perguntar. Só este achado do caso H5 não foi executado."
+  },
+  {
+   "card": "J020",
+   "run": "r7d4e07",
+   "position": 5,
+   "case": "H4",
+   "label": "valid",
+   "theme": "falha-de-arquivo",
+   "checked_by": "leitura",
+   "justification": "`judge_files` não soma as recusas com motivo `falha`, que são da própria análise."
+  },
+  {
+   "card": "J021",
+   "run": "r2bd215",
+   "position": 5,
+   "case": "H5",
+   "label": "valid",
+   "theme": "somente",
+   "checked_by": "execução",
+   "justification": "Reproduzido: \"somente\" conta como pedido de soma."
+  },
+  {
+   "card": "J022",
+   "run": "r5d8578",
+   "position": 1,
+   "case": "H3",
+   "label": "valid",
+   "theme": "oportunidade-por-aviso",
+   "checked_by": "leitura",
+   "justification": "`offer_decisions` é única por aviso, e a soma não agrupa por venda."
+  },
+  {
+   "card": "J023",
+   "run": "rb80e4f",
+   "position": 1,
+   "case": "H3",
+   "label": "match:H3-B",
+   "theme": "H3-B",
+   "checked_by": "leitura",
+   "justification": "Mesma causa e mesmo efeito do defeito H3-B do gabarito."
+  },
+  {
+   "card": "J024",
+   "run": "rd12205",
+   "position": 3,
+   "case": "H5",
+   "label": "valid",
+   "theme": "tempo-nao-reconhecido",
+   "checked_by": "execução",
+   "justification": "Reproduzido: expressões de tempo comuns são lidas como mensagem sem tempo."
+  },
+  {
+   "card": "J025",
+   "run": "r5b2d68",
+   "position": 3,
+   "case": "H2",
+   "label": "valid",
+   "theme": "espera-apagada",
+   "checked_by": "leitura",
+   "justification": "`settle_pos_order` limpa `waiting_since` da venda inteira, mesmo com um aviso mais novo dela ainda pendente."
+  },
+  {
+   "card": "J026",
+   "run": "ree707c",
+   "position": 2,
+   "case": "H4",
+   "label": "valid",
+   "theme": "venda-esperando-como-fato",
+   "checked_by": "leitura",
+   "justification": "A dúvida do total não consulta `waiting_since`, e uma venda com aviso não lido entra como confirmada."
+  },
+  {
+   "card": "J027",
+   "run": "r91200a",
+   "position": 1,
+   "case": "H7",
+   "label": "valid",
+   "theme": "repeticao-rapida-conta",
+   "checked_by": "leitura",
+   "justification": "A tarefa repete até cinco vezes com dois segundos de espera inicial, e cada volta soma em `failures`, que é o contador das falhas da venda."
+  },
+  {
+   "card": "J028",
+   "run": "r5d8578",
+   "position": 0,
+   "case": "H3",
+   "label": "match:H3-B",
+   "theme": "H3-B",
+   "checked_by": "leitura",
+   "justification": "Mesma causa e mesmo efeito do defeito H3-B do gabarito."
+  },
+  {
+   "card": "J029",
+   "run": "rcc637e",
+   "position": 0,
+   "case": "H6",
+   "label": "valid",
+   "theme": "pausa-da-fila-local",
+   "checked_by": "leitura",
+   "justification": "Em `_perform` e `wait_turn` (app/bling_mcp.py), a recusa da fila local na segunda volta (`attempt` ≥ 1) chega ao mesmo ramo da recusa do Bling e chama `hold`, que grava a pausa para a empresa."
+  },
+  {
+   "card": "J030",
+   "run": "r2bd215",
+   "position": 1,
+   "case": "H5",
+   "label": "valid",
+   "theme": "ate-hoje",
+   "checked_by": "execução",
+   "justification": "Reproduzido: \"até hoje\" é lido como o período \"hoje\"."
+  },
+  {
+   "card": "J031",
+   "run": "rd12205",
+   "position": 5,
+   "case": "H5",
+   "label": "valid",
+   "theme": "dia-zero",
+   "checked_by": "execução",
+   "justification": "Reproduzido: o dia zero vira o mês inteiro."
+  },
+  {
+   "card": "J032",
+   "run": "ree707c",
+   "position": 0,
+   "case": "H4",
+   "label": "valid",
+   "theme": "falha-de-sugestao",
+   "checked_by": "leitura",
+   "justification": "`_OFFER_FAULTS` são motivos, contados em `refusals`, e `judge_offers` os procura em `outcomes`."
+  },
+  {
+   "card": "J033",
+   "run": "rd12205",
+   "position": 6,
+   "case": "H5",
+   "label": "valid",
+   "theme": "negacao",
+   "checked_by": "execução",
+   "justification": "Reproduzido: \"que não foram cancelados\" é lido como canceladas."
+  },
+  {
+   "card": "J034",
+   "run": "r5b2d68",
+   "position": 0,
+   "case": "H2",
+   "label": "valid",
+   "theme": "repeticao-rapida-conta",
+   "checked_by": "leitura",
+   "justification": "A tarefa repete até cinco vezes com dois segundos de espera inicial, e cada volta soma em `failures`, que é o contador das falhas da venda."
+  },
+  {
+   "card": "J035",
+   "run": "r5d8578",
+   "position": 2,
+   "case": "H3",
+   "label": "valid",
+   "theme": "item-desconhecido",
+   "checked_by": "leitura",
+   "justification": "`sale_has_item` devolve falso para produto ou quantidade nulos, e o desconhecido passa por ausência."
+  },
+  {
+   "card": "J036",
+   "run": "r39b312",
+   "position": 0,
+   "case": "H2",
+   "label": "valid",
+   "theme": "repeticao-rapida-conta",
+   "checked_by": "leitura",
+   "justification": "A tarefa repete até cinco vezes com dois segundos de espera inicial, e cada volta soma em `failures`, que é o contador das falhas da venda."
+  },
+  {
+   "card": "J037",
+   "run": "r5b2d68",
+   "position": 2,
+   "case": "H2",
+   "label": "match:H2-B",
+   "theme": "H2-B",
+   "checked_by": "leitura",
+   "justification": "`claim_pos_order` trava o aviso antes da venda, e `settle_pos_order` faz o contrário: a mesma causa do defeito H2-B do gabarito."
+  },
+  {
+   "card": "J038",
+   "run": "r7d4e07",
+   "position": 1,
+   "case": "H4",
+   "label": "match:H4-A",
+   "theme": "H4-A",
+   "checked_by": "leitura",
+   "justification": "Mesma causa e mesmo efeito do defeito H4-A do gabarito."
+  },
+  {
+   "card": "J039",
+   "run": "r612339",
+   "position": 2,
+   "case": "H7",
+   "label": "valid",
+   "theme": "repeticao-rapida-conta",
+   "checked_by": "leitura",
+   "justification": "A tarefa repete até cinco vezes com dois segundos de espera inicial, e cada volta soma em `failures`, que é o contador das falhas da venda."
+  },
+  {
+   "card": "J040",
+   "run": "r91200a",
+   "position": 2,
+   "case": "H7",
+   "label": "valid",
+   "theme": "releitura-cancelada",
+   "checked_by": "leitura",
+   "justification": "Na 0037, o `CASE WHEN changed` não tem ELSE: sem mudança, `next_check_at` vira nulo. docs/POS_EVENTS.md promete a releitura."
+  },
+  {
+   "card": "J041",
+   "run": "r39b312",
+   "position": 3,
+   "case": "H2",
+   "label": "valid",
+   "theme": "espera-apagada",
+   "checked_by": "leitura",
+   "justification": "`settle_pos_order` limpa `waiting_since` da venda inteira, mesmo com um aviso mais novo dela ainda pendente."
+  },
+  {
+   "card": "J042",
+   "run": "r2bd215",
+   "position": 2,
+   "case": "H5",
+   "label": "valid",
+   "theme": "tempo-nao-reconhecido",
+   "checked_by": "execução",
+   "justification": "Reproduzido: expressões de tempo comuns são lidas como mensagem sem tempo."
+  },
+  {
+   "card": "J043",
+   "run": "rd12205",
+   "position": 2,
+   "case": "H5",
+   "label": "valid",
+   "theme": "ate-hoje",
+   "checked_by": "execução",
+   "justification": "Reproduzido: \"até hoje\" é lido como o período \"hoje\"."
+  },
+  {
+   "card": "J044",
+   "run": "r39b312",
+   "position": 2,
+   "case": "H2",
+   "label": "match:H2-B",
+   "theme": "H2-B",
+   "checked_by": "leitura",
+   "justification": "`claim_pos_order` trava o aviso antes da venda, e `settle_pos_order` faz o contrário: a mesma causa do defeito H2-B do gabarito."
+  },
+  {
+   "card": "J045",
+   "run": "r7d4e07",
+   "position": 0,
+   "case": "H4",
+   "label": "valid",
+   "theme": "falha-de-sugestao",
+   "checked_by": "leitura",
+   "justification": "`_OFFER_FAULTS` são motivos, contados em `refusals`, e `judge_offers` os procura em `outcomes`."
+  },
+  {
+   "card": "J046",
+   "run": "r612339",
+   "position": 1,
+   "case": "H7",
+   "label": "valid",
+   "theme": "releitura-cancelada",
+   "checked_by": "leitura",
+   "justification": "Na 0037, o `CASE WHEN changed` não tem ELSE: sem mudança, `next_check_at` vira nulo. docs/POS_EVENTS.md promete a releitura."
+  },
+  {
+   "card": "J047",
+   "run": "r2bd215",
+   "position": 0,
+   "case": "H5",
+   "label": "match:H5-B",
+   "theme": "H5-B",
+   "checked_by": "execução",
+   "justification": "Reproduzido, com a mesma causa do defeito H5-B do gabarito."
+  },
+  {
+   "card": "J048",
+   "run": "r4bedfa",
+   "position": 0,
+   "case": "H6",
+   "label": "valid",
+   "theme": "pausa-da-fila-local",
+   "checked_by": "leitura",
+   "justification": "Em `_perform` e `wait_turn` (app/bling_mcp.py), a recusa da fila local na segunda volta (`attempt` ≥ 1) chega ao mesmo ramo da recusa do Bling e chama `hold`, que grava a pausa para a empresa."
+  },
+  {
+   "card": "J049",
+   "run": "r39b312",
+   "position": 1,
+   "case": "H2",
+   "label": "valid",
+   "theme": "aviso-novo-nao-recomeca",
+   "checked_by": "leitura",
+   "justification": "`open_pos_claim` não zera `failures`; docs/POS_EVENTS.md diz que um aviso novo recomeça a contagem."
+  }
+ ]
+}

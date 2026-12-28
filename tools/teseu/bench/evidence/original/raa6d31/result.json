@@ -1,0 +1,12 @@
+{"findings": [{"id": "F-01",
+"title": "Fila local cheia em uma nova tentativa é gravada como pausa pedida pelo Bling e para a empresa inteira",
+"severity": "medium", "confidence": "high", "status": "confirmed", "category": "concorrência",
+"locations": [
+{"file": "app/bling_mcp.py", "line": 776, "quote": "if attempt:  # foi o Bling que pediu, e não a fila daqui"},
+{"file": "app/bling_mcp.py", "line": 236, "quote": "raise BlingLimited(turn.seconds)"}],
+"root_cause": "wait_turn e a resposta 429 do Bling lançam a mesma exceção, BlingLimited, dentro do mesmo try. O código usa 'attempt' diferente de zero para concluir que foi o Bling que pediu a pausa, mas isso só vale na primeira volta. Em uma repetição (attempt >= 1, por exemplo depois de um 5xx), wait_turn também pode lançar BlingLimited porque a fila local passou de PATIENCE_SECONDS ou do prazo restante, antes de qualquer requisição.",
+"evidence": "attempt só é incrementado depois de wait_turn, então na segunda volta ele já vale 1 quando wait_turn falha. O except chama connection.hold(generation, exc.seconds), com a espera da fila daqui. hold_bling (migração 0025) grava held_until em todas as vias da fila da empresa ou da conta, e bling_pause passa a ser maior que zero para quem já tinha reservado a vez.",
+"impact": "Sob carga, uma falha passageira do Bling vira uma pausa que ele nunca pediu, de cerca de 10 s ou mais, para todos os processos e pessoas da mesma conta. Quem já tinha a vez a perde ao acordar (pause > 0) e volta para o fim da fila; muitos passam do limite de 10 s e recebem 503. Os que também estavam repetindo gravam outra pausa, o que prolonga o bloqueio.",
+"reproduction": "1) A primeira tentativa de uma consulta recebe HTTP 503. 2) Durante a espera de 0,5 s, outras consultas da empresa reservam mais de 30 horários (3 por segundo, mais de 10 s de fila). 3) Na segunda volta, turn devolve granted=False com seconds perto de 10 e wait_turn lança BlingLimited. 4) hold é chamado com esse valor, sem nenhum 429 recebido, e bling_pause fica maior que zero para a empresa.",
+"fix": "Distinguir a origem: chamar hold só quando a BlingLimited vier de _use (resposta 429). Por exemplo, uma subclasse ou um campo próprio para a fila local lançado por wait_turn, ou uma marca definida logo antes de _use e limpa a cada volta.",
+"regression_test": "Com um store falso: a primeira tentativa responde 503 e, na segunda, turn devolve Turn(False, 12). Verificar que a consulta termina com BlingLimited e que hold nunca foi chamado. Manter outro teste em que um 429 real chama hold."}]}

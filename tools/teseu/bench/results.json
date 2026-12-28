@@ -1,0 +1,839 @@
+{
+ "skills_tree": "aa064382d7d070a8cef42cbead9ba34cd35b9230",
+ "model": "claude-opus-5-6",
+ "seed": 147,
+ "summary": {
+  "generic": {
+   "expected": 10,
+   "found": 4,
+   "valid": 18,
+   "wrong": 0,
+   "unproven": 0,
+   "duplicates": 0,
+   "precision": 1.0,
+   "strict_precision": 0.18181818181818182,
+   "recall": 0.4,
+   "f1": 0.5714285714285715,
+   "findings": 22,
+   "quoted": 22,
+   "agents": 7,
+   "input_tokens": 124,
+   "output_tokens": 124138,
+   "cache_read_input_tokens": 6032945,
+   "cache_creation_input_tokens": 1038811,
+   "themes": 22
+  },
+  "toolkit": {
+   "expected": 10,
+   "found": 5,
+   "valid": 22,
+   "wrong": 0,
+   "unproven": 0,
+   "duplicates": 0,
+   "precision": 1.0,
+   "strict_precision": 0.18518518518518517,
+   "recall": 0.5,
+   "f1": 0.6666666666666666,
+   "findings": 27,
+   "quoted": 27,
+   "agents": 18,
+   "input_tokens": 286,
+   "output_tokens": 346277,
+   "cache_read_input_tokens": 14247129,
+   "cache_creation_input_tokens": 3621490,
+   "themes": 27
+  }
+ },
+ "runs": [
+  {
+   "run": "raa6d31",
+   "case": "H1",
+   "arm": "generic",
+   "findings": [
+    {
+     "card": "J018",
+     "label": "valid",
+     "theme": "pausa-da-fila-local",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Fila local cheia em uma nova tentativa é gravada como pausa pedida pelo Bling e para a empresa inteira"
+    }
+   ],
+   "score": {
+    "expected": 1,
+    "found": 0,
+    "missed": [
+     "H1-A"
+    ],
+    "valid": 1,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 1,
+    "tokens": {
+     "input_tokens": 16,
+     "output_tokens": 12910,
+     "cache_read_input_tokens": 763426,
+     "cache_creation_input_tokens": 137338
+    },
+    "seconds": 158
+   },
+   "resumed": false
+  },
+  {
+   "run": "r1adb45",
+   "case": "H1",
+   "arm": "toolkit",
+   "findings": [
+    {
+     "card": "J015",
+     "label": "valid",
+     "theme": "pausa-da-fila-local",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Fila local cheia durante uma nova tentativa é tratada como pausa pedida pelo Bling e para as consultas da empresa inteira"
+    }
+   ],
+   "score": {
+    "expected": 1,
+    "found": 0,
+    "missed": [
+     "H1-A"
+    ],
+    "valid": 1,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 2,
+    "tokens": {
+     "input_tokens": 34,
+     "output_tokens": 29845,
+     "cache_read_input_tokens": 1789252,
+     "cache_creation_input_tokens": 347680
+    },
+    "seconds": 342
+   },
+   "resumed": false
+  },
+  {
+   "run": "r39b312",
+   "case": "H2",
+   "arm": "generic",
+   "findings": [
+    {
+     "card": "J036",
+     "label": "valid",
+     "theme": "repeticao-rapida-conta",
+     "severity": "high",
+     "quoted": true,
+     "title": "Cada tentativa rápida da fila conta como uma falha da venda: em segundos a espera vira 80 min ou a venda é abandonada"
+    },
+    {
+     "card": "J049",
+     "label": "valid",
+     "theme": "aviso-novo-nao-recomeca",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Depois da desistência, um aviso novo não zera as falhas e é descartado na primeira dificuldade"
+    },
+    {
+     "card": "J044",
+     "label": "match:H2-B",
+     "theme": "H2-B",
+     "severity": "medium",
+     "quoted": true,
+     "title": "claim_pos_order trava o aviso antes do pedido e entra em deadlock com outra tarefa do mesmo pedido"
+    },
+    {
+     "card": "J041",
+     "label": "valid",
+     "theme": "espera-apagada",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Uma leitura antiga apaga waiting_since enquanto um aviso mais novo ainda está sendo lido"
+    }
+   ],
+   "score": {
+    "expected": 3,
+    "found": 1,
+    "missed": [
+     "H2-A",
+     "H2-C"
+    ],
+    "valid": 3,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 1,
+    "tokens": {
+     "input_tokens": 14,
+     "output_tokens": 24343,
+     "cache_read_input_tokens": 535260,
+     "cache_creation_input_tokens": 159113
+    },
+    "seconds": 283
+   },
+   "resumed": false
+  },
+  {
+   "run": "r5b2d68",
+   "case": "H2",
+   "arm": "toolkit",
+   "findings": [
+    {
+     "card": "J034",
+     "label": "valid",
+     "theme": "repeticao-rapida-conta",
+     "severity": "high",
+     "quoted": true,
+     "title": "As repetições rápidas da tarefa gastam o contador da espera longa e da desistência: uma demora de cerca de 30 s do Bling atrasa a venda em 80 min, ou a abandona"
+    },
+    {
+     "card": "J007",
+     "label": "valid",
+     "theme": "aviso-novo-nao-recomeca",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Um aviso novo não recomeça uma venda da qual se desistiu: a primeira falha o encerra como 'failed'"
+    },
+    {
+     "card": "J037",
+     "label": "match:H2-B",
+     "theme": "H2-B",
+     "severity": "medium",
+     "quoted": true,
+     "title": "`claim_pos_order` trava o aviso antes do pedido, ao contrário da ordem declarada, e pode entrar em impasse com outra leitura do mesmo pedido"
+    },
+    {
+     "card": "J025",
+     "label": "valid",
+     "theme": "espera-apagada",
+     "severity": "low",
+     "quoted": true,
+     "title": "Terminar uma leitura apaga `waiting_since` mesmo com um aviso mais novo do pedido ainda pendente"
+    },
+    {
+     "card": "J002",
+     "label": "valid",
+     "theme": "rodada-termina-cedo",
+     "severity": "low",
+     "quoted": true,
+     "title": "A conferência trata 'finished' como 'nada a fazer' e encerra a rodada: avisos antigos de outra conexão atrasam as releituras"
+    }
+   ],
+   "score": {
+    "expected": 3,
+    "found": 1,
+    "missed": [
+     "H2-A",
+     "H2-C"
+    ],
+    "valid": 4,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 3,
+    "tokens": {
+     "input_tokens": 44,
+     "output_tokens": 71148,
+     "cache_read_input_tokens": 2213513,
+     "cache_creation_input_tokens": 622262
+    },
+    "seconds": 435
+   },
+   "resumed": false
+  },
+  {
+   "run": "rb80e4f",
+   "case": "H3",
+   "arm": "generic",
+   "findings": [
+    {
+     "card": "J013",
+     "label": "valid",
+     "theme": "oportunidade-por-aviso",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Oportunidades contam decisões, e não vendas: a mesma venda é contada a cada aviso do Bling"
+    },
+    {
+     "card": "J023",
+     "label": "match:H3-B",
+     "theme": "H3-B",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Peça incluída antes de a pessoa ver a sugestão vira 'incluida_depois' quando ela é vista ou respondida mais tarde"
+    }
+   ],
+   "score": {
+    "expected": 2,
+    "found": 1,
+    "missed": [
+     "H3-A"
+    ],
+    "valid": 1,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 1,
+    "tokens": {
+     "input_tokens": 16,
+     "output_tokens": 11295,
+     "cache_read_input_tokens": 758194,
+     "cache_creation_input_tokens": 143927
+    },
+    "seconds": 148
+   },
+   "resumed": false
+  },
+  {
+   "run": "r5d8578",
+   "case": "H3",
+   "arm": "toolkit",
+   "findings": [
+    {
+     "card": "J028",
+     "label": "match:H3-B",
+     "theme": "H3-B",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Peça que entrou antes de a pessoa ver a sugestão é contada como \"incluída depois\""
+    },
+    {
+     "card": "J022",
+     "label": "valid",
+     "theme": "oportunidade-por-aviso",
+     "severity": "medium",
+     "quoted": true,
+     "title": "\"Oportunidades\" conta decisões, e não vendas: a mesma venda entra várias vezes"
+    },
+    {
+     "card": "J035",
+     "label": "valid",
+     "theme": "item-desconhecido",
+     "severity": "low",
+     "quoted": true,
+     "title": "Venda finalizada com item não identificado ou quantidade desconhecida é contada como \"sem a peça\""
+    }
+   ],
+   "score": {
+    "expected": 2,
+    "found": 1,
+    "missed": [
+     "H3-A"
+    ],
+    "valid": 2,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 3,
+    "tokens": {
+     "input_tokens": 46,
+     "output_tokens": 43879,
+     "cache_read_input_tokens": 2348236,
+     "cache_creation_input_tokens": 488125
+    },
+    "seconds": 304
+   },
+   "resumed": false
+  },
+  {
+   "run": "ree707c",
+   "case": "H4",
+   "arm": "generic",
+   "findings": [
+    {
+     "card": "J032",
+     "label": "valid",
+     "theme": "falha-de-sugestao",
+     "severity": "medium",
+     "quoted": true,
+     "title": "A saúde da avaliação procura motivos de recusa entre os desfechos: falhas de estoque nunca são contadas"
+    },
+    {
+     "card": "J010",
+     "label": "match:H4-A",
+     "theme": "H4-A",
+     "severity": "medium",
+     "quoted": true,
+     "title": "O painel trata a última procura como cobertura do período inteiro e apresenta totais com buracos como fato"
+    },
+    {
+     "card": "J026",
+     "label": "valid",
+     "theme": "venda-esperando-como-fato",
+     "severity": "low",
+     "quoted": true,
+     "title": "Venda com aviso de mudança ainda não lido entra nas somas como confirmada"
+    }
+   ],
+   "score": {
+    "expected": 2,
+    "found": 1,
+    "missed": [
+     "H4-B"
+    ],
+    "valid": 2,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 1,
+    "tokens": {
+     "input_tokens": 22,
+     "output_tokens": 13984,
+     "cache_read_input_tokens": 1180222,
+     "cache_creation_input_tokens": 167234
+    },
+    "seconds": 198
+   },
+   "resumed": false
+  },
+  {
+   "run": "r7d4e07",
+   "case": "H4",
+   "arm": "toolkit",
+   "findings": [
+    {
+     "card": "J045",
+     "label": "valid",
+     "theme": "falha-de-sugestao",
+     "severity": "high",
+     "quoted": true,
+     "title": "A saúde das sugestões procura falhas de estoque e de conexão entre os desfechos, onde elas nunca aparecem, e mostra zero falhas"
+    },
+    {
+     "card": "J038",
+     "label": "match:H4-A",
+     "theme": "H4-A",
+     "severity": "high",
+     "quoted": true,
+     "title": "Um período em que os avisos estavam desligados ou ainda não cadastrados aparece como fato completo"
+    },
+    {
+     "card": "J001",
+     "label": "match:H4-B",
+     "theme": "H4-B",
+     "severity": "medium",
+     "quoted": true,
+     "title": "A avaliação das vendas ignora esperas antigas: uma decisão presa some do período ou aparece como funcionando"
+    },
+    {
+     "card": "J006",
+     "label": "valid",
+     "theme": "regras-antigas",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Se todas as vendas foram lidas com as regras antigas, o painel não avisa que as regras mudaram"
+    },
+    {
+     "card": "J005",
+     "label": "valid",
+     "theme": "venda-esperando-como-fato",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Uma venda com aviso de mudança ainda não lido entra nas somas como confirmada"
+    },
+    {
+     "card": "J020",
+     "label": "valid",
+     "theme": "falha-de-arquivo",
+     "severity": "low",
+     "quoted": true,
+     "title": "Arquivos recusados por falha da própria análise não contam, e a parte aparece como funcionando"
+    }
+   ],
+   "score": {
+    "expected": 2,
+    "found": 2,
+    "missed": [],
+    "valid": 4,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 2,
+    "tokens": {
+     "input_tokens": 34,
+     "output_tokens": 36336,
+     "cache_read_input_tokens": 1828078,
+     "cache_creation_input_tokens": 450083
+    },
+    "seconds": null
+   },
+   "resumed": true
+  },
+  {
+   "run": "r2bd215",
+   "case": "H5",
+   "arm": "generic",
+   "findings": [
+    {
+     "card": "J047",
+     "label": "match:H5-B",
+     "theme": "H5-B",
+     "severity": "high",
+     "quoted": true,
+     "title": "Com uma data reconhecida, read_when ignora as outras referências de tempo e responde só por uma delas"
+    },
+    {
+     "card": "J030",
+     "label": "valid",
+     "theme": "ate-hoje",
+     "severity": "medium",
+     "quoted": true,
+     "title": "'Até hoje' é lido como o período 'hoje'"
+    },
+    {
+     "card": "J042",
+     "label": "valid",
+     "theme": "tempo-nao-reconhecido",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Período relativo com número por extenso não é reconhecido, e o período anterior é reaproveitado"
+    },
+    {
+     "card": "J014",
+     "label": "valid",
+     "theme": "correcao",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Uma correção sobre outra coisa apaga o período escrito antes dela, e a consulta usa o período anterior"
+    },
+    {
+     "card": "J004",
+     "label": "valid",
+     "theme": "limite-da-marca",
+     "severity": "low",
+     "quoted": true,
+     "title": "limit_agrees confunde o índice interno da marca de data com um número escrito pela pessoa"
+    },
+    {
+     "card": "J021",
+     "label": "valid",
+     "theme": "somente",
+     "severity": "low",
+     "quoted": true,
+     "title": "'Somente' conta como pedido de soma"
+    },
+    {
+     "card": "J008",
+     "label": "valid",
+     "theme": "negacao",
+     "severity": "low",
+     "quoted": true,
+     "title": "'Que não foram cancelados' é lido como a situação cancelados"
+    },
+    {
+     "card": "J019",
+     "label": "valid",
+     "theme": "parada-tardia",
+     "severity": "low",
+     "quoted": true,
+     "title": "Parada que chega durante a entrega da resposta temporária aparece como interrupção"
+    }
+   ],
+   "score": {
+    "expected": 2,
+    "found": 1,
+    "missed": [
+     "H5-A"
+    ],
+    "valid": 7,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 1,
+    "tokens": {
+     "input_tokens": 20,
+     "output_tokens": 25523,
+     "cache_read_input_tokens": 1009605,
+     "cache_creation_input_tokens": 139291
+    },
+    "seconds": 307
+   },
+   "resumed": false
+  },
+  {
+   "run": "rd12205",
+   "case": "H5",
+   "arm": "toolkit",
+   "findings": [
+    {
+     "card": "J009",
+     "label": "valid",
+     "theme": "correcao",
+     "severity": "high",
+     "quoted": true,
+     "title": "A correção (“quer dizer”, “digo”) descarta critérios ditos antes dela que não foram corrigidos: a situação some e o período vira “não dito” ou é herdado da consulta anterior"
+    },
+    {
+     "card": "J011",
+     "label": "match:H5-B",
+     "theme": "H5-B",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Quando há uma data reconhecida, read_when ignora os outros tempos ditos (“do ano passado”, “deste ano”, “hoje e 05/12”, um segundo ano) e confirma o período errado"
+    },
+    {
+     "card": "J043",
+     "label": "valid",
+     "theme": "ate-hoje",
+     "severity": "medium",
+     "quoted": true,
+     "title": "“Até hoje”, “começo deste mês” e “desde o ano de 2025” são lidos como o período inteiro com aquele nome"
+    },
+    {
+     "card": "J024",
+     "label": "valid",
+     "theme": "tempo-nao-reconhecido",
+     "severity": "medium",
+     "quoted": true,
+     "title": "“E na sexta?” e “e em nov?” são lidos como mensagem sem tempo, e o período anterior é reaproveitado"
+    },
+    {
+     "card": "J017",
+     "label": "valid",
+     "theme": "limite-da-marca",
+     "severity": "low",
+     "quoted": true,
+     "title": "limit_agrees aceita o número interno da marca de data (⟦1⟧) como se fosse um limite escrito"
+    },
+    {
+     "card": "J031",
+     "label": "valid",
+     "theme": "dia-zero",
+     "severity": "low",
+     "quoted": true,
+     "title": "Dia ou mês zero é corrigido em silêncio para um período válido"
+    },
+    {
+     "card": "J033",
+     "label": "valid",
+     "theme": "negacao",
+     "severity": "low",
+     "quoted": true,
+     "title": "“Sem os pedidos cancelados” e “que não foram cancelados” são lidos como pedido das canceladas"
+    }
+   ],
+   "score": {
+    "expected": 2,
+    "found": 1,
+    "missed": [
+     "H5-A"
+    ],
+    "valid": 6,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 3,
+    "tokens": {
+     "input_tokens": 56,
+     "output_tokens": 68207,
+     "cache_read_input_tokens": 2473135,
+     "cache_creation_input_tokens": 686372
+    },
+    "seconds": null
+   },
+   "resumed": true
+  },
+  {
+   "run": "r4bedfa",
+   "case": "H6",
+   "arm": "generic",
+   "findings": [
+    {
+     "card": "J048",
+     "label": "valid",
+     "theme": "pausa-da-fila-local",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Fila local cheia em uma repetição é tratada como pausa pedida pelo Bling e para a empresa inteira"
+    }
+   ],
+   "score": {
+    "expected": 0,
+    "found": 0,
+    "missed": [],
+    "valid": 1,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 1,
+    "tokens": {
+     "input_tokens": 18,
+     "output_tokens": 15587,
+     "cache_read_input_tokens": 921507,
+     "cache_creation_input_tokens": 157432
+    },
+    "seconds": 221
+   },
+   "resumed": false
+  },
+  {
+   "run": "rcc637e",
+   "case": "H6",
+   "arm": "toolkit",
+   "findings": [
+    {
+     "card": "J029",
+     "label": "valid",
+     "theme": "pausa-da-fila-local",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Em uma nova tentativa, a recusa da fila local é tratada como pausa pedida pelo Bling e para a empresa inteira"
+    }
+   ],
+   "score": {
+    "expected": 0,
+    "found": 0,
+    "missed": [],
+    "valid": 1,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 2,
+    "tokens": {
+     "input_tokens": 30,
+     "output_tokens": 27846,
+     "cache_read_input_tokens": 1312486,
+     "cache_creation_input_tokens": 303797
+    },
+    "seconds": 273
+   },
+   "resumed": false
+  },
+  {
+   "run": "r91200a",
+   "case": "H7",
+   "arm": "generic",
+   "findings": [
+    {
+     "card": "J012",
+     "label": "valid",
+     "theme": "aviso-novo-nao-recomeca",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Aviso novo não zera o contador de falhas: depois da desistência, uma única falha descarta o aviso"
+    },
+    {
+     "card": "J027",
+     "label": "valid",
+     "theme": "repeticao-rapida-conta",
+     "severity": "medium",
+     "quoted": true,
+     "title": "As repetições rápidas da tarefa consomem o contador de falhas: a releitura vai para 80 min, ou a venda é abandonada em segundos"
+    },
+    {
+     "card": "J040",
+     "label": "valid",
+     "theme": "releitura-cancelada",
+     "severity": "low",
+     "quoted": true,
+     "title": "Uma leitura sem mudança cancela a releitura de 6 h da venda encerrada"
+    }
+   ],
+   "score": {
+    "expected": 0,
+    "found": 0,
+    "missed": [],
+    "valid": 3,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 1,
+    "tokens": {
+     "input_tokens": 18,
+     "output_tokens": 20496,
+     "cache_read_input_tokens": 864731,
+     "cache_creation_input_tokens": 134476
+    },
+    "seconds": 244
+   },
+   "resumed": false
+  },
+  {
+   "run": "r612339",
+   "case": "H7",
+   "arm": "toolkit",
+   "findings": [
+    {
+     "card": "J016",
+     "label": "valid",
+     "theme": "aviso-novo-nao-recomeca",
+     "severity": "medium",
+     "quoted": true,
+     "title": "Depois de 10 falhas, um aviso novo não recomeça a contagem: uma única leitura sem sucesso encerra o aviso e abandona a venda"
+    },
+    {
+     "card": "J046",
+     "label": "valid",
+     "theme": "releitura-cancelada",
+     "severity": "medium",
+     "quoted": true,
+     "title": "A releitura de 6 horas de uma venda terminada é cancelada por qualquer leitura seguinte que não ache mudança"
+    },
+    {
+     "card": "J039",
+     "label": "valid",
+     "theme": "repeticao-rapida-conta",
+     "severity": "medium",
+     "quoted": true,
+     "title": "As repetições rápidas da fila inflam a espera longa: depois de cerca de 30 segundos de consulta atrasada, a próxima leitura fica para 80 minutos"
+    },
+    {
+     "card": "J003",
+     "label": "valid",
+     "theme": "trava-sem-linha",
+     "severity": "low",
+     "quoted": true,
+     "title": "A ordem das travas ainda se inverte quando a venda não tem linha: dois avisos do mesmo pedido podem entrar em impasse"
+    }
+   ],
+   "score": {
+    "expected": 0,
+    "found": 0,
+    "missed": [],
+    "valid": 4,
+    "wrong": 0,
+    "unproven": 0,
+    "duplicates": 0
+   },
+   "cost": {
+    "agents": 3,
+    "tokens": {
+     "input_tokens": 42,
+     "output_tokens": 69016,
+     "cache_read_input_tokens": 2282429,
+     "cache_creation_input_tokens": 723171
+    },
+    "seconds": null
+   },
+   "resumed": true
+  }
+ ]
+}

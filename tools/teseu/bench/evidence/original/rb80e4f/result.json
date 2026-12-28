@@ -1,0 +1,56 @@
+{
+ "findings": [
+  {
+   "id": "F-01",
+   "title": "Oportunidades contam decisões, e não vendas: a mesma venda é contada a cada aviso do Bling",
+   "severity": "medium",
+   "confidence": "high",
+   "status": "confirmed",
+   "category": "dados errados",
+   "locations": [
+    {
+     "file": "app/offers/results.py",
+     "line": 180,
+     "quote": "asked = select(kept.outcome, kept.refusals).where("
+    },
+    {
+     "file": "app/offers/results.py",
+     "line": 189,
+     "quote": "opportunities=sum(is_opportunity(*one) for one in decisions) if whole else None,"
+    }
+   ],
+   "root_cause": "offer_decisions tem uma linha por leitura da venda (única por company_id, sale_id, claim), e não por venda. A consulta não traz sale_id e a soma conta cada linha que casa, sem agrupar por venda.",
+   "evidence": "ask_offer_decision (0033) insere uma decisão a cada leitura que responde a um aviso. O comentário de _MATCHED define oportunidade como 'Uma venda com X, sem Y e com uma regra que servia', e a tela rotula o número como 'vendas em que uma regra servia'. Só 'ja_sugerida' fica de fora; no_computer, venda_mudou, pessoa_pausou, estoque_insuficiente etc. se repetem para a mesma venda.",
+   "impact": "O topo do funil fica inflado e a relação oportunidades/sugestões criadas fica errada: vendas editadas várias vezes no caixa pesam mais, principalmente quando falta estoque ou computador.",
+   "reproduction": "Com uma regra X->Y que serve e Y sem estoque (ou sem computador autorizado), envie três avisos separados da mesma venda aberta. São criadas três decisões com oportunidade, e GET /sugestoes/resultados devolve oportunidades=3 para uma única venda. Também: uma decisão 'venda_mudou' seguida de 'sugerida' conta 2.",
+   "fix": "Selecionar também kept.sale_id e contar vendas distintas: len({sale for sale, outcome, refusals in decisions if is_opportunity(outcome, refusals)}).",
+   "regression_test": "Duas ou três decisões com oportunidade para a mesma venda e uma para outra: opportunities deve ser 2."
+  },
+  {
+   "id": "F-02",
+   "title": "Peça incluída antes de a pessoa ver a sugestão vira 'incluida_depois' quando ela é vista ou respondida mais tarde",
+   "severity": "medium",
+   "confidence": "medium",
+   "status": "confirmed",
+   "category": "dados errados",
+   "locations": [
+    {
+     "file": "app/database/migrations/versions/0036_respostas_e_resultados.py",
+     "line": 42,
+     "quote": "WHEN first_at > coalesce(o.seen_at, o.created_at) THEN 'after'"
+    },
+    {
+     "file": "app/database/migrations/versions/0036_respostas_e_resultados.py",
+     "line": 97,
+     "quote": "UPDATE public.offers o SET seen_at = coalesce(o.seen_at, moment), withdrawn_at = coalesce(o.withdrawn_at, moment),"
+    }
+   ],
+   "root_cause": "Se a sugestão ainda não foi vista quando Y entra, o momento é comparado com created_at e gravado para sempre como 'after'. Depois, answer_offer preenche seen_at com a hora da resposta sem reavaliar added_when, e a sugestão passa a entrar em Totals (que só considera as vistas) como incluída depois.",
+   "evidence": "note_offered_item só grava com added_at IS NULL e nunca é refeita. recent_offers permite responder a sugestões entregues e não vistas, já retiradas por 'produto_y_ja_incluido'. ending() confia só em added_when. docs/OFFERS.md exige 'incluída depois de a sugestão ser vista' no numerador e exclui 'A peça já estava antes de a pessoa ver'.",
+   "impact": "O numerador e o denominador do indicador principal incluem vendas em que a pessoa incluiu a peça sem ter visto a sugestão, superestimando o resultado.",
+   "reproduction": "1) Sugestão criada às 10:00 e entregue (delivered_at) com a pessoa em outra área, sem seen_at. 2) Às 10:01 o Bling avisa que Y entrou: added_when='after'. 3) A sugestão é retirada e aparece em Recentes; às 10:05 a pessoa clica em Dispensar: seen_at=10:05. 4) A venda é finalizada com Y: o desfecho é 'incluida_depois', embora Y tenha entrado 4 minutos antes de ela ver.",
+   "fix": "Guardar o horário dos avisos da inclusão (primeiro e último) e compará-lo com seen_at ao calcular o resultado, ou, quando seen_at for preenchido depois de added_at (em answer_offer e mark_offers_seen), corrigir added_when de 'after' para 'before'.",
+   "regression_test": "Sugestão entregue e não vista, Y incluída por aviso, resposta por Recentes e venda finalizada: ending deve ser 'ja_estava', fora de comparable."
+  }
+ ]
+}
