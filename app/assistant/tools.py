@@ -17,19 +17,23 @@ from app.access.capabilities import UNIT_NOT_SEPARATED, refusal
 from app.access.context import Identity
 from app.access.links import deposit_scope
 from app.access.permissions import Access, Permission
-from app.assistant import guidance, heard
+from app.assistant import analysis, guidance, heard, meaning, planning
 from app.assistant.context import Before, Lookup, Place, pick, places, which
 from app.assistant.contracts import ToolSpec
 from app.assistant.conversations import Kind, Whole
-from app.assistant.heard import Status, Time
-from app.assistant.phrases import brl, describe_page, describe_total, period
+from app.assistant.heard import Status, Time, When
+from app.assistant.meaning import Meaning, Operation, Refers
+from app.assistant.phrases import brl, describe_page, describe_total, fold, period
+from app.assistant.planning import ANALYSIS, Ask, Waits
 from app.assistant.proof import Proof, Witness
 from app.assistant.speech import NOT_LOOKED, Subject, subject
 from app.bling_mcp import BlingReading
 from app.business_rules.policy import Relative
 from app.business_rules.versions import RulesVersion
 from app.database.engine import Database
+from app.products.analysis import Metric
 from app.products.service import NO_SOURCE, Found, ProductsResponse, StockState, find_products
+from app.products.sold import SoldSource
 from app.products.source import ProductSource, SearchBy
 from app.sales_service import (
     MAX_LIMIT,
@@ -84,6 +88,7 @@ class Asked:
     confirmed: tuple[str, ...] = ()  # os outros valores conferidos por ela, para uma descrição
     still: Callable[[], Awaitable[None]] | None = None  # se o assistente e o modelo continuam aprovados
     reused: list[str] = field(default_factory=list)  # o que veio da pergunta anterior, para dizer na resposta
+    sold: SoldSource | None = None  # os itens vendidos; sem ela, nenhuma análise de vendas
 
     def earlier(self, found: "_Continues") -> Lookup | None:
         """A consulta que esta continua, se o modelo entendeu que continua uma."""
@@ -114,6 +119,9 @@ SPOKEN = {
 ONE_STATUS = "O total segue a regra da empresa e não separa uma situação. Posso listar os pedidos por situação."
 
 
+OTHER_QUESTION = (
+    "Essa pergunta pede uma análise de produtos, e não esta consulta. Diga o que comparar ou listar, e de qual período."
+)
 LOST = "Você não tem mais acesso aos dados da consulta anterior. Faça a pergunta inteira de novo."
 
 
@@ -157,6 +165,25 @@ class _Total(_Period):
 class _Product(_Continues):
     codigo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None
     descricao: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] | None
+
+
+class _Analysis(_Period):
+    operacoes: Annotated[list[Annotated[Operation, Field(strict=False)]], Field(max_length=len(Operation))]
+    medida: Annotated[Metric | None, Field(strict=False)] = None
+    quantos: int | None = None
+    base_inicial: IsoDate | None = None
+    base_final: IsoDate | None = None
+    base_periodo: Annotated[Relative | None, Field(strict=False)] = None
+    codigos: Annotated[
+        list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]],
+        Field(max_length=meaning.MAX_TOP),
+    ] = []
+    referencia: Annotated[Refers | None, Field(strict=False)] = None
+    posicao: int | None = None
+    prazo_dias: int | None = None
+    data_inicial: IsoDate | None = None
+    data_final: IsoDate | None = None
+    periodo: Annotated[Relative | None, Field(strict=False)] = None
 
 
 MissingPart = Literal["periodo", "produto", "unidade", "situacao"]
@@ -228,7 +255,8 @@ async def _place(asked: Asked, found: _Continues, permission: Permission, waitin
     known = await places(asked.use.database, asked.who, permission)
     if found.unidade is None:
         if heard.names_a_unit(asked.message, [one.name for one in known]):  # dita, e o modelo não a levou
-            return clarify(which(known), waiting) if waiting.tool == PRODUCT else refuse(UNIT_NOT_SEPARATED)
+            separate = waiting.tool in (PRODUCT, ANALYSIS)
+            return clarify(which(known), waiting) if separate else refuse(UNIT_NOT_SEPARATED)
         if previous is None:
             return None
         if same := next((one for one in known if one.id == previous), None):
@@ -345,6 +373,8 @@ def _group(asked: Asked, found: _Orders, earlier: Lookup | None) -> StatusGroup 
 
 
 async def _orders(asked: Asked, found: _Orders) -> Outcome:
+    if meaning.is_an_analysis(asked.message):
+        return clarify(OTHER_QUESTION)
     earlier = asked.earlier(found)
     if not (earlier and earlier.tool in (ORDERS, TOTAL)) and not heard.asks_for_orders(asked.message):
         return clarify(_ASK["consulta"])
@@ -382,6 +412,8 @@ async def _orders(asked: Asked, found: _Orders) -> Outcome:
 
 
 async def _total(asked: Asked, found: _Total) -> Outcome:
+    if meaning.is_an_analysis(asked.message):
+        return clarify(OTHER_QUESTION)
     earlier = asked.earlier(found)
     if not (earlier and earlier.tool == TOTAL) and not heard.asks_for_a_total(asked.message):
         return clarify(_ASK["consulta"])
@@ -478,6 +510,8 @@ async def _which_product(asked: Asked, found: _Product) -> tuple[SearchBy, str] 
 async def _product(asked: Asked, found: _Product) -> Outcome:
     if asked.products is None:
         return refuse(NO_SOURCE)
+    if meaning.is_an_analysis(asked.message):
+        return clarify(OTHER_QUESTION)
     chosen = await _which_product(asked, found)
     if isinstance(chosen, Outcome):
         return chosen
@@ -513,6 +547,239 @@ async def _product(asked: Asked, found: _Product) -> Outcome:
     }
     proof = Proof(Permission.VIEW_STOCK, seen.generation, found_now.scope, unit)
     return _looked_up(_describe_products(result, text), detail, proof, table if result.produtos else None)
+
+
+# --- análise de produtos ---------------------------------------------------------------------------
+
+NO_SALES = (
+    "A análise de produtos vendidos ainda não está disponível: o Teseu ainda não comprovou como o Bling informa os "
+    "itens das vendas."
+)
+_ON_STOCK = (Operation.STOCK, Operation.PURPOSE)
+_YES = re.compile(r"\W*(?:sim|pode|pode ser|isso|claro|ok|quero|por favor|\W)+\W*")
+_NO = re.compile(r"\W*nao\b.{0,20}")
+_DIFFERENT = {
+    "operations": planning.QUESTIONS[Waits.WHAT],
+    "metric": planning.QUESTIONS[Waits.METRIC],
+    "top": f"Quantos produtos devo mostrar, de 1 a {meaning.MAX_TOP}?",
+    "when": planning.QUESTIONS[Waits.PERIOD],
+    "base": planning.QUESTIONS[Waits.PERIODS],
+    "horizon": planning.QUESTIONS[Waits.HORIZON],
+}
+
+
+def _proposed(found: _Analysis) -> Meaning | None:
+    """A leitura do modelo no mesmo formato da nossa. Nada, se ela disser um período de dois jeitos."""
+    spans = []
+    for named, start, end in (
+        (found.periodo, found.data_inicial, found.data_final),
+        (found.base_periodo, found.base_inicial, found.base_final),
+    ):
+        if (named and (start or end)) or (start is None) != (end is None):
+            return None
+        kind = Time.NAMED if named else Time.DATES if start else Time.NONE
+        spans.append(When(kind, start, end, named))
+    base = None if spans[1].time is Time.NONE else spans[1]
+    return Meaning(
+        tuple(found.operacoes), found.medida, found.quantos, spans[0], base, tuple(found.codigos), found.referencia,
+        found.posicao, None, found.prazo_dias,
+    )  # fmt: skip
+
+
+async def _span(asked: Asked, when: When | None, read: Meaning) -> tuple[date, date] | None:
+    if when is None or when.time is Time.NONE:
+        return None
+    if when.time is Time.DATES:
+        return when.start, when.end
+    for one in (await periods_of(asked.use, asked.now)).periodos:
+        if one.nome is when.named:
+            return one.data_inicial, one.data_final
+    text = f"A empresa ainda não definiu o que é “{SPOKEN[when.named]}”. {planning.QUESTIONS[Waits.PERIOD]}"
+    raise Ask(text, planning.waiting_for(Waits.PERIOD, read))
+
+
+async def _understood(asked: Asked, found: _Analysis, names: list[str]) -> Meaning:
+    """A leitura que vale: a da aplicação, se a do modelo for igual."""
+    earlier = asked.earlier(found)
+    known = (earlier.start, earlier.end) if earlier and earlier.start and earlier.end else None
+    text, proposed = meaning.without_units(asked.message, names), _proposed(found)
+    agreed = earlier is not None and earlier.waits == Waits.AVERAGE and _YES.fullmatch(fold(asked.message))
+    read = meaning.read("pela média por dia" if agreed else text, known)
+    if not read.confirmed:
+        raise planning.doubted(read)
+    if proposed is None:
+        raise Ask(planning.QUESTIONS[Waits.PERIOD], planning.waiting_for(Waits.PERIOD, read))
+    # Repetir o que a consulta anterior já tinha não é discordar: o histórico que o modelo vê traz os critérios dela.
+    # O que vale é sempre a nossa leitura com o nosso contexto, e nunca a cópia dele.
+    if earlier:
+        for name, before in (
+            ("operations", earlier.operations), ("codes", earlier.codes), ("metric", earlier.metric),
+            ("top", earlier.top), ("horizon", earlier.horizon),
+        ):  # fmt: skip
+            if not getattr(read, name) and getattr(proposed, name) == before:
+                proposed = replace(proposed, **{name: getattr(read, name)})
+    if agreed and not proposed.operations:
+        proposed = replace(proposed, operations=read.operations)
+    if known and read.when.time is Time.NONE and (proposed.when.start, proposed.when.end) == known:
+        proposed = replace(proposed, when=read.when)
+    if other := meaning.differs(proposed, read):
+        raise Ask(_DIFFERENT.get(other[0], planning.QUESTIONS[Waits.PRODUCT]))
+    if any(not heard.code_was_said(one, asked.message) for one in proposed.codes):
+        raise Ask(planning.QUESTIONS[Waits.PRODUCT])
+    if read.when.borrowed:
+        asked.reused.append(read.when.borrowed)
+    return replace(read, codes=proposed.codes)  # como foi escrito: um código diferencia maiúsculas
+
+
+async def _analysis(asked: Asked, found: _Analysis) -> Outcome:
+    earlier = asked.earlier(found)
+    if earlier and earlier.waits == Waits.AVERAGE and _NO.fullmatch(fold(asked.message)):
+        return clarify(planning.QUESTIONS[Waits.PERIODS])
+    try:
+        return await _analysed(asked, found)
+    except Ask as ask:
+        outcome = clarify(ask.text, ask.known)
+        if ask.known and ask.known.sales:  # uma lista tirada das vendas continua exigindo quem as vê
+            outcome = Outcome(replace(outcome.whole, needs=Permission.VIEW_REVENUE))
+        return outcome
+    except analysis.Stop as stop:
+        return clarify(stop.text)
+
+
+async def _analysed(asked: Asked, found: _Analysis) -> Outcome:
+    earlier = asked.earlier(found)
+    units = [one.name for one in await places(asked.use.database, asked.who, Permission.VIEW_STOCK)]
+    read = await _understood(asked, found, units)
+    does = {*(read.operations or (earlier.operations if earlier else ()))}
+    if does & {*meaning.SALES, Operation.COVER}:
+        if reason := refusal(await asked.use.access(), Permission.VIEW_REVENUE):
+            return refuse(reason)
+    elif does and read.when.time is not Time.NONE:
+        return clarify("O estoque é sempre o de agora, e não o de outra data. Pergunte sem o período.")
+    rules = await asked.use.rules()
+    ranking = rules.policy.mais_vendidos_por
+    where = found.unidade is not None or heard.names_a_unit(asked.message, units)
+    everywhere = heard.everywhere(asked.message)
+    plan = planning.complete(
+        read,
+        (await _span(asked, read.when, read), await _span(asked, read.base, read)),
+        earlier,
+        Metric(ranking) if ranking else None,
+        elsewhere=where or everywhere,
+    )
+    access, needs = await asked.use.access(), _needed(plan)
+    if plan.sales and refusal(access, Permission.VIEW_REVENUE):
+        return clarify(LOST)
+    if reason := next((said for one in needs if (said := refusal(access, one))), None):
+        return refuse(reason)
+    if plan.reads_sales and asked.sold is None:
+        return refuse(NO_SALES)
+    if Permission.VIEW_STOCK in needs and asked.products is None:
+        return refuse(NO_SOURCE)
+    place = None
+    if plan.reads_sales and where:
+        return refuse(UNIT_NOT_SEPARATED)
+    if not plan.reads_sales:
+        place = await _place(asked, found, Permission.VIEW_STOCK, earlier or Lookup(ANALYSIS))
+        if isinstance(place, Outcome):
+            return place
+    unit = place.id if place else None
+    scope = partial(deposit_scope, asked.use.database, asked.who, Permission.VIEW_STOCK, unit=unit)
+    if plan.products and earlier.generation != (await scope()).generation:
+        return clarify(  # em outra conta, a mesma identidade pode ser outra peça
+            "A conta do Bling mudou desde a pergunta anterior. " + planning.QUESTIONS[Waits.PRODUCT]
+        )
+    seen = Witness(asked.use, asked.still)
+    done = await analysis.carry_out(plan, seen, analysis.Sources(asked.products, asked.sold, scope, unit))
+    asked.reused.extend(plan.reused)
+    text, table, warnings = analysis.describe(plan, done)
+    if plan.earlier and Operation.RANK in plan.operations and "análise" in plan.reused:
+        warnings.append(
+            "A lista foi refeita para este período. Para ver os produtos da lista anterior, pergunte quanto eles "
+            "venderam."
+        )
+    if done.rules:
+        warnings += _changed_rule(asked, found, done.rules.number)
+    if done.stock and done.stock.stale:
+        warnings.append("Os saldos têm mais de 15 minutos.")
+    rows = done.rows[: meaning.MAX_TOP]
+    base = plan.base or plan.earlier
+    lookup = Lookup(
+        ANALYSIS, *(plan.span or (None, None)), unit=unit, rules=done.rules.number if done.rules else None,
+        generation=seen.generation, operations=plan.operations, metric=plan.metric, top=plan.top, base=base,
+        products=rows, focus=done.focus, among=plan.restricted, horizon=plan.horizon,
+        sales=plan.sales or plan.reads_sales,
+    )  # fmt: skip
+    from_stock = Permission.VIEW_STOCK in needs
+    used = [one for one, needed in ((asked.sold, plan.reads_sales), (asked.products, from_stock)) if needed]
+    detail = _detail(
+        asked, " e ".join(one.name for one in used), (done.stock and done.stock.read_at) or asked.now,
+        analysis.criteria(plan, done), lookup, avisos=warnings, simulada=any(one.simulated for one in used),
+    )  # fmt: skip
+    proof = Proof(
+        needs if len(needs) > 1 else needs[0], seen.generation, done.scope, unit,
+        rules=done.rules.number if done.rules else None,
+    )  # fmt: skip
+    return _looked_up(text, detail, proof, table)
+
+
+def _needed(plan: planning.Plan) -> tuple[Permission, ...]:
+    """Todas as que a resposta usa. Uma lista tirada das vendas leva a dela mesmo quando só o estoque é lido."""
+    needs = [Permission.VIEW_REVENUE] if plan.reads_sales or plan.sales else []
+    if plan.restricted or {*plan.operations} & {*planning.STOCKED, Operation.PURPOSE}:
+        needs.append(Permission.VIEW_STOCK)
+    return tuple(needs)
+
+
+def _analysis_spec(access: Access, products: ProductSource | None, sold: SoldSource | None) -> ToolSpec | None:
+    """Só com as operações que a pessoa pode pedir e a instalação sabe fazer."""
+    sales = sold is not None and refusal(access, Permission.VIEW_REVENUE) is None
+    stock = products is not None and refusal(access, Permission.VIEW_STOCK) is None
+    known = [
+        one for one in Operation if (sales or one in _ON_STOCK) and (stock or one not in (*_ON_STOCK, Operation.COVER))
+    ]
+    if not known:
+        return None
+    properties: dict[str, Any] = {
+        **_CONTINUES,
+        "operacoes": {
+            "type": "array",
+            "items": {"type": "string", "enum": [one.value for one in known]},
+            "description": "O que a mensagem pede agora. Vazia se ela só muda um critério da análise anterior.",
+        },
+        "codigos": {
+            "type": "array",
+            "items": {"type": "string"},
+            "description": "Os códigos escritos na mensagem, iguais, ou vazia.",
+        },
+        "referencia": _choice(
+            [one.value for one in Refers],
+            "lista: “esses três”, “deles”. posicao: “o segundo”. destaque: “dele”, “essa peça”. null se ela não "
+            "falar de um produto já citado.",
+        ),
+        "posicao": {"type": ["integer", "null"], "description": "2 para “o segundo”, -1 para “o último”, ou null."},
+    }
+    if sales:
+        dates = {name: value for name, value in _DATES.items() if name not in _CONTINUES}
+        properties |= {
+            **dates,
+            "base_inicial": _text("Em uma comparação, o primeiro dia do segundo período dito, ou null."),
+            "base_final": _text("O último dia do segundo período dito, ou null."),
+            "base_periodo": _choice([one.value for one in Relative], "O segundo período, se foi dito pelo nome."),
+            "medida": _choice([one.value for one in Metric], "Só se a pessoa disser por quantidade ou por valor."),
+            "quantos": {"type": ["integer", "null"], "description": "O tamanho da lista pedida, ou null."},
+            "prazo_dias": {
+                "type": ["integer", "null"],
+                "description": "Por quantos dias o estoque precisa durar, ou null. Uma semana são 7.",
+            },
+        }
+    about = "Analisa os produtos vendidos da empresa toda e o estoque deles" if sales else "Informa sobre produtos"
+    return ToolSpec(
+        ANALYSIS,
+        f"{about}, em uma ou mais operações da mesma mensagem. Leva só o que a pessoa disse: a aplicação completa com "
+        "a conversa, calcula e pergunta o que faltar. " + _NO_GUESS,
+        _schema(**properties),
+    )
 
 
 async def _missing(_: Asked, found: _Missing) -> Outcome:
@@ -603,17 +870,21 @@ REGISTRY: Mapping[str, Tool] = {
             Permission.USE_CHAT,
             _guide,
         ),
+        # O esquema muda com a pessoa: quem o monta é `offered`. Cada operação confere a própria permissão.
+        Tool(ToolSpec(ANALYSIS, "", {}), _Analysis, Permission.USE_CHAT, _analysis),
     )
 }
 
 
-def offered(access: Access, products: ProductSource | None) -> tuple[ToolSpec, ...]:
+def offered(access: Access, products: ProductSource | None, sold: SoldSource | None = None) -> tuple[ToolSpec, ...]:
     """Só o que o perfil permite e a instalação sabe fazer. O modelo não fica sabendo do resto."""
-    return tuple(
+    found = tuple(
         tool.spec
         for name, tool in REGISTRY.items()
-        if refusal(access, tool.needs) is None and not (name == PRODUCT and products is None)
+        if refusal(access, tool.needs) is None and not (name == PRODUCT and products is None) and name != ANALYSIS
     )
+    analysis_ = _analysis_spec(access, products, sold)
+    return (*found, analysis_) if analysis_ else found
 
 
 async def run(name: str, arguments: dict[str, Any], asked: Asked) -> Outcome:
@@ -627,7 +898,7 @@ async def run(name: str, arguments: dict[str, Any], asked: Asked) -> Outcome:
         if "unidade" in {error["loc"][0] for error in exc.errors() if error["loc"]}:
             return clarify(_ASK["unidade"])
         fields = {error["loc"][0] for error in exc.errors() if error["loc"]}
-        if fields & {"data_inicial", "data_final", "periodo"}:
+        if fields & {"data_inicial", "data_final", "periodo", "base_inicial", "base_final", "base_periodo"}:
             return clarify("Não entendi o período. " + _ASK["periodo"])
         if fields & {"pagina", "limite"}:
             return clarify(f"Posso trazer de 1 a {MAX_LIMIT} pedidos por página, a partir da página 1.")

@@ -74,6 +74,10 @@ class ProductSource(Protocol):
 
     async def search(self, bling: BlingReading, by: SearchBy, text: str, page: int, limit: int) -> ProductPage: ...
 
+    async def by_ids(self, bling: BlingReading, products: Sequence[str]) -> tuple[Product, ...]:
+        """Os do cadastro com estas identidades, de uma vez. Um que falte na resposta não existe mais nele."""
+        ...
+
     async def deposits(self, bling: BlingReading) -> tuple[Deposit, ...]: ...
 
     async def balances(self, bling: BlingReading, products: Sequence[str], deposits: Sequence[str]) -> Balances:

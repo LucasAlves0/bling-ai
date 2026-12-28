@@ -5,7 +5,10 @@ peça serve: isso ou vem de uma consulta, ou não é dito. Os textos são técni
 balcão precisa revisá-los antes do uso real.
 """
 
+import re
 from enum import StrEnum
+
+from app.assistant.phrases import fold
 
 
 class Topic(StrEnum):
@@ -61,3 +64,36 @@ TEXTS = {
     "tensão pode queimar a peça e é perigoso.",
 }
 ELSE = "Não tenho uma orientação pronta sobre isso. Posso ajudar a identificar uma peça ou explicar o que eu consulto."
+
+# Para que serve um tipo de peça, pelo nome no cadastro. Só o que vale para qualquer aparelho em que ela exista: nada de
+# modelo, medida ou compatibilidade.
+_PARTS: tuple[tuple[str, str], ...] = (
+    (r"borrachas?|gaxetas?", "veda a porta ou a tampa, para a água ou o ar frio não escaparem"),
+    (r"retentor(?:es)?", "veda a passagem de um eixo, para a água não chegar ao mecanismo"),
+    (r"rolamentos?", "apoia um eixo e deixa que ele gire com pouco atrito e sem folga"),
+    (r"correias?", "leva o movimento do motor até a parte que gira"),
+    (r"bombas?|eletrobombas?", "retira ou circula a água do aparelho"),
+    (r"resistencias?", "aquece a água, o ar ou a chapa quando recebe energia"),
+    (r"termostatos?", "liga e desliga o aquecimento ou o resfriamento conforme a temperatura"),
+    (r"pressostatos?", "percebe o nível da água e avisa o aparelho de quando parar de encher"),
+    (r"valvulas?|eletrovalvulas?", "abre e fecha a passagem de água ou de gás"),
+    (r"capacitor(?:es)?", "ajuda o motor a partir e a manter o giro"),
+    (r"compressor(?:es)?", "comprime e circula o gás que resfria o aparelho"),
+    (r"placas?", "comanda as funções do aparelho e recebe o que os sensores informam"),
+    (r"filtros?", "retém sujeira ou fiapos, para não chegarem às outras partes"),
+    (r"mangueiras?", "conduz a água na entrada, na saída ou entre partes do aparelho"),
+    (r"helices?|ventoinhas?|ventilador(?:es)?", "movimenta o ar para resfriar, secar ou espalhar o calor"),
+    (r"sensor(?:es)?", "mede algo, como a temperatura, e informa a placa do aparelho"),
+    (r"motor(?:es)?", "transforma a energia elétrica no movimento do aparelho"),
+)
+PURPOSE_LIMIT = (
+    "É uma orientação geral, pelo tipo da peça no cadastro. Ela não diz em qual aparelho a peça serve: confira o "
+    "código e as medidas."
+)
+
+
+def purpose(description: str) -> str | None:
+    """Para que serve uma peça com esta descrição, ou nada: um nome desconhecido não é adivinhado."""
+    said = fold(description)
+    found = [(place.start(), text) for shape, text in _PARTS if (place := re.search(rf"\b(?:{shape})\b", said))]
+    return min(found)[1] if found else None  # o que vem primeiro no nome: “borracha do filtro” é uma borracha

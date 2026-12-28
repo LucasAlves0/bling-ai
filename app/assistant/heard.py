@@ -581,6 +581,10 @@ def everywhere(message: str) -> bool:
     return _EVERYWHERE.search(fold(message)) is not None
 
 
+def without_everywhere(folded: str) -> str:
+    return _EVERYWHERE.sub(" , ", folded)
+
+
 def another_unit(message: str) -> bool:
     return _ANOTHER_UNIT.search(fold(message)) is not None
 

@@ -87,6 +87,17 @@ async def current_rules(database: Database, identity: Identity, enter: Entrance 
     return _version(row) if row else RulesVersion(INITIAL)
 
 
+async def number_in_force(operation: Operation) -> int:
+    """O número da regra em vigor, na transação de quem pergunta. Zero é a regra inicial do Teseu."""
+    rules = BusinessRules
+    found = await operation.session.scalar(
+        select(rules.number).where(
+            rules.company_id == operation.access.company_id, rules.published_at.is_not(None), rules.ended_at.is_(None)
+        )
+    )
+    return found or 0
+
+
 async def read_rules(database: Database, identity: Identity) -> Overview:
     rules, editor, publisher, source = BusinessRules, aliased(User), aliased(User), aliased(BusinessRules)
     async with company_transaction(database, identity) as operation:

@@ -1,7 +1,9 @@
 """Um provedor de mentira, para a demonstração e os testes. Não usa a rede e recusa a produção.
 
 Segue regras fixas em português: reconhece um pedido de total, de lista ou de produto e, no resto, devolve um texto
-pronto. Não serve para julgar a qualidade de nenhum modelo.
+pronto. Não serve para julgar a qualidade de nenhum modelo: em
+uma análise de produtos ele usa a mesma leitura que confere a proposta, e por isso os dois nunca discordam. Quem prova a
+discordância são os provedores hostis dos testes.
 """
 
 import asyncio
@@ -10,6 +12,7 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import date
 from typing import Any
 
+from app.assistant import meaning
 from app.assistant.contracts import (
     Ended,
     Finish,
@@ -21,6 +24,7 @@ from app.assistant.contracts import (
     ToolProposed,
     Usage,
 )
+from app.assistant.heard import Time, When
 from app.assistant.phrases import fold
 
 _MONTHS = [
@@ -41,6 +45,7 @@ _ABOUT = re.compile(
 _MADE = re.compile(r"\[A aplicação respondeu com a consulta (\w+)")
 _WHERE = re.compile(r"\s*\b(?:na|da|no|em)\s+(?:(outra)(?: unidade| loja)?|(?:unidade\s+|loja\s+)?([A-ZÀ-Ú][\wà-ú]+))")
 
+ANALYSIS = "analisar_produtos"
 _NAMES = (
     ("hoje", "hoje"),
     ("esta semana", "semana"),
@@ -74,6 +79,59 @@ def _dates(message: str) -> tuple[str | None, str | None]:
     return (valid[0], valid[-1]) if valid else (None, None)
 
 
+def _said(when: When | None, prefix: str) -> dict[str, Any]:
+    start, end, named = {"": ("data_inicial", "data_final", "periodo")}.get(
+        prefix, ("base_inicial", "base_final", "base_periodo")
+    )
+    found = when if when and when.time in (Time.NAMED, Time.DATES) else When(Time.NONE)
+    return {
+        start: found.start and found.start.isoformat(),
+        end: found.end and found.end.isoformat(),
+        named: found.named and found.named.value,
+    }
+
+
+def _analyse(message: str, names: Sequence[str], before: Sequence[Message], last: str | None) -> ToolProposed | None:
+    """A análise que a frase pede ou continua. Nada, se ela é de outra consulta."""
+    where = _WHERE.search(message)
+    place = (where[1] or where[2]).strip() if where else None
+    text = meaning.without_units(message, [place] if place and not where[1] else [])
+    made = next((one.text for one in reversed(before) if _MADE.match(one.text)), "")
+    dates = [date.fromisoformat("-".join(one)) for one in _ISO.findall(made)[:2]]
+    read = meaning.read(text, tuple(dates) if len(dates) == 2 else None)
+    asked_back = len(before) > 1 and not _MADE.match(before[-1].text)
+    waiting = propose(before[-2].text, names, before[:-2]) if asked_back else None
+    follows = last == ANALYSIS or (isinstance(waiting, ToolProposed) and waiting.name == ANALYSIS)
+    said = read.when.time is not Time.NONE or read.metric or read.top or read.codes or read.refers or read.horizon
+    agrees = follows and asked_back and re.fullmatch(r"\W*(?:sim|nao)\W*", fold(message)) is not None
+    if not (
+        meaning.is_an_analysis(text)
+        or agrees
+        or (read.operations and read.refers in (meaning.Refers.ITEM, meaning.Refers.LIST))
+        or (follows and read.confirmed and ((said or place) and not read.operations or read.refers))
+    ):
+        return None
+    written = {fold(one): one for one in re.findall(r"[\w][\w./-]*", message)}
+    whole = read.operations and read.when.time is not Time.NONE and not read.refers
+    needs_two = {*read.operations} & meaning.CHANGES and read.base is None
+    return ToolProposed(
+        ANALYSIS,
+        {
+            "continua": last is not None and (not whole or bool(needs_two)) or follows and not whole,
+            "unidade": place,
+            "operacoes": [one.value for one in read.operations],
+            "medida": read.metric and read.metric.value,
+            "quantos": read.top,
+            **_said(read.when, ""),
+            **_said(read.base, "base"),
+            "codigos": [written.get(one, one) for one in read.codes],
+            "referencia": read.refers and read.refers.value,
+            "posicao": read.position,
+            "prazo_dias": read.horizon,
+        },
+    )
+
+
 def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) -> ToolProposed | str:
     """A consulta que a frase pede, entre as oferecidas, ou um texto."""
     said = fold(message)
@@ -85,6 +143,8 @@ def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) 
             dates = {"data_inicial": start, "data_final": end, "periodo": None}
             return ToolProposed(waiting.name, waiting.arguments | dates | {"continua": True})
     last = next((found[1] for one in reversed(before) if (found := _MADE.match(one.text))), None)
+    if ANALYSIS in names and (analysis := _analyse(message, names, before, last)):
+        return analysis
     follows = last in names and re.match(r"(e|agora|so|somente)\b", said) is not None
     where = _WHERE.search(message)
     place = (where[1] or where[2]).strip() if where else None

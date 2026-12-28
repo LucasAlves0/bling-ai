@@ -37,6 +37,7 @@ from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown, Written
 from app.attachments import store as attachments
 from app.attachments.labels import Field
 from app.attachments.store import Source
+from app.products.sold import SoldSource
 from app.products.source import ProductSource
 from app.sales_service import QueryFailed
 
@@ -139,9 +140,10 @@ class ChatAssistant:
         products: ProductSource | None = None,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
         catalog: Mapping[str, Model] = CATALOG,
+        sold: SoldSource | None = None,
     ) -> None:
         self._providers = {one.name: one for one in providers}
-        self._products, self._now, self._catalog = products, now, catalog
+        self._products, self._sold, self._now, self._catalog = products, sold, now, catalog
         self._cooldown = Cooldown()
 
     @property
@@ -176,7 +178,7 @@ class ChatAssistant:
         if begun.grant is None:
             begun = replace(begun, grant=(await settings.read(use.database, who)).grant)
         access = await use.access()
-        offered = tools.offered(access, self._products)
+        offered = tools.offered(access, self._products, self._sold)
         remembered: tuple[str, ...] = ()
         if begun.before is not None:  # temporária: nem lê nem usa o que está guardado
             before = begun.before
@@ -231,7 +233,9 @@ class ChatAssistant:
         fence = Fence(use.database, who, model.key, begun.grant)
         codes = tuple(one.values[Field.CODE] for one in sources if Field.CODE in one.values)
         confirmed = tuple(value for one in sources for value in one.values.values())
-        asked = tools.Asked(use, who, begun.text, self._products, self._now(), earlier, codes, confirmed, fence)
+        asked = tools.Asked(
+            use, who, begun.text, self._products, self._now(), earlier, codes, confirmed, fence, sold=self._sold
+        )
         try:
             outcome = await tools.run(said.proposed.name, said.proposed.arguments, asked)
         except QueryFailed as exc:  # a frase é da aplicação, nunca do Bling

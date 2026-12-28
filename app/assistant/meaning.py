@@ -143,6 +143,7 @@ _HORIZON = re.compile(
 _SOME_HORIZON = re.compile(
     r"\b(?:semana|mes|ano) que vem\b|\bproxim[oa]s? (?:semanas?|mes|meses|dias?|ano)\b|\bmeses\b"
 )
+_PACE = re.compile(r"\b(?:(?:n|pel|com |)o )?(?:mesmo )?ritmo(?: de vendas?)?\b")
 _FROM_NOW = re.compile(r"\b(?:mais|proxim|para|pra|dur\w+)\b")
 
 _THESE = r"(?:(?:entre |d)?(?:ess|est|aquel)[ea]s|del[ea]s|entre el[ea]s|el[ea]s|dess[ea]s|dest[ea]s|daquel[ea]s)"
@@ -166,7 +167,7 @@ _LINK = r"\s*(?:,\s*)?(?:com|contra|versus|vs|x|e|para|ate|em relacao (?:a|ao|ao
 # O que pode sobrar: palavras que ligam ou pedem, e que não mudam o que se quer.
 _FILLER = heard.listed(
     """
-    a o as os um uma e eu me nos no na nas em de do da dos das ao aos por para pra pro com que qual quais ritmo quanto
+    a o as os um uma e eu me nos no na nas em de do da dos das ao aos por para pra pro com que qual quais quanto
     quanta quantos quantas como foi foram e sao era teve tiveram ficou ficaram houve tem temos ha entre
     quero queria preciso gostaria pode poderia ver veja mostre mostra mostrar diga dizer fala fale informe informar
     liste lista listar traga traz calcule calcula calcular explique explica explicar saber sabe consulte consulta
@@ -174,7 +175,7 @@ _FILLER = heard.listed(
     ainda nossa nosso nossas nossos loja empresa toda todo inteira geral produto produtos item itens peca pecas codigo
     codigos unidades quantidade isso isto cada vez deu venderam vendeu vendemos vendido vendidos vendida vendidas
     venda vendas vender periodo dia dias data datas mes semana ano mesmo mesma mesmos mesmas seu sua seus suas se
-    ele ela eles elas
+    ele ela eles elas todas todos
     """
 )
 
@@ -220,6 +221,7 @@ def read(message: str, known: tuple[date, date] | None = None) -> Meaning:
                 doubts.append(Doubt.HORIZON)
         elif text.cut("prazo", _SOME_HORIZON):  # “a semana que vem” tem quantos dias de venda? Só a pessoa sabe
             doubts.append(Doubt.HORIZON)
+    text.cut("ritmo", _PACE)  # “no ritmo de ontem” só diz de que período é a conta
     when, base = _periods(text.left, known, compares=bool(CHANGES & operations.keys()))
     if when.time is Time.UNCLEAR:
         doubts.append(Doubt.PERIODS if CHANGES & operations.keys() else Doubt.PERIOD)
@@ -246,6 +248,28 @@ def read(message: str, known: tuple[date, date] | None = None) -> Meaning:
         tuple(doubts),
         unknown,
     )
+
+
+_UNIT = r"(?:unidade|loja|filial|deposito)"
+_ALREADY = frozenset({Operation.SOLD, Operation.STOCK})  # o que as outras consultas também respondem
+
+
+def is_an_analysis(message: str) -> bool:
+    """Pede uma conta que nem a lista de pedidos, nem o total, nem a procura de um produto fazem."""
+    text = _Text(fold(message))
+    of_a_product = text.cut("codigos", _CODES) is not None
+    found = _operations(text)[0].keys()
+    return bool(found - _ALREADY) or (of_a_product and Operation.SOLD in found)
+
+
+def without_units(message: str, names: Sequence[str]) -> str:
+    """A frase sem a unidade que ela diz: quem confere a unidade é outra leitura, e aqui ela sobraria sem sentido."""
+    text = heard.without_everywhere(fold(message))
+    for name in sorted({fold(one) for one in names}, key=len, reverse=True):
+        said = rf"\b(?:n[ao]|d[ao]|em|de|pr[ao]|para(?: a)?)\s+(?:{_UNIT}\s+)?(?:d[aeo]\s+)?{re.escape(name)}(?!\w)"
+        text = re.sub(said, " , ", text)
+    another = rf"\b(?:n[ao]|d[ao]|em|pr[ao]|para(?: a)?)\s+outr[ao](?:\s+{_UNIT}\b|(?=\W*$))"
+    return re.sub(another, " , ", text)
 
 
 def _reference(text: _Text) -> tuple[Refers | None, int | None, int | None]:

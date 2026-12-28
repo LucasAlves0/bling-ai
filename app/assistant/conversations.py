@@ -21,7 +21,7 @@ from app.access.capabilities import refusal
 from app.access.context import Identity, Operation, company_transaction
 from app.access.permissions import Access, Permission, Reach
 from app.assistant import settings
-from app.assistant.proof import Proof, holds
+from app.assistant.proof import Needs, Proof, holds, written
 from app.assistant.settings import Grant
 from app.database.engine import Database
 from app.database.models import Attachment, ChatAnswer, ChatQuestion, ChatTemporaryRun, Conversation
@@ -119,7 +119,7 @@ class Whole:
     kind: Kind
     body: str
     detail: dict[str, Any] | None = None
-    needs: Permission | None = None
+    needs: Needs | None = None
     units: frozenset[uuid.UUID] | None = None
     uses: frozenset[uuid.UUID] = frozenset()  # os arquivos que entraram na resposta
     proof: Proof | None = None
@@ -146,7 +146,7 @@ def title_of(question: str) -> str:
 async def deliverable(operation: Operation, whole: Whole) -> bool:
     """Se a resposta pode sair e ser guardada agora. A entrega vale pelo que o banco diz nesta transação."""
     units = sorted(whole.units) if whole.units is not None else None
-    if not still_sees(operation.access, whole.needs, units):
+    if not still_sees(operation.access, written(whole.needs), units):
         return False
     if whole.approval is not None:
         grant, model = whole.approval
@@ -161,12 +161,11 @@ def still_sees(access: Access, needs: str | None, units: Sequence[uuid.UUID] | N
     if needs is None:
         return True
     try:
-        permission = Permission(needs)
+        permissions = [Permission(one) for one in needs.split("+")]
     except ValueError:
         return False
-    if refusal(access, permission):
-        return False
-    return access.reach(permission) is Reach.COMPANY or (units is not None and set(units) <= access.units)
+    within = units is not None and set(units) <= access.units
+    return all(refusal(access, one) is None and (access.reach(one) is Reach.COMPANY or within) for one in permissions)
 
 
 def _cursor(last: Row) -> str:
@@ -596,7 +595,7 @@ async def finish(database: Database, who: Identity, answer: uuid.UUID, whole: Wh
                 kind=whole.kind,
                 body=whole.body,
                 detail=whole.detail,
-                needs=whole.needs,
+                needs=written(whole.needs),
                 units=units,
                 ended_at=func.clock_timestamp(),
             )

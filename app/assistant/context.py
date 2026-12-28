@@ -16,9 +16,11 @@ from app.access.context import Identity, company_transaction
 from app.access.permissions import Permission, Reach
 from app.assistant.conversations import State, Turn
 from app.assistant.heard import another_unit
+from app.assistant.meaning import MAX_HORIZON, MAX_TOP, Operation
 from app.assistant.phrases import fold
 from app.database.engine import Database
 from app.database.models import Unit
+from app.products.analysis import Metric
 from app.products.source import SearchBy
 from app.sales_service import StatusGroup
 
@@ -39,6 +41,19 @@ class Lookup:
     unit: UUID | None = None
     rules: int | None = None  # a versão da regra da empresa que foi usada
     generation: int | None = None  # a conta do Bling em que o produto foi procurado
+    # De uma análise. Os produtos são só identidades, na ordem em que a resposta os mostrou: nenhum nome nem número.
+    operations: tuple[Operation, ...] = ()
+    metric: Metric | None = None
+    top: int | None = None
+    base: tuple[date, date] | None = None  # o outro período, de uma comparação ou da lista que veio antes desta
+    products: tuple[str, ...] = ()
+    focus: str | None = None  # o produto de que a resposta falou por último
+    among: bool = False  # a conta foi só sobre `products`, e não sobre todos os vendidos
+    horizon: int | None = None
+    waits: str | None = None  # o que a aplicação perguntou: a próxima mensagem pode trazer só isso
+    codes: tuple[str, ...] = ()  # como a pessoa escreveu, enquanto uma pergunta espera a resposta
+    pick: int | None = None  # a posição pedida na lista que ainda vai ser montada
+    sales: bool = False  # `products` ou `focus` saíram de uma conta de vendas, e dizem algo sobre elas
 
     def stored(self) -> dict[str, Any]:
         found = {
@@ -51,14 +66,32 @@ class Lookup:
             "unidade": self.unit and str(self.unit),
             "regra": self.rules,
             "geracao": self.generation,
+            "operacoes": list(self.operations) or None,
+            "medida": self.metric,
+            "quantos": self.top,
+            "base": [one.isoformat() for one in self.base] if self.base else None,
+            "produtos": list(self.products) or None,
+            "destaque": self.focus,
+            "entre_eles": self.among or None,
+            "prazo": self.horizon,
+            "espera": self.waits,
+            "codigos": list(self.codes) or None,
+            "posicao": self.pick,
+            "de_vendas": self.sales or None,
         }
         return {key: value for key, value in found.items() if value is not None}
 
     def summary(self) -> str:
         """Para o modelo saber o que pode continuar. Só o que a própria pessoa disse, sem nomes de unidade."""
-        parts = [self.tool]
+        parts = [self.tool, *(one.value for one in self.operations)]
         if self.start and self.end:
             parts.append(f"de {self.start.isoformat()} a {self.end.isoformat()}")
+        if self.base:
+            parts.append(f"e de {self.base[0].isoformat()} a {self.base[1].isoformat()}")
+        if self.products:
+            parts.append("com uma lista de produtos")
+        if self.focus:
+            parts.append("com um produto em destaque")
         if self.group:
             parts.append(f"grupo {self.group.value}")
         if self.text:
@@ -84,9 +117,41 @@ def read(kept: Any) -> Lookup | None:
             UUID(kept["unidade"]) if "unidade" in kept else None,
             kept.get("regra"),
             kept.get("geracao"),
+            **_analysis(kept),
         )
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
+
+
+def _analysis(kept: dict[str, Any]) -> dict[str, Any]:
+    """Os campos de uma análise. Em uma conversa temporária eles voltam da página: a forma é conferida, e os produtos
+    são procurados de novo no cadastro antes de qualquer conta."""
+    products, codes, focus = kept.get("produtos", []), kept.get("codigos", []), kept.get("destaque")
+    top, horizon, pick = kept.get("quantos"), kept.get("prazo"), kept.get("posicao")
+    for listed in (products, codes):
+        if not isinstance(listed, list) or len(listed) > MAX_TOP or len(set(listed)) != len(listed):
+            raise ValueError
+    for one in (*products, *codes, *([focus] if focus is not None else []), kept.get("espera", "x")):
+        if not isinstance(one, str) or not 1 <= len(one) <= 60:
+            raise ValueError
+    for number, most in ((top, MAX_TOP), (horizon, MAX_HORIZON), (pick, MAX_TOP)):
+        if number is not None and (type(number) is not int or not (1 <= number <= most or number == -1 == pick)):
+            raise ValueError
+    start, end = kept.get("base", (None, None))
+    return {
+        "operations": tuple(Operation(one) for one in kept.get("operacoes", [])),
+        "metric": Metric(kept["medida"]) if "medida" in kept else None,
+        "top": top,
+        "base": (date.fromisoformat(start), date.fromisoformat(end)) if start else None,
+        "products": tuple(products),
+        "focus": focus,
+        "among": kept.get("entre_eles") is True,
+        "horizon": horizon,
+        "waits": kept.get("espera"),
+        "codes": tuple(codes),
+        "pick": pick,
+        "sales": kept.get("de_vendas") is True,
+    }
 
 
 @dataclass(frozen=True)

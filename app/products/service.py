@@ -274,6 +274,55 @@ async def find_products(
     return Found(response, scope)
 
 
+@dataclass(frozen=True)
+class Stocked:
+    """O estoque de produtos já identificados, em uma leitura só."""
+
+    stock: dict[str, StockView]
+    scope: DepositScope
+    places: str
+    read_at: datetime | None
+    stale: bool
+
+
+async def named_products(bling: BlingReading, source: ProductSource, ids: Sequence[str]) -> dict[str, Product]:
+    """Confere no cadastro de agora: uma identidade guardada na conversa, sozinha, não prova nada."""
+    with bling_errors("A consulta de produtos"):
+        found = _checked(await source.by_ids(bling, ids))
+    if {one.id for one in found} - set(ids):
+        raise UnexpectedToolResponse("produto que não foi pedido")
+    return {one.id: one for one in found}
+
+
+async def stock_of(
+    bling: BlingReading,
+    source: ProductSource,
+    read_scope: Callable[[], Awaitable[DepositScope]],
+    ids: Sequence[str],
+    unit: UUID | None = None,
+) -> Stocked:
+    async def same_scope() -> None:
+        if await read_scope() != scope:
+            raise QueryFailed(Failure.UNAVAILABLE, _CHANGED)
+
+    with bling_errors("A consulta de estoque"):
+        scope = await read_scope()
+        if bling.generation != scope.generation:
+            raise ConnectionChanged()
+        with bling.only_while(same_scope):
+            listed = await source.deposits(bling) if scope.whole_company else ()
+            shelves = _Shelves(scope, listed, unit)
+            balances, found = await _balances(bling, source, list(ids), shelves.codes) if shelves.codes else (None, {})
+        await same_scope()
+    return Stocked(
+        {one: shelves.stock(one, found) for one in ids},
+        scope,
+        _scope_name(scope, unit),
+        balances.read_at if balances else None,
+        balances is not None and datetime.now(UTC) - balances.read_at > STALE_AFTER,
+    )
+
+
 async def _balances(
     bling: BlingReading, source: ProductSource, products: list[str], deposits: list[str]
 ) -> tuple[Balances | None, dict[tuple[str, str], Balance | None] | None]:

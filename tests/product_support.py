@@ -98,6 +98,10 @@ class SimulatedProducts:
         start = (page - 1) * limit
         return ProductPage(tuple(found[start : start + limit]), self.more or len(found) > start + limit)
 
+    async def by_ids(self, bling: BlingReading, products: Sequence[str]) -> tuple[Product, ...]:
+        await self._read(bling, "by_ids")
+        return tuple(one for one in self.products if one.id in products)
+
     async def deposits(self, bling: BlingReading) -> tuple[Deposit, ...]:
         await self._read(bling, "deposits")
         return tuple(self.listed)

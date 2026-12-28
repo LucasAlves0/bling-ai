@@ -13,17 +13,29 @@ from app.access.context import Operation
 from app.access.links import DepositScope, connection_generation, read_deposit_scope
 from app.access.permissions import AccessDenied, Permission
 from app.bling_mcp import BlingReading
-from app.business_rules.versions import RulesVersion
+from app.business_rules.versions import RulesVersion, number_in_force
 from app.mcp_auth import ConnectionChanged
 from app.sales_service import Company
+
+Needs = Permission | tuple[Permission, ...]
+
+
+def each(needs: Needs) -> tuple[Permission, ...]:
+    return (needs,) if isinstance(needs, Permission) else needs
+
+
+def written(needs: Needs | None) -> str | None:
+    """Como fica guardado. Quem só conhece uma permissão por resposta não reconhece esta, e não mostra a resposta."""
+    return None if needs is None else "+".join(one.value for one in each(needs))
 
 
 @dataclass(frozen=True)
 class Proof:
-    needs: Permission
+    needs: Needs  # todas as que a leitura usou: perder uma basta para a resposta não valer
     generation: int | None  # a conexão do Bling em que tudo foi lido; sem ela, a prova não vale
     deposits: DepositScope | None = None  # só o estoque é separado por unidade
     unit: uuid.UUID | None = None
+    rules: int | None = None  # a versão da regra, se a resposta só vale por ela
 
     @property
     def units(self) -> frozenset[uuid.UUID] | None:
@@ -35,14 +47,16 @@ class Proof:
 
 async def holds(operation: Operation, proof: Proof) -> bool:
     """Se o que foi lido ainda vale, na transação de quem vai entregar. Perder e recuperar também muda a prova."""
-    if refusal(operation.access, proof.needs) or proof.generation is None:
+    if any(refusal(operation.access, one) for one in each(proof.needs)) or proof.generation is None:
         return False
     if await connection_generation(operation) != proof.generation:
+        return False
+    if proof.rules is not None and await number_in_force(operation) != proof.rules:
         return False
     if proof.deposits is None:
         return True
     try:
-        return await read_deposit_scope(operation, proof.needs, unit=proof.unit) == proof.deposits
+        return await read_deposit_scope(operation, Permission.VIEW_STOCK, unit=proof.unit) == proof.deposits
     except AccessDenied:  # a unidade fechou ou deixou de ser da pessoa
         return False
 

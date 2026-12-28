@@ -199,7 +199,7 @@ class PromptTests(EngineTestCase):
         for role, products, names in (
             (Role.OWNER, SimulatedProducts(), set(tools.REGISTRY)),
             (Role.OWNER, None, {tools.ORDERS, tools.TOTAL, tools.MISSING, tools.GUIDE}),
-            (Role.SELLER, SimulatedProducts(), {tools.PRODUCT, tools.MISSING, tools.GUIDE}),
+            (Role.SELLER, SimulatedProducts(), {tools.PRODUCT, tools.MISSING, tools.GUIDE, tools.ANALYSIS}),
         ):
             self.use = FakeUse(role)
             await self.write(TextDelta("Oi"), Ended(Finish.COMPLETE), products=products)
