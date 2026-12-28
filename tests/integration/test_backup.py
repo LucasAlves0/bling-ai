@@ -385,7 +385,7 @@ class SimultaneousBackupTests(BackupTestCase):
         self.assertEqual(len(set(paths)), 2)
         self.assertEqual(sorted(self.folder.iterdir()), sorted(paths))
         for path in paths:
-            backup._read_manifest(path)  # confere o par: o resumo do manifesto é o do próprio dump
+            backup.read_manifest(path)  # confere o par: o resumo do manifesto é o do próprio dump
             self.assertEqual(self.restore(path, self.new_name()), [])
 
     async def test_failure_of_one_does_not_affect_the_other(self):
@@ -411,7 +411,7 @@ class SimultaneousBackupTests(BackupTestCase):
             release.set()
             path = await slow
         self.assertEqual(list(self.folder.iterdir()), [path])
-        backup._read_manifest(path)
+        backup.read_manifest(path)
 
     async def test_failure_at_any_step_leaves_nothing(self):
         steps = {
@@ -537,6 +537,30 @@ class DiscardTests(BackupTestCase):
             self.refused(self.target, "em uso")
         self.query_in(self.target, "INSERT INTO companies (name) VALUES ('Trabalho novo')")
         self.refused(self.target, "mudou depois da restauração")
+        self.query_in(self.target, "SELECT 1")  # uma recusa deixa o banco aberto como estava
+
+    async def test_nothing_enters_between_the_check_and_the_deletion(self):
+        """Quem conectasse, gravasse e saísse nesse intervalo perderia o que gravou (DT-30)."""
+        self.restore(self.create())
+        check, entered = backup._fingerprint, []
+
+        def check_and_write(connection):
+            found = check(connection)
+            with contextlib.suppress(psycopg.OperationalError):
+                self.query_in(self.target, "INSERT INTO companies (name) VALUES ('Trabalho novo')")
+                entered.append(self.target)
+            return found
+
+        with patch.object(backup, "_fingerprint", side_effect=check_and_write):
+            backup.discard(self.admin, self.target)
+        self.assertEqual((entered, self.exists(self.target)), ([], False))
+
+    async def test_an_interrupted_deletion_can_be_repeated(self):
+        """O computador desligou com a porta já fechada: repetir o comando termina o trabalho."""
+        self.restore(self.create())
+        admin("ALTER DATABASE {} ALLOW_CONNECTIONS false", self.target)
+        backup.discard(self.admin, self.target)
+        self.assertFalse(self.exists(self.target))
 
     async def test_other_servers_are_refused_before_anything(self):
         self.restore(self.create())

@@ -48,7 +48,7 @@ class BackupProtectionTests(unittest.TestCase):
             dump, manifest = path / backup.DUMP, path / backup.MANIFEST
             dump.write_bytes(b"conteudo")
             with self.assertRaisesRegex(OpsError, "Informe a pasta"):
-                backup._read_manifest(path)
+                backup.read_manifest(path)
             empty, filled = {"linhas": 0, "resumo": "0"}, {"linhas": 2, "resumo": "9"}
 
             def content(without: object, **changes) -> dict:
@@ -62,7 +62,7 @@ class BackupProtectionTests(unittest.TestCase):
 
             def read(value: object) -> dict:
                 manifest.write_text(json.dumps(value), encoding="utf-8")
-                return backup._read_manifest(path)
+                return backup.read_manifest(path)
 
             correct = content(["public.sessions"])
             self.assertEqual(read(correct), correct)
@@ -82,10 +82,10 @@ class BackupProtectionTests(unittest.TestCase):
             read(correct)
             dump.write_bytes(b"conteudo alterado")
             with self.assertRaisesRegex(OpsError, "alterado"):
-                backup._read_manifest(path)
+                backup.read_manifest(path)
             manifest.write_text("[]", encoding="utf-8")
             with self.assertRaisesRegex(OpsError, "Informe a pasta"):
-                backup._read_manifest(path)
+                backup.read_manifest(path)
 
     def test_differences_are_listed_by_name(self):
         before = {"tabelas": {"a": 1, "b": 1}, "estrutura": {"indices": {"i": "x"}}}
