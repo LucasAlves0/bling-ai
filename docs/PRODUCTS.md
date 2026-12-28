@@ -49,4 +49,19 @@ O proprietário liga o código do depósito a uma unidade em **Administração �
 - Dois produtos podem ter o mesmo código no Bling: os dois aparecem, com o ID de cada um.
 - **Um preço só aparece com a origem dele.** Sem isso, a tela diz "Preço não informado". Custo não faz parte desta consulta.
 
-O chat ainda não consulta produtos. Isso é da entrega 10.
+## Produtos vendidos em um período
+
+`app/products/sold.py` lê os itens vendidos e `app/products/analysis.py` faz as contas: mais vendidos, comparação, maior alta e queda, média por dia e se o saldo dura um prazo. **Só com uma fonte simulada:** nenhuma de verdade existe.
+
+| Por que não estas fontes | |
+| --- | --- |
+| A lista de pedidos do Bling | Não traz os itens. Ler um a um gastaria uma consulta por pedido |
+| As vendas acompanhadas pelos avisos | Só cobrem o tempo em que o Teseu estava ligado, e um item pode mudar depois ([POS_EVENTS.md](POS_EVENTS.md)) |
+| Um relatório de produtos do MCP | Nenhum teve o contrato lido em uma conta real ([DT-49](TECHNICAL_DEBT.md)) |
+
+- **Só a empresa toda**, para quem vê o faturamento ([DT-45](TECHNICAL_DEBT.md)). Contam as situações da [regra](RULES.md) que valia no começo; se ela mudar no meio, a análise é refeita.
+- **A identidade é o produto do cadastro**, e não o código. Um item sem produto fica fora e torna o período incompleto.
+- **Um período incompleto não dá diferença, alta, queda, média nem duração do saldo.** Vale para uma página que falhou, um pedido que mudou no meio, uma quantidade que não se entende e mais de 50 páginas.
+- Um valor que falta não é zero. Um produto fora de um período **inteiro** não vendeu, e aí é zero.
+- Períodos de durações diferentes só se comparam pela média por dia, se a pessoa pedir. Ela conta todos os dias do calendário.
+- Se o saldo dura o prazo é uma conta com o ritmo de um período escolhido pela pessoa. Não é previsão nem sugestão de compra.

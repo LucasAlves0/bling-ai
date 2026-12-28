@@ -1,11 +1,52 @@
 """Uma fonte de produtos simulada. Os dados são inventados, e o formato é o do Teseu, não o do Bling."""
 
 from collections.abc import Awaitable, Callable, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from app.bling_mcp import BlingReading
+from app.products.sold import Line, SoldPage
 from app.products.source import Balance, Balances, Deposit, Price, Product, ProductPage, SearchBy
+
+DONE = 9  # a situação "Atendido" do Bling simulado de `tests/integration`
+
+
+def line(  # noqa: PLR0913 (um item tem estes campos)
+    order: str, day: str, product: str | None, quantity: str, amount: str | None = None, *, status: int = DONE,
+    code: str | None = None, description: str | None = None, item: str = "1",
+) -> Line:  # fmt: skip
+    return Line(
+        order, item, date.fromisoformat(day), status, product, code, description or f"Produto fictício {product}",
+        Decimal(quantity), Decimal(amount) if amount is not None else None,
+    )  # fmt: skip
+
+
+class SimulatedSold:
+    """Itens vendidos inventados, em páginas. Como a de produtos, passa pela vez, pela permissão e pela conexão."""
+
+    name = "Vendas simuladas"
+    simulated = True
+
+    def __init__(self, *lines: Line, per_page: int = 100) -> None:
+        self.lines, self.per_page = list(lines), per_page
+        self.reads: list[tuple[date, date, int]] = []
+        self.fail: dict[int, Exception] = {}  # por página
+        self.pages: list[SoldPage] | None = None  # páginas prontas, para o que uma fonte não devia responder
+        self.after: Callable[[int], Awaitable[None]] | None = None
+
+    async def sold(self, bling: BlingReading, start: date, end: date, page: int) -> SoldPage:
+        await bling.verify()
+        self.reads.append((start, end, page))
+        if self.after is not None:
+            await self.after(len(self.reads))
+        if page in self.fail:
+            raise self.fail[page]
+        if self.pages is not None:
+            return self.pages[page - 1]
+        found = [one for one in self.lines if start <= one.day <= end]
+        first = (page - 1) * self.per_page
+        return SoldPage(tuple(found[first : first + self.per_page]), len(found) > first + self.per_page)
+
 
 PRICE = Price(Decimal("19.90"), "BRL", "Preço de venda do cadastro")
 
