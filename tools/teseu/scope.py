@@ -148,7 +148,7 @@ def export(repo: Path, resolved: dict, target: Path) -> dict:
 
 def extract(repo: Path, sha: str, target: Path) -> None:
     archive = target.with_suffix(".tar")
-    run(["git", "archive", "--format=tar", f"--output={archive}", sha], repo)
+    run(["git", "-c", "core.autocrlf=false", "archive", "--format=tar", f"--output={archive}", sha], repo)
     try:
         with tarfile.open(fileobj=io.BytesIO(archive.read_bytes())) as packed:
             packed.extractall(target, filter="data")

@@ -2,11 +2,11 @@
 
 import json
 import random
-import re
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
+from tools.teseu.bench import contain
 from tools.teseu.report import citations
 
 LABELS = ("match", "duplicate", "valid", "wrong", "unproven")
@@ -91,47 +91,54 @@ def _harmonic(a: float | None, b: float | None) -> float | None:
     return 2 * a * b / (a + b) if a + b else 0.0
 
 
-_PATHS = re.compile(r"[A-Za-z]:[\\/][^\s\"'`|;&<>()]+|(?<![\w.])/(?:c|tmp|home|mnt)/[^\s\"'`|;&<>()]+")
-
-
 def audit(folder: Path, transcripts: list[Path], allowed: tuple[Path, ...] = ()) -> dict:
-    """O que os agentes de uma execução abriram, e o consumo deles, lido das transcrições do Claude Code."""
-    outside, tools, agents, moments = set(), Counter(), set(), []
+    """O que os agentes de uma execução abriram, e o consumo deles, lido das transcrições do Claude Code.
+
+    É uma conferência **depois do fato**, e não um isolamento. `contained` exige que cada chamada seja legível e fique
+    dentro da pasta; um comando de terminal nunca é, porque o texto dele não diz tudo o que ele abre.
+    """
+    outside, unproven, tools, moments = set(), set(), Counter(), []
     usage: dict[str, dict] = {}
-    roots = [_plain(folder), *(_plain(item) for item in allowed)]
+    started, calls = 0, set()
+    if not transcripts:
+        unproven.add("nenhuma transcrição")
     for transcript in transcripts:
-        agents.add(transcript.stem)
+        answered = False
         for line in transcript.read_text(encoding="utf-8").splitlines():
             entry = json.loads(line)
             message = entry.get("message")
             if entry.get("type") != "assistant" or not isinstance(message, dict):
                 continue
+            answered = True
             # Só as respostas: os anexos do início trazem a hora da sessão que chamou.
             moments.append(datetime.fromisoformat(entry["timestamp"]))
             # A mesma mensagem aparece em várias linhas, com o consumo repetido.
             usage[f"{transcript.stem}:{message.get('id')}"] = message.get("usage") or {}
             for part in message.get("content") or []:
-                if isinstance(part, dict) and part.get("type") == "tool_use":
+                if isinstance(part, dict) and part.get("type") == "tool_use" and part.get("id") not in calls:
+                    calls.add(part["id"])
                     tools[part["name"]] += 1
-                    given = {k: v for k, v in part["input"].items() if k not in ("content", "prompt")}
-                    for path in _PATHS.findall(json.dumps(given, ensure_ascii=False).replace("\\\\", "\\")):
-                        if not any(_plain(path).startswith(root) for root in roots):
-                            outside.add(path)
-                    if re.search(r"\bgit\b|\bgh\b|curl|https?://", str(given.get("command", ""))):
-                        outside.add(str(given["command"])[:120])
+                    started += part["name"] in ("Agent", "Task")
+                    given = part.get("input") or {}
+                    seen = [contain.judge(root, part["name"], given, entry.get("cwd")) for root in (folder, *allowed)]
+                    states = {state for state, _ in seen}
+                    if contain.INSIDE not in states:
+                        (outside if states == {contain.OUTSIDE} else unproven).add(seen[0][1])
+        if not answered:
+            unproven.add(f"{transcript.stem}: transcrição sem respostas")
+    if transcripts and started > len(transcripts) - 1:
+        unproven.add(f"{started} subagentes chamados, e {len(transcripts) - 1} transcrições deles")
+    unproven.update(f"atalho na pasta: {name}" for name in contain.links(folder))
     total = Counter()
     for used in usage.values():
         for key in ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"):
             total[key] += used.get(key) or 0
     return {
-        "agents": len(agents),
+        "agents": len(transcripts),
         "tools": dict(tools),
+        "isolation": "violated" if outside else "unproven" if unproven else "contained",
         "outside": sorted(outside),
+        "unproven": sorted(unproven),
         "tokens": dict(total),
         "seconds": round((max(moments) - min(moments)).total_seconds()) if moments else None,
     }
-
-
-def _plain(path) -> str:
-    text = str(path).replace("\\", "/").lower()
-    return re.sub(r"^/([a-z])/", r"\1:/", text).rstrip("/")

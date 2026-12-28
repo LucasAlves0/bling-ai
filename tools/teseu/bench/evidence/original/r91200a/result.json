@@ -1,0 +1,32 @@
+{"findings": [
+{"id": "F-01", "title": "Aviso novo não zera o contador de falhas: depois da desistência, uma única falha descarta o aviso", "severity": "medium", "confidence": "high", "status": "confirmed", "category": "correctness",
+ "locations": [
+  {"file": "app/database/migrations/versions/0029_vendas_acompanhadas.py", "line": 183, "quote": "UPDATE public.pos_orders o SET claims = o.claims + 1, due_at = moment + interval '5 minutes',"},
+  {"file": "app/database/migrations/versions/0029_vendas_acompanhadas.py", "line": 296, "quote": "tries := CASE WHEN p_doubt IS NULL THEN 0 ELSE known.failures + 1 END;"}],
+ "root_cause": "open_pos_claim junta os avisos novos e começa a leitura sem zerar pos_orders.failures. Só request_pos_check e uma leitura sem dúvida o zeram. Uma venda que já chegou a 10 falhas continua com failures >= 10 quando chega um aviso novo.",
+ "evidence": "Em settle_pos_order, tries = failures + 1 = 11 >= 10: due_at vira NULL e o aviso recém-chegado passa a 'failed'. A nova tentativa da tarefa chama claim_pos_order, que só aceita state = 'pending', recebe 'finished' e termina como sucesso. note_listed_pos_orders também ignora a venda, porque exige doubt IS NULL. docs/POS_EVENTS.md diz que um aviso novo recomeça as tentativas.",
+ "impact": "Depois de uma desistência, qualquer falha passageira (ou um stale_detail, comum logo após o aviso) na primeira leitura do aviso novo o perde sem nova tentativa. A venda fica com dados velhos e em dúvida até outro aviso ou um pedido manual, e nenhuma sugestão é avaliada.",
+ "reproduction": "1) Levar uma venda a failures = 10 com o Bling sem responder. 2) Receber um aviso novo do mesmo pedido. 3) Fazer só a primeira leitura falhar. 4) O aviso fica 'failed', due_at NULL, e a segunda execução da tarefa não lê nada, embora o Bling já responda.",
+ "fix": "Em open_pos_claim, zerar failures quando houver aviso que chegou depois da última desistência (por exemplo, no recebimento do aviso ou quando failures >= limite e events não é nulo).",
+ "regression_test": "Venda com failures = 10 e due_at NULL; aviso novo, primeira leitura falha e segunda responde: o aviso deve terminar 'done' e a venda sem dúvida."},
+{"id": "F-02", "title": "As repetições rápidas da tarefa consomem o contador de falhas: a releitura vai para 80 min, ou a venda é abandonada em segundos", "severity": "medium", "confidence": "medium", "status": "confirmed", "category": "correctness",
+ "locations": [
+  {"file": "app/database/migrations/versions/0029_vendas_acompanhadas.py", "line": 305, "quote": "WHEN p_doubt IS NOT NULL THEN moment + least(interval '5 minutes' * 2 ^ (tries - 1), interval '6 hours')"},
+  {"file": "app/pos/projection.py", "line": 336, "quote": "raise StaleDetail()"},
+  {"file": "app/pos/projection.py", "line": 327, "quote": "await self._settle(claim, finish=False, doubt=Doubt.NO_ANSWER)"}],
+ "root_cause": "Cada execução da tarefa do aviso que falha ou lê um detalhe atrasado grava uma falha em pos_orders e relança a exceção. A fila repete em cerca de 2, 4, 8 e 16 s (5 execuções). O mesmo contador define a espera exponencial da conferência e a desistência em 10.",
+ "evidence": "Com um aviso, 5 execuções em cerca de 30 s deixam failures = 5 e due_at = agora + 5 min * 2^4 = 80 min. claim_due_pos_order respeita due_at até para avisos atrasados, e a listagem ignora vendas com dúvida ou em espera. Com dois avisos do mesmo pedido, as duas tarefas somam 10 falhas: tries >= 10 marca os avisos como 'failed' e due_at NULL.",
+ "impact": "Uma demora ou pausa do Bling de cerca de 30 s deixa a venda em dúvida por mais de uma hora, apesar de SETTLES_IN_SECONDS = 600 prometer aceitar a resposta depois de 10 min. Com dois avisos próximos (criado e alterado), a venda é abandonada e os avisos perdidos, sem recuperação automática.",
+ "reproduction": "Fazer source.read falhar (ou devolver situação diferente da do aviso) por 40 s e receber um aviso: failures = 5 e due_at em 80 min. Repetir com dois avisos do mesmo pedido: failures = 10, avisos 'failed', due_at NULL.",
+ "fix": "Não contar as repetições imediatas da fila como rodadas de falha (contar só quando a conferência anterior já venceu, ou por tempo decorrido) e, para stale_detail, marcar a releitura para o fim do prazo de 10 min.",
+ "regression_test": "Dois avisos do mesmo pedido com o Bling fora por 40 s e depois de volta: a venda deve ser lida e os avisos concluídos em poucos minutos; com stale_detail, due_at não deve passar muito de 10 min."},
+{"id": "F-03", "title": "Uma leitura sem mudança cancela a releitura de 6 h da venda encerrada", "severity": "low", "confidence": "medium", "status": "confirmed", "category": "correctness",
+ "locations": [
+  {"file": "app/database/migrations/versions/0037_identidade_travas_e_cobertura.py", "line": 172, "quote": "WHEN changed AND coalesce(o.last_event_at, o.created_at) > moment - interval '2 days'"}],
+ "root_cause": "due_at é recalculado em toda gravação, e a releitura só é marcada quando esta leitura mudou algo. Sem mudança, o CASE não tem ELSE e devolve NULL, apagando a releitura já marcada pela leitura anterior.",
+ "evidence": "Leitura 1 encerra a venda: changed = true, due_at = +6 h. Um segundo aviso, ou uma leitura simultânea, dentro das 6 h devolve o mesmo conteúdo: open_pos_claim põe due_at = +5 min e settle_pos_order põe NULL. A documentação promete reler uma vez, 6 h depois da última mudança.",
+ "impact": "Com dois avisos seguidos no encerramento, a releitura que existe para perceber troca de itens sem mudança de total não acontece, e os itens guardados podem ficar errados.",
+ "reproduction": "Receber dois avisos de uma venda finalizada, lidos um após o outro com o mesmo conteúdo. Conferir due_at: NULL, em vez de 6 h depois de changed_at.",
+ "fix": "Calcular a releitura a partir de changed_at: se a venda está encerrada e changed_at + 6 h ainda está no futuro, manter due_at nesse momento.",
+ "regression_test": "Gravar uma venda encerrada com mudança e depois outra leitura idêntica; due_at deve continuar em changed_at + 6 h."}
+]}

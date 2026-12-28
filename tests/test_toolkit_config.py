@@ -1,4 +1,4 @@
-"""Configuração das skills e dos subagentes, e o harness da avaliação. Nenhum modelo é chamado aqui."""
+"""Configuração das skills e dos subagentes, e as contas da avaliação. Nenhum modelo é chamado aqui."""
 
 import json
 import shutil
@@ -191,25 +191,6 @@ class Harness(unittest.TestCase):
         for labels in (["ok"], ["match:Z"]):
             with self.assertRaises(ValueError):
                 measure.score(labels, ["A"])
-
-    def test_what_was_read_outside_is_found(self):
-        folder = self.folder()
-
-        def call(name, number, **given):
-            content = [{"type": "tool_use", "name": name, "input": given}]
-            usage = {"output_tokens": 5}
-            message = {"id": f"m{number}", "usage": usage, "content": content}
-            return json.dumps({"type": "assistant", "timestamp": f"2026-01-01T00:00:0{number}Z", "message": message})
-
-        transcript = folder / "agent-1.jsonl"
-        inside = str(folder / "head" / "app" / "x.py")
-        lines = [call("Read", 1, file_path=inside), call("Read", 1, file_path=inside)]
-        transcript.write_text("\n".join(lines), encoding="utf-8")
-        clean = measure.audit(folder, [transcript])
-        self.assertEqual((clean["outside"], clean["tokens"]["output_tokens"], clean["seconds"]), ([], 5, 0))
-        lines += [call("Read", 2, file_path="C:\\repo\\answers.json"), call("Bash", 3, command="git log")]
-        transcript.write_text("\n".join(lines), encoding="utf-8")
-        self.assertEqual(measure.audit(folder, [transcript])["outside"], ["C:\\repo\\answers.json", "git log"])
 
 
 if __name__ == "__main__":

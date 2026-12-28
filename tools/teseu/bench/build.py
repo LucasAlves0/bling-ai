@@ -3,14 +3,14 @@
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 
 from tools.teseu import risk
 from tools.teseu.scope import extract
-from tools.teseu.shell import commit, git, outside
+from tools.teseu.shell import Unavailable, commit, files_at, git, outside
 
 HERE = Path(__file__).parent
-KIT = Path(__file__).resolve().parents[3] / ".claude"
 ARMS = ("generic", "toolkit")
 
 # O que diz a resposta: planejamento, dívidas, relatórios, testes com nome de defeito e instruções com histórico.
@@ -33,11 +33,15 @@ def cases(split: str | None = None) -> list[dict]:
     return [case for case in found if split in (None, case["split"])]
 
 
-def build(repo: Path, target: Path, case: dict, arm: str) -> Path:
-    """Uma pasta por execução. O nome dela não diz o caso nem se há defeito."""
+def build(repo: Path, target: Path, case: dict, arm: str, sha: str) -> Path:
+    """Uma pasta por execução. O nome dela não diz o caso nem se há defeito. O toolkit vem do commit `sha`, e não do
+    disco: uma alteração local não chega a quem revisa."""
     if arm not in ARMS:
         raise ValueError(arm)
     folder = outside(repo, target)
+    if folder.parent.exists() and any(folder.parent.iterdir()):
+        # Uma pasta vizinha seria o outro braço, ou o registro que diz qual é o caso.
+        raise Unavailable("a pasta que contém a execução precisa ser nova e só dela")
     folder.mkdir(parents=True, exist_ok=False)
     head, base = commit(repo, case["head"]), commit(repo, case["base"])
     extract(repo, head, folder / "head")
@@ -60,8 +64,10 @@ def build(repo: Path, target: Path, case: dict, arm: str) -> Path:
     triage = risk.classify(case["files"], diff)
     chosen = risk.choose(triage, "standard")
     if arm == "toolkit":
-        shutil.copytree(KIT / "skills", folder / "kit" / "skills")
-        shutil.copytree(KIT / "agents", folder / "kit" / "agents")
+        for name, content in files_at(repo, commit(repo, sha), ".claude/skills", ".claude/agents").items():
+            path = folder / "kit" / name.removeprefix(".claude/")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(content)
         documents = [name for name in risk.documents(case["files"]) if (folder / "head" / name).exists()]
         plan = {
             "mode": "standard",
@@ -73,6 +79,15 @@ def build(repo: Path, target: Path, case: dict, arm: str) -> Path:
         (folder / "scope.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
     (folder / "PROMPT.md").write_text(prompt(folder, case, arm), encoding="utf-8", newline="\n")
     return folder
+
+
+def settings(folder: Path) -> dict:
+    """A configuração que liga a barreira em uma sessão só, com `--settings`. Não é gravada no projeto."""
+    guard = f'"{sys.executable}" "{(HERE / "guard.py").resolve()}" "{folder.resolve()}"'
+    return {
+        "permissions": {"deny": ["Bash", "PowerShell", "WebFetch", "WebSearch"]},
+        "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": guard}]}]},
+    }
 
 
 def scrub(text: str) -> str:
