@@ -483,6 +483,8 @@ class OneAccountTests(AnalysisCase):
 
     async def test_the_product_said_again_is_looked_up_in_the_new_account(self):
         """A pergunta pediu o produto, e a pessoa o escreveu: o critério é o de agora, e não o da outra conta."""
+        nothing = {"continua": True, "unidade": None, "codigo": None, "descricao": None}
+        left = ToolProposed("procurar_produto", nothing)
         for asked in ("Tem borracha em estoque?", "Tem estoque do código 0012-A?"):
             for passing in (False, True):
                 with self.subTest(asked, passing=passing):
@@ -493,12 +495,11 @@ class OneAccountTests(AnalysisCase):
                     self.assertEqual(said["tipo"], "consulta", said)
                     await self.back_to_the_start()
             with self.subTest(asked, left_out=True):  # o modelo só diz que continua
-                left = {"continua": True, "unidade": None, "codigo": None, "descricao": None}
                 talk = Talk(self.tab)
                 await talk.say(asked)
                 await self.reconnected()
                 self.products.answered.clear()
-                with patch("app.assistant.simulated.propose", lambda *_: ToolProposed("procurar_produto", left)):
+                with patch("app.assistant.simulated.propose", lambda *_: left):
                     said = await talk.say(f"E {asked[0].lower()}{asked[1:]}")
                 self.assertEqual((said["tipo"], self.products.answered[0]), ("consulta", "search"), said)
                 await self.back_to_the_start()
