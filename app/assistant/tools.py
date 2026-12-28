@@ -792,7 +792,7 @@ async def _guide(asked: Asked, found: _Guide) -> Outcome:
     text = guidance.TEXTS[found.tema]
     if subject(asked.message, asked.before) is Subject.STORE:  # a orientação não responde o que foi perguntado
         text = f"{NOT_LOOKED} {text}"
-    return Outcome(Whole(Kind.GENERAL, text, {"orientacao": found.tema.value}))
+    return Outcome(Whole(Kind.GENERAL, text, {"orientacao": found.tema.value, "origem": guidance.OURS.shown()}))
 
 
 REGISTRY: Mapping[str, Tool] = {

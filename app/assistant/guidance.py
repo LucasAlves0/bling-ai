@@ -6,9 +6,25 @@ balcão precisa revisá-los antes do uso real.
 """
 
 import re
+from dataclasses import dataclass
 from enum import StrEnum
 
 from app.assistant.phrases import fold
+
+
+@dataclass(frozen=True)
+class Source:
+    """De onde vem um texto geral. Uma resposta geral nunca sai sem isto, e é o que uma base futura precisa trazer."""
+
+    name: str
+    version: int
+    reviewed: bool  # por quem conhece o assunto. Sem revisão, a página diz
+
+    def shown(self) -> dict[str, object]:
+        return {"nome": self.name, "versao": self.version, "revisada": self.reviewed}
+
+
+OURS = Source("orientação escrita para o Teseu", 1, reviewed=False)  # só o proprietário pode dizer que foi revisada
 
 
 class Topic(StrEnum):

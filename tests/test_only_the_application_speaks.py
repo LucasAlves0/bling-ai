@@ -107,6 +107,7 @@ class RealModelTests(EngineTestCase):
                 proposed = ToolProposed(tools.GUIDE, {"tema": topic})
                 (whole,) = await self.write(*spoken("Temos quarenta."), proposed, Ended(Finish.TOOL), text="Bom dia!")
                 self.assertEqual((whole.kind, whole.detail["orientacao"]), (Kind.GENERAL, topic))
+                self.assertEqual(whole.detail["origem"]["revisada"], False)  # ninguém revisou, e a página diz
                 self.assertFalse(speech.claims_store_data(whole.body), whole.body)
                 self.assertNotRegex(whole.body, r"\d|quarenta")
 
