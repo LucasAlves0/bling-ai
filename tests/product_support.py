@@ -31,6 +31,7 @@ class SimulatedProducts:
         self.asked: list[tuple[str, ...]] = []  # os depósitos de cada consulta de saldo
         self.answered: list[str] = []  # o que o Bling chegou a responder
         self.before: Callable[[str], Awaitable[None]] | None = None
+        self.after: Callable[[str], Awaitable[None]] | None = None  # com a resposta já lida
 
     def put(self, product: str, deposit: str, available: str | None, physical: str | None = None) -> None:
         amounts = [Decimal(value) if value is not None else None for value in (available, physical)]
@@ -41,6 +42,8 @@ class SimulatedProducts:
             await self.before(what)
         await bling.verify()
         self.answered.append(what)
+        if self.after is not None:
+            await self.after(what)
 
     async def search(self, bling: BlingReading, by: SearchBy, text: str, page: int, limit: int) -> ProductPage:
         await self._read(bling, "search")
