@@ -1,6 +1,6 @@
 # Toolkit de engenharia
 
-Skills, subagentes e verificações para revisar mudanças do Teseu dentro do Claude Code. DX.1, [Issue 147](https://github.com/LucasAlves0/bling-ai/issues/147), corrigido na DX.2 e na DX.3 depois das auditorias. **Em revisão:** a adoção depende da auditoria do GPT e do aceite de Lucas.
+Skills, subagentes e verificações para revisar mudanças do Teseu dentro do Claude Code. DX.1, [Issue 147](https://github.com/LucasAlves0/bling-ai/issues/147), corrigido na DX.2 e na DX.3 depois das auditorias. O GPT auditou as três entregas com parecer favorável, e a [validação nativa](#validação-nativa) foi feita em 28/12/2026.
 
 O toolkit só lê. Ele não corrige, não comenta, não faz merge, não publica e não ativa nada. O parecer dele **não substitui** a auditoria independente nem o aceite.
 
@@ -28,6 +28,13 @@ Uma pilha de PRs vai da base para o topo. Sem `--base` nem `--pr`, a base é o p
 | Arquitetura | `/teseu-review deep --pr N`. A triagem não a reconhece: a escolha é sua |
 | Megaentrega | Um `standard` por PR da pilha e um `deep` com a pilha inteira, dividido por assunto |
 | Antes de propor o aceite | `/teseu-release-gate` com todos os PRs e o relatório do mesmo commit |
+
+### Em cada entrega
+
+1. Rode `scope` e siga o `recommended_mode`. **Não chame todos os subagentes por garantia:** a triagem escolhe, e um especialista a mais precisa de motivo.
+2. Confirme um achado antes de corrigi-lo. Um achado do toolkit é um candidato, e não uma decisão.
+3. Leve o relatório, com o SHA, à auditoria do GPT. O aceite e o merge continuam sendo de Lucas.
+4. Um parecer favorável não é prova de qualidade nem de segurança. O hook opcional fica desligado.
 
 ## Modos
 
@@ -189,26 +196,32 @@ Sem o subagente registrado, a revisão declara `unavailable` e não pode ser fav
 python -m tools.teseu config
 ```
 
-### Validação nativa, pendente
+**Depois que o toolkit entrar na `main`,** a pasta principal também precisa estar nela, porque é de lá que o aplicativo lê. O Claude Code não faz isso sozinho:
 
-A descoberta pelo terminal foi vista. **Nenhuma revisão real rodou ainda com os subagentes registrados** ([Issue 172](https://github.com/LucasAlves0/bling-ai/issues/172)), e só uma pessoa pode iniciá-la:
+```powershell
+git switch main
+git pull
+python -m tools.teseu config
+```
 
-1. Abra um terminal fora do aplicativo, na pasta de um worktree com a versão final do toolkit.
-2. Confira a versão com `git rev-parse HEAD` e `git status --short`, que não deve mostrar nada. Rode `python -m tools.teseu config`, que deve dizer `"ok": true`.
-3. Abra `claude`. Digite `/teseu-` e veja as cinco skills. Pergunte quais tipos `teseu-*` a ferramenta de subagentes oferece: são três.
-4. Envie `/teseu-review standard --pr 160`.
+Abra uma sessão **nova**, digite `/teseu-` e confira as cinco skills.
 
-| Está provado se | Onde ver |
+### Validação nativa
+
+Feita em 28/12/2026 ([Issue 172](https://github.com/LucasAlves0/bling-ai/issues/172)): uma pessoa enviou `/teseu-review standard --pr 160` em um terminal, no commit `4973b9a`, com o Claude Code 2.1.358. O [relatório](toolkit/native-review-pr160.md) está como saiu.
+
+| Situação | O quê |
 | --- | --- |
-| O `teseu-quality-reviewer` foi chamado por esse nome, e respondeu | Na chamada, dentro da sessão. Um agente genérico não conta |
-| O relatório está no formato atual e passou | A saída de `tools.teseu report` diz `"ok": true` e onde gravou |
-| Nada mudou no repositório | `state compare` diz `"ok": true`, e `git status --short` continua vazio |
+| **Comprovado**, na transcrição da sessão | Três subagentes `teseu-*` disponíveis, só com `Read`, `Grep` e `Glob`. O `teseu-quality-reviewer` foi chamado por esse nome, sem agente genérico no lugar, e concluiu. Os 20 arquivos atribuídos a ele têm uma chamada de leitura. `report` respondeu `ok`, com evidência `sufficient`; `state compare` respondeu `ok`, sem mudanças |
+| **Comprovado em parte** | Quatro das cinco skills aparecem na sessão. `teseu-release-gate` não: só uma pessoa a inicia, e ela fica fora da lista do modelo. Foi vista em um teste de descoberta separado, na mesma versão |
+| **Declarado** | O parecer e os três achados, confirmados por leitura e não por execução |
+| **Não testado** | Os subagentes de segurança e de IA em uma revisão, os modos `quick` e `deep`, `teseu-release-gate` em uso real, e o aplicativo desktop na pasta principal com o toolkit |
 
-O parecer pode ser qualquer um: a prova é do caminho, e não de que a mudança é boa. Guarde o relatório, a versão do Claude Code e o SHA.
+A sessão principal gravou um script auxiliar na pasta temporária, pelo terminal, com `Edit` e `Write` bloqueados. O repositório não mudou, mas o caso mostra o limite descrito acima: ali a restrição é instrução.
 
 **Desligar em uma máquina,** sem mudar o repositório: em `.claude/settings.local.json`, use `skillOverrides` com `"teseu-review": "off"` e as demais, ou `permissions.deny` com `Skill(teseu-review)` e `Agent(teseu-security-reviewer)`.
 
-**Retirar do projeto:** apague `.claude/skills/teseu-*`, `.claude/agents/teseu-*`, `tools/`, `tests/test_toolkit_*`, `tests/toolkit_support.py`, estes dois documentos e a exceção do `.gitignore`. O produto não usa nada disso.
+**Retirar do projeto:** apague `.claude/skills/teseu-*`, `.claude/agents/teseu-*`, `tools/`, `tests/test_toolkit_*`, `tests/toolkit_support.py`, `docs/TOOLKIT*.md`, `docs/toolkit/` e a exceção do `.gitignore`. O produto não usa nada disso.
 
 ## Worktrees paralelos
 
