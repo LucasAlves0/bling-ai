@@ -173,7 +173,9 @@ BEGIN{_REFUSE}
         WHERE v.company_id = company AND v.id = p_review AND v.decision = 'accepted'
           AND v.compatibility = 'confirmed'
           AND EXISTS (SELECT FROM public.learning_publications u WHERE u.company_id = company AND u.id = p_publication
-                          AND u.ended_at IS NULL)
+                          AND u.ended_at IS NULL AND (u.restored_from IS NOT NULL OR NOT EXISTS (
+                              SELECT FROM public.learning_reviews n WHERE n.company_id = company
+                                  AND n.pair_id = v.pair_id AND n.number > v.number)))
           AND (SELECT n.decision = 'accepted' AND n.compatibility = 'confirmed' AND (n.id = v.id OR EXISTS (
                       SELECT FROM public.learning_publications u
                       JOIN public.learning_rules l ON l.company_id = u.company_id AND l.publication_id = u.restored_from
