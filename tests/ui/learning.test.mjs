@@ -152,7 +152,11 @@ test("aceitar e rejeitar levam a decisão mostrada, e o foco segue a pessoa", as
   routes.set(`POST ${LEARNING}/pares/p1/decisao`, { httpStatus: 409, detail: "As decisões mudaram." });
   // Outra pessoa rejeitou antes: a tela mostra isso, guarda o que foi escrito, e a decisão seguinte parte da dela.
   pairs(pair({ decisao: { ...ACCEPTED, aceito: false, motivo: "Já rejeitado" } }));
-  await submit(form);
+  $("learning-save").focus();
+  const sending = submit(form);
+  $("learning-save").blur(); // como o navegador faz com um botão desativado
+  await sending;
+  assert.equal(document.activeElement.id, "learning-save");
   assert.deepEqual([$("learning-error").textContent, form.hidden, elements.evidencia.value], ["As decisões mudaram.", false, " Catálogo "]);
   assert.match($("learning-form-now").textContent, /Agora: Rejeitado: Já rejeitado/);
   assert.match($("learning-details").textContent, /Rejeitado: Já rejeitado/);
@@ -277,8 +281,9 @@ test("o foco vai para o que chegou, e quem não vê a tela ouve o resultado", as
   await press("Ver pares");
   assert.deepEqual([document.activeElement.id, $("learning-said").textContent], ["learning-details-title", "Pares carregados."]);
   routes.set(`GET ${LEARNING}`, { httpStatus: 503, detail: "Banco indisponível." });
+  $("learning-refresh").focus();
   await press("Atualizar");
-  assert.deepEqual([document.activeElement.id, $("learning-said").textContent, $("learning-error").textContent], ["learning-title", "", "Banco indisponível."]);
+  assert.deepEqual([document.activeElement.id, $("learning-said").textContent, $("learning-error").textContent], ["learning-refresh", "", "Banco indisponível."]);
 });
 
 test("a resposta que chega depois da saída não aparece para ninguém", async () => {

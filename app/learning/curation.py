@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from sqlalchemy import String, cast, exists, func, select, text
+from sqlalchemy import ColumnElement, String, and_, cast, exists, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.access.actions import Action
@@ -178,6 +178,24 @@ async def _generation(session: AsyncSession, company: uuid.UUID) -> int | None:
     )
 
 
+def _published() -> ColumnElement[bool]:
+    """Uma regra aprendida tem uma versão só: não é editada."""
+    return OfferRuleVersion.published_at.is_not(None)
+
+
+def _holds() -> ColumnElement[bool]:
+    """A mesma regra de `bling_link_holds`: a conexão da versão, ou outra que provou ser da mesma conta."""
+    return and_(
+        BlingConnection.company_id == OfferRuleVersion.company_id,
+        BlingConnection.connector == OfferRuleVersion.connector,
+        BlingConnection.status == "active",
+        or_(
+            BlingConnection.generation == OfferRuleVersion.generation,
+            BlingConnection.account_id == OfferRuleVersion.account_id,
+        ),
+    )
+
+
 def _runs(company: uuid.UUID):
     return (
         select(LearningRun, Unit.name, User.name)
@@ -202,15 +220,16 @@ async def read_situation(database: Database, identity: Identity) -> Situation:
                     LearningPublication.ended_at.is_(None),
                     OfferRule.archived_at.is_(None),
                     OfferRule.paused_at.is_(None),
-                    LearningRun.generation == generation,
+                    BlingConnection.generation.is_not(None),
                 ),
                 func.min(cast(LearningPair.run_id, String)),
             )
             .join(LearningRule, LearningRule.publication_id == LearningPublication.id)
             .join(LearningReview, LearningReview.id == LearningRule.review_id)
             .join(LearningPair, LearningPair.id == LearningReview.pair_id)
-            .join(LearningRun, LearningRun.id == LearningPair.run_id)
             .join(OfferRule, OfferRule.id == LearningRule.rule_id)
+            .join(OfferRuleVersion, and_(OfferRuleVersion.rule_id == OfferRule.id, _published()))
+            .outerjoin(BlingConnection, _holds())
             .outerjoin(User, User.id == LearningPublication.published_by)
             .where(LearningPublication.company_id == company)
             .group_by(LearningPublication.id, User.name)

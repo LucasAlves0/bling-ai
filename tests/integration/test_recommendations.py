@@ -209,6 +209,7 @@ class AnalysisTests(LearningTestCase):
         await forget.do(self.open(WorkerDatabase))
         answer = await tab.post(f"{LEARNING}/publicacao/restauracao", publicacao=current["id"], vista=None)
         self.assertEqual((answer.status_code, self.valid()), (422, []))
+        self.assertEqual(self.value("SELECT count(*) FROM learning_runs"), 2)
 
     async def test_old_counts_go_and_the_ones_behind_a_rule_stay(self):
         tab = await self.page(ANA)
@@ -419,6 +420,18 @@ class CurationTests(LearningTestCase):
         ):
             self.assertEqual((answer.status_code, "conectou de novo" in answer.json()["detail"]), (422, True))
         self.assertEqual(self.valid(), [])
+
+    async def test_what_counts_as_working_follows_the_account_and_not_the_connection(self):
+        """Uma conexão nova que prova ser da mesma conta mantém as regras: a tela diz o mesmo que a avaliação."""
+        tab = await self.page(ANA)
+        await self.in_force(tab)
+        self.query("ALTER TABLE offer_rule_versions DISABLE TRIGGER USER")
+        self.query("UPDATE offer_rule_versions SET account_id = 'conta-1', generation = 999")
+        self.query("ALTER TABLE offer_rule_versions ENABLE TRIGGER USER")
+        for account, working in (("conta-1", 1), ("conta-2", 0)):
+            with self.subTest(account=account):
+                self.query("UPDATE bling_connections SET account_id = %s", account)
+                self.assertEqual((await self.status(tab))["em_vigor"]["valendo"], working)
 
     async def test_two_people_publishing_at_once_leave_one_publication(self):
         tab, other = await self.page(ANA), await self.page(ANA)

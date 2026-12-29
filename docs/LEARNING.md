@@ -91,7 +91,7 @@ As regras publicadas são regras de sugestão comuns: a mesma conferência de es
 | Como | Efeito |
 | --- | --- |
 | **Tirar de vigor** | Arquiva todas as regras da publicação em vigor, mesmo as pausadas. Funciona com o recurso desligado |
-| **Voltar a esta**, em uma publicação anterior | Cria uma nova com as mesmas decisões. É recusada se uma delas já não é a mais nova que vale |
+| **Voltar a esta**, em uma publicação anterior | Cria uma nova com as mesmas decisões. Os títulos e limites são os daquela época. É recusada se, depois, alguém rejeitou um dos pares ou retirou a confirmação |
 | Desligar `PDV_LEARNED` e reiniciar | O caixa e a simulação ignoram as regras aprendidas, sem apagar nada |
 
 Ao tirar de vigor, pausar ou arquivar, uma sugestão que já estava na tela some na leitura seguinte. **Ao só desligar a chave, não:** nenhuma nova nasce, e a que já estava na tela dura até vencer, em até 5 minutos. Para conter algo na hora, tire de vigor.
@@ -100,7 +100,7 @@ Ao tirar de vigor, pausar ou arquivar, uma sugestão que já estava na tela some
 
 - Uma análise por vez em cada empresa, e 20 em 24 horas.
 - Uma análise que um worker abandonou volta em 20 minutos, até 3 vezes.
-- **Só contagens ficam no banco:** nenhum pedido, cliente, valor ou loja de um pedido. Uma análise é apagada após 90 dias, menos a que está por trás de uma regra publicada ou que decidiu sobre o mesmo par.
+- **Só contagens ficam no banco:** nenhum pedido, cliente, valor ou loja de um pedido. Uma análise é apagada após 90 dias, menos aquela em que alguém decidiu sobre algum par: a decisão explica uma regra, ou impede que um par recusado volte.
 - A trilha administrativa guarda quem pediu, decidiu, publicou e reverteu.
 - No banco, as tabelas seguem o isolamento por empresa, e só funções próprias as mudam (`0063`).
 - **Depois do primeiro uso, o banco não volta para antes da `0063`.** A trilha já guarda as ações dela, e a volta é desfeita inteira. Desfazer é restaurar um [backup](BACKUP.md).

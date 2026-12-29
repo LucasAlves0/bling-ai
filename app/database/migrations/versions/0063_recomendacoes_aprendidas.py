@@ -281,8 +281,8 @@ BEGIN
     RETURN coalesce(why, 'feita');
 END $$
 """,
-    # As contagens que não viraram publicação. Ficam as que explicam uma regra que valeu, e também as que têm uma
-    # decisão posterior sobre o mesmo par: sem ela, uma publicação antiga traria de volta o que foi recusado.
+    # As contagens sobre as quais ninguém decidiu nada. Uma decisão fica sempre: ela explica uma regra que valeu, ou
+    # impede que uma análise mais velha traga de volta o que foi recusado.
     "forget_learning_runs()": f"""
 CREATE FUNCTION forget_learning_runs() RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -291,10 +291,7 @@ DECLARE
 BEGIN
     DELETE FROM public.learning_runs r WHERE r.finished_at < clock_timestamp() - interval '{_KEPT_DAYS} days'
         AND NOT EXISTS (SELECT FROM public.learning_pairs p JOIN public.learning_reviews v ON v.pair_id = p.id
-                            JOIN public.learning_pairs q ON q.company_id = p.company_id
-                                AND q.trigger_product = p.trigger_product AND q.offer_product = p.offer_product
-                            JOIN public.learning_reviews w ON w.pair_id = q.id
-                            JOIN public.learning_rules l ON l.review_id = w.id WHERE p.run_id = r.id);
+                            WHERE p.run_id = r.id);
     GET DIAGNOSTICS gone = ROW_COUNT;
     RETURN gone;
 END $$

@@ -85,11 +85,16 @@ export function installLearningView(learning, { confirm = (text) => window.confi
   const button = (textContent, onclick, className = "secondary") => el("button", { type: "button", className, textContent, onclick });
 
   // O botão usado costuma sumir com a lista: o foco vai para o que chegou, e a situação é dita a quem não vê a tela.
+  // Numa falha, ele volta para onde estava, porque o navegador o tira de um botão desativado durante o pedido.
   async function act(work, said, target = () => null) {
+    const from = document.activeElement;
     const done = await work;
     if (done) $("learning-said").textContent = said;
     const { activeElement: here, body } = document;
-    if (here === body || $("learning").contains(here)) ((done && target()) || $("learning-title")).focus();
+    if (here !== body && !$("learning").contains(here)) return done;
+    const back = from !== body && from.isConnected ? from : null;
+    ((done ? target() : back) ?? $("learning-title")).focus();
+    return done;
   }
 
   function currentCard({ em_vigor: current, ligado }) {
@@ -187,10 +192,9 @@ export function installLearningView(learning, { confirm = (text) => window.confi
     if (learning.state.loading) return;
     const aceito = elements.decisao.value === "aceitar";
     const text = (name) => elements[name].value.trim() || null;
-    const saved = await learning.save(aceito
+    await act(learning.save(aceito
       ? { aceito, titulo: text("titulo"), compatibilidade: elements.compatibilidade.value, evidencia: text("evidencia"), estoque_minimo: elements.estoque_minimo.value, prioridade: Number(elements.prioridade.value) }
-      : { aceito, motivo: text("motivo") });
-    if (saved) await act(true, "Decisão gravada.");
+      : { aceito, motivo: text("motivo") }), "Decisão gravada.");
   });
   $("learning-cancel").addEventListener("click", () => {
     learning.decide(null);
