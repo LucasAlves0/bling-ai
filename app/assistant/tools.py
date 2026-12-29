@@ -267,7 +267,7 @@ async def _place(asked: Asked, found: _Continues, permission: Permission, waitin
     return clarify(chosen, waiting) if isinstance(chosen, str) else chosen
 
 
-async def _dates(asked: Asked, found: _Period) -> tuple[date, date] | Outcome:
+async def _dates(asked: Asked, found: _Period, rules: RulesVersion | None = None) -> tuple[date, date] | Outcome:
     """As datas que a pessoa disse, as da consulta que ela continua ou as que a empresa definiu para um nome.
 
     A aplicação lê a mensagem por conta própria. O que o modelo propôs só vale se for igual ao que ela leu.
@@ -278,7 +278,7 @@ async def _dates(asked: Asked, found: _Period) -> tuple[date, date] | Outcome:
     if found.periodo is not None:
         if any(proposed) or said.named is not found.periodo:
             return clarify(_ASK["periodo"])
-        named = await periods_of(asked.use, asked.now)
+        named = await periods_of(asked.use, asked.now, rules)
         for one in named.periodos:
             if one.nome is found.periodo:
                 return one.data_inicial, one.data_final
@@ -355,6 +355,11 @@ def _waiting(outcome: Outcome, waiting: Lookup) -> Outcome:
     return Outcome(replace(outcome.whole, detail={"consulta": waiting.stored()}))
 
 
+def _same_dates(tool: str, earlier: Lookup | None) -> Lookup:
+    """As datas da consulta anterior, com a versão da regra que as deu: sem ela, a próxima resposta não avisaria."""
+    return Lookup(tool, earlier.start, earlier.end, rules=earlier.rules) if earlier else Lookup(tool)
+
+
 def _group(asked: Asked, found: _Orders, earlier: Lookup | None) -> StatusGroup | Outcome | None:
     """As situações que a pessoa disse, ou as da consulta que ela continua."""
     said, before = heard.read_status(asked.message), earlier.group if earlier else None
@@ -380,29 +385,31 @@ async def _orders(asked: Asked, found: _Orders) -> Outcome:
         return clarify(_ASK["consulta"])
     group = _group(asked, found, earlier)
     if isinstance(group, Outcome):
-        return _waiting(group, Lookup(ORDERS, earlier and earlier.start, earlier and earlier.end))
+        return _waiting(group, _same_dates(ORDERS, earlier))
     for name, agrees in (
         ("pagina", heard.page_agrees(asked.message, found.pagina)),
         ("limite", heard.limit_agrees(asked.message, found.limite)),
     ):
         if not agrees:
             return clarify(_ASK[name])
-    waiting = Lookup(ORDERS, earlier and earlier.start, earlier and earlier.end, group)
+    waiting = replace(_same_dates(ORDERS, earlier), group=group)
     place = await _place(asked, found, Permission.VIEW_ORDERS, waiting)
     if isinstance(place, Outcome):
         return place
     if place:
         return refuse(UNIT_NOT_SEPARATED)
-    dates = await _dates(asked, found)
+    # Uma leitura só: "semana passada" e o grupo saem da mesma versão. Datas escritas, sem grupo, não têm regra.
+    rules: RulesVersion | None = await asked.use.rules() if group or found.periodo else None
+    dates = await _dates(asked, found, rules)
     if isinstance(dates, Outcome):
         return _waiting(dates, Lookup(ORDERS, group=group))
-    rules: RulesVersion | None = await asked.use.rules() if group else None
     seen = Witness(asked.use, asked.still)
-    page = await orders_of(seen, *dates, found.pagina or 1, found.limite or SHOWN_ORDERS, grupo=group)
+    page = await orders_of(seen, *dates, found.pagina or 1, found.limite or SHOWN_ORDERS, grupo=group, planned=rules)
     criteria = [("Período", period(*dates)), ("Data", "Data do pedido"), ("Lojas", "Todas as lojas somadas")]
     if group:
         criteria.append(("Situações", _GROUPS[group]))
-    lookup = Lookup(ORDERS, *dates, group=group, rules=rules.number if rules else None)
+    inherited = earlier.rules if earlier and dates == (earlier.start, earlier.end) else None
+    lookup = Lookup(ORDERS, *dates, group=group, rules=rules.number if rules else inherited)
     warnings = [*([page.aviso] if page.aviso else []), *(_changed_rule(asked, found, rules.number) if rules else [])]
     detail = _detail(asked, "Bling", asked.now, criteria, lookup, avisos=warnings)
     text = describe_page(page)
@@ -419,17 +426,17 @@ async def _total(asked: Asked, found: _Total) -> Outcome:
         return clarify(_ASK["consulta"])
     if heard.read_status(asked.message) not in (Status.NONE, Status.ALL, StatusGroup.COUNTED):
         return clarify(ONE_STATUS)
-    waiting = Lookup(TOTAL, earlier and earlier.start, earlier and earlier.end)
-    place = await _place(asked, found, Permission.VIEW_REVENUE, waiting)
+    place = await _place(asked, found, Permission.VIEW_REVENUE, _same_dates(TOTAL, earlier))
     if isinstance(place, Outcome):
         return place
     if place:
         return refuse(UNIT_NOT_SEPARATED)
-    dates = await _dates(asked, found)
+    rules = await asked.use.rules()  # uma vez: as datas de "semana passada" e a soma saem da mesma versão
+    dates = await _dates(asked, found, rules)
     if isinstance(dates, Outcome):
         return _waiting(dates, Lookup(TOTAL))
     seen = Witness(asked.use, asked.still)
-    total: SalesTotalResponse = await total_of(seen, *dates)
+    total: SalesTotalResponse = await total_of(seen, *dates, planned=rules)
     criteria = [
         ("Período", period(*dates)),
         ("Situações somadas", ", ".join(total.criterios.situacoes)),
@@ -480,31 +487,53 @@ def _describe_products(found: ProductsResponse, text: str) -> str:
     return f"{name}. Disponível no estoque consultado: {quantity(one.estoque)}."
 
 
-async def _which_product(asked: Asked, found: _Product) -> tuple[SearchBy, str] | Outcome:
-    """O código ou a descrição que a pessoa escreveu, agora ou na consulta que ela continua."""
+async def _same_account(asked: Asked, generation: int) -> Outcome | None:
+    """O que foi citado antes só vale na conta em que foi lido: em outra, o mesmo código ou ID pode ser outra peça."""
+    now = await deposit_scope(asked.use.database, asked.who, Permission.VIEW_STOCK)
+    if now.generation == generation:
+        return None
+    return clarify("A conta do Bling mudou desde a pergunta anterior. " + _ASK["produto"])
+
+
+def _said_now(asked: Asked, earlier: Lookup) -> bool:
+    """Repetido pela pessoa nesta mensagem, o critério não é mais o da outra conta: é um pedido novo."""
+    if earlier.by is SearchBy.CODE:
+        return heard.code_was_said(earlier.text, asked.message)
+    return heard.description_was_said(earlier.text, asked.message)
+
+
+async def _which_product(asked: Asked, found: _Product) -> tuple[SearchBy, str, int | None] | Outcome:
+    """O código ou a descrição que a pessoa escreveu, agora ou na consulta que ela continua.
+
+    O número é a conexão em que a consulta continuada foi feita, e a única em que esta pode ser. None: a pessoa disse
+    o produto agora.
+    """
     earlier = asked.earlier(found)
     if found.codigo is None and found.descricao is None and earlier and earlier.by and earlier.text:
         known = await places(asked.use.database, asked.who, Permission.VIEW_STOCK)
         names = [found.unidade or "", *(one.name for one in known)]
         if not heard.only_the_same_product(asked.message, earlier.text, names):
             return clarify(_ASK["produto"])  # a mensagem fala de outra coisa, e o modelo não a levou
-        if earlier.generation is not None:
-            now = await deposit_scope(asked.use.database, asked.who, Permission.VIEW_STOCK)
-            if now.generation != earlier.generation:  # em outra conta, o mesmo código pode ser outra peça
-                return clarify("A conta do Bling mudou desde a pergunta anterior. " + _ASK["produto"])
+        if _said_now(asked, earlier):
+            return earlier.by, earlier.text, None
+        if earlier.generation is not None and (changed := await _same_account(asked, earlier.generation)):
+            return changed
         asked.reused.append("produto")
-        return earlier.by, earlier.text
+        return earlier.by, earlier.text, earlier.generation
     if (found.codigo is None) == (found.descricao is None):
         return clarify(_ASK["produto"])
     if found.codigo:
         said = found.codigo in asked.codes or heard.code_was_said(found.codigo, asked.message)
-        return (SearchBy.CODE, found.codigo) if said else clarify(_ASK["produto"])
+        return (SearchBy.CODE, found.codigo, None) if said else clarify(_ASK["produto"])
     same = earlier and earlier.by is SearchBy.DESCRIPTION and earlier.text == found.descricao
-    if same and heard.only_the_same_product(asked.message, earlier.text):
+    if same and heard.only_the_same_product(asked.message, earlier.text) and not _said_now(asked, earlier):
+        if earlier.generation is not None and (changed := await _same_account(asked, earlier.generation)):
+            return changed
         asked.reused.append("produto")
-    elif not heard.description_was_said(found.descricao, asked.message, asked.confirmed):
+        return SearchBy.DESCRIPTION, found.descricao, earlier.generation
+    if not heard.description_was_said(found.descricao, asked.message, asked.confirmed):
         return clarify(_ASK["produto"])
-    return SearchBy.DESCRIPTION, found.descricao
+    return SearchBy.DESCRIPTION, found.descricao, None
 
 
 async def _product(asked: Asked, found: _Product) -> Outcome:
@@ -515,8 +544,9 @@ async def _product(asked: Asked, found: _Product) -> Outcome:
     chosen = await _which_product(asked, found)
     if isinstance(chosen, Outcome):
         return chosen
-    by, text = chosen
-    place = await _place(asked, found, Permission.VIEW_STOCK, Lookup(PRODUCT, by=by, text=text))
+    by, text, generation = chosen
+    waiting = Lookup(PRODUCT, by=by, text=text, generation=generation)
+    place = await _place(asked, found, Permission.VIEW_STOCK, waiting)
     if isinstance(place, Outcome):
         return place
     source, unit = asked.products, place.id if place else None
@@ -525,7 +555,7 @@ async def _product(asked: Asked, found: _Product) -> Outcome:
     async def search(bling: BlingReading) -> Found:
         return await find_products(bling, source, scope, by, text, 1, SHOWN_PRODUCTS, unit)
 
-    seen = Witness(asked.use, asked.still)
+    seen = Witness(asked.use, asked.still, generation)  # a conta pode mudar depois da comparação e antes da leitura
     found_now = await seen.run(Permission.VIEW_STOCK, search)
     result = found_now.response
     criteria = [("Código" if by is SearchBy.CODE else "Descrição", text), ("Depósitos", result.escopo)]
@@ -586,12 +616,12 @@ def _proposed(found: _Analysis) -> Meaning | None:
     )  # fmt: skip
 
 
-async def _span(asked: Asked, when: When | None, read: Meaning) -> tuple[date, date] | None:
+async def _span(asked: Asked, when: When | None, read: Meaning, rules: RulesVersion) -> tuple[date, date] | None:
     if when is None or when.time is Time.NONE:
         return None
     if when.time is Time.DATES:
         return when.start, when.end
-    for one in (await periods_of(asked.use, asked.now)).periodos:
+    for one in (await periods_of(asked.use, asked.now, rules)).periodos:
         if one.nome is when.named:
             return one.data_inicial, one.data_final
     text = f"A empresa ainda não definiu o que é “{SPOKEN[when.named]}”. {planning.QUESTIONS[Waits.PERIOD]}"
@@ -660,17 +690,29 @@ async def _analysed(asked: Asked, found: _Analysis) -> Outcome:
         return clarify(
             "O estoque e as orientações são os de agora, sem período. Se quer as vendas, diga o que mostrar."
         )
-    rules = await asked.use.rules()
+    rules = await asked.use.rules()  # uma vez: o período, a medida e a conta saem da mesma versão
     ranking = rules.policy.mais_vendidos_por
     where = found.unidade is not None or heard.names_a_unit(asked.message, units)
     everywhere = heard.everywhere(asked.message)
-    plan = planning.complete(
-        read,
-        (await _span(asked, read.when, read), await _span(asked, read.base, read)),
-        earlier,
-        Metric(ranking) if ranking else None,
-        elsewhere=where or everywhere,
-    )
+    spans = await _span(asked, read.when, read, rules), await _span(asked, read.base, read, rules)
+    # "Semana passada" dita antes de uma pergunta nossa ainda não apareceu em resposta nenhuma. Com outra regra, ela
+    # pode ser outra semana: as datas guardadas não servem.
+    changed = bool(earlier and earlier.rules not in (None, rules.number))
+    stale = changed and earlier.waits and earlier.start
+    before = replace(earlier, start=None, end=None, base=None, rules=None) if stale else earlier
+    try:
+        plan = planning.complete(
+            read, spans, before, Metric(ranking) if ranking else None, elsewhere=where or everywhere
+        )
+    except Ask as ask:
+        text = f"{ask.text} A regra da empresa mudou desde a pergunta anterior." if changed else ask.text
+        # Só datas escritas agora não dependem da regra. As outras guardadas vieram dela, nesta mensagem ou em outra.
+        written = {
+            span for one, span in zip((read.when, read.base), spans, strict=True) if one and one.time is Time.DATES
+        }
+        if (known := ask.known) and known.start and {(known.start, known.end), known.base} - {None} - written:
+            raise Ask(text, replace(known, rules=rules.number)) from None
+        raise Ask(text, ask.known) from None
     access, needs = await asked.use.access(), _needed(plan)
     if plan.sales and refusal(access, Permission.VIEW_REVENUE):
         return clarify(LOST)
@@ -689,12 +731,15 @@ async def _analysed(asked: Asked, found: _Analysis) -> Outcome:
             return place
     unit = place.id if place else None
     scope = partial(deposit_scope, asked.use.database, asked.who, Permission.VIEW_STOCK, unit=unit)
-    if plan.products and earlier.generation != (await scope()).generation:
-        return clarify(  # em outra conta, a mesma identidade pode ser outra peça
+    # Uma consulta que parou em uma pergunta antes de ler algo não tem conta: o código ainda é só o que a pessoa disse.
+    cited = plan.products or (plan.search and earlier.generation is not None)
+    if cited and earlier.generation != (await scope()).generation:
+        return clarify(  # em outra conta, a mesma identidade ou o mesmo código pode ser outra peça
             "A conta do Bling mudou desde a pergunta anterior. " + planning.QUESTIONS[Waits.PRODUCT]
         )
-    seen = Witness(asked.use, asked.still)
-    done = await analysis.carry_out(plan, seen, analysis.Sources(asked.products, asked.sold, scope, unit))
+    # A conta que acabou de ser comparada pode mudar antes da leitura: a consulta só sai na mesma.
+    seen = Witness(asked.use, asked.still, earlier.generation if cited else None)
+    done = await analysis.carry_out(plan, seen, analysis.Sources(asked.products, asked.sold, scope, unit, rules))
     asked.reused.extend(plan.reused)
     text, table, warnings = analysis.describe(plan, done)
     if plan.earlier and Operation.RANK in plan.operations and "análise" in plan.reused:
