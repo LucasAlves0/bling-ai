@@ -1,6 +1,6 @@
 # Gestão de tarefas no GitHub
 
-Este documento define a configuração proposta, ainda não aplicada à conta/repositório. Ativar labels e quadro após aceite da reorganização. O [roadmap](ROADMAP.md) continua fonte estratégica; não fazer migração retroativa de todas as tarefas.
+Em 29/12/2026, com autorização de Lucas, foram criadas só as labels `owner:lucas`, `agent:claude`, `status:acceptance`, `status:blocked` e `status:needs-decision`, aplicadas às issues mantidas abertas (menos a #226). O restante desta configuração, incluindo o quadro, continua proposto e não aplicado. O [roadmap](ROADMAP.md) continua fonte estratégica; não fazer migração retroativa de todas as tarefas.
 
 ## Labels propostas
 
@@ -36,6 +36,16 @@ Uma visão de Issues/PRs vinculados, preferencialmente em GitHub Projects. Colun
 ## Fluxo de estados
 
 Backlog → Ready (autorização explícita e dependências atendidas) → In progress → Review → Acceptance → Closed (aceite registrado). Revisão com correções volta a In progress. Bloqueios e decisões pendentes retornam ao estado apropriado quando resolvidos. Não usar fechamento automático de Issue ao merge quando o aceite da entrega ainda estiver pendente; vincular com `Refs #N`. Se merge autorizado for parte do aceite, fechar após registrar evidência.
+
+## Encerramento depois do merge
+
+Proposto na consolidação de 29/12/2026, para o backlog não voltar a acumular. Vale a partir do aceite deste texto.
+
+1. **Tarefa** (subentrega ou achado): fecha quando está na `main`, com CI, evidência comentada e revisão. O aceite do escopo técnico é pedido junto com a autorização do merge.
+2. **Entrega:** só fecha com o aceite e a caixa do roadmap.
+3. No mesmo passo do merge, comentar SHA, CI e o que falta; fechar a tarefa autorizada ou marcar `status:acceptance`.
+4. A pendência que sobrevive à tarefa vai para a issue aberta da entrega ou para [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md) antes do fechamento.
+5. Ao encerrar uma entrega, conferir que toda issue ligada a ela está fechada ou tem uma label de estado.
 
 ## Primeiras tarefas candidatas — não criadas nem autorizadas por este documento
 
