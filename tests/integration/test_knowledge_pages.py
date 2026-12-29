@@ -1,5 +1,7 @@
 """A busca, a consulta sem IA, os candidatos separados e o que acontece com a base desligada ou vencida."""
 
+import contextlib
+import io
 import unittest
 from unittest.mock import patch
 
@@ -9,6 +11,7 @@ from session_support import ANA, FABIO, A
 from sqlalchemy import text
 
 from app.access.context import company_transaction
+from app.knowledge import __main__ as command
 from app.knowledge import published as standing
 from app.knowledge.contract import Channel
 from app.routers import knowledge as routes
@@ -52,6 +55,18 @@ class PageTests(KnowledgeTestCase):
             answer = await tab.post("/base-tecnica/consulta", assunto="peca", codigo="AFT-900")
         self.assertEqual(answer.status_code, 409, answer.text)
         self.assertIn("mudou durante a consulta", answer.text)
+
+    async def test_the_command_receives_and_tells_what_is_in_force(self):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            self.assertTrue(await command.work(self.worker, "status", self.knowledge))
+            self.publisher.publish("first")
+            self.assertTrue(await command.work(self.worker, "refresh", self.knowledge))
+            self.assertTrue(await command.work(self.worker, "status", self.knowledge))
+            self.publisher.publish("first", minutes_ago=60)
+            self.assertFalse(await command.work(self.worker, "refresh", self.knowledge))
+        for expected in ("Verificados: nada em vigor", "Verificados: recebida", "parts=6", "(ROLLBACK)"):
+            self.assertIn(expected, said.getvalue())
 
     async def test_candidates_are_only_for_who_curates(self):
         await self.published("exploratory")

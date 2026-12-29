@@ -78,16 +78,20 @@ async def status(database: Database) -> None:
             )
 
 
+async def work(database: Database, command: str, settings: KnowledgeSettings) -> bool:
+    if command == "status":
+        await status(database)
+        return True
+    results = await refresh_all(database, settings)
+    for channel, (result, reason) in results.items():
+        print(f"{_NAMES[channel]}: {result}{f' ({reason})' if reason else ''}.")
+    return not any(reason for _, reason in results.values())
+
+
 async def _with_database(command: str, settings: KnowledgeSettings) -> bool:
     database = Database(require_database_settings(WorkerDatabase))
     try:
-        if command == "status":
-            await status(database)
-            return True
-        results = await refresh_all(database, settings)
-        for channel, (result, reason) in results.items():
-            print(f"{_NAMES[channel]}: {result}{f' ({reason})' if reason else ''}.")
-        return not any(reason for _, reason in results.values())
+        return await work(database, command, settings)
     finally:
         await database.close()
 

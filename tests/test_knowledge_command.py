@@ -4,10 +4,13 @@ import contextlib
 import io
 import unittest
 from datetime import UTC, datetime
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
 
 from app.config import AccessSettings, KnowledgeSettings
 from app.knowledge import __main__ as command
+from app.knowledge.contract import Channel
+from app.knowledge.intake import Result
 from tests.knowledge_shelf import FIXTURES
 
 NOW = datetime(2026, 12, 9, 12, tzinfo=UTC)  # as publicações fictícias têm data: o relógio de verdade as venceria
@@ -54,6 +57,34 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("desligada", said)
         self.assertIn("sem pasta configurada", said)
+
+    def with_the_base(self, name: str, results=None, found=None) -> tuple[str, object]:
+        """Um banco que ninguém abre: aqui importa o que o comando diz e que ele sempre fecha a conexão."""
+        opened = Mock(close=AsyncMock())
+        opened.transaction.return_value = AsyncMock()
+        with (
+            patch.object(command, "require_database_settings"),
+            patch.object(command, "Database", return_value=opened),
+            patch.object(command, "refresh_all", AsyncMock(return_value=results)),
+            patch.object(command, "current", AsyncMock(return_value=found)),
+        ):
+            said, code = self.run_with(name)
+        opened.close.assert_awaited_once()
+        return said, code
+
+    def test_a_refusal_is_told_with_its_code_and_fails(self):
+        good = {Channel.VERIFIED: (Result.RECEIVED, None), Channel.EXPLORATORY: (Result.OFF, None)}
+        self.assertEqual(self.with_the_base("refresh", good), ("Verificados: recebida.\nCandidatos: desligada.\n", 0))
+        said, code = self.with_the_base("refresh", good | {Channel.VERIFIED: (Result.REFUSED, "ROLLBACK")})
+        self.assertEqual((said.splitlines()[0], code), ("Verificados: recusada (ROLLBACK).", 1))
+
+    def test_the_status_tells_the_publication_and_its_dates(self):
+        found = SimpleNamespace(snapshot_id="publicada", received_at=NOW, expires_at=NOW, counts={"parts": 6})
+        said, code = self.with_the_base("status", found=found)
+        self.assertEqual(code, 0)
+        self.assertIn("publicação publicada, recebida em 09/12/2026 12:00", said)
+        self.assertIn("parts=6", said)
+        self.assertIn("Verificados: nada em vigor.", self.with_the_base("status")[0])
 
     def test_folders_without_a_key_are_a_configuration_error(self):
         _, code = self.run_with("check", folder=FIXTURES / "first", keys="")
