@@ -386,6 +386,11 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **16.3 · Testes de jornada, carga e falhas** — Reproduzir venda, chat, imagem, consulta, alerta e bloqueio com dados de teste. Simular picos, queda do Bling, repetição de eventos, modelo indisponível e reconexão.
 - [ ] **16.4 · Publicação e recuperação** — Preparar implantação versionada, migrações, cópias de segurança, restauração testada e retorno à versão anterior. Documentar como pausar recursos sem parar o caixa.
 
+| Parte | Situação |
+| --- | --- |
+| 16.1 | Em revisão, só neste computador e com dados fictícios: a [imagem e a homologação local](HOMOLOGATION.md). HTTPS, monitoramento e orçamento dependem da [hospedagem](HOSTING.md), que não foi escolhida |
+| 16.4 | Em revisão: [perda do servidor, volta de versão e cópia cifrada](HOMOLOGATION.md#o-ensaio) ensaiadas em contêineres. Falta repetir em outro computador e no serviço escolhido |
+
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
 ## 17. Piloto com a equipe e versão 1.0

@@ -1,0 +1,7 @@
+# Só entra o que a imagem usa. Uma lista do que fica de fora esqueceria um arquivo novo, ou um .env.
+*
+!requirements.txt
+!pyproject.toml
+!app
+**/__pycache__
+**/.env*

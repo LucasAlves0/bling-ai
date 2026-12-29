@@ -46,6 +46,14 @@ O `-v` da última linha apaga só o volume do projeto `bling-ai-test`. Confira o
 
 `tests.parallel` divide os módulos entre quatro processos, e cada processo executa vários, juntos. As migrações são aplicadas uma vez só. A execução é reprovada se um processo cair ou se faltar algum teste, e cada grupo aparece com o comando que o repete. `--jobs 2` usa menos do computador, e `--only alerts` escolhe os módulos pelo nome. Em um processo só, como antes: `-m unittest discover -s tests/integration`.
 
+### O ensaio de recuperação
+
+Constrói a imagem da aplicação, destrói um servidor fictício e volta em outro, a partir da cópia cifrada. Leva de três a quatro minutos, usa portas próprias e apaga tudo no fim. O CI o repete depois da integração. O que ele prova está em [HOMOLOGATION.md](HOMOLOGATION.md#o-ensaio).
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.homologation rehearse
+```
+
 ### Um teste só
 
 Um arquivo, uma classe ou um teste:
