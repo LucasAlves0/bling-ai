@@ -2,6 +2,8 @@
 
 Nota técnica de 28/12/2026, para a entrega 16. **Nada foi contratado, criado ou decidido aqui.** A Azure é a candidata citada no projeto, não uma escolha feita por esta nota. Preços e limites de cada serviço mudam: confira na página do fornecedor na hora de decidir.
 
+Em 29/12/2026, há a intenção de fazer uma homologação restrita na **Vultr**, só com dados fictícios. Nada foi contratado nem autorizado, e nada foi testado lá: as decisões e os critérios estão na [#230](https://github.com/LucasAlves0/bling-ai/issues/230). Esta nota não avaliou os serviços da Vultr.
+
 ## O desenho mínimo
 
 ```mermaid

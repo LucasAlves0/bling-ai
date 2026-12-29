@@ -4,7 +4,7 @@
 
 ## Estado de progresso
 
-Atualizado em 25/12/2026. "Adiantado" indica código que já existe, mas ainda não passou pelo aceite do tópico. Evidências em [PROJECT_AUDIT.md](PROJECT_AUDIT.md); pendências em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
+Atualizado em 29/12/2026. "Adiantado" indica código que já existe, mas ainda não passou pelo aceite do tópico. Evidências em [PROJECT_AUDIT.md](PROJECT_AUDIT.md); pendências em [TECHNICAL_DEBT.md](TECHNICAL_DEBT.md).
 
 | Entrega | Estado | O que já existe |
 | --- | --- | --- |
@@ -23,7 +23,10 @@ Atualizado em 25/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 13 | Implementada em parte, **em revisão** e desligada | [Base técnica, busca, respostas com fonte e contribuições](KNOWLEDGE_BASE.md), com publicações fictícias. Não há conhecimento verificado para publicar |
 | 14 | Implementada, **em revisão** | [Painel, alertas e controles](PANEL.md), com dados fictícios |
 | 15 | 15.1 a 15.4 implementadas, **em revisão** | [Recomendações aprendidas](LEARNING.md), com vendas inventadas e desligadas. Faltam uma fonte real e as decisões da loja |
-| 16 e 17 | Não iniciadas | — |
+| 16 | 16.1 e 16.4 com preparação local, **em revisão** | [Homologação local](HOMOLOGATION.md) e [prontidão](READINESS.md), só com dados fictícios. Nada foi hospedado nem contratado |
+| 17 | Não iniciada | — |
+
+Em 29/12/2026, o backlog das entregas 6 a 14 foi consolidado ([plano e matriz](https://github.com/LucasAlves0/bling-ai/issues/228)): Lucas aceitou o **escopo técnico** de tarefas já integradas, que foram encerradas. Isso não é aceite de entrega. O que falta segue nas issues de cada entrega, na homologação restrita ([#230](https://github.com/LucasAlves0/bling-ai/issues/230)) e nos portões do piloto ([#231](https://github.com/LucasAlves0/bling-ai/issues/231)).
 
 As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 

@@ -19,6 +19,9 @@ Desde a 7.1, cada empresa guarda as próprias regras em [versões](RULES.md), e 
 - **Mais vendidos:** definir se a lista é por quantidade ou por valor. Sem a decisão, o assistente pergunta.
 - **Períodos anteriores:** definir se “ontem”, “semana passada” e “mês passado” são os do calendário.
 - **Períodos e fuso:** definir “hoje”, “esta semana” e “este mês”, com os limites de datas e o fuso da empresa. `America/Sao_Paulo` é a referência local a validar.
+- **Cancelamento e devolução:** o que conta como um e outro no resultado das sugestões (D9-07, [#45](https://github.com/LucasAlves0/bling-ai/issues/45)).
+- **Comparação às segundas:** com qual período uma segunda-feira se compara ([#69](https://github.com/LucasAlves0/bling-ai/issues/69)).
+- **Fim do período do painel:** onde termina o período mostrado ([#68](https://github.com/LucasAlves0/bling-ai/issues/68)).
 
 Registre essas decisões quando forem tomadas e use os mesmos critérios em todas as ferramentas e respostas. Não proponha fine-tuning para resolver uma definição de negócio pendente.
 
