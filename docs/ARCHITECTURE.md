@@ -55,6 +55,7 @@ flowchart LR
 | `app/products/` | [Produtos e estoque](PRODUCTS.md), por unidade |
 | `app/pos/` | [Avisos do Bling](POS_EVENTS.md) e as [vendas acompanhadas](OPERATIONS.md) |
 | `app/offers/` | [Sugestões de venda](OFFERS.md): regras, avaliação, avisos e resultados. Sem IA |
+| `app/learning/` | [Recomendações aprendidas](LEARNING.md): cestas, pares, curadoria e o ensaio do experimento. Sem IA |
 | `app/assistant/` | [Conversas](ASSISTANT.md): o que é guardado, a transmissão, as consultas oferecidas ao modelo, os provedores, o orçamento e a [avaliação](EVALUATION.md) |
 | `app/insights/` | [O painel](PANEL.md) de quem acompanha a loja. Só lê o que as outras partes já guardaram |
 | `app/attachments/` | [Fotos e documentos](ATTACHMENTS.md) da conversa: o que é aceito e onde fica |

@@ -10,7 +10,7 @@ const EMPTY = {
   simulation: null,
 };
 
-export function createOfferRules({ request, onChange = () => {} }) {
+export function createOfferRules({ request, onChange = () => {}, onSaved = () => {} }) {
   const state = { ...EMPTY };
   let visit = 0; // cada limpeza muda o número: uma resposta de antes dela não chega à tela de outra pessoa
 
@@ -37,11 +37,14 @@ export function createOfferRules({ request, onChange = () => {} }) {
   const post = (path, body) => request(`/sugestoes/regras${path}`, { method: "POST", body });
   const read = async () => ({ view: await request("/sugestoes/regras") });
   // Depois de qualquer mudança, a tela mostra o que ficou gravado, e a simulação antiga já não vale.
-  const change = (path, body) =>
-    run(async () => {
+  async function change(path, body) {
+    const saved = await run(async () => {
       await post(path, body);
       return { ...(await read()), history: {}, simulation: null };
     });
+    if (saved) onSaved();
+    return saved;
+  }
 
   return {
     state,

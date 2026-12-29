@@ -24,6 +24,7 @@ Instruções comuns a todas as IAs que colaboram neste repositório público. Lo
 | Avisos de venda do caixa | [docs/POS_EVENTS.md](docs/POS_EVENTS.md) |
 | Vendas acompanhadas na tela | [docs/OPERATIONS.md](docs/OPERATIONS.md) |
 | Sugestões de venda e as regras delas | [docs/OFFERS.md](docs/OFFERS.md) |
+| Recomendações aprendidas com as vendas | [docs/LEARNING.md](docs/LEARNING.md) |
 | Conversas com o assistente, privadas de cada pessoa | [docs/ASSISTANT.md](docs/ASSISTANT.md) |
 | Perguntas com resposta conhecida para comparar modelos | [docs/EVALUATION.md](docs/EVALUATION.md) |
 | Fotos e documentos na conversa | [docs/ATTACHMENTS.md](docs/ATTACHMENTS.md) |

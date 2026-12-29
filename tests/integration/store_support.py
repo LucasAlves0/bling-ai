@@ -116,6 +116,7 @@ class Seller:
 
 
 class StoreTestCase(SessionRouteTestCase):
+    learned_rules = False  # as regras nascidas das vendas passadas valem?
     _owner = test_session_routes.ConnectionOwnerTests
     address, answer, task = _owner.address, _owner.answer, _owner.task
     store, person = LinkTestCase.store, LinkTestCase.person
@@ -130,7 +131,7 @@ class StoreTestCase(SessionRouteTestCase):
         self.connections.transport = self.fake.transport()
         for name, value in (
             ("product_source", self.products),
-            ("pos", PosSettings(_env_file=None, events=True, offers=True)),
+            ("pos", PosSettings(_env_file=None, events=True, offers=True, learned=self.learned_rules)),
             ("bling_keys", SETTINGS_BLING.keys()),
         ):
             changed = patch.object(app.state, name, value)
@@ -147,7 +148,10 @@ class StoreTestCase(SessionRouteTestCase):
         connections = service_connections(database, SETTINGS, SETTINGS_BLING)
         connections.transport = self.fake.transport()
         self.addAsyncCleanup(connections.close)
-        self.evaluator = offer_evaluator(database, SETTINGS, connections, self.products, live=True)
+        self.service = connections
+        self.evaluator = offer_evaluator(
+            database, SETTINGS, connections, self.products, live=True, learned=self.learned_rules
+        )
         return pos_projection(database, connections, self.evaluator)
 
     async def page(self, person, company=A) -> Browser:

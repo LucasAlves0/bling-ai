@@ -69,18 +69,18 @@ export function installOfferRulesView(rules, { confirm = (text) => window.confir
   function ruleRow(rule, history) {
     const { publicada, rascunho, pausada } = rule;
     const shown = rascunho ?? publicada;
-    const state = pausada ? ["Pausada", "wait"] : publicada ? ["Em vigor", "on"] : ["Só rascunho", ""];
+    const state = rule.ignorada ? ["Ignorada: recurso desligado", "wait"] : pausada ? ["Pausada", "wait"] : publicada ? ["Em vigor", "on"] : ["Só rascunho", ""];
     const more = history
       ? el("details", { open: true }, el("summary", { textContent: "Versões publicadas" }), el("ul", {}, ...history.map((version) =>
         el("li", { textContent: `Versão ${version.numero}, por ${version.publicada_por ?? "alguém que saiu"} em ${moment(version.publicada_em)}${version.terminou_em ? `, até ${moment(version.terminou_em)}` : ""}: ${lines(version).join(" ")}` }))))
       : null;
     return el("li", {}, el("div", {},
-      el("p", { className: "sale-title" }, el("strong", { textContent: shown.titulo }), tag(...state)),
+      el("p", { className: "sale-title" }, el("strong", { textContent: shown.titulo }), tag(...state), rule.aprendida ? tag("Aprendida", "") : null),
       ...(publicada ? versionBlock("Publicada", publicada) : []),
       ...(rascunho ? versionBlock("Rascunho, ainda não vale", rascunho) : []),
       more),
     el("div", { className: "actions" },
-      button(rascunho ? "Editar rascunho" : "Editar", () => rules.edit(rule)),
+      rule.aprendida ? null : button(rascunho ? "Editar rascunho" : "Editar", () => rules.edit(rule)),
       rascunho ? button("Publicar", () => confirm(`Publicar “${rascunho.titulo}”? Ela passa a valer para as próximas vendas.`) && void rules.publish(rule), "") : null,
       publicada ? button(pausada ? "Retomar" : "Pausar", () => void rules.pause(rule, !pausada)) : null,
       publicada && !history ? button("Ver versões", () => void rules.readHistory(rule)) : null,

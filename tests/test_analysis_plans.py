@@ -339,6 +339,44 @@ class DoubtTests(Talk):
             "De qual produto?",
         )
 
+    async def test_a_question_does_not_mistake_todays_dates_for_the_former_rules(self):
+        """A versão da resposta anterior não é a das datas ditas agora: responder ao que foi perguntado basta."""
+        for when in ("no ritmo da semana passada", "no ritmo de 14/12/2026 a 20/12/2026"):
+            with self.subTest(when):
+                self.turns, self.use.rule = (), RULES
+                await self.looked("Os 2 mais vendidos da semana passada")
+                self.use.rule = replace(RULES, id=uuid.UUID(int=5), number=5)
+                asked = f"O estoque do primeiro é suficiente {when}?"
+                await self.questioned(asked, "A regra da empresa mudou", "quantos dias")
+                await self.looked("5 dias")
+
+    async def test_dates_taken_from_the_last_answer_do_not_survive_another_rule(self):
+        """A lista deu as datas, uma pergunta nossa as guardou, e a regra mudou antes da resposta."""
+        await self.looked("Os 2 mais vendidos da semana passada")
+        await self.questioned("O estoque do primeiro é suficiente?", "quantos dias")
+        self.use.rule = replace(RULES, id=uuid.UUID(int=5), number=5)
+        await self.questioned("5 dias", "A regra da empresa mudou", "período")
+        await self.looked("Da semana passada", "5 dias")
+
+    async def test_a_written_date_compared_with_the_last_answer_keeps_its_rule(self):
+        await self.looked("Os 2 mais vendidos da semana passada")
+        await self.questioned("Compare novembro de 2026", "média")
+        self.use.rule = replace(RULES, id=uuid.UUID(int=5), number=5)
+        await self.questioned("Sim", "A regra da empresa mudou", "períodos")
+
+    async def test_dates_that_were_all_written_do_not_depend_on_the_rule(self):
+        await self.questioned("Maior queda entre 14/12/2026 a 20/12/2026 e 23/12/2026", "média")
+        self.use.rule = replace(RULES, id=uuid.UUID(int=5), number=5)
+        await self.looked("Sim")
+
+    async def test_a_question_that_stopped_before_the_dates_keeps_no_rule(self):
+        """Ela parou no produto, e nada foi calculado: as datas de depois são da regra de depois."""
+        await self.looked("Os 2 mais vendidos da semana passada")
+        await self.questioned("O estoque do nono é suficiente no ritmo da semana passada?")
+        self.use.rule = replace(RULES, id=uuid.UUID(int=5), number=5)
+        await self.questioned("Do segundo no ritmo da semana passada", "quantos dias")
+        await self.looked("5 dias")
+
     async def test_periods_that_cannot_be_compared(self):
         for text, said in (
             ("Maior queda entre dezembro de 2026 e 23/12/2026", "dias em comum"),

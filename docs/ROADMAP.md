@@ -22,7 +22,8 @@ Atualizado em 25/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 12 | Implementada, **em revisão** | [Anexos](ATTACHMENTS.md), com arquivos inventados. Desligados fora da demonstração, por falta de um analisador de ameaças |
 | 13 | Em trabalho separado | — |
 | 14 | Implementada, **em revisão** | [Painel, alertas e controles](PANEL.md), com dados fictícios |
-| 15 a 17 | Não iniciadas | — |
+| 15 | 15.1 a 15.4 implementadas, **em revisão** | [Recomendações aprendidas](LEARNING.md), com vendas inventadas e desligadas. Faltam uma fonte real e as decisões da loja |
+| 16 e 17 | Não iniciadas | — |
 
 As caixas abaixo só são marcadas no aceite do proprietário do projeto.
 
@@ -364,6 +365,13 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **15.2 · Descoberta de pares** — Calcular em lote frequência, confiança e lift. Comparar com a popularidade normal de Y e evitar recomendações apoiadas em poucas vendas.
 - [ ] **15.3 · Aprovação e publicação** — Permitir aceitar, corrigir ou rejeitar pares. Validar compatibilidade e margem quando disponível, publicar uma versão local e permitir reversão às regras manuais.
 - [ ] **15.4 · Experimento comercial** — Definir grupo de controle, acompanhar oferta, item comprado, devoluções e margem adicional quando mensurável. Registrar incerteza e manter resultado inconclusivo quando faltar amostra.
+
+| Parte | Situação |
+| --- | --- |
+| 15.1 | Implementada e em revisão, [com uma fonte simulada](LEARNING.md#de-onde-vêm-as-vendas). Falta uma fonte real |
+| 15.2 | Implementada e em revisão. [As contas](LEARNING.md#as-contas) usam números de piloto |
+| 15.3 | Implementada e em revisão. [Decidir, publicar e voltar atrás](LEARNING.md#decidir-e-publicar). A margem é sempre desconhecida |
+| 15.4 | Só o método, [ensaiado com uma loja inventada](LEARNING.md#experimento). Nenhum experimento foi feito |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

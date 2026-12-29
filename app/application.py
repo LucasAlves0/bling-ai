@@ -14,6 +14,7 @@ from app.config import AccessSettings, BlingSettings, PosSettings
 from app.database.engine import database_lifespan, install_database
 from app.http_security import install_http_security
 from app.integrations.storage import DatabaseConnections
+from app.learning.history import HistorySource
 from app.products.source import ProductSource
 from app.route_rules import RULES, RouteAccess, check_routes
 from app.routers import (
@@ -25,6 +26,7 @@ from app.routers import (
     events,
     integrations,
     invitations,
+    learning,
     links,
     memory,
     offer_rules,
@@ -74,6 +76,7 @@ def create_app(
     assistant: Assistant | None = None,
     *,
     attachments: bool = False,
+    history_source: HistorySource | None = None,
 ) -> FastAPI:
     pos = pos or PosSettings(_env_file=None)
     bling.check(settings)
@@ -81,6 +84,8 @@ def create_app(
     production = settings.environment == "production"
     if production and product_source is not None and product_source.simulated:
         raise RuntimeError("Uma fonte simulada de produtos não pode ser usada em produção.")
+    if production and history_source is not None and history_source.simulated:
+        raise RuntimeError("Vendas passadas inventadas não podem ser usadas em produção.")
     if production and assistant is not None and assistant.simulated:
         raise RuntimeError("Um assistente simulado não pode ser usado em produção.")
     app = FastAPI(
@@ -92,6 +97,7 @@ def create_app(
     )
     app.state.access = settings
     app.state.product_source = product_source
+    app.state.history_source = history_source  # só diz se há uma: quem lê as vendas passadas é o worker
     app.state.assistant = assistant
     app.state.pos = pos
     # Só com uma análise de arquivos ligada no worker: sem ela, tudo ficaria em quarentena para sempre.
@@ -123,6 +129,7 @@ def create_app(
         alerts,
         offer_rules,
         offers,
+        learning,
         chat,
         conversations,
         attachment_routes,
