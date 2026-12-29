@@ -220,7 +220,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - [Avisos do caixa](docs/POS_EVENTS.md), [Central de Operações](docs/OPERATIONS.md) e [sugestões de venda](docs/OFFERS.md)
 - [Demonstração local](docs/DEMO.md) e [roteiro da validação na loja](docs/REAL_VALIDATION.md)
 - [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)
-- [Testes](docs/TESTING.md)
+- [Testes](docs/TESTING.md) e [prontidão para homologar](docs/READINESS.md)
 - [Fluxo de Git](docs/GIT_WORKFLOW.md)
 - [Perfil, preferências e apelido da sessão](docs/PROFILE.md)
 - [Interface](docs/INTERFACE.md) e [sistema visual](docs/design/README.md)

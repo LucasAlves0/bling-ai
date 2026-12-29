@@ -1,0 +1,154 @@
+# Prontidão para homologar
+
+O que já tem prova, o que só vale com simulação, o que está bloqueado e o que depende de uma pessoa. Cada linha aponta o teste que a sustenta, na `main` em `94b4b79` mais os testes desta página.
+
+**Nada aqui é aceite.** Não houve Bling real, modelo real, dado da empresa nem servidor contratado. As caixas do [ROADMAP](ROADMAP.md) são do proprietário.
+
+## Como ler
+
+| Palavra | O que quer dizer |
+| --- | --- |
+| **Provado** | Um teste passa pelo código, pelo PostgreSQL e pelas permissões de verdade, e nada importante foi simulado |
+| **Simulado** | O nosso lado é de verdade, e o de fora (Bling, modelo, analisador, Google) é inventado |
+| **Bloqueado** | Fica desligado até existir algo que ainda falta |
+| **Pessoa** | Só uma pessoa decide ou confere |
+
+## Entregas 6 a 16
+
+| Entrega | Critério de aceite | Situação | Prova | O que falta |
+| --- | --- | --- | --- | --- |
+| 6 | O proprietário conecta uma vez, acompanha e revoga | Simulado | `test_bling_journey.py`, `test_connection_doubts.py`, `test_bling_health.py` | Conta real e a [decisão 0001](decisions/0001-conectores-do-bling.md) |
+| 7 | O gestor reproduz os números no Bling | **Bloqueado** | `test_analysis_proof.py`, `test_rules_storage.py`: a conta é exata sobre dados inventados | Conferir com o ERP real. Contratos de produto e estoque (DT-49) e loja (DT-45) |
+| 7 | O vendedor consulta uma peça na unidade dele | Simulado | `test_store_journey.py`, `test_deposits.py` | A mesma DT-49 |
+| 8 | Avisos repetidos, atrasados e cancelamentos preservam os totais | Simulado | `test_pos_guarantees.py`, `test_pos_projection.py`, `test_operations_updates.py` | A [8.5](REAL_VALIDATION.md#85--vendas) na loja |
+| 9 | A sugestão chega uma vez, à pessoa certa, sem modelo | Simulado | `test_offer_proof.py`, `test_offer_timeline.py`, `test_offer_load.py` | A [9.6](REAL_VALIDATION.md#96--avisos) na loja, e os pares da equipe |
+| 10 | O vendedor retoma a conversa sem repetir filtros | Simulado | `test_conversations.py`, `test_answers_about_the_store.py`, `test_memory.py` | Modelo real. Prazo das conversas |
+| 11 | O administrador compara provedores com custo e qualidade | **Bloqueado** | `test_ai_budget.py`, `test_question_cost.py` e a [avaliação](EVALUATION.md) com regras | Orçamento aprovado e uma medida com provedor real (DT-04, DT-51) |
+| 12 | O vendedor envia uma foto ou PDF, confere e apaga | **Bloqueado** | `test_attachments.py`, `test_attachment_lifecycle.py`, `test_attachment_data.py` | Analisador de ameaças e isolamento na hospedagem (DT-52), leitor de imagens (DT-53) |
+| 14 | O proprietário vê falhas e gastos, e interrompe | Simulado | `test_overview.py`, `test_alerts.py`, `test_controls.py`, `test_off_means_off.py` | Metas, devoluções e limites de gasto |
+| 15 | A gerência revisa pares e mede o resultado | Fora deste SHA | Vai em um PR próprio | Revisão, e histórico real suficiente |
+| 16.1 | Ambientes separados e empacotados | Fora deste SHA | Vai em um PR próprio | Hospedagem, HTTPS e orçamento |
+| 16.2 | Isolamento, retenção e credenciais | Provado, menos os prazos | A tabela abaixo | Os prazos que ninguém decidiu |
+| 16.3 | Jornada, carga e falhas | Simulado | `test_whole_teseu.py`, `test_readiness.py`, `test_sustained_load.py` | Repetir na hospedagem |
+| 16.4 | Publicar, restaurar e voltar | Fora deste SHA | Vai em um PR próprio | Um ensaio no servidor escolhido |
+
+A entrega 13 é um trabalho separado.
+
+## O que foi tentado de propósito
+
+| Situação | O que se espera | Prova |
+| --- | --- | --- |
+| A pessoa é desligada com a resposta começada, um arquivo em análise e uma venda na fila | Nenhum dado chega, toda rota responde `401`, a venda entra e a sugestão não nasce | `test_readiness.py` |
+| O banco derruba todas as conexões nesse mesmo instante | Ninguém precisa entrar de novo, nada se perde nem se repete | `test_readiness.py` |
+| A pessoa troca de empresa no meio da resposta | Os dados da primeira não chegam | `test_whole_teseu.py` |
+| Duas lojas com os mesmos códigos e números | Cada uma só vê o que é dela | `test_whole_teseu.py` |
+| Uma consulta direta ao banco, sem as conferências do código | O banco recusa | `test_isolation.py`, `test_scope.py`, `test_permissions.py` |
+| Aviso repetido, fora de ordem, ou o worker cai no meio | Um resultado só | `test_pos_guarantees.py`, `test_processes.py` |
+| Provedor fora do ar, orçamento no limite | O próximo da lista, ou a recusa. Nunca acima do limite | `test_whole_teseu.py`, `test_ai_budget.py` |
+| Um controle é desligado | O que já estava em andamento também para | `test_off_means_off.py`, `test_controls.py` |
+| Instalação sem nenhuma configuração | Assistente, Bling, produtos, anexos, vendas, sugestões e avisos desligados | `test_default_installation.py` |
+| Produção com vendas ao vivo ou sugestões ligadas | A API não inicia | `test_default_installation.py` |
+
+Nos dois casos de `test_readiness.py`, os logs não têm a pergunta, o texto do arquivo, os códigos das sessões, a senha nem o segredo dos avisos. A pasta temporária termina vazia.
+
+**Um gasto que ninguém consegue acertar vale a reserva inteira.** É o que acontece quando a pessoa é desligada no meio da resposta: o painel mostra o máximo possível, e não zero ([motivo](ASSISTANT.md#orçamento)).
+
+## Leitura de arquivos em um contêiner (DT-52)
+
+O [processo isolado](ATTACHMENTS.md#o-que-o-processo-isolado-não-pode-fazer) roda com o usuário do worker. A recomendação para a hospedagem é um contêiner só para ele, e `tests/integration/test_reader_container.py` mostra que isso funciona com o leitor atual, sem mudar o que ele devolve.
+
+| Tentativa de um programa no lugar do leitor | Resultado |
+| --- | --- |
+| Descobrir quem é | Usuário sem privilégios, sem nenhuma capacidade |
+| Gravar | Só em `/dev/shm`, que some com o contêiner |
+| Achar uma senha | Só há as variáveis da imagem do Python |
+| Sair para a rede | Só existe a interface local |
+| Criar processos sem parar | Para antes de oito |
+| Usar 3 GB, com limite de 1 GB | Encerrado |
+| Nunca terminar | Encerrado no prazo, sem deixar contêiner |
+
+**O protótipo não está ligado à aplicação e não fecha a DT-52.** Os arquivos usados são inventados e inofensivos. Faltam:
+
+1. Escolher a hospedagem, e se ela aceita um contêiner por arquivo ou um serviço próprio.
+2. Escolher o analisador de ameaças, com o custo e a decisão de privacidade.
+3. Decidir quem inicia o contêiner. O worker não pode receber o controle do Docker, que equivale ao de administrador da máquina.
+4. Repetir estes testes nela, e só então pedir a uma pessoa de segurança uma avaliação com amostras próprias para isso.
+
+Até lá, os anexos continuam desligados.
+
+## Privacidade e tempo de guarda
+
+| O quê | Por quanto tempo | Quem lê |
+| --- | --- | --- |
+| Avisos do caixa e tarefas terminadas | 30 dias | Ninguém pela tela, só a contagem |
+| Vendas acompanhadas, sem dados do cliente | 90 dias sem mudança | Quem tem alcance na unidade |
+| Sugestões e resultados | Junto com a venda | A pessoa, e a gerência em totais |
+| Alertas | 30 dias | Quem a regra indicou |
+| Arquivo não usado | 24 horas | Só quem enviou |
+| Arquivo usado e conversa | **Sem prazo decidido** | Só quem escreveu |
+| Memória | **Sem prazo decidido** | Só a própria pessoa |
+| Uso da IA, sem perguntas nem respostas | **Sem prazo decidido** | O proprietário |
+| Trilha administrativa e de acesso | **Sem prazo decidido** (DT-33) | O proprietário e o administrador; a de acesso não tem tela |
+
+Antes de guardar o primeiro dado real:
+
+- [ ] Decidir os prazos em negrito. `CHAT_RETENTION_DAYS` e `CHAT_FILE_RETENTION_DAYS` já existem; os outros não.
+- [ ] Decidir o que fazer com conversas e arquivos de quem saiu da empresa.
+- [ ] Avisar a equipe do que é guardado, por quanto tempo e quem vê ([decisão 0003](decisions/0003-leitura-de-conversas.md)).
+- [ ] Decidir o que pode sair para um provedor de IA, e em que país ele guarda.
+- [ ] Ter o backup cifrado, em outro lugar, e a volta testada (DT-27).
+- [ ] Ter duas pessoas proprietárias e o procedimento de quem perde todas as provas (DT-41).
+- [ ] Conferir as obrigações legais com quem responde por elas. Este documento não é um parecer.
+
+## Carga
+
+Medida de 29/12/2026, no Windows 11, com a API, o worker, o banco e o gerador na mesma máquina, Bling e modelo simulados. Tempos em segundos. **Serve para comparar versões, e não é uma garantia.**
+
+**50 pessoas em um ritmo leve**, por 30 segundos: uma pergunta por segundo, uma venda a cada dois e as sugestões abertas. Duas vezes:
+
+| | Metade das vezes | 95% das vezes | Pior caso |
+| --- | --- | --- | --- |
+| Pergunta ao assistente | 0,5 · 0,6 | 1,1 · 2,7 | 1,6 · 3,1 |
+| Abrir as sugestões | 0,1 · 0,1 | 0,2 · 0,7 | 0,7 · 1,2 |
+| Da mudança na venda à decisão | 1,9 · 1,9 | — | 3,2 · 3,2 |
+
+Nas duas: 330 pedidos e nenhum erro, 0,95 resposta por segundo, fila de no máximo uma tarefa, até 20 conexões com o banco e pouco mais de meio núcleo.
+
+**50 pessoas no mesmo instante**, uma vez: nenhum erro, e a pergunta levou 6,8 na metade das vezes, 9,0 em 95% e 10,1 no pior caso. É mais do que as medidas de [25/12](TESTING.md#muitas-pessoas-ao-mesmo-tempo), de 4,3 a 6,5. Havia outros contêineres ligados na máquina, e uma medida só não separa isso de uma mudança no código. A espera é a DT-54, que continua aberta. **Nenhum limite nem tamanho de pool foi mudado.**
+
+**Retomada depois de o banco derrubar todas as conexões**, três vezes: a primeira resposta em 0,1 a 0,2, e a venda, o arquivo e a pergunta em dia em 1,9 a 3,6. O banco não chegou a parar.
+
+**O erro 10048 é do Windows, e não do Teseu.** Com a suíte inteira em vários processos, ele às vezes fica sem portas para novas conexões, e um grupo de testes falha. O mesmo grupo passa sozinho, e a CI, no Linux, não o tem. Uma falha com outro número não é esse caso.
+
+## O que decide a abertura
+
+| Porta | Situação |
+| --- | --- |
+| Isolamento entre empresas, unidades e pessoas | Provado, com dados fictícios |
+| Perda de acesso no meio de uma operação | Provado, com dados fictícios |
+| Recursos desligados por padrão | Provado |
+| Respostas do assistente | Com regras no lugar do modelo: 64 de 64, 20 de 20 e, nos casos reservados, 10 de 16. Nenhum bloqueio. **Nenhum modelo real foi medido** |
+| Números iguais aos do Bling | **Sem prova** |
+| Frente de Caixa sem lentidão, aviso a tempo | **Sem prova** |
+| Leitor de tela real e computador de um vendedor (DT-42, DT-43) | **Sem prova.** Em 29/12/2026, as 22 áreas e abas do proprietário foram percorridas na demonstração, com 375 e 1280 px: nenhuma página transborda, todo controle visível tem nome e cada tela tem um título. Isso não substitui uma pessoa |
+| Analisador de ameaças | **Sem prova** |
+| Restauração e volta de versão no servidor de verdade | **Sem prova** |
+| HTTPS, proxy, limite por origem (DT-40, DT-56) | **Sem prova** |
+
+## Depois de integrar os outros PRs
+
+Estes testes valem para o SHA desta página. Com as mudanças de resposta do assistente, de recomendações aprendidas e de homologação integradas, com autorização, falta conferir na `main`:
+
+1. Os quatro jobs da CI e a [avaliação](EVALUATION.md), sem mudar o gabarito.
+2. `test_readiness.py` e `test_whole_teseu.py`, que passam pelas três áreas.
+3. `test_default_installation.py`: as recomendações aprendidas precisam entrar desligadas. Inclua o interruptor delas na lista do teste.
+4. As migrações, uma a uma, em um banco descartável, com ida e volta.
+5. O ensaio de homologação inteiro, com a imagem feita desse SHA.
+6. A [medida de carga](#carga), para comparar.
+
+## Risco que resta
+
+- **O maior é o que nunca foi medido:** o Bling real. Contratos de produto, filtro de loja, ritmo de consultas e atraso dos avisos podem mudar o desenho, e não só os números.
+- **Os anexos não podem ser ligados** por uma configuração esquecida: não existe uma. É preciso mudar o código, e isso passa por um PR.
+- **A biblioteca de imagens tem um aviso de segurança sem correção publicada** (GHSA-rr9w-vmjp-9cg9, no Pillow, em `ImageMath`). O Teseu não usa essa parte. Atualize quando a correção sair.
+- Quem opera o servidor lê o banco. Nenhuma regra deste projeto muda isso.

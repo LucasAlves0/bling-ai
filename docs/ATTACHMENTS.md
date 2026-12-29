@@ -70,7 +70,7 @@ O filtro do Linux (seccomp) libera só as chamadas que calcular, ler a entrada e
 
 - **No Windows**, um código nativo malicioso ainda leria o que o usuário do worker lê e chegaria à rede. Ele serve para desenvolver, não para receber arquivos de verdade.
 - O filtro foi medido em x86-64. A lista de ARM64 foi escrita, mas não executada.
-- O worker continua com um usuário só. Na hospedagem, a recomendação é um contêiner próprio para a análise: Linux, sem rede, sem as senhas da API, com usuário sem privilégios e disco só de leitura. É uma decisão da hospedagem.
+- O worker continua com um usuário só. Na hospedagem, a recomendação é um contêiner próprio para a análise: Linux, sem rede, sem as senhas da API, com usuário sem privilégios e disco só de leitura. É uma decisão da hospedagem. Um [protótipo](READINESS.md#leitura-de-arquivos-em-um-contêiner-dt-52) mostra que o leitor atual funciona assim, com arquivos inofensivos.
 - Não há um analisador de ameaças de verdade.
 
 Até isso ser resolvido, os anexos continuam desligados.

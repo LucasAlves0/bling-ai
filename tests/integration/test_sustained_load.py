@@ -82,6 +82,7 @@ class SustainedLoadTests(test_session_load.SessionLoadTests):
         plan["address"] = f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
         began, cpu, calls = time.monotonic(), time.process_time(), len(self.fake.log)
         backlog: list[int] = []
+        opened: list[int] = []
 
         async def sell() -> int:
             """Cada venda é de um vendedor, na loja dele, e chega na hora marcada."""
@@ -96,6 +97,7 @@ class SustainedLoadTests(test_session_load.SessionLoadTests):
         async def work() -> None:
             while True:
                 backlog.append(self.waiting_jobs())
+                opened.append(self.database_connections())
                 await self.work()
                 await self.evaluator.catch_up()
                 await asyncio.sleep(1)
@@ -148,6 +150,10 @@ class SustainedLoadTests(test_session_load.SessionLoadTests):
                 "processador": round(cpu / whole, 2),  # 1 é um núcleo inteiro
                 "consultas_ao_bling": len(self.fake.log) - calls,
                 "maior_fila": max(backlog),
+                "conexoes_com_o_banco": max(opened),  # as da API e as do worker, vistas uma vez por segundo
+                "respostas_por_segundo": round(asked / whole, 2),
+                "pedidos": len(found["took"]),
+                "erros": len(found["problems"]),
                 "custo_simulado": int(cost),
                 "sugestoes": {step: vars(one) for step, one in offers.steps.items()},
                 "tempos": {
@@ -170,6 +176,11 @@ class SustainedLoadTests(test_session_load.SessionLoadTests):
             }
             content = json.dumps(report, ensure_ascii=False, indent=1, default=str)
             await asyncio.to_thread(Path(path).write_text, content, "utf-8")
+
+    def database_connections(self) -> int:
+        return self.value(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid()"
+        )
 
     def waiting_jobs(self) -> int:
         return self.value("SELECT count(*) FROM fila.procrastinate_jobs WHERE status IN ('todo', 'doing')")
