@@ -26,6 +26,7 @@ from app.sales_service import (
     only_valid_period,
 )
 
+RULE_CHANGED = "A regra da empresa mudou durante a análise. Faça a pergunta de novo."
 MAX_PAGES = 50  # de cada período. Passar disso é um resultado incompleto, e nunca um corte em silêncio
 
 
@@ -95,12 +96,19 @@ async def sold_of(
     source: SoldSource,
     spans: tuple[tuple[date, date], ...],
     spend: Callable[[], Awaitable[None]] | None = None,
+    planned: RulesVersion | None = None,
 ) -> tuple[tuple[Period, ...], RulesVersion]:
-    """Os períodos pela regra em vigor, só para quem vê o faturamento da empresa toda (DT-45)."""
+    """Os períodos pela regra em vigor, só para quem vê o faturamento da empresa toda (DT-45).
+
+    `planned` é a versão que escolheu os períodos e a medida. Se ela já não for a que vale, nada é lido: a conta seria
+    de uma regra, e a pergunta, de outra.
+    """
     for span in spans:
         only_valid_period(*span)
     await use.require(Permission.VIEW_REVENUE)
     rules = await use.rules()
+    if planned is not None and planned.id != rules.id:
+        raise QueryFailed(Failure.UNAVAILABLE, RULE_CHANGED)
 
     async def read(bling: BlingReading) -> tuple[Period, ...]:
         with bling_errors("A análise de produtos vendidos"):
@@ -108,7 +116,7 @@ async def sold_of(
 
     found = await use.run(Permission.VIEW_REVENUE, read)
     if (await use.rules()).id != rules.id:
-        raise QueryFailed(Failure.UNAVAILABLE, "A regra da empresa mudou durante a análise. Faça a pergunta de novo.")
+        raise QueryFailed(Failure.UNAVAILABLE, RULE_CHANGED)
     return found, rules
 
 

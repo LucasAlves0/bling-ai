@@ -33,7 +33,7 @@ class TotalTests(EngineTestCase):
             situacoes_desconhecidas=0, calculado_em=NOW, criterios=TotalCriteria(situacoes=["Atendido"]),
             regra=RuleRef(versao=3, publicada_em=NOW),
         )  # fmt: skip
-        self.replace(tools, "total_of", AsyncMock(side_effect=lambda *_: self.total))
+        self.replace(tools, "total_of", AsyncMock(side_effect=lambda *_, **__: self.total))
 
     async def ask(self, **changes):
         self.total = self.total.model_copy(update=changes)
