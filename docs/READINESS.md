@@ -145,16 +145,19 @@ Nas duas: 330 pedidos e nenhum erro, 0,95 resposta por segundo, fila de no máxi
 | Recomendações aprendidas com vendas reais | **Sem prova.** Não há de onde ler as vendas (DT-57) |
 | HTTPS, proxy, limite por origem (DT-40, DT-56) | **Sem prova** |
 
-## Depois de integrar os outros PRs
+## Conferido com tudo junto
 
-Estes testes valem para o SHA desta página. Com as mudanças de resposta do assistente, de recomendações aprendidas e de homologação integradas, com autorização, falta conferir na `main`:
+Em 29/12/2026, no Windows 11, com as quatro entregas no mesmo código e dados inventados:
 
-1. Os quatro jobs da CI e a [avaliação](EVALUATION.md), sem mudar o gabarito.
-2. `test_readiness.py` e `test_whole_teseu.py`, que passam pelas três áreas.
-3. `test_default_installation.py`: as recomendações aprendidas precisam entrar desligadas. Inclua o interruptor delas na lista do teste.
-4. As migrações, uma a uma, em um banco descartável, com ida e volta.
-5. O ensaio de homologação inteiro, com a imagem feita desse SHA.
-6. A [medida de carga](#carga), para comparar.
+| O quê | Resultado |
+| --- | --- |
+| [Avaliação](EVALUATION.md), sem mudar o gabarito | `base` 64 de 64, `analises` 20 de 20, `reservado` 10 de 16. Nenhum bloqueio |
+| `test_readiness.py`, `test_whole_teseu.py`, `test_reader_container.py` e `test_migrations.py` | Passaram |
+| `test_default_installation.py`, agora com as recomendações aprendidas | Passou |
+| [Ensaio de homologação](HOMOLOGATION.md#o-ensaio), com a `0063` | Passou, neste computador e na CI |
+| [Carga](#carga) de 50 pessoas em ritmo leve, uma vez | 330 pedidos e nenhum erro. Pergunta: 0,3 na metade das vezes, 0,8 em 95% e 1,2 no pior caso |
+
+Os quatro jobs da CI e as suítes completas da versão final estão registrados na [Issue 214](https://github.com/LucasAlves0/bling-ai/issues/214).
 
 ## Risco que resta
 
