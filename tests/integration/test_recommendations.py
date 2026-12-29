@@ -9,6 +9,8 @@ import unittest
 import uuid
 from dataclasses import replace
 from datetime import timedelta
+from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import psycopg
@@ -20,11 +22,14 @@ from sqlalchemy import text
 from store_support import OTHER, X, Y, order
 from support import eventually
 from test_links import DEPOSITO, NORTE
+from test_session_routes import Browser
 
 from app.access.context import company_transaction
 from app.access.links import PlaceKind
+from app.access.team import TeamChanged
 from app.config import ApiDatabase, WorkerDatabase
 from app.database.errors import DatabaseFailure
+from app.learning import curation
 from app.learning.history import Coverage, HistoryPage
 from app.learning.learner import STALE_SECONDS, learning_chores
 from app.offers.settings import Mode
@@ -348,6 +353,127 @@ class CurationTests(LearningTestCase):
                 self.products.after = correct
                 self.assertEqual((await self.publish(tab)).status_code, 409)
                 self.assertEqual(self.valid(), [])
+
+    async def two_analyses(self, tab: Browser, **changes) -> tuple[dict, dict]:
+        """O mesmo par aceito em uma análise e, depois, em outra, com o que mudou. Devolve as duas."""
+        first = await self.learned(tab)
+        await self.ok(await self.decide(tab, pair_of(first)))
+        first = await self.newest(tab)
+        second = await self.learned(tab)
+        await self.ok(await self.decide(tab, pair_of(second), **changes))
+        return first, await self.newest(tab)
+
+    async def test_an_approval_that_another_one_replaced_is_not_published(self):
+        """REV-220-01: aprovar de novo o par, em outra análise e com outros limites, supera a aprovação anterior."""
+        for changes in (
+            {"evidencia": "Conferido de novo, só no modelo atual."},
+            {"prioridade": 80},
+            {"estoque_minimo": "3"},
+        ):
+            with self.subTest(changes=changes):
+                tab = await self.page(ANA)
+                first, _ = await self.two_analyses(tab, **changes)
+                answer = await self.publish(tab, None, first)
+                self.assertEqual((answer.status_code, self.valid()), (422, []), answer.text)
+                self.assertIn("decisão mais nova", answer.json()["detail"])
+
+    async def test_the_decision_in_force_is_the_one_published_and_restoring_stays_explicit(self):
+        tab = await self.page(ANA)
+        first = await self.learned(tab)
+        await self.ok(await self.decide(tab, pair_of(first)))
+        await self.ok(await self.publish(tab))
+        former = (await self.status(tab))["em_vigor"]
+        await self.ok(await self.decide(tab, pair_of(await self.learned(tab)), titulo="Outro título", prioridade=80))
+        await self.ok(await self.publish(tab, former["id"]))
+        stored = "SELECT title, priority FROM offer_rule_versions WHERE published_at IS NOT NULL AND ended_at IS NULL"
+        self.assertEqual(self.query(stored), [("Outro título", 80)])
+        current = (await self.status(tab))["em_vigor"]
+        # Voltar a uma publicação é pedir, pelo nome dela, as decisões daquela época.
+        asked = {"publicacao": former["id"], "vista": current["id"]}
+        await self.ok(await tab.post(f"{LEARNING}/publicacao/restauracao", **asked))
+        self.assertEqual(self.query(stored), [("Bomba com retentor", 50)])
+
+    async def test_deciding_again_in_the_older_analysis_makes_it_the_decision_in_force(self):
+        tab = await self.page(ANA)
+        first, _ = await self.two_analyses(tab, prioridade=80)
+        await self.ok(await self.decide(tab, pair_of(first), vista=1, titulo="Escolha final"))
+        run = first["analise"]["id"]
+        await self.ok(await self.publish(tab, None, (await tab.get(f"{LEARNING}/analises/{run}")).json()))
+        self.assertEqual(self.valid(), [(X, Y, "Escolha final")])
+
+    async def test_an_approval_replaced_while_the_bling_answers_publishes_nothing(self):
+        """Aqui a conferência da aplicação já passou: quem recusa é o banco, e a publicação anterior fica inteira."""
+        tab = await self.page(ANA)
+        current = await self.in_force(tab)
+        await self.ok(await self.decide(tab, pair_of(await self.newest(tab), Y), titulo="Retentor com bomba"))
+        first = await self.newest(tab)
+        second = pair_of(await self.learned(tab), Y)
+
+        async def approve_elsewhere(_: str) -> None:
+            self.products.after = None
+            await self.ok(await self.decide(tab, second, titulo="Retentor com bomba", prioridade=80))
+
+        self.products.after = approve_elsewhere
+        self.assertEqual((await self.publish(tab, current["id"], first)).status_code, 409)
+        self.assertEqual(self.valid(), [(X, Y, "Bomba com retentor")])
+        self.assertEqual((await self.status(tab))["em_vigor"]["id"], current["id"])
+        self.assertEqual(self.value("SELECT count(*) FROM learning_publications"), 1)
+
+    async def test_the_database_restores_only_what_the_former_publication_had(self):
+        """Dizer que é uma restauração não abre caminho para uma decisão que aquela publicação não levou."""
+        tab = await self.page(ANA)
+        first, second = await self.two_analyses(tab, prioridade=80)
+        await self.ok(await self.publish(tab, None, second))
+        published = (await self.status(tab))["em_vigor"]["id"]
+        await self.ok(await tab.post(f"{LEARNING}/publicacao/reversao", vista=published))
+        stale = first["pares"][[one["produto_x"]["id"] for one in first["pares"]].index(X)]["decisao"]
+        restored = await curation.read_former(self.database, identity(ANA), uuid.UUID(published))
+        review = SimpleNamespace(
+            id=uuid.UUID(stale["id"]), title=stale["titulo"], compatibility=stale["compatibilidade"],
+            evidence=stale["evidencia"], min_stock=Decimal(1), priority=stale["prioridade"],
+        )  # fmt: skip
+        forged = replace(restored, chosen=(curation.Chosen(review, restored.chosen[0].pair),))
+        products = {one.id: one for one in self.products.products}
+        with self.assertRaises(TeamChanged):
+            await curation.publish(self.database, identity(ANA), None, forged, products)
+        self.assertEqual(self.valid(), [])
+
+    async def test_a_decision_made_during_a_publication_waits_for_it(self):
+        tab, other = await self.page(ANA), await self.page(ANA)
+        first = await self.learned(tab)
+        await self.ok(await self.decide(tab, pair_of(first)))
+        first = await self.newest(tab)
+        second = pair_of(await self.learned(tab))
+        writing, go, add = asyncio.Event(), asyncio.Event(), curation._add
+
+        async def held(*asked) -> None:
+            await add(*asked)
+            writing.set()
+            await go.wait()
+
+        with patch.object(curation, "_add", held):
+            publishing = asyncio.create_task(self.publish(tab, None, first))
+            await writing.wait()
+            deciding = asyncio.create_task(self.decide(other, second, prioridade=80))
+            await eventually(self.waiting)
+            self.assertFalse(deciding.done())
+            go.set()
+            await self.ok(await publishing)
+            await self.ok(await deciding)
+        self.assertEqual(self.valid(), [(X, Y, "Bomba com retentor")])
+
+    async def test_a_newer_approval_elsewhere_in_another_scope_changes_nothing(self):
+        """Outra unidade e outra empresa decidem por si: a aprovação da empresa toda continua sendo a vigente."""
+        await self.store("101", DEPOSITO)
+        tab = await self.page(ANA)
+        first = await self.learned(tab)
+        await self.ok(await self.decide(tab, pair_of(first)))
+        first = await self.newest(tab)
+        await self.ok(await self.decide(tab, pair_of(await self.learned(tab, DEPOSITO)), prioridade=80))
+        davi = await self.page(DAVI, B)
+        await self.ok(await self.decide(davi, pair_of(await self.learned(davi)), prioridade=80))
+        await self.ok(await self.publish(tab, None, first))
+        self.assertEqual(self.valid(), [(X, Y, "Bomba com retentor")])
 
     async def silenced(self, path: str, **more) -> None:
         """Alguém cala a regra na lista de regras. A publicação seguinte e a volta à anterior não a trazem falando."""

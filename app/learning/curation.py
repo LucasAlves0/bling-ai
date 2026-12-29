@@ -381,11 +381,15 @@ async def _bundle(
         select(LearningPair).where(LearningPair.id.in_([one.pair_id for one in reviews]))
     )
     known = {pair.id: pair for pair in pairs}
-    for pair in known.values():
-        if not _publishable(await _latest(operation.session, run, pair)):
+    for one in reviews:
+        pair = known[one.pair_id]
+        latest = await _latest(operation.session, run, pair)
+        # Outra aprovação, com outra evidência ou outros limites, também supera. Só voltar a uma publicação, a pedido,
+        # leva a decisão daquela época, e nunca contra uma recusa ou uma confirmação retirada.
+        if not _publishable(latest) or (restored is None and latest.id != one.id):
             raise TeamRefused(
                 f"A decisão mais nova sobre {pair.trigger_name} e {pair.offer_name} é outra, talvez em outra análise. "
-                "Confira o par antes de publicar."
+                "Confira o par e decida de novo antes de publicar."
             )
     chosen = sorted((Chosen(one, known[one.pair_id]) for one in reviews), key=lambda one: one.pair.place)
     return Bundle(run.generation, run.unit_id, tuple(chosen), restored)

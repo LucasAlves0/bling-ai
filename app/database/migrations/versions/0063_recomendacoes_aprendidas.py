@@ -147,8 +147,9 @@ BEGIN{_REFUSE}
 END $$
 """,  # noqa: S608 (só constantes daqui)
     # Vale a decisão mais nova sobre os dois produtos, em qualquer análise desta conexão e desta unidade: outra análise
-    # escreve o mesmo par em outra linha, e uma recusa lá também é uma recusa. Fora de uma restauração, a decisão
-    # precisa ser a própria. Falso desfaz a publicação inteira. Quem alguém pausou ou arquivou volta pausada.
+    # escreve o mesmo par em outra linha, e uma recusa lá também é uma recusa. Ela precisa aceitar e confirmar, e ser a
+    # própria `p_review`. Só em uma restauração pode ser outra, e aí `p_review` precisa ter estado na publicação
+    # restaurada. Falso desfaz a publicação inteira. Quem alguém pausou ou arquivou volta pausada.
     "add_learning_rule(uuid, uuid, uuid)": f"""
 CREATE FUNCTION add_learning_rule(p_publication uuid, p_review uuid, p_rule uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -172,10 +173,12 @@ BEGIN{_REFUSE}
         WHERE v.company_id = company AND v.id = p_review AND v.decision = 'accepted'
           AND v.compatibility = 'confirmed'
           AND EXISTS (SELECT FROM public.learning_publications u WHERE u.company_id = company AND u.id = p_publication
-                          AND u.ended_at IS NULL AND (u.restored_from IS NOT NULL OR NOT EXISTS (
-                              SELECT FROM public.learning_reviews n WHERE n.company_id = company
-                                  AND n.pair_id = v.pair_id AND n.number > v.number)))
-          AND (SELECT n.decision = 'accepted' AND n.compatibility = 'confirmed' FROM public.learning_reviews n
+                          AND u.ended_at IS NULL)
+          AND (SELECT n.decision = 'accepted' AND n.compatibility = 'confirmed' AND (n.id = v.id OR EXISTS (
+                      SELECT FROM public.learning_publications u
+                      JOIN public.learning_rules l ON l.company_id = u.company_id AND l.publication_id = u.restored_from
+                      WHERE u.company_id = company AND u.id = p_publication AND l.review_id = v.id))
+                  FROM public.learning_reviews n
                   JOIN public.learning_pairs q ON q.company_id = n.company_id AND q.id = n.pair_id
                   JOIN public.learning_runs s ON s.company_id = q.company_id AND s.id = q.run_id
                   WHERE n.company_id = company AND q.trigger_product = pair.x AND q.offer_product = pair.y

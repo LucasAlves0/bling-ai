@@ -79,6 +79,7 @@ A lista traz até 200 pares, os de maior lift. Se mais passaram, a tela diz quan
 - **Só entra em vigor o que tem compatibilidade confirmada, com a evidência escrita.** Vender junto não prova que serve. Um par aceito sem isso espera.
 - **Corrigir é decidir de novo.** Cada decisão é uma linha nova, e nenhuma é alterada: o banco recusa.
 - **Vale a decisão mais nova sobre os dois produtos**, na mesma unidade e conexão, mesmo que ela esteja em outra análise. Se ela rejeitou o par, ou retirou a confirmação, nenhuma publicação o leva, nem uma antiga.
+- **Uma aprovação superada não é publicada.** Se outra decisão também aceitou o par, com outro título, evidência ou limites, publicar pela análise antiga é recusado: publique pela mais nova, ou decida de novo na antiga. A única exceção é pedir para [voltar a uma publicação](#voltar-atrás). O banco confere o mesmo, e só aceita uma decisão superada se ela esteve na publicação restaurada.
 - **Publicar leva exatamente as decisões que a tela mostrava.** Se alguém mudou uma delas, ou publicou antes, a segunda pessoa é recusada e vê a situação atual. Vale também para uma mudança feita enquanto o Bling responde.
 - **Os produtos são procurados de novo no Bling.** Um que saiu do cadastro impede a publicação inteira.
 - **Uma regra escrita à mão nunca é trocada.** Com o mesmo par na mesma unidade, a publicação é recusada e diz qual é.
