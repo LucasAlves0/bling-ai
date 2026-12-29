@@ -422,6 +422,8 @@ def release(
         gone = _erase_again(connection, found, mark.get("criado_em"), erased, forget)
         without_password = _close_old_proofs(connection, group)
         _close_connections(connection)
+        # O sinal de um worker do servidor antigo faria o novo parecer no ar antes de iniciar.
+        connection.execute("DELETE FROM fila.procrastinate_workers")
         active = connection.execute("SELECT id FROM companies WHERE deactivated_at IS NULL").fetchall()
         for (company,) in active:
             _record(connection, company, Action.COMPANY_RESTORED, company, group)

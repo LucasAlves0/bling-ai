@@ -57,6 +57,8 @@ Só é recomeçado quem está **comprovadamente** preso. Há dois casos:
 - Uma rotina periódica (procurar vendas, avaliar, limpar) que passa de 5 minutos é interrompida e tentada na volta seguinte. Antes, uma volta presa impedia todas as outras.
 - Sem o supervisor, o worker com a fila presa também sai com 70, e ninguém o recomeça.
 
+**De fora do processo**, `python -m app.jobs.alive` sai com 0 se algum worker deu sinal ao banco há menos de um minuto, e com erro se não. É leve, para ser repetido: não carrega as tarefas. A [imagem](HOMOLOGATION.md#os-serviços) o usa como verificação de saúde. Ele diz que alguém trabalha, e não que a fila anda; para a fila, use `app.jobs check`.
+
 `check` serve a um agendador, como o do Windows. Ele termina com erro se nenhum worker está em execução, se uma tarefa espera há mais de cinco minutos ou se alguma falhou de vez em 24 horas. Ele mostra só quantidades.
 
 ## Estados

@@ -24,3 +24,7 @@ apagados/
 htmlcov/
 .ruff_cache/
 node_modules/
+
+# Senhas sorteadas do ambiente fictício de homologação (docs/HOMOLOGATION.md)
+.homologacao/
+*.selado

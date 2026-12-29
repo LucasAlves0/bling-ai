@@ -20,11 +20,38 @@ Cria um banco `bling_ai_restore_…`, restaura e confere os registros de cada ta
 .\.venv\Scripts\python.exe -m ops.backup discard NOME_DO_BANCO
 ```
 
-**O `banco.dump` contém todos os dados, sem cifra.** A pasta `backups/` e os arquivos `.dump` ficam fora do Git, mas a proteção do computador é sua. Uma cópia só neste computador não protege contra a perda dele.
+**O `banco.dump` contém todos os dados, sem cifra.** A pasta `backups/` e os arquivos `.dump` ficam fora do Git, mas a proteção do computador é sua. Uma cópia só neste computador não protege contra a perda dele: faça também [a cópia em outro lugar](#a-cópia-em-outro-lugar), que é cifrada.
 
 **As sessões e os links enviados por e-mail não são copiados.** As tabelas voltam vazias: todos entram de novo, e os links antigos não valem. Senão, uma sessão encerrada ou um convite cancelado depois do backup voltaria a valer. A estrutura, as funções e as permissões delas continuam conferidas. As tarefas de envio que estavam na fila voltam, mas não encontram a mensagem e terminam sem enviar nada; as outras tarefas não são afetadas. Conversas e lembranças voltam, menos [o que já tinha sido apagado](#o-que-alguém-apagou). Os [computadores autorizados](LINKS.md#autorizar-um-computador) também voltam vazios, assim como a [fila de consultas](INTEGRATIONS.md#o-ritmo), e os vínculos com o Bling pedem nova confirmação. As contagens de senhas erradas são copiadas: uma espera em andamento volta com o prazo que tinha.
 
 Backups feitos por uma versão anterior da ferramenta não são aceitos: gere um novo depois de atualizar.
+
+## A cópia em outro lugar
+
+Uma pasta de backup vira um arquivo só, cifrado, que pode sair deste computador:
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.offsite new-key
+```
+
+Guarde a linha em `BACKUP_COPY_KEYS`, no `.env`, e uma cópia dela **longe do arquivo**. Sem a chave, a cópia não abre, nem para você. Depois:
+
+```powershell
+.\.venv\Scripts\python.exe -m ops.offsite seal backups\PASTA --to E:\cofre
+```
+
+| Comando | O que faz |
+| --- | --- |
+| `seal` | Confere o backup, cifra, relê o que gravou e só então dá o nome final ao arquivo `.selado` |
+| `check` | Lê o arquivo inteiro e diz se ele abre, sem gravar os dados |
+| `open` | Devolve a pasta que `ops.backup restore` usa. Ela volta **sem cifra**: apague depois |
+
+- A cifra é AES-256-GCM, com uma chave por arquivo. Um bit trocado, um pedaço cortado, fora de ordem ou de outro arquivo: tudo é recusado, e nada fica pela metade.
+- A chave não pode ser a de outro uso (`ERASURE_KEYS`, `ACCESS_FACTOR_KEYS`, `BLING_TOKEN_KEYS`). Para trocar, acrescente a nova com a versão seguinte: as cópias antigas continuam abrindo com a antiga.
+- O programa recusa gravar na pasta dos backups. Ele não sabe se o destino é outro disco: isso é com você.
+- São **quatro lugares**: o backup, o diário e as duas chaves. A tabela de [quem guarda o quê](HOSTING.md#quem-guarda-o-quê) diz o que se perde com cada um.
+
+Ainda é manual. O lugar, a frequência, o prazo e quem guarda as chaves são [decisões do proprietário](HOSTING.md#decisões-do-proprietário).
 
 ## Proteções
 
@@ -56,11 +83,11 @@ O nome não prova nada: qualquer pessoa pode criar um `x_restore_1`. Ao fim da r
 2. O nome está no formato e não é o do banco configurado no `.env`.
 3. A marca foi feita por esta ferramenta, neste servidor, para este banco. Ela guarda o número interno do banco (`oid`), então copiá-la para outro não funciona.
 4. O conteúdo é o mesmo do fim da restauração, inclusive nenhuma sessão aberta. Um banco que recebeu dados novos pode ser a única cópia deles.
-5. Ninguém está conectado.
+5. Ninguém está conectado. A porta fecha **antes** da conferência, até para o administrador, e só abre de novo se a exclusão for recusada.
 
 Faltando qualquer uma, recusa e não apaga. Nesse caso, confira o conteúdo e, se for mesmo descartável, apague à mão com `DROP DATABASE`. É o que acontece com um banco cuja restauração foi encerrada à força, porque ele fica sem a marca.
 
-A marca protege contra enganos, não contra quem já é administrador do servidor. Não use o banco enquanto o exclui: uma gravação entre a conferência e a exclusão não seria percebida (DT-30).
+A marca protege contra enganos, não contra quem já é administrador do servidor.
 
 ### Sequências
 
@@ -221,7 +248,7 @@ A liberação recusa uma empresa que ficaria sem proprietário, e não confirma 
 1. **Chave errada:** recupere a cópia da chave guardada fora do backup. Tudo volta a funcionar.
 2. **Há outra pessoa proprietária:** confirme a que tem as provas. A outra volta depois, por convite.
 3. **O banco de origem ainda abre:** compare com ele. Valem o e-mail e o aparelho de hoje.
-4. **Nenhuma prova restante:** não existe comando que dê acesso. É uma decisão humana e excepcional, com a identidade conferida pessoalmente por quem responde pela empresa, e exigiria um procedimento novo, escrito e revisado antes de ser usado. O projeto não o tem, de propósito (DT-41).
+4. **Nenhuma prova restante:** não existe comando que dê acesso. É uma decisão humana e excepcional, com a identidade conferida pessoalmente por quem responde pela empresa, e exigiria um procedimento novo, escrito e revisado antes de ser usado. O projeto não o tem, de propósito (DT-41). Há uma [proposta](decisions/0008-recuperacao-humana.md), que aguarda o proprietário.
 
 **Não procure um backup mais antigo só porque nele o segundo fator ainda valia.** Ele foi suspenso por um motivo: o celular foi perdido, ou alguém errou o código cem vezes. Voltar para antes disso devolveria o valor justamente ao aparelho que pode estar com outra pessoa, e desfaria os outros cancelamentos desde então.
 
@@ -243,4 +270,6 @@ Na revisão da entrega 4, também: que sem a origem o e-mail ou o celular não c
 
 Em 25/12/2026, também: que uma conversa e uma lembrança apagadas depois do backup não voltam, com a origem e com a cópia do diário; que sem nenhuma das duas a liberação é recusada; e que uma falha na reaplicação mantém o banco fechado (`tests/integration/test_erasures.py`). Antes disso, elas voltavam.
 
-**Não comprovado:** tempo com um banco grande, recuperação em outro computador e restauração na Azure. Ainda não há agendamento, cifra do backup nem cópia externa, inclusive do diário (DT-27).
+Em 28/12/2026, também: a volta em **outro servidor**, com outras senhas, a partir só da cópia cifrada, do diário e das chaves; e a recusa de cópias alteradas, cortadas ou de outra chave. É o [ensaio](HOMOLOGATION.md#o-ensaio), que o CI repete. E que ninguém grava em um banco enquanto ele é excluído, nem com outra exclusão ao mesmo tempo (`tests/integration/test_backup.py`).
+
+**Não comprovado:** tempo com um banco grande, recuperação em outro computador e restauração na Azure. Ainda não há agendamento, nem um lugar externo de verdade para a cópia e o diário (DT-27).

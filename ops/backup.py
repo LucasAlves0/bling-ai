@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -60,6 +61,7 @@ TRANSIENT = frozenset(
     }
 )
 _EMPTY = {"linhas": 0, "resumo": "0"}
+ENTERING_SECONDS = 10  # quanto esperar por uma conexão que ainda está se identificando
 MIGRATION_LOCK = 7_303_001  # o mesmo de app/database/migrations/env.py
 
 
@@ -229,7 +231,7 @@ def _write_durably(path: Path, content: str) -> None:
 
 
 @contextmanager
-def _staging(folder: Path) -> Iterator[Path]:
+def private_folder(folder: Path) -> Iterator[Path]:
     """Pasta só desta execução. O nome sorteado garante que a limpeza não alcança a de outra."""
     path = folder / f".parcial-{uuid.uuid4().hex}"
     path.mkdir(parents=True)
@@ -245,7 +247,7 @@ def create(server: Server, folder: Path) -> Path:
     now = datetime.now(UTC)
     # A parte sorteada separa backups do mesmo segundo.
     final = folder / f"{settings.db}_{now:%Y%m%dT%H%M%S}_{uuid.uuid4().hex[:12]}"
-    with _staging(folder) as staging, connect(settings, autocommit=True) as live, connect(settings) as frozen:
+    with private_folder(folder) as staging, connect(settings, autocommit=True) as live, connect(settings) as frozen:
         # Compartilhada: vários backups convivem, mas nenhum com uma migração, que pede a trava só para si.
         if not live.execute("SELECT pg_try_advisory_lock_shared(%s)", [MIGRATION_LOCK]).fetchone()[0]:
             raise OpsError("Há uma migração em andamento. Espere terminar e repita.")
@@ -286,7 +288,7 @@ def create(server: Server, folder: Path) -> Path:
     return final
 
 
-def _read_manifest(path: Path) -> dict[str, Any]:
+def read_manifest(path: Path) -> dict[str, Any]:
     try:
         manifest = json.loads((path / MANIFEST).read_text(encoding="utf-8"))
         if manifest["formato"] != _FORMAT or manifest["sha256"] != _sha256(path / DUMP):
@@ -355,7 +357,7 @@ def restore(server: Server, path: Path, target: str | None = None) -> tuple[str,
     settings = server.settings
     target = target or f"bling_ai_restore_{datetime.now(UTC):%y%m%d%H%M%S}_{uuid.uuid4().hex[:6]}"
     check_restored_name(settings, target)
-    manifest = _read_manifest(path)
+    manifest = read_manifest(path)
     with connect(settings, autocommit=True) as connection:
         try:
             # Por padrão, qualquer papel entra em um banco novo. O limite zero só deixa passar o administrador, e a
@@ -409,13 +411,46 @@ def discard(server: Server, name: str) -> None:
         if _oid(connection, name) is None:
             raise OpsError(f"O banco {name} não existe.")
         mark = read_mark(connection, server, name)
-        with connect(settings, name) as restored:
-            if _fingerprint(restored) != mark["conteudo"]:
-                raise OpsError(f"O banco {name} mudou depois da restauração. Nada foi apagado.")
+        # Uma por vez, até esta conexão fechar: outra exclusão do mesmo banco abriria a porta que esta fechou.
+        reserve = "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))"
+        if not connection.execute(reserve, [f"discard:{name}"]).fetchone()[0]:
+            raise OpsError(f"O banco {name} está em uso por outra exclusão.")
+        # Uma exclusão interrompida deixa a porta fechada. A marca já provou que o banco é desta ferramenta.
+        _allow_connections(connection, name, True)
         try:
+            with connect(settings, name) as restored:
+                _allow_connections(connection, name, False)  # vale até para o administrador
+                _refuse_company(connection, name, restored.info.backend_pid)
+                if _fingerprint(restored) != mark["conteudo"]:
+                    raise OpsError(f"O banco {name} mudou depois da restauração. Nada foi apagado.")
             connection.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(name)))
-        except psycopg.errors.ObjectInUse:
-            raise OpsError(f"O banco {name} está em uso.") from None
+        except BaseException as exc:
+            _allow_connections(connection, name, True)
+            if isinstance(exc, psycopg.errors.ObjectInUse):
+                raise OpsError(f"O banco {name} está em uso.") from None
+            raise
+
+
+def _allow_connections(connection: psycopg.Connection, name: str, allowed: bool) -> None:
+    statement = sql.SQL("ALTER DATABASE {} ALLOW_CONNECTIONS {}")
+    connection.execute(statement.format(sql.Identifier(name), sql.Literal(allowed)))
+
+
+def _refuse_company(connection: psycopg.Connection, name: str, mine: int) -> None:
+    """Com a porta fechada, quem já estava dentro ou entrando ainda poderia gravar. Só segue sem ninguém."""
+    inside = (
+        "SELECT count(*) FILTER (WHERE datname = %s), count(*) FILTER (WHERE state = 'starting') "
+        "FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> %s"
+    )
+    deadline = time.monotonic() + ENTERING_SECONDS
+    while True:
+        # Quem começou a entrar antes de a porta fechar ainda não diz em que banco: espera-se que termine.
+        here, entering = connection.execute(inside, [name, mine]).fetchone()
+        if here or (entering and time.monotonic() > deadline):
+            raise OpsError(f"O banco {name} está em uso.")
+        if not entering:
+            return
+        time.sleep(0.05)
 
 
 # --- linha de comando -----------------------------------------------------------------

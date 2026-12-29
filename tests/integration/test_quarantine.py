@@ -321,6 +321,14 @@ class ReleaseTests(QuarantineTestCase):
         found = "SELECT status, generation, ended_at IS NOT NULL FROM bling_connections"
         self.assertEqual(self.query(found), [("reconnect", 2, True)])
 
+    async def test_the_signal_of_the_former_worker_does_not_come_back(self):
+        self.query("INSERT INTO fila.procrastinate_workers DEFAULT VALUES")
+        self.restore(self.back_up())
+        self.assertEqual(self.query_in_target("SELECT count(*) FROM fila.procrastinate_workers"), 1)
+        self.release()
+        self.move(self.target)
+        self.assertEqual(self.value("SELECT count(*) FROM fila.procrastinate_workers"), 0)
+
     async def test_links_ask_again_and_computers_are_forgotten(self):
         """Um vínculo desligado ou um computador retirado depois do backup não volta a valer sozinho."""
         self.query(

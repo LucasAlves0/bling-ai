@@ -36,6 +36,7 @@ O papel de cada arquivo de `app/` está em [docs/ARCHITECTURE.md](ARCHITECTURE.m
 | `tests/` | Testes locais com dados fictícios, sem rede; os da interface ficam em `tests/ui/` |
 | `tests/integration/` | Testes com PostgreSQL real, em um banco descartável |
 | `compose.yaml` | PostgreSQL e simulador de e-mail locais |
+| `Dockerfile`, `compose.homologation.yaml` | A imagem da aplicação e a [homologação local](HOMOLOGATION.md), só com dados fictícios |
 | `ops/` | Papéis do banco, primeiro proprietário, backup e restauração; `app/` não importa nada daqui |
 | `requirements.txt` | Dependências de execução, com versões fixas |
 | `requirements-dev.txt`, `pyproject.toml` | Ferramentas de desenvolvimento da API e suas regras |

@@ -72,4 +72,4 @@ Em 24/12/2026 a entrega 4 terminou de entrar, do PR 13 ao 20. Cada merge esperou
 
 A entrega 5 foi integrada na ordem 22, 24, 25 e 26, com merge commits e CI aprovado após cada merge. A `main` em `de9c35f` contém o código revisado em `cdcbd51`. A migração `0021` foi validada apenas em bancos descartáveis; não aplicar em banco real sem autorização.
 
-A `main` ainda não tem proteção no GitHub. Vale exigir pull request e as verificações da API e da interface (DT-13).
+A `main` é protegida: só recebe pull requests com as quatro verificações aprovadas, sem envio forçado, e isso vale também para administradores. Uma aprovação ainda não é exigida (DT-13).
