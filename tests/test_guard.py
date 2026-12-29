@@ -320,7 +320,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 143
+PRIVATE_ROUTES = 153
 SOMEONE = str(uuid.uuid4())
 
 
@@ -386,6 +386,11 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         # Só com a curadoria, que ninguém além do proprietário tem pelo perfil.
         curating = {path for _, path in business if path.startswith(("/sugestoes/regras", "/aprendizado"))}
         self.assertEqual(len(curating), 14)
+        # A base técnica é de quem usa o assistente. Decidir, exportar e ver candidatos, só com a curadoria.
+        entries = "/base-tecnica/contribuicoes"
+        technical = {"/base-tecnica", "/base-tecnica/busca", "/base-tecnica/consulta", entries}
+        technical |= {f"{entries}/{SOMEONE}/{path}" for path in ("correcao", "retirada")}
+        curating |= {"/base-tecnica/candidatos", f"{entries}/exportacao", f"{entries}/{SOMEONE}/decisao"}
         # Qualquer um sabe se a avaliação está ligada. Ligar é só do proprietário, e os números, de quem administra.
         settings = {"/operacoes/inatividade", "/sugestoes/modo", "/assistente/desligamento"}
         settings |= {"/painel/controles/avisos/desligamento"}
@@ -418,6 +423,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
             | inbox
             | results
             | talks
+            | technical
             | {"/chat"},
         )
         self.assertEqual(len([path for _, path in business if path in team]), 24)
@@ -431,7 +437,9 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         await self.refused(business, 403, "escolher_empresa")
         for role in (Role.MANAGER, Role.SELLER):
             reading.return_value = session(role=role)
-            seen = products | sales | inbox | talks | {"/chat"} | (results if role is Role.MANAGER else set())
+            seen = (
+                products | sales | inbox | talks | technical | {"/chat"} | (results if role is Role.MANAGER else set())
+            )
             closed = [route for route in business if route[1] not in seen and route != ["GET", "/sugestoes/modo"]]
             await self.refused(closed, 403, "sem_permissao")
         reading.return_value = session(role=Role.ADMIN)
@@ -452,6 +460,7 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
                     | inbox
                     | results
                     | talks
+                    | technical
                     | {
                         "/auth/bling/connect",
                         "/chat",

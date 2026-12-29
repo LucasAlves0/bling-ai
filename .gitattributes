@@ -2,3 +2,5 @@
 * text=auto eol=lf
 # Respostas originais da avaliação: os hashes valem para os bytes gravados na época, com o fim de linha que tinham.
 tools/teseu/bench/evidence/original/** -text
+# Publicações fictícias assinadas da base de conhecimento: os bytes são o que a assinatura cobre.
+tests/knowledge_contract/** -text

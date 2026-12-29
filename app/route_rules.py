@@ -244,6 +244,28 @@ RULES: Mapping[str, Rule] = {
     "POST /aprendizado/publicacao/restauracao": _company(Permission.CURATE, "Volta a uma publicação anterior"),
     "POST /aprendizado/publicacao/reversao": _company(Permission.CURATE, "Tira de vigor as regras aprendidas"),
     "GET /aprendizado/experimento": _company(Permission.CURATE, "O ensaio do experimento, com vendas inventadas"),
+    "GET /base-tecnica": _company(Permission.USE_CHAT, "A situação da base técnica e os formulários de contribuição"),
+    "GET /base-tecnica/busca": _company(
+        Permission.USE_CHAT, "Procura registros verificados pelo código ou pelas palavras"
+    ),
+    "POST /base-tecnica/consulta": _company(
+        Permission.USE_CHAT, "Se uma peça serve, o que a substitui ou o que é um erro. Só lê"
+    ),
+    "GET /base-tecnica/candidatos": _company(Permission.CURATE, "O que ninguém verificou, separado da busca"),
+    "GET /base-tecnica/contribuicoes": _company(
+        Permission.USE_CHAT, "As da própria pessoa; as da empresa, para quem cuida da curadoria"
+    ),
+    "POST /base-tecnica/contribuicoes": _company(Permission.USE_CHAT, "Propõe um conhecimento, com a evidência"),
+    "POST /base-tecnica/contribuicoes/exportacao": _company(Permission.CURATE, "As aceitas, em um arquivo para a base"),
+    "POST /base-tecnica/contribuicoes/{id_contribuicao}/correcao": _company(
+        Permission.USE_CHAT, "Outra versão, de quem escreveu"
+    ),
+    "POST /base-tecnica/contribuicoes/{id_contribuicao}/retirada": _company(
+        Permission.USE_CHAT, "Desiste da própria contribuição"
+    ),
+    "POST /base-tecnica/contribuicoes/{id_contribuicao}/decisao": _company(
+        Permission.CURATE, "Aceita, devolve ou recusa uma contribuição"
+    ),
     "GET /sugestoes": _company(
         Permission.RECEIVE_RECOMMENDATIONS, "As sugestões da própria pessoa, neste computador", activity=False
     ),

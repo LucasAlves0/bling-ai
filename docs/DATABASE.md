@@ -94,6 +94,9 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `offer_rules`, `offer_rule_versions` | ler, só com a curadoria; **grava só por funções** | ler | ler | dona |
 | `learning_runs`, `learning_pairs`, `learning_reviews`, `learning_publications` | ler, só com a curadoria; **grava só por funções** | **só por funções** | ler | dona |
 | `learning_rules` | ler, só com a curadoria; **grava só por funções** | ler, a empresa em que entrou | ler | dona |
+| `knowledge_publications`, `knowledge_entries`, `knowledge_codes` | ler, iguais para todas as empresas | incluir o conteúdo; abrir e encerrar uma publicação, **só por funções** | ler | dona |
+| `knowledge_candidates` | ler, **só com a curadoria** | incluir | ler | dona |
+| `knowledge_contributions`, com versões e decisões | ler as próprias ou, com a curadoria, as da empresa; **grava só por funções** | — | ler | dona |
 | `offer_settings`, `offer_decisions`, `offers` | ler, só o que a pessoa alcança; **o modo muda só por função** | **só por funções** | ler | dona |
 | `offer_preferences`, `push_subscriptions`, `offer_pushes` | **só por funções** | **só por funções** | ler | dona |
 | `offer_answers` | **só por funções** | — | ler | dona |
@@ -286,6 +289,8 @@ erDiagram
         timestamptz completed_at
     }
 ```
+
+As sete tabelas da base técnica têm o motivo de cada regra na migração `0064_base_de_conhecimento.py` e em [KNOWLEDGE_BASE.md](KNOWLEDGE_BASE.md).
 
 `companies`, `units`, `users`, `user_credentials` e os dois vínculos têm também `created_at` e `updated_at`; `invitations`, só `created_at`. As tabelas da fila ficam no esquema `fila` e pertencem ao Procrastinate ([WORKER.md](WORKER.md)).
 

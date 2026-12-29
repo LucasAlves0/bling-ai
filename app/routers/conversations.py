@@ -1,6 +1,6 @@
 """As conversas da própria pessoa. Nenhuma rota daqui recebe de quem elas são: isso vem da sessão."""
 
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterable, Iterator
 from contextlib import aclosing, contextmanager
 from dataclasses import replace
 from datetime import datetime
@@ -10,12 +10,14 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field, StringConstraints
 
-from app.access.context import Identity
+from app.access.context import Identity, company_transaction
 from app.access.permissions import AccessDenied, Permission
 from app.assistant import conversations as store
 from app.assistant.conversations import Answer, BadCursor, Begun, Conflict, Kind, NotFound, State, Summary, Turn
 from app.assistant.streaming import AnswerFailed, EventStream, Failure, Kept, Place, Written, answer_events
 from app.attachments.files import MAX_PER_QUESTION
+from app.knowledge.contract import Channel
+from app.knowledge.published import current
 from app.routers.guard import AccessRefused, CompanyUse, Reason, company_use, database_of
 from app.routers.team import Done, identity_of
 
@@ -114,13 +116,28 @@ def conversation_refusals() -> Iterator[None]:
         raise AccessRefused(422, Reason.REJECTED, "A lista mudou de lugar. Comece de novo.") from None
 
 
-def turn_view(turn: Turn) -> TurnView:
+InForce = Callable[[str], bool]
+CHANGED_BASE = (
+    "A base técnica mudou depois desta resposta, e ela pode não valer mais. Pergunte de novo antes de usá-la."
+)
+
+
+async def _in_force(request: Request, turns: Iterable[Turn]) -> InForce:
+    """Só pergunta ao banco se alguma resposta usou a base."""
+    if not any("base" in (turn.answer.detail or {}) for turn in turns if turn.answer):
+        return lambda _: True
+    async with company_transaction(database_of(request), identity_of(request)) as operation:
+        standing = await current(operation.session, Channel.VERIFIED)
+    return lambda base: standing is not None and base == str(standing.id)
+
+
+def turn_view(turn: Turn, holds: InForce = lambda _: True) -> TurnView:
     return TurnView(
         id=turn.id,
         numero=turn.number,
         pergunta=turn.question,
         perguntada_em=turn.asked_at,
-        resposta=answer_view(turn.answer) if turn.answer else None,
+        resposta=answer_view(turn.answer, holds) if turn.answer else None,
         versoes=list(turn.versions),
         pendente=answer_view(turn.pending) if turn.pending else None,
     )
@@ -136,20 +153,23 @@ def _line(found: Summary) -> dict[str, Any]:
     }
 
 
-def _sources(detail: dict[str, Any] | None) -> dict[str, Any] | None:
+def _sources(detail: dict[str, Any] | None, holds: InForce) -> dict[str, Any] | None:
     """O que a página mostra. Os critérios guardados para continuar a conversa são da aplicação."""
-    shown = {name: value for name, value in (detail or {}).items() if name != "consulta"}
+    shown = {name: value for name, value in (detail or {}).items() if name not in ("consulta", "base")}
+    if detail and "base" in detail and not holds(detail["base"]):
+        shown["avisos"] = [CHANGED_BASE, *shown.get("avisos", [])]
     return shown or None
 
 
-def answer_view(answer: Answer) -> AnswerView:
+def answer_view(answer: Answer, holds: InForce = lambda _: True) -> AnswerView:
+    """`holds` diz se a publicação da base técnica que uma resposta usou ainda está em vigor."""
     return AnswerView(
         id=answer.id,
         tentativa=answer.attempt,
         estado=STATES[answer.state],
         tipo=KINDS[answer.kind] if answer.kind else None,
         texto=answer.body,
-        detalhes=_sources(answer.detail),
+        detalhes=_sources(answer.detail, holds),
         retida=answer.withheld,
         falha=answer.failure,
         avaliacao=answer.rating,
@@ -189,10 +209,11 @@ async def open_conversation(
 ) -> ConversationView:
     with conversation_refusals():
         found = await store.opened(database_of(request), identity_of(request), id_conversa, antes)
+    holds = await _in_force(request, found.turns)
     return ConversationView(
         **_line(found.summary),
         anteriores=found.before,
-        perguntas=[turn_view(turn) for turn in found.turns],
+        perguntas=[turn_view(turn, holds) for turn in found.turns],
     )
 
 

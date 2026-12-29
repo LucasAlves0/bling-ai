@@ -21,12 +21,14 @@ from app.config import (
     ChatConfigurationError,
     DatabaseConfigurationError,
     DatabaseSettings,
+    KnowledgeConfigurationError,
     MailConfigurationError,
     PosConfigurationError,
     WorkerDatabase,
     load_access_settings,
     load_bling_settings,
     load_chat_settings,
+    load_knowledge_settings,
     load_mail_settings,
     load_pos_settings,
     require_database_settings,
@@ -50,6 +52,7 @@ from app.jobs.supervisor import (
     worker_process,
 )
 from app.jobs.worker import Stuck, Worker, WorkerOptions
+from app.knowledge.intake import knowledge_chores
 from app.learning.learner import Learner, learning_chores
 from app.log_safety import install_sdk_log_redaction
 from app.mail import SmtpMailer
@@ -94,7 +97,8 @@ async def work(
     access, bling, pos = load_access_settings(), load_bling_settings(), load_pos_settings()
     bling.check(access)
     pos.check(access)
-    chat = load_chat_settings()
+    chat, knowledge = load_chat_settings(), load_knowledge_settings()
+    knowledge.check(access)
     mail = register_mail_tasks(database, SmtpMailer(load_mail_settings()), access.public_url)
     connections = service_connections(database, access, bling)
     # Nenhuma fonte de produtos foi comprovada no Bling real: sem ela, a avaliação registra que não consultou.
@@ -110,6 +114,7 @@ async def work(
         alert_chore(),
         # Nenhuma fonte de vendas passadas foi comprovada: sem ela, a API nem aceita o pedido.
         *learning_chores(Learner(database, connections, None), on=pos.learned),
+        *knowledge_chores(knowledge),
     )
     leaving = threading.Thread(target=leave_after, args=(options.grace_seconds + MARGIN_SECONDS,), daemon=True)
     worker = Worker(database, queue, options, chores, on_stuck=leaving.start)
@@ -290,6 +295,7 @@ def main(arguments: list[str] | None = None) -> None:
         AccessConfigurationError,
         BlingConfigurationError,
         ChatConfigurationError,
+        KnowledgeConfigurationError,
         MailConfigurationError,
         PosConfigurationError,
     ) as exc:

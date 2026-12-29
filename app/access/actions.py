@@ -30,6 +30,7 @@ class Resource(StrEnum):
     ALERT_RULE = "alert_rule"  # quando avisar quem acompanha a loja
     ALERT_SETTINGS = "alert_settings"  # se a loja recebe alertas; o registro é o da empresa
     LEARNING = "learning"  # o que as vendas passadas sugerem: a análise, a decisão ou a publicação
+    CONTRIBUTION = "contribution"  # o que alguém da equipe propôs para a base de conhecimento
     EVENT_SOURCE = "event_source"  # por onde chegam os avisos de venda do Bling
     COMPUTER = "computer"  # onde uma pessoa atua, autorizado por quem administra
 
@@ -90,6 +91,11 @@ class Action(StrEnum):
     LEARNING_REVIEWED = "learning.reviewed"  # um par aceito, corrigido ou rejeitado
     LEARNING_PUBLISHED = "learning.published"  # as regras das decisões aceitas, de uma vez
     LEARNING_REVERTED = "learning.reverted"
+    CONTRIBUTION_SUBMITTED = "contribution.submitted"
+    CONTRIBUTION_CORRECTED = "contribution.corrected"  # outra versão, por quem escreveu
+    CONTRIBUTION_WITHDRAWN = "contribution.withdrawn"
+    CONTRIBUTION_REVIEWED = "contribution.reviewed"  # aceita para a base, devolvida ou recusada
+    CONTRIBUTION_EXPORTED = "contribution.exported"  # as aceitas saíram em um arquivo
 
     @property
     def resource(self) -> Resource:

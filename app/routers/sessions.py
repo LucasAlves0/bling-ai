@@ -334,6 +334,8 @@ async def current(request: Request) -> SessionView:
         may = capabilities(access)
         if request.app.state.assistant is not None and "chat" in may:
             may.append("conversas")
+        if request.app.state.knowledge.enabled and "chat" in may:
+            may.append("base")  # com a base desligada, a área não aparece
         obstacle = refusal(access, Permission.VIEW_ORDERS)
         places = await _places(request, access)
         scope = await _scope(request, access)

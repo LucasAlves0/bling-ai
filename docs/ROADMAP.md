@@ -20,7 +20,7 @@ Atualizado em 29/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 10 | Implementada, **em revisão** | [Conversas privadas, transmissão, consultas, contexto e memória](ASSISTANT.md), com modelo e Bling simulados. O chat de uma pergunta por vez continua |
 | 11 | Implementada, **em revisão** | [Provedores, modelos e orçamento](ASSISTANT.md#provedores-de-modelo) e [avaliação](EVALUATION.md). Nenhum modelo real foi chamado |
 | 12 | Implementada, **em revisão** | [Anexos](ATTACHMENTS.md), com arquivos inventados. Desligados fora da demonstração, por falta de um analisador de ameaças |
-| 13 | Em trabalho separado | — |
+| 13 | Implementada em parte, **em revisão** e desligada | [Base técnica, busca, respostas com fonte e contribuições](KNOWLEDGE_BASE.md), com publicações fictícias. Não há conhecimento verificado para publicar |
 | 14 | Implementada, **em revisão** | [Painel, alertas e controles](PANEL.md), com dados fictícios |
 | 15 | 15.1 a 15.4 implementadas, **em revisão** | [Recomendações aprendidas](LEARNING.md), com vendas inventadas e desligadas. Faltam uma fonte real e as decisões da loja |
 | 16 | 16.1 e 16.4 com preparação local, **em revisão** | [Homologação local](HOMOLOGATION.md) e [prontidão](READINESS.md), só com dados fictícios. Nada foi hospedado nem contratado |
@@ -333,6 +333,14 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 - [ ] **13.3 · Indexação e busca híbrida** — Segmentar por página ou seção, combinar busca exata e semântica e filtrar acesso antes de retornar trechos. Atualizar ou remover índices quando a fonte mudar.
 - [ ] **13.4 · Respostas com evidências** — Citar arquivo, versão e página, cruzar com preço e estoque atuais e sinalizar conflitos. Tratar instruções embutidas em anexos como conteúdo sem autoridade.
 - [ ] **13.5 · Avaliação do RAG** — Testar códigos parecidos, fotos ruins, dados faltantes, fontes revogadas, incompatibilidade e documento de outra unidade. Medir acerto da busca e da resposta.
+
+| Parte | Situação |
+| --- | --- |
+| 13.1 | A curadoria das contribuições funciona, com dados fictícios. Falta a biblioteca de manuais, procedimentos e perguntas frequentes da loja |
+| 13.2 | O contrato, a busca e a decisão funcionam, com publicações fictícias. **Nenhuma compatibilidade real existe ainda** |
+| 13.3 | Código exato e palavras funcionam, e o índice é refeito a cada publicação. A busca por significado não foi feita ([por quê](KNOWLEDGE_BASE.md#busca-por-significado)) |
+| 13.4 | Cada afirmação traz a fonte. O cruzamento com preço e estoque é outra pergunta, ou o botão "Ver no estoque" |
+| 13.5 | [Medida](KNOWLEDGE_BASE.md#medidas) com perguntas inventadas e sem modelo real |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

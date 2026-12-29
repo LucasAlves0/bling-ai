@@ -1,0 +1,154 @@
+{
+ "teseu-kb/contributions@1": {
+  "item": [
+   "appliance_category",
+   "author",
+   "evidence_note",
+   "id",
+   "kind",
+   "payload",
+   "submitted_at"
+  ],
+  "kinds": {
+   "model": {
+    "fields": [
+     "brand",
+     "commercial_name",
+     "engineering_version",
+     "model_code",
+     "pnc",
+     "subtype",
+     "variant_voltage",
+     "whirlpool_sku"
+    ],
+    "required": [
+     "brand",
+     "model_code"
+    ]
+   },
+   "part": {
+    "fields": [
+     "aftermarket_code",
+     "category_code",
+     "oem_code",
+     "part_brand",
+     "part_code",
+     "part_name",
+     "part_voltage"
+    ],
+    "required": [
+     "part_brand",
+     "part_name"
+    ]
+   },
+   "compatibility": {
+    "fields": [
+     "aftermarket_code",
+     "brand",
+     "category_code",
+     "commercial_name",
+     "conditions_note",
+     "engineering_version",
+     "match_scope",
+     "model_code",
+     "oem_code",
+     "part_brand",
+     "part_code",
+     "part_name",
+     "part_voltage",
+     "pnc",
+     "requires_variant_confirmation",
+     "subtype",
+     "variant_voltage",
+     "whirlpool_sku"
+    ],
+    "required": [
+     "brand",
+     "conditions_note",
+     "model_code"
+    ]
+   },
+   "equivalence": {
+    "fields": [
+     "condition_details",
+     "is_bidirectional",
+     "is_conditional",
+     "relation_type",
+     "source_aftermarket_code",
+     "source_oem_code",
+     "source_part_brand",
+     "source_part_code",
+     "target_aftermarket_code",
+     "target_oem_code",
+     "target_part_brand",
+     "target_part_code"
+    ],
+    "required": [
+     "condition_details",
+     "relation_type"
+    ]
+   },
+   "error_code": {
+    "fields": [
+     "brand",
+     "diagnostic_guidance",
+     "error_code",
+     "model_code",
+     "platform_or_series",
+     "symptom_summary"
+    ],
+    "required": [
+     "brand",
+     "error_code",
+     "symptom_summary"
+    ]
+   },
+   "correction": {
+    "fields": [
+     "problem",
+     "target_id",
+     "target_type"
+    ],
+    "required": [
+     "problem",
+     "target_id",
+     "target_type"
+    ]
+   },
+   "field_report": {
+    "fields": [
+     "brand",
+     "limitations",
+     "model_code",
+     "part_code",
+     "part_tested",
+     "result",
+     "symptom"
+    ],
+    "required": [
+     "result",
+     "symptom"
+    ]
+   }
+  }
+ },
+ "teseu-kb/bling-catalog@1": {
+  "fields": [
+   "bling_product_id",
+   "categoria_comercial",
+   "codigo_fabricante",
+   "gtin",
+   "marca",
+   "ncm",
+   "situacao",
+   "sku",
+   "titulo_higienizado"
+  ],
+  "required": [
+   "bling_product_id",
+   "situacao",
+   "sku",
+   "titulo_higienizado"
+  ]
+ }
+}

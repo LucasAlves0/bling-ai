@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import date
 from typing import Any
 
-from app.assistant import meaning
+from app.assistant import meaning, technical
 from app.assistant.contracts import (
     Ended,
     Finish,
@@ -134,6 +134,45 @@ def _analyse(message: str, names: Sequence[str], before: Sequence[Message], last
     )
 
 
+_MODEL = re.compile(
+    r"\b(?:n[oa]s?|em(?: um[a]?)?|d[oa]|para [oa]|modelo|lavadora|geladeira|secadora|fog[ãa]o)\s+"
+    r"((?=[\w-]*[A-Za-z])(?=[\w-]*\d)[\w-]{4,})",
+    re.IGNORECASE,
+)
+_ANY_CODE = re.compile(r"(?<![\w.,/-])(?=[\w-]*\d)[\w-]{5,}(?![\w-])")
+_ERROR = re.compile(r"\b(?:erro|falha|c[oó]digo)\s+([A-Z]{0,2}\d{1,3})\b", re.IGNORECASE)
+
+
+def _technical(message: str, before: Sequence[Message], last: str | None) -> ToolProposed | None:
+    """Uma pergunta para a base técnica, ou a resposta ao que a aplicação perguntou sobre ela."""
+    asked_back = len(before) > 1 and not _MADE.match(before[-1].text) and last != technical.TECHNICAL
+    waiting = _technical(before[-2].text, before[:-2], None) if asked_back else None
+    follows = waiting is not None or (last == technical.TECHNICAL and re.match(r"\W*(?:e|agora)\b", fold(message)))
+    if not technical.asks(message) and (not follows or technical.beyond(message)):
+        return None
+    said = fold(message)
+    error, model = _ERROR.search(message), _MODEL.search(message)
+    codes = [one[0] for one in _ANY_CODE.finditer(message) if not (model and one[0] == model[1])]
+    label = next((one for one in codes if re.search(rf"\b(?:pnc|etiqueta)\W+{re.escape(fold(one))}", said)), None)
+    codes = [one for one in codes if one != label]
+    same = re.search(r"equivalent|substitu|no lugar", said) is not None
+    first, second = (codes[0] if codes else None), (codes[1] if len(codes) > 1 else None)
+    return ToolProposed(
+        technical.TECHNICAL,
+        {
+            "continua": bool(follows) or bool(last),
+            "assunto": "erro" if error else "equivalencia" if same else "compatibilidade",
+            "codigo": first,
+            "outro_codigo": second if same else None,
+            "modelo": model[1] if model else None if same else second,
+            "marca": None,
+            "etiqueta": label,
+            "erro": error[1] if error else None,
+            "descricao": None,
+        },
+    )
+
+
 def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) -> ToolProposed | str:
     """A consulta que a frase pede, entre as oferecidas, ou um texto."""
     said = fold(message)
@@ -145,6 +184,8 @@ def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) 
             dates = {"data_inicial": start, "data_final": end, "periodo": None}
             return ToolProposed(waiting.name, waiting.arguments | dates | {"continua": True})
     last = next((found[1] for one in reversed(before) if (found := _MADE.match(one.text))), None)
+    if technical.TECHNICAL in names and (asked := _technical(message, before, last)):
+        return asked
     if ANALYSIS in names and (analysis := _analyse(message, names, before, last)):
         return analysis
     follows = last in names and re.match(r"(e|agora|so|somente)\b", said) is not None

@@ -10,7 +10,7 @@ from app.access.permissions import AccessDenied
 from app.assistant import streaming
 from app.bling_mcp import BlingConnections
 from app.business_rules.versions import RulesUnreadable
-from app.config import AccessSettings, BlingSettings, PosSettings
+from app.config import AccessSettings, BlingSettings, KnowledgeSettings, PosSettings
 from app.database.engine import database_lifespan, install_database
 from app.http_security import install_http_security
 from app.integrations.storage import DatabaseConnections
@@ -44,6 +44,7 @@ from app.routers import assistant as assistant_routes
 from app.routers import (
     attachments as attachment_routes,
 )
+from app.routers import knowledge as knowledge_routes
 from app.routers.conversations import Assistant
 from app.routers.failures import explain_failed_query
 from app.routers.guard import (
@@ -77,10 +78,13 @@ def create_app(
     *,
     attachments: bool = False,
     history_source: HistorySource | None = None,
+    knowledge: KnowledgeSettings | None = None,
 ) -> FastAPI:
     pos = pos or PosSettings(_env_file=None)
     bling.check(settings)
     pos.check(settings)
+    knowledge = knowledge or KnowledgeSettings(_env_file=None)
+    knowledge.check(settings)
     production = settings.environment == "production"
     if production and product_source is not None and product_source.simulated:
         raise RuntimeError("Uma fonte simulada de produtos não pode ser usada em produção.")
@@ -100,6 +104,7 @@ def create_app(
     app.state.history_source = history_source  # só diz se há uma: quem lê as vendas passadas é o worker
     app.state.assistant = assistant
     app.state.pos = pos
+    app.state.knowledge = knowledge  # a API só lê o banco: quem lê a pasta das publicações é o worker
     # Só com uma análise de arquivos ligada no worker: sem ela, tudo ficaria em quarentena para sempre.
     app.state.attachments = attachments
     app.state.uploads = asyncio.Semaphore(attachment_routes.MAX_AT_ONCE)
@@ -130,6 +135,7 @@ def create_app(
         offer_rules,
         offers,
         learning,
+        knowledge_routes,
         chat,
         conversations,
         attachment_routes,

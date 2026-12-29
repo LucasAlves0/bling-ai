@@ -1,6 +1,6 @@
 # Demonstração local
 
-O Teseu em funcionamento no seu computador, com duas lojas inventadas e um **caixa de mentira** no lugar do Frente de Caixa. Serve para conferir as entregas 6 a 12, a 14 e a 15 sem nenhum dado real.
+O Teseu em funcionamento no seu computador, com duas lojas inventadas e um **caixa de mentira** no lugar do Frente de Caixa. Serve para conferir as entregas 6 a 15 sem nenhum dado real.
 
 - **Não lê o `.env`**, não sai do computador, não chama IA e não acessa o Bling. O assistente segue um roteiro fixo.
 - **Usa o banco dos testes**, na porta 55432. Cria um banco próprio e o apaga ao encerrar.
@@ -84,6 +84,20 @@ Na conversa, use o botão **+**, arraste um arquivo ou cole uma imagem. Use arqu
 | `manual.pdf`, da mesma página | Os dados vêm com a página. O código aparece de duas formas, e você escolhe |
 | `com-programa.pdf` | É recusado: tem algo que age sozinho |
 | O mesmo arquivo como Fábio, e depois entre como Ana | Ana não vê a conversa nem o arquivo |
+
+### Base técnica
+
+Aparelhos, peças e códigos inventados, assinados por uma chave que só existe enquanto a demonstração está aberta.
+
+| Entre como | O que fazer | O que deve acontecer |
+| --- | --- | --- |
+| Fábio | Em Conversas: "A peça 0012345678 da Syn Alfa serve na LAV-0012 da Syn Alfa 127V?" | Pede o PNC e a versão que estão na etiqueta |
+| Fábio | "PNC 900277001, versão 02" | Diz que serve naquela versão, com a fonte em **De onde veio** |
+| Fábio | Em outra conversa, a primeira pergunta com 220V | Diz que não confirma. Não diz que a peça não serve |
+| Fábio | Em **Base técnica**, procurar `0012345679` e tocar em **Contestar** | Abre um formulário ligado àquela peça |
+| Fábio | Enviar uma contribuição e depois entrar como Ana | Ana a vê na fila e decide. A busca não muda |
+| Ana | **Exportar** as aceitas | Baixa um arquivo sem o nome de quem escreveu |
+| Ana | Abrir os candidatos | Aparecem à parte, com o aviso de que ninguém os verificou. Fábio não os vê |
 
 ### Memória, conversa temporária e modelo
 

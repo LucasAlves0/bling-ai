@@ -85,12 +85,13 @@ O modelo escreve texto ou **propõe uma consulta**. A aplicação decide se ela 
 | `calcular_total_de_vendas` | Quantidade e valor, pela regra da empresa | Quem vê faturamento na empresa toda |
 | `procurar_produto` | Um produto pelo código ou pela descrição, com o estoque | Quem vê estoque, nas próprias unidades |
 | `analisar_produtos` | Itens vendidos, estoque e orientação de um ou mais produtos. [Como funciona](#análises-de-produtos) | Vendas: quem vê faturamento na empresa toda. Estoque: quem vê estoque |
+| `consultar_base_tecnica` | Se uma peça serve, o que a substitui e códigos de erro, na [base técnica](KNOWLEDGE_BASE.md). Só existe com a base ligada | Quem usa o assistente |
 | `pedir_informacao` | Nada. Faz uma pergunta pronta | Todos |
 
 - **Nenhuma consulta altera o Bling**, e não há como o modelo criar uma nova.
 - **Cada critério precisa estar escrito na pergunta.** A aplicação a lê por conta própria e compara; veja abaixo. "Hoje", "esta semana" e "este mês" usam o fuso da empresa.
 - Uma consulta diz a fonte, o horário e os critérios. Um total parcial é dito parcial; o Bling fora do ar é uma falha, nunca um zero.
-- Uma resposta geral traz o aviso de que não foi conferida na loja. Ela não vale como prova de que uma peça serve em um aparelho.
+- Uma resposta geral traz o aviso de que não foi conferida na loja. Ela não vale como prova de que uma peça serve em um aparelho: isso só a [base técnica](KNOWLEDGE_BASE.md) responde.
 - O catálogo real ainda não foi comprovado (DT-49). Sem ele, a consulta de produto não é oferecida.
 
 ### A proposta precisa bater com a pergunta

@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from app.access.context import Identity, company_transaction
 from app.access.permissions import Permission, Reach
 from app.assistant.conversations import State, Turn
-from app.assistant.heard import another_unit
+from app.assistant.heard import another_unit, listed
 from app.assistant.meaning import MAX_HORIZON, MAX_TOP, Operation
 from app.assistant.phrases import fold
 from app.database.engine import Database
@@ -24,6 +24,9 @@ from app.products.analysis import Metric
 from app.products.source import SearchBy
 from app.sales_service import StatusGroup
 
+TECHNICAL_FIELDS = listed(
+    "assunto peca outra modelo marca marca_da_peca etiqueta revisao tensao aparelho erro texto marca_da_outra"
+)
 MAX_TURNS = 6  # as mesmas que o modelo recebe
 _OTHER = {"outra", "a outra", "outra unidade", "a outra unidade", "outra loja", "a outra loja"}
 
@@ -54,6 +57,7 @@ class Lookup:
     codes: tuple[str, ...] = ()  # como a pessoa escreveu, enquanto uma pergunta espera a resposta
     pick: int | None = None  # a posição pedida na lista que ainda vai ser montada
     sales: bool = False  # `products` ou `focus` saíram de uma conta de vendas, e dizem algo sobre elas
+    technical: tuple[tuple[str, str], ...] = ()  # o que foi dito sobre uma peça e um aparelho, para a base técnica
 
     def stored(self) -> dict[str, Any]:
         found = {
@@ -78,6 +82,7 @@ class Lookup:
             "codigos": list(self.codes) or None,
             "posicao": self.pick,
             "de_vendas": self.sales or None,
+            "tecnica": dict(self.technical) or None,
         }
         return {key: value for key, value in found.items() if value is not None}
 
@@ -94,7 +99,9 @@ class Lookup:
             parts.append("com um produto em destaque")
         if self.group:
             parts.append(f"grupo {self.group.value}")
-        if self.text:
+        if self.technical:
+            parts.append("; ".join(f"{name} {value}" for name, value in self.technical))
+        elif self.text:
             parts.append(f"produto “{self.text}”")
         if self.unit:
             parts.append("em uma unidade")
@@ -128,8 +135,8 @@ def _analysis(kept: dict[str, Any]) -> dict[str, Any]:
     são procurados de novo no cadastro antes de qualquer conta."""
     products, codes, focus = kept.get("produtos", []), kept.get("codigos", []), kept.get("destaque")
     top, horizon, pick = kept.get("quantos"), kept.get("prazo"), kept.get("posicao")
-    for listed in (products, codes):
-        if not isinstance(listed, list) or len(listed) > MAX_TOP or len(set(listed)) != len(listed):
+    for some in (products, codes):
+        if not isinstance(some, list) or len(some) > MAX_TOP or len(set(some)) != len(some):
             raise ValueError
     for one in (*products, *codes, *([focus] if focus is not None else []), kept.get("espera", "x")):
         if not isinstance(one, str) or not 1 <= len(one) <= 60:
@@ -137,6 +144,11 @@ def _analysis(kept: dict[str, Any]) -> dict[str, Any]:
     for number, most in ((top, MAX_TOP), (horizon, MAX_HORIZON), (pick, MAX_TOP)):
         if number is not None and (type(number) is not int or not (1 <= number <= most or number == -1 == pick)):
             raise ValueError
+    technical = kept.get("tecnica", {})
+    if not isinstance(technical, dict) or not technical.keys() <= TECHNICAL_FIELDS:
+        raise ValueError
+    if any(not isinstance(one, str) or not 1 <= len(one) <= 60 for one in technical.values()):
+        raise ValueError
     start, end = kept.get("base", (None, None))
     return {
         "operations": tuple(Operation(one) for one in kept.get("operacoes", [])),
@@ -151,6 +163,7 @@ def _analysis(kept: dict[str, Any]) -> dict[str, Any]:
         "codes": tuple(codes),
         "pick": pick,
         "sales": kept.get("de_vendas") is True,
+        "technical": tuple(technical.items()),
     }
 
 
