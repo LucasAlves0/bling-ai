@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import io
 import json
+import socket
 import threading
 import unittest
 import uuid
@@ -554,6 +555,19 @@ class DiscardTests(BackupTestCase):
         with patch.object(backup, "_fingerprint", side_effect=check_and_write):
             backup.discard(self.admin, self.target)
         self.assertEqual((entered, self.exists(self.target)), ([], False))
+
+    async def test_whoever_was_entering_is_waited_for(self):
+        """A conexão começou antes de a porta fechar e ainda não disse em que banco quer entrar."""
+        self.restore(self.create())
+        settings = self.admin.settings
+        asked = b"\x00\x03\x00\x00" + f"user\0{settings.username}\0database\0{self.target}\0\0".encode()
+        with socket.create_connection((settings.host, settings.port), 5) as entering:
+            entering.sendall((len(asked) + 4).to_bytes(4) + asked)
+            self.assertTrue(entering.recv(1))  # o servidor pediu a senha, e ninguém responde
+            with patch.object(backup, "ENTERING_SECONDS", 0.5):
+                self.refused(self.target, "em uso")
+        backup.discard(self.admin, self.target)
+        self.assertFalse(self.exists(self.target))
 
     async def test_a_second_deletion_does_not_open_the_door_of_the_first(self):
         self.restore(self.create())

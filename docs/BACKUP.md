@@ -270,6 +270,6 @@ Na revisão da entrega 4, também: que sem a origem o e-mail ou o celular não c
 
 Em 25/12/2026, também: que uma conversa e uma lembrança apagadas depois do backup não voltam, com a origem e com a cópia do diário; que sem nenhuma das duas a liberação é recusada; e que uma falha na reaplicação mantém o banco fechado (`tests/integration/test_erasures.py`). Antes disso, elas voltavam.
 
-Em 28/12/2026, também: a volta em **outro servidor**, com outras senhas, a partir só da cópia cifrada, do diário e das chaves; a recusa de cópias alteradas, cortadas ou de outra chave; e que ninguém grava em um banco enquanto ele é excluído. É o [ensaio](HOMOLOGATION.md#o-ensaio), que o CI repete.
+Em 28/12/2026, também: a volta em **outro servidor**, com outras senhas, a partir só da cópia cifrada, do diário e das chaves; e a recusa de cópias alteradas, cortadas ou de outra chave. É o [ensaio](HOMOLOGATION.md#o-ensaio), que o CI repete. E que ninguém grava em um banco enquanto ele é excluído, nem com outra exclusão ao mesmo tempo (`tests/integration/test_backup.py`).
 
 **Não comprovado:** tempo com um banco grande, recuperação em outro computador e restauração na Azure. Ainda não há agendamento, nem um lugar externo de verdade para a cópia e o diário (DT-27).

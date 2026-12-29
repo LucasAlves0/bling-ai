@@ -110,7 +110,9 @@ class Environment:
         provision(self.server(), [self.settings(kind) for kind in ROLES])
 
     def migrate(self, *command: str) -> None:
-        self.compose("run", "--rm", "--no-deps", "migrate", *command)
+        # O contêiner some ao terminar, e o log vai com ele: é aqui que se confere.
+        if self._tells(self.compose("run", "--rm", "--no-deps", "migrate", *command)):
+            raise OpsError("A migração escreveu uma senha ou chave.")
 
     def fill(self) -> int:
         async def create() -> int:
@@ -145,14 +147,19 @@ class Environment:
         except OSError:
             return 0
 
-    def leaks(self) -> list[str]:
+    def leaks(self, *services: str) -> list[str]:
         """Serviços cujo log tem alguma senha ou chave deste ambiente. Só o nome: o achado não se repete aqui."""
         found = []
-        for service in ("postgres", "mail", "migrate", "api", "worker"):
-            log = self.compose("logs", "--no-color", service, check=False)
-            if any(secret in log.stdout + log.stderr for secret in self.secrets):
+        for service in services or ("postgres", "api", "worker", "mail"):
+            log = self.compose("logs", "--no-color", service)
+            if not (log.stdout + log.stderr).strip() and service != "mail":
+                raise OpsError(f"O log de {service} veio vazio: não há o que conferir.")
+            if self._tells(log):
                 found.append(service)
         return found
+
+    def _tells(self, done: subprocess.CompletedProcess[str]) -> bool:
+        return any(secret in done.stdout + done.stderr for secret in self.secrets)
 
 
 def _docker() -> str:

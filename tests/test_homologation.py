@@ -145,11 +145,30 @@ class EnvironmentTests(unittest.TestCase):
         self.assertNotIn(PASSWORD, str(raised.exception))
 
     def test_a_password_in_a_log_is_found_and_not_repeated(self):
-        def said(*arguments: str, check: bool) -> SimpleNamespace:
-            return SimpleNamespace(stdout=self.place.secrets[-1] if "worker" in arguments else "", stderr="")
+        def said(*arguments: str) -> SimpleNamespace:
+            return SimpleNamespace(stdout=self.place.secrets[-1] if "worker" in arguments else "iniciado", stderr="")
 
         with patch.object(Environment, "compose", side_effect=said):
             self.assertEqual(self.place.leaks(), ["worker"])
+
+    def test_a_log_that_could_not_be_read_is_not_a_clean_one(self):
+        for done, reason in ((SimpleNamespace(returncode=1, stdout="", stderr=""), "falhou em logs"),
+                             (SimpleNamespace(returncode=0, stdout=" ", stderr=""), "veio vazio")):  # fmt: skip
+            with (
+                self.subTest(reason),
+                patch.object(homologation.subprocess, "run", return_value=done),
+                self.assertRaisesRegex(OpsError, reason),
+            ):
+                self.place.leaks()
+
+    def test_the_migration_is_heard_before_its_container_goes_away(self):
+        said = SimpleNamespace(returncode=0, stdout="", stderr=f"senha {self.place.secrets[0]}")
+        with (
+            patch.object(homologation.subprocess, "run", return_value=said),
+            self.assertRaisesRegex(OpsError, "escreveu uma senha") as raised,
+        ):
+            self.place.migrate()
+        self.assertNotIn(self.place.secrets[0], str(raised.exception))
 
     def test_commands_without_an_environment_touch_nothing(self):
         for command in ("status", "down", "destroy"):
@@ -165,6 +184,12 @@ class EnvironmentTests(unittest.TestCase):
     def test_the_rehearsal_stops_at_the_first_broken_promise(self):
         with self.assertRaisesRegex(OpsError, "O ensaio falhou: a cópia não abriu"):
             rehearsal.must(False, "a cópia não abriu")
+
+    def test_the_number_of_the_version_does_not_prove_that_the_structure_went_back(self):
+        before = {"tabelas": {"public.alembic_version": 1}, "estrutura": {"colunas": {"a": "1"}}}
+        with self.assertRaisesRegex(OpsError, "não mudou a estrutura"):
+            rehearsal._went_back(before, before | {"tabelas": {"public.alembic_version": 2}})
+        rehearsal._went_back(before, before | {"estrutura": {"colunas": {}}})
 
 
 class AliveTests(unittest.TestCase):

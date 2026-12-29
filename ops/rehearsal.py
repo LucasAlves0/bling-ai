@@ -8,6 +8,7 @@ Nada aqui é o banco de uso: os projetos têm nome sorteado, as portas são livr
 
 import contextlib
 import os
+import secrets
 import socket
 import tempfile
 import time
@@ -44,10 +45,14 @@ def step(name: str) -> Iterator[None]:
 
 
 def free_ports() -> dict[str, int]:
-    with contextlib.ExitStack() as stack:  # abertas juntas, para o sistema não sortear a mesma duas vezes
-        opened = [stack.enter_context(socket.socket()) for _ in homologation.PORTS]
-        for one in opened:
-            one.bind(("127.0.0.1", 0))
+    """Fora da faixa que o sistema dá a qualquer conexão: ali, outra poderia tomar a porta antes do Docker."""
+    with contextlib.ExitStack() as stack:  # abertas juntas, para não sair a mesma duas vezes
+        opened = []
+        while len(opened) < len(homologation.PORTS):
+            one = stack.enter_context(socket.socket())
+            with contextlib.suppress(OSError):
+                one.bind(("127.0.0.1", 20_000 + secrets.randbelow(12_000)))
+                opened.append(one)
         return dict(zip(homologation.PORTS, (one.getsockname()[1] for one in opened), strict=True))
 
 
@@ -64,13 +69,15 @@ def rehearse() -> None:
                 _check_doors(lost)
             with step("a estrutura volta uma versão e avança, sem mudar nenhum dado"):
                 _migrate_back_and_forth(lost)
+            with step("nenhuma senha ou chave nos logs, até aqui"):
+                _quiet(lost)  # a troca de versão, a seguir, recria os contêineres, e os logs deles somem
             with step("uma versão que não inicia é percebida, e a anterior volta"):
                 _bad_release(lost, f"ruim-{mark}")
             copies = _Copies(root)
             with step("backup, cópia cifrada em outro lugar e, depois, exclusões"):
                 kept, erased = _save(lost, copies)
             with step("nenhuma senha ou chave nos logs"):
-                must(not lost.leaks(), "um log tem uma senha ou chave")
+                _quiet(lost)
         finally:
             lost.stop(erase=True)  # o desastre: contêineres e volume
         # Senhas novas: a recuperação não pode depender das que se perderam com o servidor.
@@ -89,7 +96,7 @@ def rehearse() -> None:
                 live = found.with_values(POSTGRES_DB=RESTORED)
                 live.start_application()
                 must(live.answer("/ready") == 200, "a API não respondeu com o banco recuperado")
-                must(not live.leaks(), "um log tem uma senha ou chave")
+                _quiet(live)
         finally:
             found.stop(erase=True)
     print(f"Ensaio completo em {time.monotonic() - began:.0f} s. Os dois servidores fictícios foram apagados.")
@@ -142,19 +149,28 @@ def _check_doors(place: Environment) -> None:
     must("0.0.0.0" not in services and "[::]" not in services, "uma porta está aberta para a rede")  # noqa: S104
 
 
+def _quiet(place: Environment, *services: str) -> None:
+    must(not place.leaks(*services), "um log tem uma senha ou chave")
+
+
 def _migrate_back_and_forth(place: Environment) -> None:
-    with connect(place.settings(AdminDatabase)) as connection:
-        before = backup.describe(connection)
-    place.compose("stop", "api", "worker")
+    def look() -> dict:
+        with connect(place.settings(AdminDatabase)) as connection:
+            return backup.describe(connection)
+
+    place.compose("stop", "api", "worker")  # antes do primeiro retrato: o worker muda a fila ao parar
+    before = look()
     place.migrate("python", "-m", "alembic", "downgrade", "-1")
-    with connect(place.settings(AdminDatabase)) as connection:
-        must(backup.describe(connection) != before, "voltar uma versão não mudou nada")
+    _went_back(before, look())
     place.migrate()
-    with connect(place.settings(AdminDatabase)) as connection:
-        changed = backup.differences(before, backup.describe(connection))
-    # Os sinais do worker e a fila mudam com ele parando; o resto tem de ser igual.
-    must(all(one.startswith("tabelas: fila.") for one in changed), f"a ida e a volta mudaram {changed}")
+    changed = backup.differences(before, look())
+    must(not changed, f"a ida e a volta mudaram {changed}")
     place.start_application()
+
+
+def _went_back(before: dict, after: dict) -> None:
+    """Só a estrutura prova. O número da versão muda em uma tabela até quando a volta não faz nada."""
+    must(after["estrutura"] != before["estrutura"], "voltar uma versão não mudou a estrutura")
 
 
 def _bad_release(place: Environment, tag: str) -> None:
@@ -167,6 +183,7 @@ def _bad_release(place: Environment, tag: str) -> None:
         broken = place.with_values(TESEU_RELEASE=tag)
         must(not broken.start_application(check=False, seconds=BAD_SECONDS), "uma versão quebrada passou por pronta")
         must(place.answer("/ready") != 200, "a versão quebrada respondeu")
+        _quiet(broken, "api")  # é ela que cai; o worker pode nem ter escrito
         place.start_application()
         must(place.answer("/ready") == 200, "a versão anterior não voltou")
     finally:

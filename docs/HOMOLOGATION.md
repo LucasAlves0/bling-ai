@@ -68,7 +68,7 @@ Leva de três a quatro minutos, e o CI o repete a cada mudança. Para no primeir
 7. Outro servidor, com **outras senhas**, recebe o backup. O conteúdo confere com o manifesto.
 8. O banco está em quarentena: API, worker e backup não entram, e a liberação sem o diário é recusada.
 9. Depois da revisão, a conversa apagada não volta, e só entra quem foi confirmado.
-10. A API e o worker atendem com o banco recuperado. Nenhum log tem senha ou chave.
+10. A API e o worker atendem com o banco recuperado. Nenhum log tem senha ou chave: nem os da migração, nem os de cada versão antes de ser trocada.
 
 Medido em 28/12/2026 no Windows 11, com outras suítes rodando: 199 s ao todo, 17 s para restaurar um banco quase vazio.
 
