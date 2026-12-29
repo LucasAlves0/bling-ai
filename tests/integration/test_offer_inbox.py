@@ -1,6 +1,7 @@
 """A caixa de sugestões e os avisos do navegador, com o banco real: quem vê, até quando, e o que nunca é enviado."""
 
 import asyncio
+import base64
 import unittest
 import uuid
 from dataclasses import replace
@@ -194,7 +195,9 @@ class PushTests(InboxTestCase):
         self.assertFalse(await self.received(tab, str(uuid.uuid4())))
         # O endereço do navegador não fica à vista em lugar nenhum.
         [(sealed, digest)] = self.query("SELECT sealed, endpoint_hash FROM push_subscriptions")
-        self.assertNotIn(b"fcm", bytes(sealed) + bytes(digest))
+        # O texto cifrado é aleatório, e três letras aparecem nele por acaso. O endereço inteiro, não.
+        kept = bytes(sealed) + base64.urlsafe_b64decode(bytes(sealed)) + bytes(digest)
+        self.assertNotIn(b"fcm.googleapis.com", kept)
 
     async def test_what_is_no_longer_true_is_not_sent_or_shown(self):
         tab = await self.seller()

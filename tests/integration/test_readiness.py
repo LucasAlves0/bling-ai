@@ -23,8 +23,11 @@ from assistant_support import Reading
 from attachment_samples import PretendReader, PretendScanner, manual
 from invitation_support import PASSWORD
 from session_support import FABIO, A
+from sqlalchemy import text
 from store_support import DONE, SECRETS, X, Y
 
+from app.access.context import company_transaction
+from app.assistant import conversations, streaming
 from app.assistant.engine import ChatAssistant
 from app.attachments.processing import Processing
 
@@ -100,6 +103,14 @@ class ReadinessTests(test_whole_teseu.WholeTests):
 
         await self.sold(A, 502, X, status=6, name="ev-2")  # avisada, e ainda na fila
 
+    def drop(self) -> int:
+        """O banco encerra todas as conexões, menos a de quem pede."""
+        lost = self.query(
+            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+        )
+        return len(lost)
+
     def nothing_leaked(self) -> None:
         """Nem o que a pessoa escreveu, nem o que o arquivo diz, nem o que abre alguma coisa."""
         text = "\n".join(self.kept.lines)
@@ -150,13 +161,13 @@ class ReadinessTests(test_whole_teseu.WholeTests):
         self.nothing_leaked()
 
     async def test_every_connection_falls_in_the_middle_of_everything(self):
+        # A resposta confere o acesso a cada segundo. A queda no meio de uma conferência é o teste seguinte: aqui não há
+        # nenhuma em andamento, para o resultado não depender do instante.
+        self.enterContext(patch.object(streaming, "TICK_SECONDS", 3600))
         await self.busy()
         fell = time.monotonic()
-        lost = self.query(
-            "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-            "WHERE datname = current_database() AND pid <> pg_backend_pid()"
-        )
-        self.assertGreater(len(lost), 0)
+        lost = self.drop()
+        self.assertGreater(lost, 0)
         self.assertEqual((await self.seller.get("/sugestoes")).status_code, 200)  # ninguém precisa entrar de novo
         answered = time.monotonic() - fell
         self.provider.go.set()
@@ -179,8 +190,44 @@ class ReadinessTests(test_whole_teseu.WholeTests):
         self.assertIn("respondeu em", "\n".join(self.kept.lines))  # também o que a API escreve
         self.nothing_leaked()
         if path := os.environ.get("READINESS_REPORT"):
-            found = {"conexoes": len(lost), "primeira_resposta": round(answered, 2), "tudo_em_dia": round(caught_up, 2)}
+            found = {"conexoes": lost, "primeira_resposta": round(answered, 2), "tudo_em_dia": round(caught_up, 2)}
             await asyncio.to_thread(Path(path).write_text, json.dumps(found), "utf-8")
+
+    async def test_a_drop_during_the_access_check_fails_the_answer_whole(self):
+        """Sem poder conferir o acesso, nada é entregue: a resposta falha inteira, e a pessoa pergunta de novo."""
+        await self.busy()
+        checking, go, real = asyncio.Event(), asyncio.Event(), conversations.still_running
+
+        async def held(database, who, answer):
+            if not checking.is_set():
+                async with company_transaction(database, who) as operation:
+                    await operation.session.execute(text("SELECT 1"))
+                    checking.set()
+                    await go.wait()
+                    await operation.session.execute(text("SELECT 1"))
+            return await real(database, who, answer)
+
+        with patch.object(conversations, "still_running", held):
+            await asyncio.wait_for(checking.wait(), 30)
+            self.drop()
+            go.set()
+            self.provider.go.set()
+            self.scanner.go.set()
+            events = await self.reading.rest()
+        await self.analysing
+        self.assertEqual([kind for kind, _ in events], ["inicio", "fim"])
+        end = events[-1][1]["situacao"]
+        self.assertEqual((end["estado"], end["texto"], end["detalhes"]), ("falhou", None, None))
+        self.assertEqual(self.query("SELECT DISTINCT state::text FROM ai_usage"), [("settled",)])
+
+        body = {"chave": str(uuid.uuid4()), "mensagem": QUESTION, "anexos": []}
+        again = Reading(self.seller.code, f"/conversas/{self.talked}/perguntas", body)
+        events = await again.rest()
+        self.assertEqual([kind for kind, _ in events], ["inicio", "dados", "fim"])
+        self.assertEqual(events[-1][1]["situacao"]["estado"], "concluida")
+        await self.work(self.projection)
+        self.assertEqual(sorted(one[0] for one in self.offered()), ["501", "502"])
+        self.nothing_leaked()
 
 
 if __name__ == "__main__":
