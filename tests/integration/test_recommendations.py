@@ -4,6 +4,7 @@ Tudo de verdade menos o Bling e as vendas passadas, que são inventadas: nenhuma
 """
 
 import asyncio
+import json
 import unittest
 import uuid
 from dataclasses import replace
@@ -11,15 +12,18 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import psycopg
-from access_support import BRUNO, DAVI, HUGO
+from access_support import BRUNO, DAVI, HUGO, identity
 from app_support import app
 from learning_support import ACCEPT, END, LEARNING, START, LearningTestCase, habit, pair_of, sold
 from session_support import ANA, FABIO, A, B
+from sqlalchemy import text
 from store_support import OTHER, X, Y, order
 from test_links import DEPOSITO, NORTE
 
+from app.access.context import company_transaction
 from app.access.links import PlaceKind
 from app.config import ApiDatabase, WorkerDatabase
+from app.database.errors import DatabaseFailure
 from app.learning.history import Coverage, HistoryPage
 from app.learning.learner import STALE_SECONDS, learning_chores
 from app.offers.settings import Mode
@@ -210,6 +214,25 @@ class AnalysisTests(LearningTestCase):
         answer = await tab.post(f"{LEARNING}/publicacao/restauracao", publicacao=current["id"], vista=None)
         self.assertEqual((answer.status_code, self.valid()), (422, []))
         self.assertEqual(self.value("SELECT count(*) FROM learning_runs"), 2)
+
+    async def test_a_decision_made_during_the_cleanup_is_kept(self):
+        tab = await self.page(ANA)
+        pair = pair_of(await self.learned(tab))
+        self.query("UPDATE learning_runs SET finished_at = finished_at - interval '91 days'")
+        [forget] = learning_chores(self.learner, on=False)
+        database = self.open(WorkerDatabase)
+        async with company_transaction(self.database, identity(ANA)) as operation:
+            asked = text("SELECT review_learning_pair(:pair, 0, CAST(:content AS jsonb))")
+            content = json.dumps({"decisao": "rejected", "motivo": "Não serve.", "compatibilidade": "unknown",
+                                  "estoque_minimo": "1", "prioridade": 50})  # fmt: skip
+            await operation.session.execute(asked, {"pair": pair["id"], "content": content})
+            cleaning = asyncio.create_task(forget.do(database))  # escolheu a análise, e espera por esta transação
+            await asyncio.sleep(0.5)
+            self.assertFalse(cleaning.done())
+        with self.assertRaises(DatabaseFailure):
+            await cleaning
+        await forget.do(database)
+        self.assertEqual(self.value("SELECT count(*) FROM learning_reviews"), 1)
 
     async def test_old_counts_go_and_the_ones_behind_a_rule_stay(self):
         tab = await self.page(ANA)

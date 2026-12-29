@@ -123,6 +123,7 @@ test("os pares mostram as contagens, o que ficou de fora e o que não se sabe", 
   await open(status({ regra_atual: 2 }));
   await press("Ver pares");
   const text = $("learning-details").textContent;
+  assert.match($("learning").textContent, /Pode ser coincidência/);
   assert.match(text, /1\.360 pedidos lidos.*270 vendas, até 11\/11\/2026.*12 não contam como venda; 1 outra/);
   assert.match(text, /As regras de negócio mudaram depois/);
   assert.match(text, /Bomba <b>fictícia<\/b> \(código BOMBA-1\) → Retentor fictício \(ID 32\)Em 45 das 90 vendas com o primeiro, o segundo também saiu: 3× o acaso\./);
@@ -222,6 +223,14 @@ test("desligado, ainda se lê e se tira de vigor, e nada mais", async () => {
   await press("Ver pares");
   assert.match($("learning-current").textContent, /Ignorada: recurso desligado/);
   assert.deepEqual(inside().map(({ textContent }) => textContent), ["Tirar de vigor", "Atualizar"]);
+  // Sem nenhuma aprendida, o servidor já não pede a área. Quem está nela ainda precisa ler o resultado.
+  routes.set(`POST ${LEARNING}/publicacao/reversao`, DONE);
+  routes.set(`GET ${LEARNING}`, status({ ligado: false, publicacoes: [former] }));
+  routes.set("GET /sugestoes/regras", rules(false));
+  await press("Tirar de vigor");
+  assert.deepEqual([$("learning").hidden, document.activeElement.id, $("learning-said").textContent], [false, "learning-title", "As regras aprendidas saíram de vigor."]);
+  await open(status(), rules(false));
+  assert.equal($("learning").hidden, true);
 });
 
 test("uma análise da conexão anterior só se lê", async () => {

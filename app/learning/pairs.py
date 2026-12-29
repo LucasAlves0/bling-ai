@@ -1,4 +1,4 @@
-"""Que produtos saem juntos mais do que o acaso explicaria. As fórmulas, com exemplos, estão em docs/LEARNING.md.
+"""Que produtos saem juntos mais do que se esperaria sem relação entre eles. As fórmulas estão em docs/LEARNING.md.
 
 Só frações exatas: arredondar é da tela. O resultado não depende da ordem das cestas nem dos itens.
 

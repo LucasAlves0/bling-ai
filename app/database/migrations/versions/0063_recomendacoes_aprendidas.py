@@ -425,7 +425,7 @@ def upgrade() -> None:
             stock_positive="min_stock > 0",
             priority_bounded="priority BETWEEN 1 AND 100",
         ),
-        _parent("learning_reviews", "pair_id", "learning_pairs", "CASCADE"),
+        _parent("learning_reviews", "pair_id", "learning_pairs", "RESTRICT"),  # uma decisão nunca some com a limpeza
         links._member_key("learning_reviews", "created_by", "created_by"),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_learning_reviews")),
         sa.UniqueConstraint("company_id", "id", name="uq_learning_reviews_company"),

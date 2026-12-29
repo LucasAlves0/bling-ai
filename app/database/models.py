@@ -2030,7 +2030,7 @@ class LearningReview(Base):
 
     __tablename__ = "learning_reviews"
     __table_args__ = (
-        _learned("learning_reviews", "pair_id", "learning_pairs", "CASCADE"),
+        _learned("learning_reviews", "pair_id", "learning_pairs", "RESTRICT"),
         _by("learning_reviews", "created_by"),
         UniqueConstraint("company_id", "id", name="uq_learning_reviews_company"),
         UniqueConstraint("pair_id", "number", name="uq_learning_reviews_number"),

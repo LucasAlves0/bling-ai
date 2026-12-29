@@ -142,7 +142,7 @@ const offerRules = createOfferRules({
     offerRulesView.render(state);
     // O servidor diz se há recomendações aprendidas. Sem elas, a seção não aparece e nada mais é pedido.
     const learned = Boolean(state.view?.aprendizado);
-    $("learning").hidden = !learned;
+    $("learning").hidden = !learned && !learning.state.open; // tirar de vigor a última não some com a área aberta
     if (learned) void learning.start();
   },
   onSaved: () => void (learning.state.open && learning.refresh()), // quantas das aprendidas valem pode ter mudado
@@ -305,10 +305,10 @@ function followOffers(state) {
   const next = step === "ready" && can.includes("curadoria") ? `${person.email} ${company.id}` : null;
   if (next !== curator) {
     curator = next;
+    learning.reset(); // antes: é a releitura das regras que esconde a área
+    learningView.forget();
     offerRules.reset();
     offerRulesView.forget();
-    learning.reset();
-    learningView.forget();
   }
   $("offers-rules").hidden = !next;
   const here = step === "ready" && ["curadoria", "auditoria"].some((one) => can.includes(one)) ? [person.email, company.id, ...can].join(" ") : null;
