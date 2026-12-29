@@ -18,6 +18,7 @@ from learning_support import ACCEPT, END, LEARNING, START, LearningTestCase, hab
 from session_support import ANA, FABIO, A, B
 from sqlalchemy import text
 from store_support import OTHER, X, Y, order
+from support import eventually
 from test_links import DEPOSITO, NORTE
 
 from app.access.context import company_transaction
@@ -227,8 +228,7 @@ class AnalysisTests(LearningTestCase):
                                   "estoque_minimo": "1", "prioridade": 50})  # fmt: skip
             await operation.session.execute(asked, {"pair": pair["id"], "content": content})
             cleaning = asyncio.create_task(forget.do(database))  # escolheu a análise, e espera por esta transação
-            await asyncio.sleep(0.5)
-            self.assertFalse(cleaning.done())
+            await eventually(self.waiting)
         with self.assertRaises(DatabaseFailure):
             await cleaning
         await forget.do(database)
