@@ -42,6 +42,7 @@ A entrega 13 é um trabalho separado.
 | --- | --- | --- |
 | A pessoa é desligada com a resposta começada, um arquivo em análise e uma venda na fila | Nenhum dado chega, toda rota responde `401`, a venda entra e a sugestão não nasce | `test_readiness.py` |
 | O banco derruba todas as conexões nesse mesmo instante | Ninguém precisa entrar de novo, nada se perde nem se repete | `test_readiness.py` |
+| A queda pega a resposta no meio de uma conferência de acesso | A resposta falha inteira, sem entregar dados, com o gasto acertado. A pessoa pergunta de novo | `test_readiness.py` |
 | A pessoa troca de empresa no meio da resposta | Os dados da primeira não chegam | `test_whole_teseu.py` |
 | Duas lojas com os mesmos códigos e números | Cada uma só vê o que é dela | `test_whole_teseu.py` |
 | Uma consulta direta ao banco pedindo outra empresa, ou o que é de outro papel | O banco recusa | `test_isolation.py`, `test_permissions.py` |
