@@ -126,7 +126,8 @@ Nas duas: 330 pedidos e nenhum erro, 0,95 resposta por segundo, fila de no máxi
 
 | Porta | Situação |
 | --- | --- |
-| Isolamento entre empresas, unidades e pessoas | Provado, com dados fictícios |
+| Isolamento entre empresas e entre pessoas | Provado, com dados fictícios |
+| Isolamento entre unidades | O banco recusa só nas tabelas com regra própria. Nas demais, o limite é do código (DT-32) |
 | Perda de acesso no meio de uma operação | Provado no acesso e no banco. O modelo, o analisador e o Bling eram simulados |
 | Recursos desligados por padrão | Provado |
 | Respostas do assistente | Com regras no lugar do modelo: 64 de 64, 20 de 20 e, nos casos reservados, 10 de 16. Nenhum bloqueio. **Nenhum modelo real foi medido** |

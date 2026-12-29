@@ -64,7 +64,7 @@ class ReadinessTests(test_whole_teseu.WholeTests):
         self.temporary = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(tempfile, "tempdir", str(self.temporary)))
         self.kept = Kept()
-        for name in ("app", "uvicorn.error"):  # o worker escreve em um, e a API, no outro
+        for name in ("app", "uvicorn", "uvicorn.error"):  # o worker escreve no primeiro, e a API, no último
             mine = logging.getLogger(name)
             self.enterContext(patch.multiple(mine, level=logging.DEBUG, propagate=True))
             mine.manager._clear_cache()
