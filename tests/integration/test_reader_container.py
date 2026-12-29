@@ -4,6 +4,7 @@ Os arquivos são inofensivos e nossos. O que se mede é a parede de fora: ela va
 pelo filtro do kernel, que `test_attachment_isolation.py` já prova. A aplicação ainda não usa este contêiner.
 """
 
+import io
 import json
 import re
 import shutil
@@ -17,6 +18,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from attachment_samples import jpeg, manual, pdf
+from PIL import Image
 
 from app.attachments import sandbox
 from app.attachments.files import FileKind
@@ -48,7 +50,7 @@ found = dict(
     grava=[one for one in ("leitor", "bibliotecas", "etc", "home", "tmp", "dev/shm") if write(f"/{one}/x")],
     ambiente=sorted(os.environ),
     usuario=os.getuid(),
-    privilegios=int(known["CapEff"], 16),
+    privilegios=int(known["CapBnd"], 16),
     ganha_outros=known["NoNewPrivs"].strip() != "1",
     processos=sum(name.isdigit() for name in os.listdir("/proc")),
 )
@@ -71,6 +73,19 @@ except OSError:
 sys.stdout.buffer.write(json.dumps(dict(ok=True, pages=made, texts=["x"] * made)).encode() + b"\\n%PDF-ficticio")
 sys.stdout.flush()
 os._exit(0)
+"""
+
+
+def used(*, mebibytes: int, wait: int = 0) -> str:
+    """Ocupa a memória de verdade, espera e só então responde certo."""
+    return f"""
+import sys, time
+sys.stdin.buffer.read()
+taken = bytearray({mebibytes} * 2**20)
+for at in range(0, len(taken), 4096):
+    taken[at] = 1
+time.sleep({wait})
+sys.stdout.buffer.write(b'{{"ok": true, "pages": 1, "texts": ["x"]}}\\n%PDF-ficticio')
 """
 
 
@@ -101,9 +116,8 @@ class ReaderContainerTests(unittest.TestCase):
             # No Windows, o limite cairia sobre o programa do Docker, que não é quem lê o arquivo.
             patch.object(sandbox, "_confined", lambda *_: nullcontext()),
             patch.object(sandbox, "_command", lambda *_: command),
-            patch.object(
-                sandbox, "_environment", lambda: None
-            ),  # quem precisa do ambiente é o Docker, e ele não o passa
+            # Quem precisa do ambiente é o Docker, e ele não o passa.
+            patch.object(sandbox, "_environment", lambda: None),
         ):
             return sandbox.run(kind, content, seconds=seconds + 30)
 
@@ -112,6 +126,13 @@ class ReaderContainerTests(unittest.TestCase):
             [DOCKER, "ps", "-aq", "--filter", f"name={self.name}"], capture_output=True, check=True, timeout=60
         )
         return bool(listed.stdout.strip())
+
+    def copy(self, kind: FileKind, content: bytes):
+        """O que é guardado e servido. Da imagem, os pontos: a compressão pode variar entre sistemas."""
+        if kind is not FileKind.JPEG or not content:
+            return content
+        with Image.open(io.BytesIO(content)) as image:
+            return image.mode, image.size, image.tobytes()
 
     def test_it_reads_the_same_as_here(self):
         for kind, content in (
@@ -123,6 +144,7 @@ class ReaderContainerTests(unittest.TestCase):
                 inside, here = self.contained(kind, content), sandbox.run(kind, content)
                 same = lambda one: (one.reason, one.pages, one.width, one.height, one.texts)  # noqa: E731
                 self.assertEqual(same(inside), same(here))
+                self.assertEqual(self.copy(kind, inside.content), self.copy(kind, here.content))
                 self.assertFalse(self.alive())
 
     def test_whoever_escapes_the_reader_finds_nothing(self):
@@ -139,9 +161,11 @@ class ReaderContainerTests(unittest.TestCase):
         self.assertFalse(self.alive())
 
     def test_memory_and_time_end_there(self):
+        # O mesmo programa responde quando cabe: o que o impede, nos outros casos, é só o limite.
+        self.assertEqual(self.contained(FileKind.PDF, b"x", "-c", used(mebibytes=100), seconds=40).pages, 1)
         for name, code, seconds in (
-            ("memória", "x = bytearray(3 * 2**30); x[::4096] = b'1' * len(x[::4096])", 40),
-            ("tempo", "import time; time.sleep(600)", 3),
+            ("memória", used(mebibytes=3072), 40),
+            ("tempo", used(mebibytes=1, wait=600), 3),
         ):
             with self.subTest(name):
                 started = time.monotonic()

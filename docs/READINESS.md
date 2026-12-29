@@ -28,7 +28,7 @@ O que já tem prova, o que só vale com simulação, o que está bloqueado e o q
 | 14 | O proprietário vê falhas e gastos, e interrompe | Simulado | `test_overview.py`, `test_alerts.py`, `test_controls.py`, `test_off_means_off.py` | Metas, devoluções e limites de gasto |
 | 15 | A gerência revisa pares e mede o resultado | Fora deste SHA | Vai em um PR próprio | Revisão, e histórico real suficiente |
 | 16.1 | Ambientes separados e empacotados | Fora deste SHA | Vai em um PR próprio | Hospedagem, HTTPS e orçamento |
-| 16.2 | Isolamento, retenção e credenciais | Provado, menos os prazos | A tabela abaixo | Os prazos que ninguém decidiu |
+| 16.2 | Isolamento, retenção e credenciais | Provado, menos os prazos e o limite entre unidades (DT-32) | A tabela abaixo | Os prazos que ninguém decidiu |
 | 16.3 | Jornada, carga e falhas | Simulado | `test_whole_teseu.py`, `test_readiness.py`, `test_sustained_load.py` | Repetir na hospedagem |
 | 16.4 | Publicar, restaurar e voltar | Fora deste SHA | Vai em um PR próprio | Um ensaio no servidor escolhido |
 
@@ -42,7 +42,8 @@ A entrega 13 é um trabalho separado.
 | O banco derruba todas as conexões nesse mesmo instante | Ninguém precisa entrar de novo, nada se perde nem se repete | `test_readiness.py` |
 | A pessoa troca de empresa no meio da resposta | Os dados da primeira não chegam | `test_whole_teseu.py` |
 | Duas lojas com os mesmos códigos e números | Cada uma só vê o que é dela | `test_whole_teseu.py` |
-| Uma consulta direta ao banco, sem as conferências do código | O banco recusa | `test_isolation.py`, `test_scope.py`, `test_permissions.py` |
+| Uma consulta direta ao banco pedindo outra empresa, ou o que é de outro papel | O banco recusa | `test_isolation.py`, `test_permissions.py` |
+| Uma consulta direta pedindo outra unidade da mesma empresa | O banco recusa nas tabelas que têm regra própria. Nas demais, **o limite é do código** (DT-32) | `test_links.py`, `test_scope.py` |
 | Aviso repetido, fora de ordem, ou o worker cai no meio | Um resultado só | `test_pos_guarantees.py`, `test_processes.py` |
 | Provedor fora do ar, orçamento no limite | O próximo da lista, ou a recusa. Nunca acima do limite | `test_whole_teseu.py`, `test_ai_budget.py` |
 | Um controle é desligado | O que já estava em andamento também para | `test_off_means_off.py`, `test_controls.py` |
@@ -55,7 +56,7 @@ Nos dois casos de `test_readiness.py`, os logs não têm a pergunta, o texto do 
 
 ## Leitura de arquivos em um contêiner (DT-52)
 
-O [processo isolado](ATTACHMENTS.md#o-que-o-processo-isolado-não-pode-fazer) roda com o usuário do worker. A recomendação para a hospedagem é um contêiner só para ele, e `tests/integration/test_reader_container.py` mostra que isso funciona com o leitor atual, sem mudar o que ele devolve.
+O [processo isolado](ATTACHMENTS.md#o-que-o-processo-isolado-não-pode-fazer) roda com o usuário do worker. A recomendação para a hospedagem é um contêiner só para ele, e `tests/integration/test_reader_container.py` mostra que isso funciona com o leitor atual, sem mudar o que ele devolve, inclusive os pontos da imagem e a cópia limpa do PDF.
 
 | Tentativa de um programa no lugar do leitor | Resultado |
 | --- | --- |
@@ -81,8 +82,9 @@ Até lá, os anexos continuam desligados.
 | O quê | Por quanto tempo | Quem lê |
 | --- | --- | --- |
 | Avisos do caixa e tarefas terminadas | 30 dias | Ninguém pela tela, só a contagem |
-| Vendas acompanhadas, sem dados do cliente | 90 dias sem mudança | Quem tem alcance na unidade |
-| Sugestões e resultados | Junto com a venda | A pessoa, e a gerência em totais |
+| Tarefa que falhou de vez | **Sem prazo decidido**: fica até alguém a repetir | Ninguém pela tela, só a contagem |
+| Vendas acompanhadas, sem dados do cliente | 90 dias sem mudança | Proprietário e administrador, todas; gerente, as das unidades dele; vendedor, só as próprias |
+| Sugestões e resultados | Junto com a venda | A pessoa. **A gerência vê cada sugestão com o nome e a resposta**, e o gerente, só nas unidades dele |
 | Alertas | 30 dias | Quem a regra indicou |
 | Arquivo não usado | 24 horas | Só quem enviou |
 | Arquivo usado e conversa | **Sem prazo decidido** | Só quem escreveu |
@@ -125,7 +127,7 @@ Nas duas: 330 pedidos e nenhum erro, 0,95 resposta por segundo, fila de no máxi
 | Porta | Situação |
 | --- | --- |
 | Isolamento entre empresas, unidades e pessoas | Provado, com dados fictícios |
-| Perda de acesso no meio de uma operação | Provado, com dados fictícios |
+| Perda de acesso no meio de uma operação | Provado no acesso e no banco. O modelo, o analisador e o Bling eram simulados |
 | Recursos desligados por padrão | Provado |
 | Respostas do assistente | Com regras no lugar do modelo: 64 de 64, 20 de 20 e, nos casos reservados, 10 de 16. Nenhum bloqueio. **Nenhum modelo real foi medido** |
 | Números iguais aos do Bling | **Sem prova** |

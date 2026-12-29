@@ -63,9 +63,11 @@ class ReadinessTests(test_whole_teseu.WholeTests):
         await super().asyncSetUp()
         self.temporary = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.object(tempfile, "tempdir", str(self.temporary)))
-        self.kept, mine = Kept(), logging.getLogger("app")
-        self.enterContext(patch.object(mine, "level", logging.DEBUG))
-        mine.manager._clear_cache()
+        self.kept = Kept()
+        for name in ("app", "uvicorn.error"):  # o worker escreve em um, e a API, no outro
+            mine = logging.getLogger(name)
+            self.enterContext(patch.multiple(mine, level=logging.DEBUG, propagate=True))
+            mine.manager._clear_cache()
         logging.getLogger().addHandler(self.kept)
         self.addCleanup(logging.getLogger().removeHandler, self.kept)
 
@@ -174,6 +176,7 @@ class ReadinessTests(test_whole_teseu.WholeTests):
         await self.sold(A, 502, X, Y, status=DONE, name="ev-3")
         await self.work(self.projection)
         self.assertEqual(len(self.offered()), 2)
+        self.assertIn("respondeu em", "\n".join(self.kept.lines))  # também o que a API escreve
         self.nothing_leaked()
         if path := os.environ.get("READINESS_REPORT"):
             found = {"conexoes": len(lost), "primeira_resposta": round(answered, 2), "tudo_em_dia": round(caught_up, 2)}
