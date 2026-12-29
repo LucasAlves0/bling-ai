@@ -31,6 +31,11 @@ def free_port() -> int:
             return port
 
 
+def listening(port: int) -> bool:
+    with socket.socket() as probe:
+        return probe.connect_ex(("127.0.0.1", port)) == 0
+
+
 class DemoTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
@@ -69,8 +74,7 @@ class DemoTests(unittest.IsolatedAsyncioTestCase):
 
         def opened() -> bool:
             self.assertIsNone(process.poll(), "A demonstração encerrou antes de abrir.")
-            with socket.socket() as probe:
-                return probe.connect_ex(("127.0.0.1", port)) == 0
+            return listening(port) and listening(port + 1)  # são dois servidores, e um abre antes do outro
 
         await eventually(opened, 180)
         async with httpx2.AsyncClient(timeout=30) as http:
