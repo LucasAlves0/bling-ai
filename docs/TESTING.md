@@ -115,6 +115,8 @@ npm audit
 | `integration/test_off_means_off.py` | Desligar, retirar e religar no meio de uma pergunta, em cada ponto dela |
 | `integration/test_question_cost.py` | O limite de uma pergunta soma todas as tentativas, e uma contagem estranha mantém a reserva |
 | `integration/test_list_limits.py` | Os limites de conversas e de fixadas com várias abas e processos |
+| `test_default_installation.py` | O que uma instalação sem configuração deixa ligado: nada. E o que impede a produção de iniciar |
+| `integration/test_reader_container.py` | O leitor de anexos em um contêiner Linux sem rede, sem senhas e com limites. Protótipo da DT-52, fora da aplicação. Precisa do Docker |
 | `test_attachment_isolation.py` | O que um código nativo conseguiria fazer no processo que abre os anexos, no Windows e no Linux |
 | `integration/test_controls.py` | Desligar cancela o que esperava, e ligar de novo não o traz de volta |
 | `integration/test_alerts.py` | Quando um alerta nasce, quem o vê e tudo o que o faz deixar de valer |
@@ -167,6 +169,7 @@ npm audit
 | `test_push.py`, `integration/test_offer_inbox.py`, `ui/offers.test.mjs` | Caixa de sugestões e aviso do navegador: para onde vai, o que leva, validade e desligamento |
 | `test_offer_endings.py`, `integration/test_offer_results.py`, `ui/offer-results.test.mjs` | O que a pessoa respondeu, como a venda terminou e o que um número pode afirmar |
 | `integration/test_store_journey.py` | As entregas 6 a 9 em uma história só, em duas empresas com os mesmos códigos |
+| `integration/test_readiness.py` | Uma pessoa desligada, e todas as conexões do banco derrubadas, com uma resposta, um arquivo e uma venda no meio do caminho. Logs e pasta temporária sem segredos |
 | `integration/test_whole_teseu.py` | As entregas 6 a 14 em uma história só, em duas empresas com os mesmos códigos: da venda e do arquivo até o painel. Também a troca de empresa no meio de uma resposta, um provedor fora do ar e o orçamento no limite |
 | `integration/test_session_load.py` | De 1 a 50 pessoas ao mesmo tempo nas conversas, sugestões e operações, sem ninguém receber algo de outra |
 | `integration/test_demo.py` | A [demonstração local](DEMO.md) abre, funciona e apaga o próprio banco |
@@ -262,6 +265,8 @@ Nenhum erro, nenhuma reserva de gasto presa, fila de no máximo uma tarefa, e o 
 | Da mudança na venda à decisão | 1,7 · 1,4 | 1,9 · 1,3 | — | — |
 
 A fila, as consultas ao Bling e o uso do processador ficaram iguais. **O gasto simulado por pergunta subiu 37%**: cada uma leva também a lista das [orientações prontas](ASSISTANT.md#o-que-o-modelo-escreve-antes-de-aparecer). O valor é fictício, e o aumento com um modelo de verdade precisa ser medido antes de ligá-lo.
+
+A medida com 50 pessoas e a retomada depois de uma queda do banco estão em [READINESS.md](READINESS.md#carga).
 
 ## Experimento do PDV
 

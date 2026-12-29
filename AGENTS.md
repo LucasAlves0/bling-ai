@@ -45,6 +45,7 @@ Instruções comuns a todas as IAs que colaboram neste repositório público. Lo
 | Banco, fila e backup | [docs/DATABASE.md](docs/DATABASE.md), [docs/WORKER.md](docs/WORKER.md), [docs/BACKUP.md](docs/BACKUP.md) |
 | Homologação local, ensaio de recuperação e hospedagem | [docs/HOMOLOGATION.md](docs/HOMOLOGATION.md), [docs/HOSTING.md](docs/HOSTING.md) |
 | Evidências iniciais e testes | [docs/PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md), [docs/TESTING.md](docs/TESTING.md) |
+| O que tem prova e o que falta para homologar | [docs/READINESS.md](docs/READINESS.md) |
 | Riscos e pendências | [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md) |
 | Perfil, preferências e apelido da sessão | [docs/PROFILE.md](docs/PROFILE.md) |
 | Interface e contratos de navegação | [docs/INTERFACE.md](docs/INTERFACE.md) |

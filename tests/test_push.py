@@ -1,5 +1,6 @@
 """O aviso do navegador, sem banco nem rede: para onde pode ir, o que leva e o que cada resposta significa."""
 
+import base64
 import json
 import unittest
 import uuid
@@ -54,7 +55,9 @@ class TargetTests(unittest.TestCase):
         keys, target = ConnectionKeys({1: Fernet(Fernet.generate_key())}), FakeChrome().target
         company, subscription = uuid.uuid4(), uuid.uuid4()
         sealed = seal_target(keys, company, subscription, target)
-        self.assertNotIn(b"fcm", sealed)
+        # O texto cifrado é aleatório, e três letras aparecem nele por acaso. O endereço inteiro, não: nem como está,
+        # nem só codificado.
+        self.assertNotIn(b"fcm.googleapis.com", sealed + base64.urlsafe_b64decode(sealed))
         self.assertEqual(open_target(keys, company, subscription, 1, sealed), target)
         self.assertNotIn("fcm", repr(target))
         for other in ((uuid.uuid4(), subscription), (company, uuid.uuid4())):

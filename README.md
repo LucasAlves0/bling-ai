@@ -225,5 +225,5 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - [Fluxo de Git](docs/GIT_WORKFLOW.md)
 - [Perfil, preferências e apelido da sessão](docs/PROFILE.md)
 - [Interface](docs/INTERFACE.md) e [sistema visual](docs/design/README.md)
-- [Dívida técnica](docs/TECHNICAL_DEBT.md)
+- [Dívida técnica](docs/TECHNICAL_DEBT.md) e [o que tem prova e o que falta para homologar](docs/READINESS.md)
 - [Auditoria da entrega 1](docs/PROJECT_AUDIT.md)

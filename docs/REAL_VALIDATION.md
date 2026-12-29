@@ -4,6 +4,8 @@
 
 ## Antes de começar
 
+O que já tem prova e o que não tem está em [READINESS.md](READINESS.md).
+
 Cada item precisa estar pronto. Sem um deles, não comece:
 
 - [ ] Autorização expressa do proprietário para esta sessão, com data, conta e pessoas.
