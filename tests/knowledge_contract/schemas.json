@@ -1,0 +1,1572 @@
+{
+ "exploratory": {
+  "$defs": {
+   "ExploratoryRecordV1": {
+    "additionalProperties": false,
+    "properties": {
+     "appliance_category_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Appliance Category Code"
+     },
+     "brand_slug": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Brand Slug"
+     },
+     "confidence": {
+      "enum": [
+       "candidate",
+       "incomplete",
+       "conflicting"
+      ],
+      "title": "Confidence",
+      "type": "string"
+     },
+     "divergences": {
+      "additionalProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "title": "Divergences",
+      "type": "object"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "markets": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Markets",
+      "type": "array"
+     },
+     "record_id": {
+      "format": "uuid",
+      "title": "Record Id",
+      "type": "string"
+     },
+     "record_type": {
+      "title": "Record Type",
+      "type": "string"
+     },
+     "source_codes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Source Codes",
+      "type": "array"
+     },
+     "voltage": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Voltage"
+     }
+    },
+    "required": [
+     "record_id",
+     "record_type",
+     "confidence",
+     "label",
+     "brand_slug",
+     "appliance_category_code",
+     "voltage",
+     "markets",
+     "divergences",
+     "source_codes"
+    ],
+    "title": "ExploratoryRecordV1",
+    "type": "object"
+   }
+  },
+  "additionalProperties": false,
+  "properties": {
+   "channel": {
+    "const": "exploratory",
+    "title": "Channel",
+    "type": "string"
+   },
+   "contains_synthetic_data": {
+    "title": "Contains Synthetic Data",
+    "type": "boolean"
+   },
+   "published_at_utc": {
+    "format": "date-time",
+    "title": "Published At Utc",
+    "type": "string"
+   },
+   "records": {
+    "items": {
+     "$ref": "#/$defs/ExploratoryRecordV1"
+    },
+    "title": "Records",
+    "type": "array"
+   },
+   "schema_version": {
+    "const": "exploratory-1.0.0",
+    "title": "Schema Version",
+    "type": "string"
+   },
+   "snapshot_id": {
+    "format": "uuid",
+    "title": "Snapshot Id",
+    "type": "string"
+   },
+   "valid_until_utc": {
+    "format": "date-time",
+    "title": "Valid Until Utc",
+    "type": "string"
+   }
+  },
+  "required": [
+   "schema_version",
+   "channel",
+   "snapshot_id",
+   "published_at_utc",
+   "valid_until_utc",
+   "contains_synthetic_data",
+   "records"
+  ],
+  "title": "ExploratorySnapshotV1",
+  "type": "object"
+ },
+ "manifest": {
+  "$defs": {
+   "ExportPurpose": {
+    "description": "Downstream export purpose governing which source permissions are required.",
+    "enum": [
+     "rag_consumption",
+     "internal_audit",
+     "external_redistribution"
+    ],
+    "title": "ExportPurpose",
+    "type": "string"
+   },
+   "RevocationListV2": {
+    "additionalProperties": false,
+    "description": "What a consumer must forget, including records withdrawn since the previous snapshot.",
+    "properties": {
+     "document_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "title": "Document Ids",
+      "type": "array"
+     },
+     "entity_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "title": "Entity Ids",
+      "type": "array"
+     },
+     "source_codes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Source Codes",
+      "type": "array"
+     }
+    },
+    "title": "RevocationListV2",
+    "type": "object"
+   }
+  },
+  "additionalProperties": false,
+  "properties": {
+   "artifact_bytes": {
+    "title": "Artifact Bytes",
+    "type": "integer"
+   },
+   "artifact_sha256": {
+    "title": "Artifact Sha256",
+    "type": "string"
+   },
+   "export_purpose": {
+    "$ref": "#/$defs/ExportPurpose"
+   },
+   "key_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "default": null,
+    "title": "Key Id"
+   },
+   "previous_snapshot_id": {
+    "anyOf": [
+     {
+      "format": "uuid",
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "title": "Previous Snapshot Id"
+   },
+   "published_at_utc": {
+    "format": "date-time",
+    "title": "Published At Utc",
+    "type": "string"
+   },
+   "record_counts": {
+    "additionalProperties": {
+     "type": "integer"
+    },
+    "title": "Record Counts",
+    "type": "object"
+   },
+   "revocations": {
+    "$ref": "#/$defs/RevocationListV2"
+   },
+   "schema_version": {
+    "title": "Schema Version",
+    "type": "string"
+   },
+   "signature": {
+    "title": "Signature",
+    "type": "string"
+   },
+   "signature_algorithm": {
+    "title": "Signature Algorithm",
+    "type": "string"
+   },
+   "snapshot_id": {
+    "format": "uuid",
+    "title": "Snapshot Id",
+    "type": "string"
+   },
+   "valid_until_utc": {
+    "format": "date-time",
+    "title": "Valid Until Utc",
+    "type": "string"
+   }
+  },
+  "required": [
+   "schema_version",
+   "snapshot_id",
+   "previous_snapshot_id",
+   "export_purpose",
+   "published_at_utc",
+   "valid_until_utc",
+   "artifact_sha256",
+   "artifact_bytes",
+   "record_counts",
+   "revocations",
+   "signature_algorithm",
+   "signature"
+  ],
+  "title": "ManifestV2",
+  "type": "object"
+ },
+ "snapshot": {
+  "$defs": {
+   "ApplianceSubtype": {
+    "enum": [
+     "top_load",
+     "front_load",
+     "washer_dryer",
+     "semi_auto",
+     "refrigerator_duplex",
+     "refrigerator_inverse",
+     "other",
+     "unknown"
+    ],
+    "title": "ApplianceSubtype",
+    "type": "string"
+   },
+   "CompatibilityScope": {
+    "enum": [
+     "variant_exact",
+     "model_general",
+     "conditional"
+    ],
+    "title": "CompatibilityScope",
+    "type": "string"
+   },
+   "DocumentType": {
+    "enum": [
+     "service_manual",
+     "user_manual",
+     "parts_catalog",
+     "exploded_view",
+     "component_datasheet",
+     "error_table",
+     "authored_guide",
+     "regulatory_table"
+    ],
+    "title": "DocumentType",
+    "type": "string"
+   },
+   "EquivalenceRelationType": {
+    "enum": [
+     "supersedes",
+     "superseded_by",
+     "aftermarket_equivalent",
+     "oem_cross_reference",
+     "conditional_substitute"
+    ],
+    "title": "EquivalenceRelationType",
+    "type": "string"
+   },
+   "ExportBundleV1": {
+    "additionalProperties": false,
+    "description": "Self-describing, versioned snapshot for decoupled downstream consumption.\n\nStructural validation (Pydantic) enforces exact schema version compatibility (`1.0.0` vs\n`1.1.0`); semantic & production validation is explicitly executed via\n`validate_export_bundle_semantics()` and `assert_production_rag_bundle_valid()`.",
+    "properties": {
+     "compatibilities": {
+      "items": {
+       "$ref": "#/$defs/ExportCompatibilityV1"
+      },
+      "title": "Compatibilities",
+      "type": "array"
+     },
+     "contains_synthetic_data": {
+      "default": false,
+      "title": "Contains Synthetic Data",
+      "type": "boolean"
+     },
+     "document_references": {
+      "items": {
+       "$ref": "#/$defs/ExportDocumentRefV1"
+      },
+      "title": "Document References",
+      "type": "array"
+     },
+     "equivalences": {
+      "items": {
+       "$ref": "#/$defs/ExportEquivalenceV1"
+      },
+      "title": "Equivalences",
+      "type": "array"
+     },
+     "error_codes": {
+      "items": {
+       "$ref": "#/$defs/ExportErrorCodeV1"
+      },
+      "title": "Error Codes",
+      "type": "array"
+     },
+     "export_purpose": {
+      "$ref": "#/$defs/ExportPurpose",
+      "default": "rag_consumption"
+     },
+     "exported_at_utc": {
+      "format": "date-time",
+      "title": "Exported At Utc",
+      "type": "string"
+     },
+     "filter_policy": {
+      "title": "Filter Policy",
+      "type": "string"
+     },
+     "parts": {
+      "items": {
+       "$ref": "#/$defs/ExportPartV1"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
+     "schema_version": {
+      "default": "1.1.0",
+      "title": "Schema Version",
+      "type": "string"
+     }
+    },
+    "required": [
+     "exported_at_utc",
+     "filter_policy"
+    ],
+    "title": "ExportBundleV1",
+    "type": "object"
+   },
+   "ExportCompatibilityV1": {
+    "additionalProperties": false,
+    "properties": {
+     "appliance_category_code": {
+      "title": "Appliance Category Code",
+      "type": "string"
+     },
+     "brand_slug": {
+      "title": "Brand Slug",
+      "type": "string"
+     },
+     "compatibility_id": {
+      "format": "uuid",
+      "title": "Compatibility Id",
+      "type": "string"
+     },
+     "conditions_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conditions Note"
+     },
+     "engineering_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Engineering Version"
+     },
+     "identifier_type": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/TechnicalIdentifierType"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "match_scope": {
+      "$ref": "#/$defs/CompatibilityScope"
+     },
+     "model_commercial_code": {
+      "title": "Model Commercial Code",
+      "type": "string"
+     },
+     "model_subtype": {
+      "$ref": "#/$defs/ApplianceSubtype"
+     },
+     "part_frequency": {
+      "$ref": "#/$defs/FrequencySpec"
+     },
+     "part_id": {
+      "format": "uuid",
+      "title": "Part Id",
+      "type": "string"
+     },
+     "part_primary_code": {
+      "title": "Part Primary Code",
+      "type": "string"
+     },
+     "part_voltage": {
+      "$ref": "#/$defs/VoltageSpec"
+     },
+     "provenance": {
+      "items": {
+       "$ref": "#/$defs/ExportProvenanceV1"
+      },
+      "title": "Provenance",
+      "type": "array"
+     },
+     "record_origin": {
+      "$ref": "#/$defs/RecordOrigin"
+     },
+     "requires_variant_confirmation": {
+      "title": "Requires Variant Confirmation",
+      "type": "boolean"
+     },
+     "technical_identifier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Technical Identifier"
+     },
+     "validation_status": {
+      "$ref": "#/$defs/ValidationStatus"
+     },
+     "variant_frequency": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/FrequencySpec"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "variant_voltage": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/VoltageSpec"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "compatibility_id",
+     "part_id",
+     "part_primary_code",
+     "part_voltage",
+     "part_frequency",
+     "brand_slug",
+     "appliance_category_code",
+     "model_commercial_code",
+     "model_subtype",
+     "identifier_type",
+     "technical_identifier",
+     "engineering_version",
+     "variant_voltage",
+     "variant_frequency",
+     "match_scope",
+     "requires_variant_confirmation",
+     "conditions_note",
+     "record_origin",
+     "validation_status",
+     "provenance"
+    ],
+    "title": "ExportCompatibilityV1",
+    "type": "object"
+   },
+   "ExportDocumentRefV1": {
+    "additionalProperties": false,
+    "properties": {
+     "acquired_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Acquired At"
+     },
+     "document_id": {
+      "format": "uuid",
+      "title": "Document Id",
+      "type": "string"
+     },
+     "document_type": {
+      "$ref": "#/$defs/DocumentType"
+     },
+     "document_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Document Version"
+     },
+     "language": {
+      "title": "Language",
+      "type": "string"
+     },
+     "record_origin": {
+      "$ref": "#/$defs/RecordOrigin"
+     },
+     "reference_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reference Url"
+     },
+     "source_code": {
+      "title": "Source Code",
+      "type": "string"
+     },
+     "storage_policy": {
+      "$ref": "#/$defs/StoragePolicy"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "validation_status": {
+      "$ref": "#/$defs/ValidationStatus"
+     }
+    },
+    "required": [
+     "document_id",
+     "source_code",
+     "title",
+     "document_type",
+     "reference_url",
+     "storage_policy",
+     "language",
+     "record_origin",
+     "validation_status"
+    ],
+    "title": "ExportDocumentRefV1",
+    "type": "object"
+   },
+   "ExportEquivalenceV1": {
+    "additionalProperties": false,
+    "properties": {
+     "condition_details": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Condition Details"
+     },
+     "equivalence_id": {
+      "format": "uuid",
+      "title": "Equivalence Id",
+      "type": "string"
+     },
+     "is_bidirectional": {
+      "title": "Is Bidirectional",
+      "type": "boolean"
+     },
+     "is_conditional": {
+      "title": "Is Conditional",
+      "type": "boolean"
+     },
+     "provenance": {
+      "items": {
+       "$ref": "#/$defs/ExportProvenanceV1"
+      },
+      "title": "Provenance",
+      "type": "array"
+     },
+     "record_origin": {
+      "$ref": "#/$defs/RecordOrigin"
+     },
+     "relation_type": {
+      "$ref": "#/$defs/EquivalenceRelationType"
+     },
+     "source_part_id": {
+      "format": "uuid",
+      "title": "Source Part Id",
+      "type": "string"
+     },
+     "target_part_id": {
+      "format": "uuid",
+      "title": "Target Part Id",
+      "type": "string"
+     },
+     "validation_status": {
+      "$ref": "#/$defs/ValidationStatus"
+     }
+    },
+    "required": [
+     "equivalence_id",
+     "source_part_id",
+     "target_part_id",
+     "relation_type",
+     "is_bidirectional",
+     "is_conditional",
+     "condition_details",
+     "record_origin",
+     "validation_status",
+     "provenance"
+    ],
+    "title": "ExportEquivalenceV1",
+    "type": "object"
+   },
+   "ExportErrorCodeV1": {
+    "additionalProperties": false,
+    "properties": {
+     "appliance_category_code": {
+      "title": "Appliance Category Code",
+      "type": "string"
+     },
+     "brand_slug": {
+      "title": "Brand Slug",
+      "type": "string"
+     },
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "diagnostic_guidance": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Diagnostic Guidance"
+     },
+     "display_pattern": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Display Pattern"
+     },
+     "error_code_id": {
+      "format": "uuid",
+      "title": "Error Code Id",
+      "type": "string"
+     },
+     "likely_part_category_codes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Likely Part Category Codes",
+      "type": "array"
+     },
+     "model_commercial_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model Commercial Code"
+     },
+     "platform_or_series": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Platform Or Series"
+     },
+     "provenance": {
+      "items": {
+       "$ref": "#/$defs/ExportProvenanceV1"
+      },
+      "title": "Provenance",
+      "type": "array"
+     },
+     "record_origin": {
+      "$ref": "#/$defs/RecordOrigin"
+     },
+     "safety_warning": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Safety Warning"
+     },
+     "symptom_summary": {
+      "title": "Symptom Summary",
+      "type": "string"
+     },
+     "validation_status": {
+      "$ref": "#/$defs/ValidationStatus"
+     }
+    },
+    "required": [
+     "error_code_id",
+     "brand_slug",
+     "appliance_category_code",
+     "model_commercial_code",
+     "platform_or_series",
+     "code",
+     "display_pattern",
+     "symptom_summary",
+     "likely_part_category_codes",
+     "diagnostic_guidance",
+     "safety_warning",
+     "record_origin",
+     "validation_status",
+     "provenance"
+    ],
+    "title": "ExportErrorCodeV1",
+    "type": "object"
+   },
+   "ExportIdentifierV1": {
+    "additionalProperties": false,
+    "properties": {
+     "identifier_kind": {
+      "$ref": "#/$defs/PartIdentifierKind"
+     },
+     "is_primary": {
+      "title": "Is Primary",
+      "type": "boolean"
+     },
+     "issuer_brand_slug": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Issuer Brand Slug"
+     },
+     "normalized_value": {
+      "title": "Normalized Value",
+      "type": "string"
+     },
+     "raw_value": {
+      "title": "Raw Value",
+      "type": "string"
+     }
+    },
+    "required": [
+     "identifier_kind",
+     "raw_value",
+     "normalized_value",
+     "is_primary"
+    ],
+    "title": "ExportIdentifierV1",
+    "type": "object"
+   },
+   "ExportPartV1": {
+    "additionalProperties": false,
+    "properties": {
+     "brand_slug": {
+      "title": "Brand Slug",
+      "type": "string"
+     },
+     "canonical_name_pt": {
+      "title": "Canonical Name Pt",
+      "type": "string"
+     },
+     "category_code": {
+      "title": "Category Code",
+      "type": "string"
+     },
+     "frequency": {
+      "$ref": "#/$defs/FrequencySpec"
+     },
+     "identifiers": {
+      "items": {
+       "$ref": "#/$defs/ExportIdentifierV1"
+      },
+      "title": "Identifiers",
+      "type": "array"
+     },
+     "is_critical_component": {
+      "title": "Is Critical Component",
+      "type": "boolean"
+     },
+     "lifecycle_status": {
+      "$ref": "#/$defs/LifecycleStatus"
+     },
+     "part_id": {
+      "format": "uuid",
+      "title": "Part Id",
+      "type": "string"
+     },
+     "part_origin_type": {
+      "$ref": "#/$defs/PartOriginType"
+     },
+     "primary_code": {
+      "title": "Primary Code",
+      "type": "string"
+     },
+     "primary_code_kind": {
+      "$ref": "#/$defs/PartIdentifierKind"
+     },
+     "provenance": {
+      "items": {
+       "$ref": "#/$defs/ExportProvenanceV1"
+      },
+      "title": "Provenance",
+      "type": "array"
+     },
+     "record_origin": {
+      "$ref": "#/$defs/RecordOrigin"
+     },
+     "specs": {
+      "additionalProperties": true,
+      "title": "Specs",
+      "type": "object"
+     },
+     "validation_status": {
+      "$ref": "#/$defs/ValidationStatus"
+     },
+     "voltage": {
+      "$ref": "#/$defs/VoltageSpec"
+     }
+    },
+    "required": [
+     "part_id",
+     "brand_slug",
+     "category_code",
+     "canonical_name_pt",
+     "primary_code",
+     "primary_code_kind",
+     "part_origin_type",
+     "voltage",
+     "frequency",
+     "is_critical_component",
+     "lifecycle_status",
+     "specs",
+     "identifiers",
+     "record_origin",
+     "validation_status",
+     "provenance"
+    ],
+    "title": "ExportPartV1",
+    "type": "object"
+   },
+   "ExportProvenanceV1": {
+    "additionalProperties": false,
+    "properties": {
+     "captured_at": {
+      "format": "date-time",
+      "title": "Captured At",
+      "type": "string"
+     },
+     "claim_field": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Claim Field"
+     },
+     "document_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Document Version"
+     },
+     "evidence_ref": {
+      "title": "Evidence Ref",
+      "type": "string"
+     },
+     "is_primary_evidence": {
+      "title": "Is Primary Evidence",
+      "type": "boolean"
+     },
+     "page_number": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Page Number"
+     },
+     "reliability_tier": {
+      "$ref": "#/$defs/ReliabilityTier"
+     },
+     "section_ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Section Ref"
+     },
+     "source_code": {
+      "title": "Source Code",
+      "type": "string"
+     },
+     "source_name": {
+      "title": "Source Name",
+      "type": "string"
+     },
+     "source_type": {
+      "$ref": "#/$defs/SourceType"
+     }
+    },
+    "required": [
+     "source_code",
+     "source_name",
+     "source_type",
+     "reliability_tier",
+     "claim_field",
+     "is_primary_evidence",
+     "evidence_ref",
+     "captured_at"
+    ],
+    "title": "ExportProvenanceV1",
+    "type": "object"
+   },
+   "ExportPurpose": {
+    "description": "Downstream export purpose governing which source permissions are required.",
+    "enum": [
+     "rag_consumption",
+     "internal_audit",
+     "external_redistribution"
+    ],
+    "title": "ExportPurpose",
+    "type": "string"
+   },
+   "FrequencySpec": {
+    "enum": [
+     "60Hz",
+     "50Hz",
+     "50/60Hz",
+     "not_applicable",
+     "unknown"
+    ],
+    "title": "FrequencySpec",
+    "type": "string"
+   },
+   "LifecycleStatus": {
+    "enum": [
+     "active",
+     "superseded",
+     "discontinued",
+     "unknown"
+    ],
+    "title": "LifecycleStatus",
+    "type": "string"
+   },
+   "PartIdentifierKind": {
+    "description": "Explicit differentiation between OEM, aftermarket, commercial, standard, and generic.",
+    "enum": [
+     "oem_code",
+     "aftermarket_code",
+     "commercial_code",
+     "gtin",
+     "ncm",
+     "generic_term"
+    ],
+    "title": "PartIdentifierKind",
+    "type": "string"
+   },
+   "PartOriginType": {
+    "enum": [
+     "oem",
+     "aftermarket",
+     "generic",
+     "unknown"
+    ],
+    "title": "PartOriginType",
+    "type": "string"
+   },
+   "PublishedModelV2": {
+    "additionalProperties": false,
+    "properties": {
+     "appliance_category_code": {
+      "title": "Appliance Category Code",
+      "type": "string"
+     },
+     "brand_slug": {
+      "title": "Brand Slug",
+      "type": "string"
+     },
+     "capacity_kg": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Capacity Kg"
+     },
+     "commercial_code": {
+      "title": "Commercial Code",
+      "type": "string"
+     },
+     "commercial_name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Commercial Name"
+     },
+     "lifecycle_status": {
+      "$ref": "#/$defs/LifecycleStatus"
+     },
+     "model_id": {
+      "format": "uuid",
+      "title": "Model Id",
+      "type": "string"
+     },
+     "provenance": {
+      "items": {
+       "$ref": "#/$defs/PublishedProvenanceV2"
+      },
+      "title": "Provenance",
+      "type": "array"
+     },
+     "record_origin": {
+      "$ref": "#/$defs/RecordOrigin"
+     },
+     "specs": {
+      "additionalProperties": true,
+      "title": "Specs",
+      "type": "object"
+     },
+     "subtype": {
+      "$ref": "#/$defs/ApplianceSubtype"
+     },
+     "validation_status": {
+      "$ref": "#/$defs/ValidationStatus"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "model_id",
+     "brand_slug",
+     "appliance_category_code",
+     "commercial_code",
+     "commercial_name",
+     "subtype",
+     "capacity_kg",
+     "specs",
+     "lifecycle_status",
+     "record_origin",
+     "validation_status",
+     "version",
+     "provenance"
+    ],
+    "title": "PublishedModelV2",
+    "type": "object"
+   },
+   "PublishedProvenanceV2": {
+    "additionalProperties": false,
+    "properties": {
+     "captured_at": {
+      "format": "date-time",
+      "title": "Captured At",
+      "type": "string"
+     },
+     "claim_field": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Claim Field"
+     },
+     "claim_value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Claim Value"
+     },
+     "document_id": {
+      "anyOf": [
+       {
+        "format": "uuid",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Document Id"
+     },
+     "document_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Document Version"
+     },
+     "evidence_ref": {
+      "title": "Evidence Ref",
+      "type": "string"
+     },
+     "is_primary_evidence": {
+      "title": "Is Primary Evidence",
+      "type": "boolean"
+     },
+     "page_number": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Page Number"
+     },
+     "reliability_tier": {
+      "$ref": "#/$defs/ReliabilityTier"
+     },
+     "section_ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Section Ref"
+     },
+     "source_code": {
+      "title": "Source Code",
+      "type": "string"
+     },
+     "source_name": {
+      "title": "Source Name",
+      "type": "string"
+     },
+     "source_type": {
+      "$ref": "#/$defs/SourceType"
+     }
+    },
+    "required": [
+     "source_code",
+     "source_name",
+     "source_type",
+     "reliability_tier",
+     "claim_field",
+     "is_primary_evidence",
+     "evidence_ref",
+     "captured_at",
+     "document_id",
+     "claim_value"
+    ],
+    "title": "PublishedProvenanceV2",
+    "type": "object"
+   },
+   "PublishedVariantV2": {
+    "additionalProperties": false,
+    "description": "``unknown`` voltage or frequency is published as such: the consumer must abstain.",
+    "properties": {
+     "engineering_version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Engineering Version"
+     },
+     "frequency": {
+      "$ref": "#/$defs/FrequencySpec"
+     },
+     "identifier_type": {
+      "$ref": "#/$defs/TechnicalIdentifierType"
+     },
+     "model_id": {
+      "format": "uuid",
+      "title": "Model Id",
+      "type": "string"
+     },
+     "provenance": {
+      "items": {
+       "$ref": "#/$defs/PublishedProvenanceV2"
+      },
+      "title": "Provenance",
+      "type": "array"
+     },
+     "record_origin": {
+      "$ref": "#/$defs/RecordOrigin"
+     },
+     "technical_identifier": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Technical Identifier"
+     },
+     "validation_status": {
+      "$ref": "#/$defs/ValidationStatus"
+     },
+     "variant_id": {
+      "format": "uuid",
+      "title": "Variant Id",
+      "type": "string"
+     },
+     "version": {
+      "title": "Version",
+      "type": "integer"
+     },
+     "voltage": {
+      "$ref": "#/$defs/VoltageSpec"
+     }
+    },
+    "required": [
+     "variant_id",
+     "model_id",
+     "identifier_type",
+     "technical_identifier",
+     "engineering_version",
+     "voltage",
+     "frequency",
+     "record_origin",
+     "validation_status",
+     "version",
+     "provenance"
+    ],
+    "title": "PublishedVariantV2",
+    "type": "object"
+   },
+   "RecordOrigin": {
+    "enum": [
+     "synthetic",
+     "collected",
+     "curated"
+    ],
+    "title": "RecordOrigin",
+    "type": "string"
+   },
+   "ReliabilityTier": {
+    "enum": [
+     "tier_1",
+     "tier_2",
+     "tier_3",
+     "tier_4"
+    ],
+    "title": "ReliabilityTier",
+    "type": "string"
+   },
+   "RevocationListV2": {
+    "additionalProperties": false,
+    "description": "What a consumer must forget, including records withdrawn since the previous snapshot.",
+    "properties": {
+     "document_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "title": "Document Ids",
+      "type": "array"
+     },
+     "entity_ids": {
+      "items": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "title": "Entity Ids",
+      "type": "array"
+     },
+     "source_codes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Source Codes",
+      "type": "array"
+     }
+    },
+    "title": "RevocationListV2",
+    "type": "object"
+   },
+   "SourceType": {
+    "enum": [
+     "government",
+     "oem_public",
+     "oem_b2b",
+     "component_maker",
+     "distributor",
+     "marketplace",
+     "third_party_repo",
+     "authored_internal",
+     "synthetic_test"
+    ],
+    "title": "SourceType",
+    "type": "string"
+   },
+   "StoragePolicy": {
+    "enum": [
+     "reference_link_only",
+     "metadata_only",
+     "authorized_full_text"
+    ],
+    "title": "StoragePolicy",
+    "type": "string"
+   },
+   "TechnicalIdentifierType": {
+    "enum": [
+     "pnc",
+     "whirlpool_sku",
+     "engineering_code",
+     "serial_range",
+     "unknown"
+    ],
+    "title": "TechnicalIdentifierType",
+    "type": "string"
+   },
+   "ValidationStatus": {
+    "enum": [
+     "pending",
+     "verified",
+     "rejected",
+     "needs_info"
+    ],
+    "title": "ValidationStatus",
+    "type": "string"
+   },
+   "VoltageSpec": {
+    "enum": [
+     "127V",
+     "220V",
+     "bivolt",
+     "not_applicable",
+     "unknown"
+    ],
+    "title": "VoltageSpec",
+    "type": "string"
+   }
+  },
+  "additionalProperties": false,
+  "description": "A full snapshot: consumers replace everything they hold, never patch it.",
+  "properties": {
+   "appliance_models": {
+    "items": {
+     "$ref": "#/$defs/PublishedModelV2"
+    },
+    "title": "Appliance Models",
+    "type": "array"
+   },
+   "catalog": {
+    "$ref": "#/$defs/ExportBundleV1"
+   },
+   "contains_synthetic_data": {
+    "title": "Contains Synthetic Data",
+    "type": "boolean"
+   },
+   "export_purpose": {
+    "$ref": "#/$defs/ExportPurpose"
+   },
+   "previous_snapshot_id": {
+    "anyOf": [
+     {
+      "format": "uuid",
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "title": "Previous Snapshot Id"
+   },
+   "published_at_utc": {
+    "format": "date-time",
+    "title": "Published At Utc",
+    "type": "string"
+   },
+   "revocations": {
+    "$ref": "#/$defs/RevocationListV2"
+   },
+   "schema_version": {
+    "title": "Schema Version",
+    "type": "string"
+   },
+   "snapshot_id": {
+    "format": "uuid",
+    "title": "Snapshot Id",
+    "type": "string"
+   },
+   "technical_variants": {
+    "items": {
+     "$ref": "#/$defs/PublishedVariantV2"
+    },
+    "title": "Technical Variants",
+    "type": "array"
+   },
+   "valid_until_utc": {
+    "format": "date-time",
+    "title": "Valid Until Utc",
+    "type": "string"
+   }
+  },
+  "required": [
+   "schema_version",
+   "snapshot_id",
+   "previous_snapshot_id",
+   "export_purpose",
+   "published_at_utc",
+   "valid_until_utc",
+   "contains_synthetic_data",
+   "appliance_models",
+   "technical_variants",
+   "catalog",
+   "revocations"
+  ],
+  "title": "PublicationSnapshotV2",
+  "type": "object"
+ }
+}

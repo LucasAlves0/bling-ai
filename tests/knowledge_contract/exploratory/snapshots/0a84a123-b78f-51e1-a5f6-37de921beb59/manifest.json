@@ -1,0 +1,18 @@
+{
+ "schema_version": "exploratory-1.0.0",
+ "channel": "exploratory",
+ "snapshot_id": "0a84a123-b78f-51e1-a5f6-37de921beb59",
+ "published_at_utc": "2026-12-01T12:00:00Z",
+ "valid_until_utc": "2026-12-31T12:00:00Z",
+ "contains_synthetic_data": true,
+ "artifact_sha256": "bf3955991b1018248db79910df5e7d0313c8ffc7a2f52cd19e900074580fe6c6",
+ "artifact_bytes": 1387,
+ "record_counts": {
+  "candidate": 2,
+  "conflicting": 1,
+  "incomplete": 1
+ },
+ "signature_algorithm": "Ed25519",
+ "key_id": "0371ee5fab8c4e16",
+ "signature": "7FGjYLxn7NoCt4ZXMai9rnX2F7nqxiblTZQD8aSyX+ZkXxmjotU8q1Non4lPuMk1wewjdaWl5k7VGezAsH3XCQ=="
+}

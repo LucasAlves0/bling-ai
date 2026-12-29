@@ -31,7 +31,7 @@ from sqlalchemy import (
     text,
     true,
 )
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from app.access.actions import AccountAction, Action
@@ -2105,3 +2105,186 @@ class LearningRule(Base):
     company_id: Mapped[uuid.UUID]
     publication_id: Mapped[uuid.UUID]
     review_id: Mapped[uuid.UUID]
+
+
+# --- base de conhecimento ----------------------------------------------------------------------
+
+
+class KnowledgePublication(Base):
+    """O cabeçalho de cada publicação aceita. O conteúdo é só o da que está em vigor."""
+
+    __tablename__ = "knowledge_publications"
+    __table_args__ = (
+        CheckConstraint("channel::text IN ('verified', 'exploratory')", name="channel_known"),
+        CheckConstraint("published_at < expires_at", name="window_in_order"),
+        CheckConstraint("(ended_at IS NULL) = (end_reason IS NULL)", name="ended_whole"),
+        CheckConstraint(
+            "end_reason::text IN ('replaced', 'expired', 'untrusted_key', 'withdrawn')", name="reason_known"
+        ),
+        Index("uq_knowledge_publications_current", "channel", unique=True, postgresql_where=text("ended_at IS NULL")),
+        Index("ix_knowledge_publications_newest", "channel", "published_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    channel: Mapped[str] = mapped_column(String(20))
+    snapshot_id: Mapped[uuid.UUID]
+    schema_version: Mapped[str] = mapped_column(String(40))
+    published_at: Mapped[datetime]
+    expires_at: Mapped[datetime]
+    key_id: Mapped[str] = mapped_column(String(16))
+    sha256: Mapped[str] = mapped_column(String(64))
+    synthetic: Mapped[bool]
+    counts: Mapped[dict[str, Any]]
+    received_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+    end_reason: Mapped[str | None] = mapped_column(String(20))
+
+
+class _Published:
+    publication_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("knowledge_publications.id", ondelete="CASCADE"), primary_key=True
+    )
+    record_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+
+
+_SEARCH = "to_tsvector('portuguese'::regconfig, words)"
+
+
+class KnowledgeEntry(_Published, Base):
+    """Um registro verificado, como foi publicado. `refs` são os registros de que ele fala."""
+
+    __tablename__ = "knowledge_entries"
+    __table_args__ = (
+        CheckConstraint(
+            "kind::text IN ('model', 'variant', 'part', 'compatibility', 'equivalence', 'error_code')",
+            name="kind_known",
+        ),
+        Index("ix_knowledge_entries_search", "search", postgresql_using="gin"),
+        Index("ix_knowledge_entries_refs", "refs", postgresql_using="gin"),
+    )
+
+    kind: Mapped[str] = mapped_column(String(20))
+    brand: Mapped[str] = mapped_column(String(80))
+    category: Mapped[str] = mapped_column(String(60))
+    title: Mapped[str] = mapped_column(String(300))
+    refs: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(Uuid))
+    body: Mapped[dict[str, Any]]
+    words: Mapped[str] = mapped_column(Text)
+    search: Mapped[Any] = mapped_column(TSVECTOR, Computed(_SEARCH, persisted=True))
+
+
+class KnowledgeCode(_Published, Base):
+    """Cada código pelo qual um registro é achado, com os zeros à esquerda e quem o emitiu ("": não se sabe)."""
+
+    __tablename__ = "knowledge_codes"
+    __table_args__ = (
+        Index(
+            "ix_knowledge_codes_near",
+            "publication_id",
+            text("ltrim(code, '0') text_pattern_ops"),
+        ),
+    )
+
+    code: Mapped[str] = mapped_column(String(120), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True)
+    issuer: Mapped[str] = mapped_column(String(80), primary_key=True)
+
+
+class KnowledgeCandidate(_Published, Base):
+    """Um registro que ninguém verificou. Nunca responde a uma pergunta nem sustenta uma recomendação."""
+
+    __tablename__ = "knowledge_candidates"
+    __table_args__ = (
+        CheckConstraint("confidence::text IN ('candidate', 'incomplete', 'conflicting')", name="confidence_known"),
+        Index("ix_knowledge_candidates_search", "search", postgresql_using="gin"),
+        Index("ix_knowledge_candidates_codes", "codes", postgresql_using="gin"),
+    )
+
+    kind: Mapped[str] = mapped_column(String(20))
+    confidence: Mapped[str] = mapped_column(String(20))
+    label: Mapped[str] = mapped_column(String(300))
+    brand: Mapped[str | None] = mapped_column(String(80))
+    category: Mapped[str | None] = mapped_column(String(60))
+    voltage: Mapped[str | None] = mapped_column(String(20))
+    markets: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    divergences: Mapped[dict[str, Any]]
+    sources: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    codes: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    words: Mapped[str] = mapped_column(Text)
+    search: Mapped[Any] = mapped_column(TSVECTOR, Computed(_SEARCH, persisted=True))
+
+
+class KnowledgeContribution(Base):
+    """O que alguém da equipe propôs. Aceitar só permite exportar: quem verifica é a base, com um especialista."""
+
+    __tablename__ = "knowledge_contributions"
+    __table_args__ = (
+        _by("knowledge_contributions", "author_id"),
+        UniqueConstraint("company_id", "id", name="uq_knowledge_contributions_company"),
+        CheckConstraint(
+            "kind::text IN ('model', 'part', 'compatibility', 'equivalence', 'error_code', 'correction', "
+            "'field_report')",
+            name="kind_known",
+        ),
+        CheckConstraint(
+            "state::text IN ('waiting', 'returned', 'accepted', 'rejected', 'withdrawn')", name="state_known"
+        ),
+        CheckConstraint("exported_at IS NULL OR state = 'accepted'", name="exported_when_accepted"),
+        Index("ix_knowledge_contributions_queue", "company_id", "state", "id"),
+        Index("ix_knowledge_contributions_author", "company_id", "author_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    author_id: Mapped[uuid.UUID]
+    kind: Mapped[str] = mapped_column(String(20))
+    category: Mapped[str] = mapped_column(String(60))
+    state: Mapped[str] = mapped_column(String(20), server_default=text("'waiting'"))
+    version: Mapped[int] = mapped_column(server_default=text("1"))
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+    exported_at: Mapped[datetime | None]
+
+
+class KnowledgeContributionVersion(Base):
+    """O que foi escrito em cada versão. Só cresce."""
+
+    __tablename__ = "knowledge_contribution_versions"
+    __table_args__ = (
+        _learned("knowledge_contribution_versions", "contribution_id", "knowledge_contributions", "RESTRICT"),
+        _by("knowledge_contribution_versions", "created_by"),
+        CheckConstraint(
+            "jsonb_typeof(content) = 'object' AND pg_column_size(content) < 20000", name="content_is_an_object"
+        ),
+        CheckConstraint("btrim(evidence) <> ''", name="with_evidence"),
+    )
+
+    company_id: Mapped[uuid.UUID]
+    contribution_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    number: Mapped[int] = mapped_column(primary_key=True)
+    content: Mapped[dict[str, Any]]
+    evidence: Mapped[str] = mapped_column(String(600))
+    created_by: Mapped[uuid.UUID]
+    created_at: Mapped[datetime]
+
+
+class KnowledgeContributionReview(Base):
+    """O que quem cuida da curadoria decidiu sobre uma versão. Só cresce."""
+
+    __tablename__ = "knowledge_contribution_reviews"
+    __table_args__ = (
+        _learned("knowledge_contribution_reviews", "contribution_id", "knowledge_contributions", "RESTRICT"),
+        _by("knowledge_contribution_reviews", "created_by"),
+        CheckConstraint("decision::text IN ('returned', 'accepted', 'rejected')", name="decision_known"),
+        CheckConstraint("decision = 'accepted' OR btrim(coalesce(reason, '')) <> ''", name="refused_with_reason"),
+        Index("ix_knowledge_contribution_reviews_of", "contribution_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    contribution_id: Mapped[uuid.UUID]
+    version: Mapped[int]
+    decision: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str | None] = mapped_column(String(500))
+    created_by: Mapped[uuid.UUID]
+    created_at: Mapped[datetime]

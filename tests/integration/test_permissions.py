@@ -57,6 +57,13 @@ GRANTED = {
         "public.learning_reviews": {"SELECT"},
         "public.learning_publications": {"SELECT"},
         "public.learning_rules": {"SELECT"},
+        "public.knowledge_publications": {"SELECT"},
+        "public.knowledge_entries": {"SELECT"},
+        "public.knowledge_codes": {"SELECT"},
+        "public.knowledge_candidates": {"SELECT"},
+        "public.knowledge_contributions": {"SELECT"},
+        "public.knowledge_contribution_versions": {"SELECT"},
+        "public.knowledge_contribution_reviews": {"SELECT"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -69,6 +76,10 @@ GRANTED = {
         "public.offer_rules": {"SELECT"},
         "public.offer_rule_versions": {"SELECT"},
         "public.learning_rules": {"SELECT"},  # quais regras ignorar com o recurso desligado
+        "public.knowledge_publications": {"SELECT"},  # abrir e encerrar, só pelas funções
+        "public.knowledge_entries": {"INSERT"},
+        "public.knowledge_codes": {"INSERT"},
+        "public.knowledge_candidates": {"INSERT"},
     },
 }
 # O que vale só para algumas colunas não aparece na lista acima: (papel, tabela, permissão) → colunas.
@@ -174,7 +185,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 68)
+        self.assertEqual(len(tables), 75)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -276,6 +287,7 @@ class PermissionTests(DatabaseTestCase):
                 ("company_sessions", True, safe_path, api),
                 ("confirm_email_change", True, safe_path, api),
                 ("confirm_recovery_codes", True, safe_path, api),
+                ("correct_contribution", True, safe_path, api),
                 ("count_assistant_withdrawals", True, safe_path, []),
                 ("count_company_changes", False, safe_path, []),
                 ("count_refusal", False, safe_path, []),
@@ -286,12 +298,14 @@ class PermissionTests(DatabaseTestCase):
                 ("email_of_code", False, safe_path, []),
                 ("emit_offer", True, safe_path, worker),
                 ("end_bling_attempt", True, safe_path, api),
+                ("end_knowledge_publication", True, safe_path, worker),
                 ("end_learning_publication", True, safe_path, api),
                 ("end_push_subscriptions", True, safe_path, []),
                 ("end_sessions", False, safe_path, []),
                 ("evaluate_alerts", True, safe_path, worker),
                 ("expire_ai_usage", True, safe_path, worker),
                 ("expire_conversations", True, safe_path, worker),
+                ("export_contributions", True, safe_path, api),
                 ("factor_state", True, safe_path, api),
                 ("fail_bling_renewal", True, safe_path, both),
                 ("find_bling_attempt", True, safe_path, api),
@@ -315,6 +329,7 @@ class PermissionTests(DatabaseTestCase):
                 ("invitation_state", False, safe_path, []),
                 ("keep_a_unit", True, safe_path, []),
                 ("keep_an_owner", True, safe_path, []),
+                ("keep_contribution_history", False, safe_path, []),
                 ("keep_learning_reviews", False, safe_path, []),
                 ("keep_offer_versions", False, safe_path, []),
                 ("keep_published_rules", False, safe_path, []),
@@ -338,6 +353,7 @@ class PermissionTests(DatabaseTestCase):
                 ("offer_problem", True, safe_path, []),
                 ("offer_reader", True, safe_path, []),
                 ("offer_results", True, safe_path, api),
+                ("open_knowledge_publication", True, safe_path, worker),
                 ("open_learning_publication", True, safe_path, api),
                 ("open_pos_claim", True, safe_path, []),
                 ("open_session", True, safe_path, api),
@@ -396,6 +412,7 @@ class PermissionTests(DatabaseTestCase):
                 ("reserve_password", False, safe_path, []),
                 ("reset_state", False, safe_path, []),
                 ("resolve_bling_destination", True, safe_path, worker),
+                ("review_contribution", True, safe_path, api),
                 ("review_learning_pair", True, safe_path, api),
                 ("revoke_sessions", True, safe_path, []),
                 ("rotate_session", False, safe_path, []),
@@ -429,6 +446,7 @@ class PermissionTests(DatabaseTestCase):
                 ("start_factor", True, safe_path, api),
                 ("stop_alert_rule", True, safe_path, api),
                 ("store_password", False, safe_path, []),
+                ("submit_contribution", True, safe_path, api),
                 ("subscribe_push", True, safe_path, api),
                 ("suspend_password", False, safe_path, []),
                 ("take_bling_turn", True, safe_path, both),
@@ -444,6 +462,7 @@ class PermissionTests(DatabaseTestCase):
                 ("view_bling_attempt", True, safe_path, api),
                 ("view_invitation", True, safe_path, api),
                 ("view_password_reset", True, safe_path, api),
+                ("withdraw_contribution", True, safe_path, api),
                 ("works_at_unit", True, safe_path, []),
             ],
         )

@@ -28,6 +28,7 @@ from app.assistant.engine import ChatAssistant
 from app.assistant.ledger import Spending
 from app.assistant.settings import Grant, Policy
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown
+from app.assistant.technical import TECHNICAL
 from app.attachments.labels import Field
 from app.attachments.store import Source
 from app.business_rules.versions import RulesVersion
@@ -197,7 +198,7 @@ class PromptTests(EngineTestCase):
 
     async def test_only_what_the_profile_allows_is_offered(self):
         for role, products, names in (
-            (Role.OWNER, SimulatedProducts(), set(tools.REGISTRY)),
+            (Role.OWNER, SimulatedProducts(), set(tools.REGISTRY) - {TECHNICAL}),
             (Role.OWNER, None, {tools.ORDERS, tools.TOTAL, tools.MISSING, tools.GUIDE}),
             (Role.SELLER, SimulatedProducts(), {tools.PRODUCT, tools.MISSING, tools.GUIDE, tools.ANALYSIS}),
         ):
@@ -206,6 +207,15 @@ class PromptTests(EngineTestCase):
             allowed = tools.offered(await self.use.access(), products)
             self.assertEqual({tool.name for tool in allowed}, names)
             self.assertEqual({tool.name for tool in self.provider.prompts[0].tools}, names - {tools.ANALYSIS})
+
+    async def test_the_technical_base_is_offered_only_where_there_is_one(self):
+        allowed = {
+            known: {one.name for one in tools.offered(await self.use.access(), None, None, known)}
+            for known in (False, True)
+        }
+        self.assertEqual(allowed[True] - allowed[False], {TECHNICAL})
+        self.assertNotIn(engine.WITH_THE_BASE, engine.instructed(()))
+        self.assertIn(engine.WITH_THE_BASE, engine.instructed(("Seja breve.",), technical=True))
 
     async def test_only_what_the_message_could_use_is_sent(self):
         """A mesma leitura que recusaria a proposta decide o que nem precisa ir. Na dúvida, vai tudo."""

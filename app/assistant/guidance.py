@@ -79,6 +79,12 @@ TEXTS = {
     Topic.VOLTAGE: "Confira a tensão na etiqueta do aparelho e na peça antiga: precisam ser iguais. Ligar em outra "
     "tensão pode queimar a peça e é perigoso.",
 }
+WITH_THE_BASE = {  # quando a instalação tem a base técnica
+    Topic.FITTING: "Para dizer se uma peça serve, eu consulto a base técnica. Informe o código da peça e o modelo que "
+    "está na etiqueta do aparelho. Se a base não tiver esse caso, eu digo que não há prova.",
+    Topic.ABILITIES: "Eu consulto pedidos, totais e produtos da loja, conforme o seu acesso. Também consulto a base "
+    "técnica para dizer se uma peça serve em um aparelho. Não altero nada no Bling e não faço vendas.",
+}
 ELSE = "Não tenho uma orientação pronta sobre isso. Posso ajudar a identificar uma peça ou explicar o que eu consulto."
 
 # Para que serve um tipo de peça, pelo nome no cadastro. Só o que vale para qualquer aparelho em que ela exista: nada de

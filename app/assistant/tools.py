@@ -4,7 +4,9 @@ O modelo escolhe uma consulta e os argumentos. Daqui para a frente ele não part
 escreve a resposta é a aplicação, e nenhum registro do Bling volta para o modelo.
 """
 
+import logging
 import re
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
@@ -14,10 +16,10 @@ from typing import Annotated, Any, Literal, Protocol, get_args
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
 from app.access.capabilities import UNIT_NOT_SEPARATED, refusal
-from app.access.context import Identity
+from app.access.context import Identity, company_transaction
 from app.access.links import deposit_scope
 from app.access.permissions import Access, Permission
-from app.assistant import analysis, guidance, heard, meaning, planning
+from app.assistant import analysis, guidance, heard, meaning, planning, technical
 from app.assistant.context import Before, Lookup, Place, pick, places, which
 from app.assistant.contracts import ToolSpec
 from app.assistant.conversations import Kind, Whole
@@ -27,10 +29,16 @@ from app.assistant.phrases import brl, describe_page, describe_total, fold, peri
 from app.assistant.planning import ANALYSIS, Ask, Waits
 from app.assistant.proof import Proof, Witness
 from app.assistant.speech import NOT_LOOKED, Subject, subject
+from app.assistant.technical import TECHNICAL
 from app.bling_mcp import BlingReading
 from app.business_rules.policy import Relative
 from app.business_rules.versions import RulesVersion
 from app.database.engine import Database
+from app.knowledge import answers
+from app.knowledge.answers import About, State
+from app.knowledge.contract import Channel
+from app.knowledge.lookup import Published
+from app.knowledge.published import current
 from app.products.analysis import Metric
 from app.products.service import NO_SOURCE, Found, ProductsResponse, StockState, find_products
 from app.products.sold import SoldSource
@@ -48,6 +56,8 @@ from app.sales_service import (
     periods_of,
     total_of,
 )
+
+logger = logging.getLogger("uvicorn.error")
 
 ORDERS = "consultar_pedidos_de_venda"
 TOTAL = "calcular_total_de_vendas"
@@ -89,6 +99,7 @@ class Asked:
     still: Callable[[], Awaitable[None]] | None = None  # se o assistente e o modelo continuam aprovados
     reused: list[str] = field(default_factory=list)  # o que veio da pergunta anterior, para dizer na resposta
     sold: SoldSource | None = None  # os itens vendidos; sem ela, nenhuma análise de vendas
+    knowledge: bool = False  # se esta instalação usa a base técnica
 
     def earlier(self, found: "_Continues") -> Lookup | None:
         """A consulta que esta continua, se o modelo entendeu que continua uma."""
@@ -184,6 +195,18 @@ class _Analysis(_Period):
     data_inicial: IsoDate | None = None
     data_final: IsoDate | None = None
     periodo: Annotated[Relative | None, Field(strict=False)] = None
+
+
+class _Technical(_Arguments):
+    continua: bool
+    assunto: Annotated[About, Field(strict=False)]
+    codigo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
+    outro_codigo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
+    modelo: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
+    marca: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
+    etiqueta: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
+    erro: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)] | None = None
+    descricao: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
 
 
 MissingPart = Literal["periodo", "produto", "unidade", "situacao"]
@@ -560,6 +583,8 @@ async def _product(asked: Asked, found: _Product) -> Outcome:
     result = found_now.response
     criteria = [("Código" if by is SearchBy.CODE else "Descrição", text), ("Depósitos", result.escopo)]
     warnings = [*result.avisos, *(["Os saldos têm mais de 15 minutos."] if result.defasado else [])]
+    if technical.asks_if_it_fits(asked.message):
+        warnings.append("Isto é o estoque da loja, e não diz se a peça serve no aparelho.")
     detail = _detail(
         asked,
         result.fonte,
@@ -831,12 +856,72 @@ def _analysis_spec(access: Access, products: ProductSource | None, sold: SoldSou
     )
 
 
+# --- base técnica ----------------------------------------------------------------------------------
+
+_CONFIDENCE = {
+    State.CONFIRMED: "Verificada: há um registro para exatamente este caso",
+    State.CONDITIONAL: "Verificada, com a condição descrita",
+    State.FOUND: "Registros verificados",
+    State.UNPROVEN: "Sem prova na base",
+}
+
+
+async def _technical(asked: Asked, found: _Technical) -> Outcome:
+    """O modelo só aponta os códigos. Se uma peça serve, quem decide são os registros, em app/knowledge/answers.py."""
+    if not asked.knowledge:
+        return refuse(technical.OUT_OF_USE)
+    if asked.still is not None:
+        await asked.still()
+    started = time.monotonic()
+    proposed = technical.Proposed(
+        found.assunto, found.codigo, found.outro_codigo, found.modelo, found.marca, found.etiqueta, found.erro,
+        found.descricao,
+    )  # fmt: skip
+    earlier = asked.before.lookup if found.continua else None
+    async with company_transaction(asked.use.database, asked.who) as operation:
+        publication = await current(operation.session, Channel.VERIFIED)
+        if publication is None:
+            return refuse(technical.OUT_OF_USE)
+        shelf = Published(operation.session, publication)
+        read = technical.understood(asked.message, proposed, earlier, await shelf.brands(), asked.confirmed)
+        if read.asked is None:
+            return clarify(technical.UNCLEAR)
+        answer = await answers.answer(shelf, read.asked)
+    about = read.asked.about
+    # Só o assunto e o resultado: nem o código, nem quem perguntou.
+    logger.info("Base técnica: %s, %s, %.0f ms.", about, answer.state, (time.monotonic() - started) * 1000)
+    lookup = Lookup(
+        TECHNICAL, by=SearchBy.CODE if read.asked.part else None, text=read.asked.part, waits=answer.waits,
+        technical=technical.kept(read.asked),
+    )  # fmt: skip
+    if answer.state is State.MISSING:
+        return clarify(answer.text, lookup)
+    asked.reused.extend(read.reused)
+    criteria = [
+        *technical.criteria(read.asked),
+        ("Confiança", _CONFIDENCE[answer.state]),
+        *answer.evidence,
+        ("Publicação da base", f"{publication.published_at:%d/%m/%Y}, válida até {publication.expires_at:%d/%m/%Y}"),
+    ]
+    warnings = [*answer.warnings, *read.warnings]
+    if technical.beyond(asked.message):
+        warnings.append("Estoque, preço e vendas não vêm da base técnica. Pergunte sobre eles em outra mensagem.")
+    detail = _detail(
+        asked, "Base técnica", asked.now, criteria, lookup, avisos=warnings, simulada=publication.synthetic,
+        base=str(publication.id),
+    )  # fmt: skip
+    proof = Proof(Permission.USE_CHAT, None, base=publication.id)
+    return _looked_up(answer.text, detail, proof, answer.table)
+
+
 async def _missing(_: Asked, found: _Missing) -> Outcome:
     return clarify(_ASK[found.falta])
 
 
 async def _guide(asked: Asked, found: _Guide) -> Outcome:
     text = guidance.TEXTS[found.tema]
+    if asked.knowledge and found.tema in guidance.WITH_THE_BASE:
+        text = guidance.WITH_THE_BASE[found.tema]
     if subject(asked.message, asked.before) is Subject.STORE:  # a orientação não responde o que foi perguntado
         text = f"{NOT_LOOKED} {text}"
     return Outcome(Whole(Kind.GENERAL, text, {"orientacao": found.tema.value, "origem": guidance.OURS.shown()}))
@@ -919,18 +1004,45 @@ REGISTRY: Mapping[str, Tool] = {
             Permission.USE_CHAT,
             _guide,
         ),
+        Tool(
+            ToolSpec(
+                TECHNICAL,
+                "Consulta a base técnica: se uma peça serve em um aparelho, que peça substitui outra, os dados de uma "
+                "peça ou de um modelo e o que um código de erro quer dizer. Não informa estoque nem preço. Copie os "
+                "códigos como a pessoa os escreveu.",
+                _schema(
+                    continua={"type": "boolean", "description": "true se a mensagem completa a consulta anterior."},
+                    assunto={"type": "string", "enum": [one.value for one in About], "description": "O assunto."},
+                    codigo=_text("O código da peça, ou null."),
+                    outro_codigo=_text("O código da segunda peça, em uma equivalência, ou null."),
+                    modelo=_text("O modelo do aparelho, ou null."),
+                    marca=_text("A marca, ou null."),
+                    etiqueta=_text("O PNC ou o SKU da etiqueta do aparelho, ou null."),
+                    erro=_text("O código do painel, ou null."),
+                    descricao=_text("O nome da peça, se não houver código, ou null."),
+                ),
+            ),
+            _Technical,
+            Permission.USE_CHAT,
+            _technical,
+        ),
         # O esquema muda com a pessoa: quem o monta é `offered`. Cada operação confere a própria permissão.
         Tool(ToolSpec(ANALYSIS, "", {}), _Analysis, Permission.USE_CHAT, _analysis),
     )
 }
 
 
-def offered(access: Access, products: ProductSource | None, sold: SoldSource | None = None) -> tuple[ToolSpec, ...]:
+def offered(
+    access: Access, products: ProductSource | None, sold: SoldSource | None = None, knowledge: bool = False
+) -> tuple[ToolSpec, ...]:
     """Só o que o perfil permite e a instalação sabe fazer. O modelo não fica sabendo do resto."""
     found = tuple(
         tool.spec
         for name, tool in REGISTRY.items()
-        if refusal(access, tool.needs) is None and not (name == PRODUCT and products is None) and name != ANALYSIS
+        if refusal(access, tool.needs) is None
+        and not (name == PRODUCT and products is None)
+        and not (name == TECHNICAL and not knowledge)
+        and name != ANALYSIS
     )
     analysis_ = _analysis_spec(access, products, sold)
     return (*found, analysis_) if analysis_ else found
@@ -941,7 +1053,14 @@ def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tu
 
     Não é um palpite sobre a intenção: é a mesma leitura que depois recusaria a proposta. Na dúvida, vão todas.
     """
-    if ANALYSIS not in {one.name for one in allowed}:
+    names = {one.name for one in allowed}
+    if TECHNICAL in names:
+        was = earlier.lookup is not None and earlier.lookup.tool == TECHNICAL
+        if technical.asks(message) and not technical.beyond(message):
+            return tuple(one for one in allowed if one.name not in (ORDERS, TOTAL, ANALYSIS))
+        if not was and not technical.may_ask(message) and technical.beyond(message):
+            allowed = tuple(one for one in allowed if one.name != TECHNICAL)
+    if ANALYSIS not in names:
         return allowed
     if earlier.lost or (earlier.lookup and earlier.lookup.tool == ANALYSIS):
         return allowed

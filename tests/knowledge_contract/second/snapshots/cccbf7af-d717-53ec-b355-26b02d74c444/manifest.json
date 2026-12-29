@@ -1,0 +1,29 @@
+{
+ "schema_version": "2.0.0",
+ "snapshot_id": "cccbf7af-d717-53ec-b355-26b02d74c444",
+ "previous_snapshot_id": "395591da-d747-5902-8f5d-988b61696d02",
+ "export_purpose": "rag_consumption",
+ "published_at_utc": "2026-12-08T12:00:00Z",
+ "valid_until_utc": "2027-01-07T12:00:00Z",
+ "artifact_sha256": "ecea5ec712ebb3d12a4ee2b379545c37da7edbe6f0bad88e2c2bf22ad7099f9c",
+ "artifact_bytes": 17176,
+ "record_counts": {
+  "appliance_models": 3,
+  "technical_variants": 2,
+  "parts": 5,
+  "compatibilities": 3,
+  "equivalences": 1,
+  "error_codes": 1
+ },
+ "revocations": {
+  "source_codes": [],
+  "document_ids": [],
+  "entity_ids": [
+   "19b0a67e-4ca3-57c6-85fc-b7c4e504db5f",
+   "85800e5a-cc70-514f-9444-bc502c12eaa7"
+  ]
+ },
+ "signature_algorithm": "Ed25519",
+ "key_id": "0371ee5fab8c4e16",
+ "signature": "tTGbNDwdlQredD/EV/V5NQhguLiRHzYHbv1JYbPYeGe3iw4Mn/X4JIkXqops88duo0lKXdQJ1RDl0uZ6yPjJBg=="
+}

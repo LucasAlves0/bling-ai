@@ -19,13 +19,14 @@ from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 HOST = "teseu-demo.localhost"  # outro nome: o cookie da demonstração nunca substitui o do Teseu de verdade
 PAGE = int(sys.argv[1]) if len(sys.argv) > 1 else 8010
 REGISTER = PAGE + 1
 for name in list(os.environ):  # antes de importar: nada do ambiente entra na demonstração
-    if name.upper().startswith(("POSTGRES_", "OPENAI_", "BLING_", "ACCESS_", "MAIL_", "PDV_", "APP_ENV")):
+    if name.upper().startswith(("POSTGRES_", "OPENAI_", "BLING_", "ACCESS_", "MAIL_", "PDV_", "KNOWLEDGE_", "APP_ENV")):
         del os.environ[name]
 os.environ["ACCESS_PUBLIC_URL"] = f"http://{HOST}:{PAGE}"
 
@@ -35,6 +36,7 @@ from app_support import app  # noqa: E402
 from attachment_samples import ACTIVE, PretendReader, PretendScanner, label, manual  # noqa: E402
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.responses import HTMLResponse, RedirectResponse, Response  # noqa: E402
+from knowledge_support import Publisher  # noqa: E402
 from offer_support import BOMBA, RETENTOR  # noqa: E402
 from product_support import SimulatedSold, line  # noqa: E402
 from session_support import ANA, FABIO, A, B, approve  # noqa: E402
@@ -45,9 +47,11 @@ from app.access.links import PlaceKind  # noqa: E402
 from app.assistant.engine import ChatAssistant  # noqa: E402
 from app.assistant.simulated import SimulatedProvider  # noqa: E402
 from app.attachments.processing import Processing  # noqa: E402
-from app.config import WorkerDatabase  # noqa: E402
+from app.config import KnowledgeSettings, WorkerDatabase  # noqa: E402
 from app.http_security import COMPUTER_COOKIE, SESSION_COOKIE  # noqa: E402
 from app.insights.alerts import evaluate  # noqa: E402
+from app.knowledge.contract import Channel  # noqa: E402
+from app.knowledge.intake import refresh_all  # noqa: E402
 from app.learning.curation import window  # noqa: E402
 from app.learning.history import Coverage  # noqa: E402
 from app.learning.learner import Learner  # noqa: E402
@@ -118,10 +122,14 @@ class Demo(StoreTestCase):
 
     async def prepare(self) -> None:
         app.state.assistant = ChatAssistant(
-            [SimulatedProvider(), SimulatedProvider("simulado-b")], self.products, sold=self.sales_of_the_past()
+            [SimulatedProvider(), SimulatedProvider("simulado-b")],
+            self.products,
+            sold=self.sales_of_the_past(),
+            knowledge=True,
         )
         app.state.attachments = True
         self.worker = self.open(WorkerDatabase)
+        await self.technical_base()
         self.attachments = Processing(self.worker, PretendScanner(), reader=PretendReader())
         for company in (A, B):
             approve(self, company, "simulado", "simulado-reserva", fallback=True)
@@ -160,6 +168,23 @@ class Demo(StoreTestCase):
         for name, person, unit, code, store, company in people:
             seller = await self.seat(person, unit, code, store, company)
             self.tills.append(Till(name, company, seller, self.last_code))
+
+    async def technical_base(self) -> None:
+        """A publicação fictícia do contrato, com os candidatos à parte, assinada agora por uma chave de mentira."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        publisher = Publisher(Path(folder.name))
+        publisher.publish("first")
+        publisher.publish("exploratory")
+        app.state.knowledge = KnowledgeSettings(
+            _env_file=None,
+            enabled=True,
+            folder=publisher.folder(Channel.VERIFIED),
+            exploratory_folder=publisher.folder(Channel.EXPLORATORY),
+            keys=publisher.public,
+            synthetic=True,
+        )
+        await refresh_all(self.worker, app.state.knowledge)
 
     def sales_of_the_past(self) -> SimulatedSold:
         """As três peças ontem, e em todos os dias da semana passada, com o filtro vendendo cada vez menos."""

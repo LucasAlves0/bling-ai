@@ -28,6 +28,7 @@
       <button id="area-sales" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#receipt"></use></svg>Vendas</button>
       <button id="area-operations" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#pulse"></use></svg>Operações</button>
       <button id="area-products" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#store"></use></svg>Produtos</button>
+      <button id="area-knowledge" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#file"></use></svg>Base técnica</button>
       <button id="area-offers" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#link"></use></svg>Sugestões<span id="area-offers-count" class="count" aria-hidden="true" hidden></span></button>
       <button id="area-panel" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#eye"></use></svg>Painel</button>
       <button id="area-team" type="button"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#team"></use></svg>Administração</button>
@@ -497,6 +498,81 @@
         <div id="learning-former"></div>
         <div id="learning-rehearsal" class="card" hidden></div>
       </section>
+    </section>
+    <section id="knowledge" class="stack" aria-labelledby="knowledge-title" hidden>
+      <div class="title">
+        <h2 id="knowledge-title" tabindex="-1">Base técnica</h2>
+        <p class="hint">Que peça serve em que aparelho, o que substitui o quê e o que é um código de erro. Só entra o que foi verificado, com a fonte. Preço e estoque ficam em Produtos.</p>
+      </div>
+      <p id="knowledge-loading" class="loading" role="status"></p>
+      <p id="knowledge-said" class="hint" role="status"></p>
+      <p id="knowledge-error" class="message warning" role="alert"></p>
+      <div id="knowledge-status" class="card" hidden></div>
+      <div id="knowledge-reading" class="stack" hidden>
+        <form id="knowledge-search" class="filters narrow" method="post" role="search" aria-label="Procurar na base técnica">
+          <label>Código, modelo, marca ou nome <input name="texto" type="search" maxlength="100" autocomplete="off" spellcheck="false" required></label>
+          <button type="submit">Procurar</button>
+        </form>
+        <div id="knowledge-found" class="stack" hidden></div>
+        <form id="knowledge-ask" class="card" method="post" aria-labelledby="knowledge-ask-title">
+          <h3 id="knowledge-ask-title">Consultar</h3>
+          <p class="hint">A resposta sai dos registros, sem IA. O que faltar é pedido, e nunca presumido.</p>
+          <div class="filters">
+            <label>Pergunta <select name="assunto"><option value="compatibilidade">A peça serve neste aparelho?</option><option value="equivalencia">O que substitui esta peça?</option><option value="peca">O que é esta peça?</option><option value="modelo">O que há sobre este modelo?</option><option value="erro">O que é este código de erro?</option></select></label>
+            <label data-field="codigo">Código da peça <input name="codigo" type="text" maxlength="60" autocomplete="off" spellcheck="false" required></label>
+            <label data-field="outro_codigo">Código da substituta <input name="outro_codigo" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Vazio: tudo o que substitui"></label>
+            <label data-field="marca_da_peca">Marca da peça <input name="marca_da_peca" type="text" maxlength="60" autocomplete="off"></label>
+            <label data-field="erro">Código no painel <input name="erro" type="text" maxlength="60" autocomplete="off" spellcheck="false" required></label>
+            <label data-field="modelo">Modelo do aparelho <input name="modelo" type="text" maxlength="60" autocomplete="off" spellcheck="false"></label>
+            <label data-field="marca">Marca do aparelho <input name="marca" type="text" maxlength="60" autocomplete="off"></label>
+            <label data-field="aparelho">Aparelho <select id="knowledge-appliance" name="aparelho"></select></label>
+            <label data-field="etiqueta">PNC ou SKU da etiqueta <input name="etiqueta" type="text" maxlength="60" autocomplete="off" spellcheck="false"></label>
+            <label data-field="revisao">Versão <input name="revisao" type="text" maxlength="10" autocomplete="off" spellcheck="false"></label>
+            <label data-field="tensao">Tensão <select name="tensao"><option value="">Não sei</option><option value="127V">127 V</option><option value="220V">220 V</option><option value="bivolt">Bivolt</option></select></label>
+          </div>
+          <div class="actions"><button type="submit">Consultar</button></div>
+        </form>
+        <div id="knowledge-answer" class="card" tabindex="-1" role="region" aria-label="Resposta da base técnica" hidden></div>
+      </div>
+      <div id="knowledge-contributing" class="stack" hidden>
+        <h3 id="knowledge-mine-title" tabindex="-1">Suas contribuições</h3>
+        <p class="hint">Conte o que você conferiu na bancada. Outra pessoa decide, e a base ainda verifica antes de valer. Não escreva dados de clientes.</p>
+        <div class="filters narrow">
+          <label>Sobre <select id="knowledge-kind"></select></label>
+          <button id="knowledge-write" type="button">Contribuir</button>
+        </div>
+        <form id="knowledge-form" class="card" method="post" aria-labelledby="knowledge-form-title" hidden>
+          <h4 id="knowledge-form-title" tabindex="-1">Contribuir</h4>
+          <p id="knowledge-form-target" class="hint"></p>
+          <div class="filters"><label>Tipo de aparelho <select id="knowledge-category" required></select></label></div>
+          <div id="knowledge-fields" class="filters"></div>
+          <label>Como você sabe <textarea name="evidencia" rows="3" maxlength="600" placeholder="A etiqueta, o manual ou o teste que você fez" required></textarea></label>
+          <div class="actions">
+            <button type="submit">Enviar</button>
+            <button id="knowledge-cancel" type="button" class="secondary">Cancelar</button>
+          </div>
+        </form>
+        <div id="knowledge-mine" hidden></div>
+      </div>
+      <div id="knowledge-curation" class="stack" hidden>
+        <h3>Contribuições da equipe</h3>
+        <p class="hint">Uma de cada vez. Aceitar só manda para a verificação da base: nada passa a valer nas respostas.</p>
+        <div id="knowledge-queue" hidden></div>
+        <div class="actions">
+          <button id="knowledge-export" type="button" hidden>Exportar as aceitas</button>
+          <button id="knowledge-export-again" type="button" class="secondary">Exportar todas de novo</button>
+          <button id="knowledge-refresh" type="button" class="secondary">Atualizar</button>
+        </div>
+      </div>
+      <div id="knowledge-exploring" class="stack" hidden>
+        <h3 id="knowledge-explore-title" tabindex="-1">Candidatos</h3>
+        <p class="message warning">Ninguém verificou estes registros. Servem para escolher o que conferir. Nunca use um deles para vender ou recomendar uma peça.</p>
+        <form id="knowledge-explore" class="filters narrow" method="post" role="search" aria-label="Procurar candidatos">
+          <label>Texto <input name="texto" type="search" maxlength="100" autocomplete="off" spellcheck="false"></label>
+          <button type="submit">Procurar candidatos</button>
+        </form>
+        <div id="knowledge-candidates" hidden></div>
+      </div>
     </section>
     <section id="products" class="stack" aria-labelledby="products-title" hidden>
       <div class="title">

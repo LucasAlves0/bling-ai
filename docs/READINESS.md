@@ -27,6 +27,7 @@ Todo o código desta página está **implementado e integrado** à `main`. Integ
 | 10 | O vendedor retoma a conversa sem repetir filtros | Simulado | `test_conversations.py`, `test_answers_about_the_store.py`, `test_memory.py` | Modelo real. Prazo das conversas |
 | 11 | O administrador compara provedores com custo e qualidade | **Bloqueado** | `test_ai_budget.py`, `test_question_cost.py` e a [avaliação](EVALUATION.md) com regras | Orçamento aprovado e uma medida com provedor real (DT-04, DT-51) |
 | 12 | O vendedor envia uma foto ou PDF, confere e apaga | **Bloqueado** | `test_attachments.py`, `test_attachment_lifecycle.py`, `test_attachment_data.py` | Analisador de ameaças e isolamento na hospedagem (DT-52), leitor de imagens (DT-53) |
+| 13 | Uma pergunta sobre uma peça traz prova, pede o que falta ou diz que não sabe | Simulado, e desligado | `test_knowledge_intake.py`, `test_knowledge_journey.py`, `test_contributions.py`, `test_knowledge_quality.py` | Registros verificados por uma pessoa, uma chave de publicação e um modelo real ([como ligar](KNOWLEDGE_BASE.md#ligar)) |
 | 14 | O proprietário vê falhas e gastos, e interrompe | Simulado | `test_overview.py`, `test_alerts.py`, `test_controls.py`, `test_off_means_off.py` | Metas, devoluções e limites de gasto |
 | 15 | A gerência revisa pares e mede o resultado | Simulado, e desligado | `test_recommendations.py`, `test_learning.py`, `learning.test.mjs` | Uma fonte real das vendas passadas (DT-57, DT-49) e as [decisões que faltam](LEARNING.md#decisões-que-faltam). Nenhum experimento está ligado |
 | 16.1 | Ambientes separados e empacotados | Simulado, em contêineres neste computador e na CI | `test_homologation.py` e o [ensaio](HOMOLOGATION.md#o-ensaio) | [Hospedagem](HOSTING.md), HTTPS e orçamento |
@@ -34,7 +35,6 @@ Todo o código desta página está **implementado e integrado** à `main`. Integ
 | 16.3 | Jornada, carga e falhas | Simulado | `test_whole_teseu.py`, `test_readiness.py`, `test_sustained_load.py` | Repetir na hospedagem |
 | 16.4 | Publicar, restaurar e voltar | Simulado | O ensaio, `test_backup.py`, `test_offsite.py` | Um ensaio no servidor escolhido. Lugar externo da cópia, chaves e perda aceitável |
 
-A entrega 13 é um trabalho separado.
 
 ## O que foi tentado de propósito
 

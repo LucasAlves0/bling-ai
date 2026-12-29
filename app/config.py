@@ -10,6 +10,7 @@ from sqlalchemy import URL
 from app.access.factor_keys import FactorKeys
 from app.integrations.secrets import ConnectionKeys
 from app.keyring import parse_keys, read_keys
+from app.knowledge.contract import read_public_keys
 
 
 class ModelSettings(BaseSettings):
@@ -208,6 +209,64 @@ def load_pos_settings(env_file: str | Path | None = ".env") -> PosSettings:
     except ValidationError as exc:
         names = sorted({f"PDV_{str(error['loc'][0]).upper()}" for error in exc.errors(include_input=False)})
     raise PosConfigurationError(f"configuração inválida ({', '.join(names)}).")
+
+
+class KnowledgeConfigurationError(Exception):
+    """Mensagem sem valores."""
+
+
+class KnowledgeSettings(BaseSettings):
+    """A base de conhecimento técnico (docs/KNOWLEDGE_BASE.md). Desligada até alguém dizer onde ela está."""
+
+    enabled: bool = False
+    # A pasta em que as publicações chegam. O worker só a lê; quem escreve nela é a entrega da base.
+    folder: Path | None = None
+    # As chaves públicas aceitas, em base64 e separadas por vírgula: duas durante uma troca.
+    keys: str = ""
+    # Candidatos que ninguém verificou, só para quem cuida da curadoria. Sem a pasta, o modo não existe.
+    exploratory_folder: Path | None = None
+    # Aceitar publicações fictícias. Só para a demonstração e os testes.
+    synthetic: bool = False
+
+    model_config = SettingsConfigDict(
+        env_prefix="KNOWLEDGE_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
+    )
+
+    @field_validator("keys")
+    @classmethod
+    def _readable_keys(cls, value: str) -> str:
+        read_public_keys(value)
+        return value
+
+    def trusted(self) -> dict[str, bytes]:
+        return read_public_keys(self.keys)
+
+    @property
+    def exploratory(self) -> bool:
+        return self.enabled and self.exploratory_folder is not None
+
+    def check(self, access: AccessSettings) -> None:
+        if not self.enabled:
+            return
+        if (self.folder or self.exploratory_folder) and not self.trusted():
+            raise KnowledgeConfigurationError("a base de conhecimento precisa de KNOWLEDGE_KEYS.")
+        if self.folder and self.folder == self.exploratory_folder:
+            raise KnowledgeConfigurationError("os candidatos precisam de outra pasta, e não da mesma da base.")
+        if self.synthetic and access.environment == "production":
+            raise KnowledgeConfigurationError("KNOWLEDGE_SYNTHETIC não pode ser ligada em produção.")
+
+
+def load_knowledge_settings(env_file: str | Path | None = ".env") -> KnowledgeSettings:
+    try:
+        return KnowledgeSettings(_env_file=env_file)
+    except ValidationError as exc:
+        names = sorted({f"KNOWLEDGE_{str(error['loc'][0]).upper()}" for error in exc.errors(include_input=False)})
+    raise KnowledgeConfigurationError(f"configuração inválida ({', '.join(names)}).")
 
 
 class ChatConfigurationError(Exception):

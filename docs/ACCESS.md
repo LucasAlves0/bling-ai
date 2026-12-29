@@ -380,6 +380,8 @@ Cada regra está em um lugar só:
 | [Regras de negócio](RULES.md): ver; mudar e publicar | `VIEW_REVENUE`; `MANAGE_RULES`, só do proprietário | Empresa toda |
 | [Regras de sugestão](OFFERS.md): ver, escrever, simular, publicar e pausar | `CURATE` | Empresa toda, em qualquer perfil que a recebeu |
 | [Recomendações aprendidas](LEARNING.md): pedir análises, decidir, publicar e reverter | `CURATE` | Empresa toda, em qualquer perfil que a recebeu |
+| [Base técnica](KNOWLEDGE_BASE.md): situação, busca, consulta e as próprias contribuições | `USE_CHAT` | A base é a mesma para todas as empresas; a contribuição, só da pessoa |
+| [Base técnica](KNOWLEDGE_BASE.md): decidir e exportar contribuições, ver candidatos | `CURATE` | Empresa toda, em qualquer perfil que a recebeu |
 | Assistente: escolher um modelo aprovado; aprovar, limitar, ligar, desligar e ver o uso | `USE_CHAT`; `MANAGE_ASSISTANT`, só do proprietário | Empresa toda |
 | Avaliação das vendas: ver se está ligada; ver os números; ligar e desligar | `RECEIVE_RECOMMENDATIONS`; `VIEW_AUDIT`; `MANAGE_RULES`, só do proprietário | Empresa toda |
 | [Resultados das sugestões](OFFERS.md#como-os-resultados-são-contados) | `VIEW_OFFER_RESULTS` | Empresa toda; o gerente, só as unidades dele |

@@ -17,6 +17,8 @@ import { installOffersView } from "./offers-view.js";
 import { createOfferRules } from "./offer-rules.js";
 import { createLearning } from "./learning.js";
 import { installLearningView } from "./learning-view.js";
+import { createKnowledge } from "./knowledge.js";
+import { installKnowledgeView } from "./knowledge-view.js";
 import { installOperationsView } from "./operations-view.js";
 import { createOperations } from "./operations.js";
 import { createFiles, createUpload } from "./files.js";
@@ -44,6 +46,7 @@ let remembering = null; // a conversa que estava aberta quando a pessoa foi guar
 let owner = null;
 let manager = null;
 let shopper = null;
+let reader = null;
 let watcher = null;
 let curator = null;
 let checker = null;
@@ -60,6 +63,7 @@ let rememberView = { render() {}, forget() {} };
 let talksView = { render() {}, forget() {} };
 let filesView = { render() {} };
 let productsView = { render() {}, forget() {} };
+let knowledgeView = { render() {}, forget() {} };
 let operationsView = { render() {}, forget() {} };
 let offerRulesView = { render() {}, forget() {} };
 let learningView = { render() {}, forget() {} };
@@ -128,6 +132,11 @@ const team = createTeam({
 const products = createProducts({
   request,
   onChange: (state) => productsView.render(state),
+});
+
+const knowledge = createKnowledge({
+  request,
+  onChange: (state) => knowledgeView.render(state),
 });
 
 const operations = createOperations({
@@ -207,6 +216,7 @@ function follow(state) {
   followTalks(state);
   const managing = followTeam(state);
   followProducts(state);
+  followKnowledge(state);
   followOperations(state);
   followInbox(state);
   followOffers(state);
@@ -262,6 +272,18 @@ function followProducts(state) {
   $("products-note").textContent = obstacle ?? "";
   $("products-note").hidden = !obstacle;
   if (next && areaOf(state) === "products") void products.start();
+}
+
+// O que está publicado é igual para todos. As contribuições são da pessoa, e a fila é da empresa.
+function followKnowledge(state) {
+  const { step, person, company, can } = state;
+  const next = step === "ready" && opens("knowledge", can) ? [person.email, company.id, company.perfil, ...can].join(" ") : null;
+  if (next !== reader) {
+    reader = next;
+    knowledge.reset();
+    knowledgeView.forget();
+  }
+  if (next && areaOf(state) === "knowledge") void knowledge.start();
 }
 
 // O que cada pessoa vê das vendas do caixa depende do perfil, das unidades e da empresa.
@@ -389,6 +411,19 @@ talksView = installTalksView(talks, {
 rememberView = installRememberView(remember);
 productsView = installProductsView(products);
 operationsView = installOperationsView(operations);
+knowledgeView = installKnowledgeView(knowledge, {
+  stock: {
+    allowed: () => opens("products", auth.state.can),
+    // O código do fabricante pode não ser o SKU da loja: a pessoa vê o que foi procurado e pode trocar.
+    open(code) {
+      auth.openArea("products");
+      Object.assign($("products-form").elements.busca, { value: code });
+      Object.assign($("products-form").elements.por, { value: "codigo" });
+      if (products.state.status?.disponivel) void products.search({ busca: code, por: "codigo" });
+      $("products-form").elements.busca.focus();
+    },
+  },
+});
 offersView = installOffersView(offers, { open: () => auth.openArea("offers") });
 offerRulesView = installOfferRulesView(offerRules);
 learningView = installLearningView(learning);

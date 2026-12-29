@@ -237,6 +237,11 @@ body:has(#sign-in:not([hidden])) .fio-login { display: block; width: 6.5rem; hei
 .filters label { display: grid; gap: .375rem; min-width: 0; font-size: var(--small); }
 .filters :is(input, select) { width: 100%; font-weight: 400; }
 .filters button { min-height: var(--control); }
+.filters .choice { display: flex; }
+.filters .choice input { width: 1.125rem; }
+.filters .wide { grid-column: 1 / -1; }
+#knowledge-form > label { display: grid; gap: .375rem; }
+#knowledge :is(form, .rows) textarea { width: 100%; font-weight: 400; }
 #unit-form { grid-template-columns: minmax(0, 24rem) max-content; }
 
 .rows > .person { display: grid; grid-template-columns: 2.25rem minmax(0, 2.2fr) minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) var(--touch); gap: .25rem .875rem; min-height: 4.25rem; }
