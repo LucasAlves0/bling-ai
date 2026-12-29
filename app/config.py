@@ -167,6 +167,8 @@ class PosSettings(BaseSettings):
     offers: bool = False
     # Avisar também pelo navegador (Web Push). Passa por um serviço externo: nunca com pessoas de verdade ainda.
     push: bool = False
+    # Analisar vendas passadas e pôr em vigor as regras que alguém aceitou (docs/LEARNING.md). Só com dados fictícios.
+    learned: bool = False
     push_key: SecretStr = SecretStr("")  # python -m ops.push new-key
     push_contact: str = Field("", pattern=r"^(|mailto:[^@\s]+@[^@\s]+|https://\S+)$")  # o serviço o exige
 
@@ -192,6 +194,8 @@ class PosSettings(BaseSettings):
             raise PosConfigurationError("PDV_EVENTS ainda não pode ser ligada em produção: falta a validação real.")
         if self.offers and access.environment == "production":
             raise PosConfigurationError("PDV_OFFERS ainda não pode ser ligada em produção: falta a validação real.")
+        if self.learned and access.environment == "production":
+            raise PosConfigurationError("PDV_LEARNED ainda não pode ser ligada em produção: falta a validação real.")
         if self.push and not self.offers:
             raise PosConfigurationError("PDV_PUSH só funciona com PDV_OFFERS, que é recusada em produção.")
         if self.push and not (self.push_key.get_secret_value() and self.push_contact):

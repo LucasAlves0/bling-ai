@@ -48,6 +48,11 @@ from app.attachments.processing import Processing  # noqa: E402
 from app.config import WorkerDatabase  # noqa: E402
 from app.http_security import COMPUTER_COOKIE, SESSION_COOKIE  # noqa: E402
 from app.insights.alerts import evaluate  # noqa: E402
+from app.learning.curation import window  # noqa: E402
+from app.learning.history import Coverage  # noqa: E402
+from app.learning.learner import Learner  # noqa: E402
+from app.learning.pairs import Criteria  # noqa: E402
+from app.learning.simulated import Planted, SimulatedHistory, invented_orders  # noqa: E402
 from app.offers.settings import Mode  # noqa: E402
 
 PRODUCTS = (replace(BOMBA, description="Bomba de drenagem"), replace(RETENTOR, description="Retentor da bomba"))
@@ -58,6 +63,13 @@ FILES = {
     "manual.pdf": lambda: manual(*MANUAL),
     "com-programa.pdf": lambda: ACTIVE["abre um programa"],
 }
+SPARE = (  # só para o catálogo não ter apenas três peças
+    ("901", "MAN-1", "Mangueira de entrada"),
+    ("902", "COR-1", "Correia dentada"),
+    ("903", "ROL-1", "Rolamento do tambor"),
+    ("904", "PRE-1", "Pressostato"),
+    ("905", "ANEL-1", "Anel de vedação do filtro"),
+)
 RULES = {  # escolhas desta demonstração, e não de uma empresa
     "incluidas": [{"nome": "Atendido"}],
     "abertas": [{"nome": "Em aberto"}],
@@ -97,6 +109,8 @@ class Quiet(uvicorn.Server):
 
 
 class Demo(StoreTestCase):
+    learned_rules = True
+
     async def computer(self, *arguments):
         session, code, found = await super().computer(*arguments)
         self.last_code = code
@@ -112,6 +126,9 @@ class Demo(StoreTestCase):
         for company in (A, B):
             approve(self, company, "simulado", "simulado-reserva", fallback=True)
         self.products.products += (*PRODUCTS, replace(BOMBA, id=OTHER, code="FIL-1", description=NAMES[OTHER]))
+        self.products.products += [replace(BOMBA, id=one, code=code, description=name) for one, code, name in SPARE]
+        app.state.history_source = self.orders_of_the_past()
+        self.learner = Learner(self.worker, self.service, app.state.history_source)
         self.products.listed = [
             replace(one, name=name) for one, name in zip(self.products.listed, ("Depósito", "Norte"), strict=True)
         ]
@@ -158,6 +175,19 @@ class Demo(StoreTestCase):
                  code=codes.get(one, "FIL-1"), description=NAMES[one])
             for (day, one), (much, worth) in sorted(sold.items())
         ))  # fmt: skip
+
+    def orders_of_the_past(self) -> SimulatedHistory:
+        """Seis meses de pedidos inventados, com dois hábitos: um já tem regra escrita à mão, e o outro ninguém viu."""
+        start, end = window(Criteria())
+        end += timedelta(days=2)  # a demonstração pode ficar aberta de um dia para o outro
+        # Da mais vendida para a menos: com um filtro em quase toda venda, o par dele não diria nada.
+        *others, ring = SPARE
+        ours = [(one.id, one.code, one.description) for one in PRODUCTS]
+        products = [*others, *ours, (OTHER, "FIL-1", NAMES[OTHER]), ring]
+        habits = (Planted(X, Y, 0.5), Planted(OTHER, ring[0], 0.4))
+        # Ids das situações do Bling simulado: as mesmas que a regra da demonstração conhece pelo nome.
+        orders = invented_orders(products, habits, start=start, end=end, a_day=12, seed=7, stores=("101", "102"))
+        return SimulatedHistory(orders, Coverage(start, end, True))
 
     async def alerts(self) -> None:
         """Os alertas de Ana, criados pelas mesmas rotas da página. Os da outra loja ficam desligados."""
@@ -270,6 +300,7 @@ class Demo(StoreTestCase):
             await self.evaluator.catch_up()
             await self.attachments.turn()
             await evaluate(self.worker)
+            await self.learner.work()
             await asyncio.sleep(0.5)
 
     async def test_demo(self) -> None:

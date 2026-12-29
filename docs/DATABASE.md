@@ -92,6 +92,8 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `pos_covered_spans` | **só por funções** | **só por funções** | ler | dona |
 | `pos_orders`, `pos_companies` | ler, só o que a pessoa alcança; **grava só por funções** | **só por funções** | ler | dona |
 | `offer_rules`, `offer_rule_versions` | ler, só com a curadoria; **grava só por funções** | ler | ler | dona |
+| `learning_runs`, `learning_pairs`, `learning_reviews`, `learning_publications` | ler, só com a curadoria; **grava só por funções** | **só por funções** | ler | dona |
+| `learning_rules` | ler, só com a curadoria; **grava só por funções** | ler, a empresa em que entrou | ler | dona |
 | `offer_settings`, `offer_decisions`, `offers` | ler, só o que a pessoa alcança; **o modo muda só por função** | **só por funções** | ler | dona |
 | `offer_preferences`, `push_subscriptions`, `offer_pushes` | **só por funções** | **só por funções** | ler | dona |
 | `offer_answers` | **só por funções** | — | ler | dona |

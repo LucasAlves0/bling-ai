@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import Row, Select, func, select, text
+from sqlalchemy import Exists, Row, Select, exists, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -23,7 +23,7 @@ from app.access.team import TeamChanged, TeamRefused, administering
 from app.bling_mcp import BlingReading
 from app.database.engine import Database
 from app.database.errors import DatabaseFailure
-from app.database.models import BlingConnection, OfferRule, OfferRuleVersion, Unit, User
+from app.database.models import BlingConnection, LearningRule, OfferRule, OfferRuleVersion, Unit, User
 from app.integrations.codes import Connector
 from app.offers.engine import Compatibility, Rule
 from app.products.source import Product, ProductSource, SearchBy
@@ -37,6 +37,8 @@ _REFUSED = {
     "old_connection": "A empresa conectou de novo ao Bling. Escolha os produtos outra vez.",
     "closed_unit": "A unidade desta regra foi desativada.",
 }
+LEARNED = "Esta regra nasceu de uma análise das vendas. Mude a decisão em Aprendizado e publique de novo."
+SAME_PAIR_RULE = "uq_offer_rule_versions_pair"
 _SAME_PAIR = "Já existe uma regra publicada com os mesmos produtos na mesma unidade."
 
 
@@ -75,6 +77,7 @@ class KnownRule:
     paused_at: datetime | None
     current: Saved | None
     draft: Saved | None
+    learned: bool = False  # nasceu de uma análise das vendas (app/learning), e só muda por lá
 
 
 def as_rule(version: OfferRuleVersion, *, paused: bool, holds: bool) -> Rule:
@@ -108,8 +111,17 @@ async def _connections(session: AsyncSession, company: uuid.UUID) -> dict[str, B
     return {connection.connector: connection for connection in found}
 
 
-async def published_rules(database: Database, identity: Identity, enter: Entrance) -> list[Rule]:
-    """As versões em vigor, para decidir. As pausadas e as de outra conexão vêm junto, com o motivo de não valerem."""
+def _learned() -> Exists:
+    return exists().where(LearningRule.company_id == OfferRule.company_id, LearningRule.rule_id == OfferRule.id)
+
+
+async def published_rules(
+    database: Database, identity: Identity, enter: Entrance, *, learned: bool = False
+) -> list[Rule]:
+    """As versões em vigor, para decidir. As pausadas e as de outra conexão vêm junto, com o motivo de não valerem.
+
+    `learned` é a chave do servidor. Sem ela, as que nasceram de uma análise são como se não existissem.
+    """
     async with enter(database, identity) as session:
         connections = await _connections(session, identity.company_id)
         rows = await session.execute(
@@ -119,6 +131,7 @@ async def published_rules(database: Database, identity: Identity, enter: Entranc
                 OfferRuleVersion.company_id == identity.company_id,
                 OfferRuleVersion.published_at.is_not(None),
                 OfferRuleVersion.ended_at.is_(None),
+                *(() if learned else (~_learned(),)),
             )
         )
         return [
@@ -161,9 +174,17 @@ async def read_rules(database: Database, identity: Identity) -> list[KnownRule]:
             OfferRuleVersion.ended_at.is_(None),
         )
         found = await _saved(session, company, await session.execute(open_ones))
+        learned = set(await session.scalars(select(LearningRule.rule_id).where(LearningRule.company_id == company)))
     known = {(one.row.rule_id, one.row.published_at is not None): one for one in found}
     return [
-        KnownRule(rule.id, rule.revision, rule.paused_at, known.get((rule.id, True)), known.get((rule.id, False)))
+        KnownRule(
+            rule.id,
+            rule.revision,
+            rule.paused_at,
+            known.get((rule.id, True)),
+            known.get((rule.id, False)),
+            rule.id in learned,
+        )
         for rule in rules
     ]
 
@@ -196,16 +217,10 @@ async def find_product(bling: BlingReading, source: ProductSource, code: str) ->
     return same[0]
 
 
-async def save_draft(
-    database: Database,
-    identity: Identity,
-    generation: int,
-    rule: uuid.UUID | None,
-    revision: int,
-    content: Content,
-) -> uuid.UUID:
-    """Cria a regra ou troca o rascunho dela. `generation` é a da conexão em que os produtos foram encontrados."""
-    subject = Subject(rule)
+async def write_draft(
+    session: AsyncSession, generation: int, rule: uuid.UUID | None, revision: int, content: Content
+) -> uuid.UUID | None:
+    """Na transação de quem chama, que já conferiu a permissão. None: a regra ou a conexão mudou."""
     values = {
         "conector": Connector.BLING_MCP.value,
         "titulo": content.title,
@@ -224,22 +239,45 @@ async def save_draft(
             f"codigo_{letter}": product.code and product.code[:64],
             f"nome_{letter}": product.description[:200],
         }
+    return await session.scalar(
+        text("SELECT save_offer_draft(:rule, :revision, :generation, CAST(:content AS jsonb))"),
+        {"rule": rule, "revision": revision, "generation": generation, "content": json.dumps(values)},
+    )
+
+
+async def put_in_force(session: AsyncSession, rule: uuid.UUID, revision: int, draft: uuid.UUID) -> None:
+    outcome = await session.scalar(select(func.publish_offer_rule(rule, revision, draft)))
+    if outcome in _REFUSED:
+        raise TeamRefused(_REFUSED[outcome])
+    if outcome != "published":
+        raise TeamChanged(CHANGED)
+
+
+async def save_draft(
+    database: Database,
+    identity: Identity,
+    generation: int,
+    rule: uuid.UUID | None,
+    revision: int,
+    content: Content,
+) -> uuid.UUID:
+    """Cria a regra ou troca o rascunho dela. `generation` é a da conexão em que os produtos foram encontrados."""
+    subject = Subject(rule)
     async with administering(
         database, identity, Action.OFFER_RULE_SAVED, subject, Permission.CURATE, unit=content.unit
     ) as operation:
         if content.unit is not None:
-            await _open_unit(operation.session, identity.company_id, content.unit)
-        subject.id = await operation.session.scalar(
-            text("SELECT save_offer_draft(:rule, :revision, :generation, CAST(:content AS jsonb))"),
-            {"rule": rule, "revision": revision, "generation": generation, "content": json.dumps(values)},
-        )
+            await open_unit(operation.session, identity.company_id, content.unit)
+        if rule is not None and await operation.session.get(LearningRule, rule) is not None:
+            raise TeamRefused(LEARNED)
+        subject.id = await write_draft(operation.session, generation, rule, revision, content)
         if subject.id is None:
             subject.id = rule
             raise TeamChanged(CHANGED)
     return subject.id
 
 
-async def _open_unit(session: AsyncSession, company: uuid.UUID, unit: uuid.UUID) -> None:
+async def open_unit(session: AsyncSession, company: uuid.UUID, unit: uuid.UUID) -> None:
     open_unit = select(Unit.id).where(Unit.company_id == company, Unit.id == unit, Unit.deactivated_at.is_(None))
     if await session.scalar(open_unit) is None:
         raise AccessDenied()
@@ -267,13 +305,9 @@ async def publish(database: Database, identity: Identity, rule: uuid.UUID, revis
     """Só depois de conferir os dois produtos no Bling: quem chama faz isso, fora da transação."""
     try:
         async with administering(database, identity, Action.OFFER_RULE_PUBLISHED, rule, Permission.CURATE) as operation:
-            outcome = await operation.session.scalar(select(func.publish_offer_rule(rule, revision, draft)))
-            if outcome in _REFUSED:
-                raise TeamRefused(_REFUSED[outcome])
-            if outcome != "published":
-                raise TeamChanged(CHANGED)
+            await put_in_force(operation.session, rule, revision, draft)
     except DatabaseFailure as exc:
-        if exc.constraint == "uq_offer_rule_versions_pair":
+        if exc.constraint == SAME_PAIR_RULE:
             raise TeamRefused(_SAME_PAIR) from None
         if exc.constraint == "ck_offer_rule_versions_published_with_evidence":
             raise TeamRefused("Escreva a evidência da compatibilidade antes de publicar.") from None

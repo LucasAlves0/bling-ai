@@ -236,6 +236,14 @@ RULES: Mapping[str, Rule] = {
     "POST /sugestoes/regras/{id_regra}/publicacao": _company(Permission.CURATE, "Põe uma regra em vigor"),
     "POST /sugestoes/regras/{id_regra}/pausa": _company(Permission.CURATE, "Pausa ou retoma uma regra"),
     "POST /sugestoes/regras/{id_regra}/arquivamento": _company(Permission.CURATE, "Tira uma regra de vigor"),
+    "GET /aprendizado": _company(Permission.CURATE, "As análises das vendas passadas e o que está em vigor"),
+    "POST /aprendizado/analises": _company(Permission.CURATE, "Pede uma análise das vendas passadas"),
+    "GET /aprendizado/analises/{id_analise}": _company(Permission.CURATE, "Os pares de uma análise, em contagens"),
+    "POST /aprendizado/pares/{id_par}/decisao": _company(Permission.CURATE, "Aceita, corrige ou rejeita um par"),
+    "POST /aprendizado/publicacao": _company(Permission.CURATE, "Põe em vigor as decisões aceitas"),
+    "POST /aprendizado/publicacao/restauracao": _company(Permission.CURATE, "Volta a uma publicação anterior"),
+    "POST /aprendizado/publicacao/reversao": _company(Permission.CURATE, "Tira de vigor as regras aprendidas"),
+    "GET /aprendizado/experimento": _company(Permission.CURATE, "O ensaio do experimento, com vendas inventadas"),
     "GET /sugestoes": _company(
         Permission.RECEIVE_RECOMMENDATIONS, "As sugestões da própria pessoa, neste computador", activity=False
     ),

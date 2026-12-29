@@ -320,7 +320,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 135
+PRIVATE_ROUTES = 143
 SOMEONE = str(uuid.uuid4())
 
 
@@ -384,8 +384,8 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         # As vendas acompanhadas, também: a regra está na leitura da tabela. Todas dependem do banco.
         sales = {"/operacoes", "/operacoes/atualizacoes", f"/operacoes/{SOMEONE}/conferencia"}
         # Só com a curadoria, que ninguém além do proprietário tem pelo perfil.
-        curating = {path for _, path in business if path.startswith("/sugestoes/regras")}
-        self.assertEqual(len(curating), 6)
+        curating = {path for _, path in business if path.startswith(("/sugestoes/regras", "/aprendizado"))}
+        self.assertEqual(len(curating), 14)
         # Qualquer um sabe se a avaliação está ligada. Ligar é só do proprietário, e os números, de quem administra.
         settings = {"/operacoes/inatividade", "/sugestoes/modo", "/assistente/desligamento"}
         settings |= {"/painel/controles/avisos/desligamento"}

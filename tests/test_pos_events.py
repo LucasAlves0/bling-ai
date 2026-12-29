@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from datetime import date
 from decimal import Decimal
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -14,6 +15,8 @@ from app.application import create_app
 from app.config import BlingSettings, PosConfigurationError, PosSettings, load_pos_settings
 from app.database.errors import DatabaseUnavailable
 from app.integrations.codes import SecretsUnavailable
+from app.learning.history import Coverage
+from app.learning.simulated import SimulatedHistory
 from app.pos.events import (
     SIGNATURE_HEADER,
     EventKind,
@@ -130,6 +133,12 @@ class RouteTests(unittest.IsolatedAsyncioTestCase):
             create_app(settings, bling, pos=PosSettings(_env_file=None, events=True))
         with self.assertRaisesRegex(PosConfigurationError, "PDV_OFFERS"):
             create_app(settings, bling, pos=PosSettings(_env_file=None, offers=True))
+        with self.assertRaisesRegex(PosConfigurationError, "PDV_LEARNED"):
+            create_app(settings, bling, pos=PosSettings(_env_file=None, learned=True))
+        self.assertFalse(load_pos_settings(None).learned)
+        invented = SimulatedHistory((), Coverage(date(2026, 1, 1), date(2026, 1, 2), True))
+        with self.assertRaisesRegex(RuntimeError, "inventadas"):
+            create_app(settings, bling, history_source=invented)
         with patch.dict("os.environ", {"PDV_EVENTS": "talvez"}), self.assertRaisesRegex(PosConfigurationError, "PDV_"):
             load_pos_settings(None)
 

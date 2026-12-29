@@ -43,10 +43,11 @@ def offer_evaluator(
     products: ProductSource | None = None,
     *,
     live: bool = False,
+    learned: bool = False,
     pusher: OfferPusher | None = None,
 ) -> OfferEvaluator:
     stock = BlingStock(connections, products) if products else None
-    return OfferEvaluator(database, access, stock, live=live, pusher=pusher)
+    return OfferEvaluator(database, access, stock, live=live, learned=learned, pusher=pusher)
 
 
 def pos_projection(database: Database, connections: BlingConnections, offers: OfferEvaluator) -> Projection:
