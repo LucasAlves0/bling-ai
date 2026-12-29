@@ -32,6 +32,7 @@ router = APIRouter(prefix="/base-tecnica", tags=["base técnica"])
 OFF = "A base técnica está desligada neste servidor."
 PAGE = 20
 _KINDS = ("part", "model", "error_code")
+_OURS = {theirs: ours for ours, theirs in contributions.TARGETS.items()}  # os nomes da base, como a tela os conhece
 _CODE_KINDS = (*PART_CODES, "model", "label", "error")
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60, pattern=r"^[^\x00-\x1f]*$")]
@@ -348,7 +349,7 @@ async def explore(request: Request, texto: Search = "", pagina: PageNumber = 1) 
         rows = [
             CandidateView(
                 id=one.record_id,
-                tipo=one.kind,
+                tipo=_OURS.get(one.kind, one.kind),
                 situacao=one.confidence,
                 rotulo=answers.said(one.label),
                 marca=named(one.brand) if one.brand else None,

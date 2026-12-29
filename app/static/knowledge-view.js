@@ -2,7 +2,7 @@
 
 import { $, el, moment } from "./ui.js";
 
-const KINDS = { part: "Peça", model: "Modelo", error_code: "Código de erro", variant: "Versão do modelo" };
+const KINDS = { part: "Peça", model: "Modelo", error_code: "Código de erro", variant: "Versão do modelo", compatibility: "Compatibilidade", equivalence: "Substituição" };
 const RESULTS = {
   confirmada: ["Comprovado", "on"], com_condicao: ["Só com uma condição", "wait"], encontrada: ["Está na base", "on"],
   falta_dado: ["Falta um dado", "wait"], sem_prova: ["Sem prova na base", "bad"],

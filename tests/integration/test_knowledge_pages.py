@@ -75,6 +75,7 @@ class PageTests(KnowledgeTestCase):
         self.assertFalse((await self.got(fabio, ""))["exploratorio"])
         found = await self.got(ana, "/candidatos")
         self.assertEqual(len(found["candidatos"]), 4)
+        self.assertLessEqual({one["tipo"] for one in found["candidatos"]}, {"model", "variant", "part"})
         self.assertEqual(
             [one["rotulo"] for one in (await self.got(ana, "/candidatos?texto=LAV-0078"))["candidatos"]],
             ["LAV-0078 900277009"],
