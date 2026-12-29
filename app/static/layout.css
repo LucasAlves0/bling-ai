@@ -241,6 +241,7 @@ body:has(#sign-in:not([hidden])) .fio-login { display: block; width: 6.5rem; hei
 .filters .choice input { width: 1.125rem; }
 .filters .wide { grid-column: 1 / -1; }
 #knowledge-form > label { display: grid; gap: .375rem; }
+#knowledge :is(#knowledge-mine, #knowledge-queue) .rows > li > div:first-child { flex-basis: 100%; }
 #knowledge :is(form, .rows) textarea { width: 100%; font-weight: 400; }
 #unit-form { grid-template-columns: minmax(0, 24rem) max-content; }
 

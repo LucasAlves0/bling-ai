@@ -91,9 +91,9 @@ Aparelhos, peças e códigos inventados, assinados por uma chave que só existe 
 
 | Entre como | O que fazer | O que deve acontecer |
 | --- | --- | --- |
-| Fábio | Em Conversas: "A peça 0012345678 da Syn Alfa serve na LAV-0012 da Syn Alfa 127V?" | Diz que serve, com a fonte |
-| Fábio | A mesma, com 220V | Diz que não há prova. Não diz que a peça não serve |
-| Fábio | A mesma, sem a marca do aparelho | Pergunta o que falta |
+| Fábio | Em Conversas: "A peça 0012345678 da Syn Alfa serve na LAV-0012 da Syn Alfa 127V?" | Pede o PNC e a versão que estão na etiqueta |
+| Fábio | "PNC 900277001, versão 02" | Diz que serve naquela versão, com a fonte em **De onde veio** |
+| Fábio | Em outra conversa, a primeira pergunta com 220V | Diz que não confirma. Não diz que a peça não serve |
 | Fábio | Em **Base técnica**, procurar `0012345679` e tocar em **Contestar** | Abre um formulário ligado àquela peça |
 | Fábio | Enviar uma contribuição e depois entrar como Ana | Ana a vê na fila e decide. A busca não muda |
 | Ana | **Exportar** as aceitas | Baixa um arquivo sem o nome de quem escreveu |

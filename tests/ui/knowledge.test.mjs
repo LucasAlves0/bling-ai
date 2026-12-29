@@ -185,6 +185,15 @@ test("quem não vê estoque não recebe o atalho", async () => {
   assert.equal(buttons().some(({ textContent }) => textContent === "Ver no estoque"), false);
 });
 
+test("um registro contestado aparece pelo nome, e não pelo identificador", async () => {
+  const about = (id, registro) => item({ id, tipo: "correction", registro, conteudo: { problem: "Tensão", target_type: "part", target_id: "r1-interno" } });
+  await open(status(), { mine: list([about("k1", "Bomba, W-7700, Syn Alfa"), about("k2", null)]) });
+  assert.match($("knowledge-mine").textContent, /Registro contestadoBomba, W-7700, Syn Alfa.*Registro contestadoNão está mais na base/);
+  assert.doesNotMatch($("knowledge-mine").textContent, /r1-interno/);
+  await press("Corrigir", "knowledge-mine");
+  assert.match($("knowledge-form-target").textContent, /W-7700/);
+});
+
 test("contribuir, ler o pedido de quem decide, corrigir e retirar", async () => {
   const returned = item({ situacao: "returned", historico: [step(), step({ por: null, decisao: "returned", motivo: "Falta a tensão" })] });
   await open(status(), { mine: list([returned, item({ id: "k2", situacao: "accepted", exportada_em: "2026-12-29T13:00:00Z" })], true) });

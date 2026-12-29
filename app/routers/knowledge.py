@@ -153,6 +153,7 @@ class ContributionView(BaseModel):
     situacao: State
     versao: int
     conteudo: dict[str, str | bool]
+    registro: str | None = Field(description="O registro contestado, se ele ainda está na base.")
     evidencia: str
     autor: str | None
     minha: bool
@@ -375,6 +376,7 @@ def _contribution(found: contributions.Known) -> ContributionView:
         situacao=row.state,
         versao=row.version,
         conteudo=found.now.content,
+        registro=found.contested,
         evidencia=found.now.evidence,
         autor=found.author,
         minha=found.mine,

@@ -31,7 +31,7 @@ from app.database.models import (
     User,
 )
 from app.knowledge.contract import Channel, normalize
-from app.knowledge.index import CATEGORIES
+from app.knowledge.index import CATEGORIES, named
 
 SCHEMA = "teseu-kb/contributions@1"
 MOST = 500  # em um arquivo
@@ -335,6 +335,7 @@ class Known:
     author: str | None
     mine: bool
     history: tuple["Step", ...] = ()
+    contested: str | None = None  # como a pessoa reconhece o registro; nada, se ele saiu da base
 
 
 @dataclass(frozen=True)
@@ -378,11 +379,34 @@ async def listing(
             query = query.where(KnowledgeContribution.id < before)
         rows = (await operation.session.execute(query.order_by(KnowledgeContribution.id.desc()).limit(PAGE + 1))).all()
         steps = await _steps(operation, [row.id for row, _, _ in rows[:PAGE]])
+        names = await _contested(operation, [version.content.get("target_id") for _, version, _ in rows[:PAGE]])
         found = [
-            Known(row, version, author, row.author_id == who.user_id, tuple(steps.get(row.id, ())))
+            Known(
+                row, version, author, row.author_id == who.user_id, tuple(steps.get(row.id, ())),
+                names.get(version.content.get("target_id")),
+            )
             for row, version, author in rows[:PAGE]
-        ]
+        ]  # fmt: skip
     return found, len(rows) > PAGE
+
+
+async def _contested(operation: Any, wanted: Sequence[str | None]) -> dict[str | None, str]:
+    """Quem decide precisa saber de que peça ou modelo se fala, e um identificador não diz."""
+    if not (known := {uuid.UUID(one) for one in wanted if one}):
+        return {}
+    rows = await operation.session.execute(
+        select(KnowledgeEntry.record_id, KnowledgeEntry.title, KnowledgeEntry.brand, KnowledgeEntry.body)
+        .join(KnowledgePublication, KnowledgePublication.id == KnowledgeEntry.publication_id)
+        .where(
+            KnowledgeEntry.record_id.in_(known),
+            KnowledgePublication.channel == Channel.VERIFIED.value,
+            KnowledgePublication.ended_at.is_(None),
+        )
+    )
+    return {
+        str(record): ", ".join(filter(None, (title, body.get("primary_code"), named(brand))))
+        for record, title, brand, body in rows
+    }
 
 
 async def _steps(operation: Any, wanted: Sequence[uuid.UUID]) -> dict[uuid.UUID, list[Step]]:

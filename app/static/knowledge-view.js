@@ -170,7 +170,7 @@ export function installKnowledgeView(knowledge, { confirm = (text) => window.con
     return pairs([
       ["Aparelho", aparelhos.find(({ valor }) => valor === one.aparelho)?.rotulo ?? one.aparelho],
       ...fields.filter(({ nome }) => nome in one.conteudo).map((field) => [field.rotulo, shown(one.conteudo[field.nome], field)]),
-      ...(one.conteudo.target_id ? [["Registro contestado", one.conteudo.target_id]] : []),
+      ...(one.conteudo.target_id ? [["Registro contestado", one.registro ?? "Não está mais na base"]] : []),
       ["Como sabe", one.evidencia],
     ]);
   }
@@ -190,7 +190,7 @@ export function installKnowledgeView(knowledge, { confirm = (text) => window.con
       one.exportada_em ? said("Enviada para a base. Só vale nas respostas se for verificada e publicada.", "hint") : null,
       history(one)),
     el("div", { className: "actions" },
-      open ? button("Corrigir", () => knowledge.write(one.tipo, { anterior: one, alvo: one.conteudo.target_id ? { target_type: one.conteudo.target_type, target_id: one.conteudo.target_id } : null })) : null,
+      open ? button("Corrigir", () => knowledge.write(one.tipo, { anterior: one, alvo: one.conteudo.target_id ? { target_type: one.conteudo.target_type, target_id: one.conteudo.target_id, nome: one.registro } : null })) : null,
       open ? button("Retirar", () => confirm("Retirar esta contribuição? Ela não volta para a fila.") && void act(knowledge.withdraw(one), "Contribuição retirada.")) : null));
   }
 

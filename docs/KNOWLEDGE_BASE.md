@@ -145,7 +145,27 @@ O log diz o assunto, o resultado e o tempo de cada consulta do chat, e nunca a p
 
 ## Medidas
 
-@@MEDIDAS@@
+**Acerto**, com 39 perguntas inventadas e o modelo simulado (`python -m tests.test_knowledge_quality`): as 39 respostas certas, nenhuma confirmação sem prova, e uma fonte em cada afirmação. Cobre zeros à esquerda, PNC, versão, tensão, códigos iguais em duas marcas, sentido da troca, peça revogada, candidato e instruções escondidas. **Não mede um modelo real**, que pode propor consultas piores; a aplicação as recusa ou pergunta.
+
+**Tokens:** a descrição da consulta usa cerca de 346, e só vai quando a pergunta pode usá-la. Nenhum registro vai para o modelo.
+
+**Volume**, com `tests/integration/knowledge_volume.py`, em 29/12/2026, neste computador e com o PostgreSQL limitado a 512 MB:
+
+| | 1.000 peças | 10.000 peças | 21.000 peças |
+| --- | --- | --- | --- |
+| Arquivo | 6 MB | 57 MB | 119 MB |
+| Receber, uma vez por publicação | 4 s | 34 s | 72 s |
+| Pico de memória do worker | 265 MB | 574 MB | 1.050 MB |
+| Espaço no banco | 12 MB | 107 MB | 223 MB |
+| Código exato, metade e 95% das vezes | 19 e 25 ms | 19 e 33 ms | 17 e 22 ms |
+| "Serve ou não" | 28 e 38 ms | 28 e 40 ms | 25 e 32 ms |
+| Palavras | 23 e 27 ms | 46 e 74 ms | 91 e 116 ms |
+
+Cada peça vem com 0,8 modelo, 0,4 versão, 3 compatibilidades e 0,25 equivalência. Os tempos são de uma pessoa por vez, sem o modelo.
+
+- **O limite é o arquivo, de 128 MB.** Daí para cima, a publicação é recusada antes de ser lida.
+- **A base técnica cabe em um servidor de 4 GB:** no maior arquivo aceito, o worker usa cerca de 1 GB, só na troca. Somar com o resto do Teseu ainda precisa ser medido na [hospedagem](HOSTING.md).
+- Código exato e "serve ou não" não ficam mais lentos com o volume. A busca por palavras fica.
 
 ## Pesquisa de fontes
 

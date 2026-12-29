@@ -28,6 +28,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     func,
+    literal_column,
     text,
     true,
 )
@@ -2181,7 +2182,8 @@ class KnowledgeCode(_Published, Base):
         Index(
             "ix_knowledge_codes_near",
             "publication_id",
-            text("ltrim(code, '0') text_pattern_ops"),
+            literal_column("ltrim(code, '0')").label("bare"),
+            postgresql_ops={"bare": "text_pattern_ops"},
         ),
     )
 

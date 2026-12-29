@@ -7,6 +7,7 @@ nenhum dado real. Os números valem para este computador; em outro, meça de nov
 """
 
 import argparse
+import asyncio
 import json
 import statistics
 import subprocess
@@ -20,10 +21,11 @@ from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parents[1]), str(Path(__file__).parents[2])]
 
+from access_support import ANA, AccessTestCase, identity  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
 from knowledge_shelf import published  # noqa: E402
-from support import DatabaseTestCase  # noqa: E402
 
+from app.access.context import company_transaction  # noqa: E402
 from app.config import KnowledgeSettings, WorkerDatabase  # noqa: E402
 from app.knowledge import contract, intake  # noqa: E402
 from app.knowledge.answers import About, Asked, State, answer  # noqa: E402
@@ -153,7 +155,7 @@ def spread(taken: list[float]) -> dict[str, float]:
     return {"mediana_ms": round(statistics.median(ordered), 1), "p95_ms": round(ordered[int(len(ordered) * 0.95)], 1)}
 
 
-class Volume(DatabaseTestCase):
+class Volume(AccessTestCase):
     parts = 10_000
     rounds = 60
 
@@ -170,6 +172,7 @@ class Volume(DatabaseTestCase):
         self.knowledge = KnowledgeSettings(_env_file=None, enabled=True, folder=self.root, keys=keys, synthetic=True)
 
     async def test_volume(self) -> None:
+        asyncio.get_running_loop().set_debug(False)  # o unittest o liga, e ele entraria na conta
         shown, worker = self.shown, self.open(WorkerDatabase)
         shown["memoria_antes_mb"] = round(peak())
         started = time.perf_counter()
@@ -207,9 +210,9 @@ class Volume(DatabaseTestCase):
                 ("substitutas", lambda shelf, code=code: answer(shelf, Asked(About.SAME, code))),
             ):
                 started = time.perf_counter()
-                async with database.transaction() as session:
-                    publication = await current(session, Channel.VERIFIED)
-                    found = await ask(Published(session, publication))
+                async with company_transaction(database, identity(ANA)) as operation:
+                    publication = await current(operation.session, Channel.VERIFIED)
+                    found = await ask(Published(operation.session, publication))
                 taken.setdefault(name, []).append((time.perf_counter() - started) * 1000)
                 if name == "serve ou não":
                     self.assertIs(found.state, State.CONFIRMED, found.text)

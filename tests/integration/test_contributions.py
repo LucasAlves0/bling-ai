@@ -141,8 +141,13 @@ class ContributionTests(KnowledgeTestCase):
         wrong = {"tipo": "correction", "aparelho": "washing_machine", "evidencia": "Conferido na bancada."}
         content = {"target_type": "part", "target_id": part["id"], "problem": "A tensão está trocada."}
         await self.sent(tab, PATH, **wrong, conteudo=content)
+        (shown,) = (await self.got(tab, PATH))["contribuicoes"]
+        self.assertIn("W-7700, Syn Alfa", shown["registro"])
         for changed in ({"target_id": str(uuid.uuid4())}, {"target_type": "compatibility"}, {"target_id": "x"}):
             await self.sent(tab, PATH, 422, **wrong, conteudo=content | changed)
+        await self.published("second")  # nela, a peça foi revogada
+        (shown,) = (await self.got(tab, PATH))["contribuicoes"]
+        self.assertIsNone(shown["registro"])
 
     async def test_a_day_has_a_limit(self):
         tab = await self.page(FABIO)

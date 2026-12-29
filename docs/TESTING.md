@@ -172,6 +172,9 @@ npm audit
 | `integration/test_readiness.py` | Uma pessoa desligada, e todas as conexões do banco derrubadas, com uma resposta, um arquivo e uma venda no meio do caminho. Logs e pasta temporária sem segredos |
 | `integration/test_whole_teseu.py` | As entregas 6 a 14 em uma história só, em duas empresas com os mesmos códigos: da venda e do arquivo até o painel. Também a troca de empresa no meio de uma resposta, um provedor fora do ar e o orçamento no limite |
 | `integration/test_session_load.py` | De 1 a 50 pessoas ao mesmo tempo nas conversas, sugestões e operações, sem ninguém receber algo de outra |
+| `test_knowledge_contract.py`, `test_knowledge_exchange.py`, `integration/test_knowledge_intake.py` | [Base técnica](KNOWLEDGE_BASE.md): os campos iguais aos do contrato, cada recusa, a volta atrás barrada, a troca inteira, a revogação e a validade |
+| `test_knowledge_answers.py`, `test_technical_questions.py`, `test_knowledge_quality.py`, `integration/test_knowledge_journey.py`, `integration/test_knowledge_pages.py` | O que a base prova, o que ela pergunta e o que nunca confirma, sem banco, na conversa e na tela |
+| `integration/test_contributions.py`, `test_knowledge_command.py`, `ui/knowledge.test.mjs` | Contribuições: quem escreve, vê, decide e exporta. O comando de conferência e a tela |
 | `integration/test_demo.py` | A [demonstração local](DEMO.md) abre, funciona e apaga o próprio banco |
 | `ui/sales.test.mjs` | Estado das vendas e chamadas à API |
 | `ui/auth.test.mjs` | Estado de quem entrou: respostas fora de ordem, várias abas, espera e falta de confirmação |
