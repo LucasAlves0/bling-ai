@@ -1918,3 +1918,190 @@ class AlertRead(Base):
     user_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
     company_id: Mapped[uuid.UUID]
     seen_at: Mapped[datetime] = mapped_column(server_default=func.clock_timestamp())
+
+
+def _learned(table: str, column: str, parent: str, ondelete: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["company_id", column],
+        [f"{parent}.company_id", f"{parent}.id"],
+        name=f"fk_{table}_{parent}",
+        ondelete=ondelete,
+    )
+
+
+def _by(table: str, column: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["company_id", column],
+        ["company_memberships.company_id", "company_memberships.user_id"],
+        name=f"fk_{table}_{column}",
+        ondelete="RESTRICT",
+    )
+
+
+class LearningRun(Base):
+    """Uma análise das vendas passadas. Do resultado ficam contagens; os pedidos lidos, nunca."""
+
+    __tablename__ = "learning_runs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connector"],
+            ["bling_connections.company_id", "bling_connections.connector"],
+            name="fk_learning_runs_bling_connections",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "unit_id"],
+            ["units.company_id", "units.id"],
+            name="fk_learning_runs_units",
+            ondelete="RESTRICT",
+        ),
+        _by("learning_runs", "requested_by"),
+        UniqueConstraint("company_id", "id", name="uq_learning_runs_company"),
+        CheckConstraint("state::text IN ('waiting', 'running', 'done', 'refused')", name="state_known"),
+        CheckConstraint("starts_on < ends_on AND ends_on - starts_on < 400", name="window_in_order"),
+        CheckConstraint("(state = 'refused') = (reason IS NOT NULL)", name="reason_when_refused"),
+        CheckConstraint("(state = 'done') = (facts IS NOT NULL AND rules_number IS NOT NULL)", name="facts_when_done"),
+        CheckConstraint("(state::text IN ('done', 'refused')) = (finished_at IS NOT NULL)", name="finished_whole"),
+        Index(
+            "uq_learning_runs_open",
+            "company_id",
+            unique=True,
+            postgresql_where=text("state::text IN ('waiting', 'running')"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    connector: Mapped[str] = mapped_column(String(20))
+    generation: Mapped[int]
+    unit_id: Mapped[uuid.UUID | None]
+    starts_on: Mapped[date]
+    ends_on: Mapped[date]
+    criteria: Mapped[dict[str, Any]]
+    source: Mapped[str] = mapped_column(String(80))
+    simulated: Mapped[bool]
+    requested_by: Mapped[uuid.UUID]
+    requested_at: Mapped[datetime]
+    state: Mapped[str] = mapped_column(String(10), server_default=text("'waiting'"))
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    claimed_at: Mapped[datetime | None]
+    finished_at: Mapped[datetime | None]
+    reason: Mapped[str | None] = mapped_column(String(40))
+    rules_number: Mapped[int | None]  # a regra da empresa que disse o que é uma venda. Zero é a inicial do Teseu
+    facts: Mapped[dict[str, Any] | None]
+
+
+class LearningPair(Base):
+    """A → B em contagens: na descoberta e, à parte, no fim da janela."""
+
+    __tablename__ = "learning_pairs"
+    __table_args__ = (
+        _learned("learning_pairs", "run_id", "learning_runs", "CASCADE"),
+        UniqueConstraint("company_id", "id", name="uq_learning_pairs_company"),
+        UniqueConstraint("run_id", "trigger_product", "offer_product", name="uq_learning_pairs_once"),
+        CheckConstraint("trigger_product <> offer_product", name="different_products"),
+        CheckConstraint("together > 0 AND together <= least(with_trigger, with_offer)", name="counts_fit"),
+        CheckConstraint(
+            "later_together >= 0 AND later_together <= least(later_trigger, later_offer)", name="later_fits"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    run_id: Mapped[uuid.UUID]
+    place: Mapped[int]
+    trigger_product: Mapped[str] = mapped_column(String(64))
+    trigger_code: Mapped[str | None] = mapped_column(String(64))
+    trigger_name: Mapped[str] = mapped_column(String(200))
+    offer_product: Mapped[str] = mapped_column(String(64))
+    offer_code: Mapped[str | None] = mapped_column(String(64))
+    offer_name: Mapped[str] = mapped_column(String(200))
+    with_trigger: Mapped[int]
+    with_offer: Mapped[int]
+    together: Mapped[int]
+    later_trigger: Mapped[int]
+    later_offer: Mapped[int]
+    later_together: Mapped[int]
+    weeks: Mapped[int]
+
+
+class LearningReview(Base):
+    """O que uma pessoa decidiu sobre um par. Só cresce: a de maior número vale."""
+
+    __tablename__ = "learning_reviews"
+    __table_args__ = (
+        _learned("learning_reviews", "pair_id", "learning_pairs", "RESTRICT"),
+        _by("learning_reviews", "created_by"),
+        UniqueConstraint("company_id", "id", name="uq_learning_reviews_company"),
+        UniqueConstraint("pair_id", "number", name="uq_learning_reviews_number"),
+        CheckConstraint("decision::text IN ('accepted', 'rejected')", name="decision_known"),
+        CheckConstraint("compatibility::text IN ('unknown', 'confirmed', 'incompatible')", name="compatibility_known"),
+        CheckConstraint("decision = 'rejected' OR btrim(coalesce(title, '')) <> ''", name="accepted_with_title"),
+        CheckConstraint("decision = 'rejected' OR compatibility <> 'incompatible'", name="accepted_fits"),
+        CheckConstraint(
+            "compatibility <> 'confirmed' OR btrim(coalesce(evidence, '')) <> ''", name="confirmed_with_evidence"
+        ),
+        CheckConstraint("decision = 'accepted' OR btrim(coalesce(reason, '')) <> ''", name="rejected_with_reason"),
+        CheckConstraint("min_stock > 0", name="stock_positive"),
+        CheckConstraint("priority BETWEEN 1 AND 100", name="priority_bounded"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    pair_id: Mapped[uuid.UUID]
+    number: Mapped[int]
+    decision: Mapped[str] = mapped_column(String(10))
+    title: Mapped[str | None] = mapped_column(String(80))
+    compatibility: Mapped[str] = mapped_column(String(20))
+    evidence: Mapped[str | None] = mapped_column(String(500))
+    reason: Mapped[str | None] = mapped_column(String(500))
+    min_stock: Mapped[Decimal] = mapped_column(Numeric(14, 4))
+    priority: Mapped[int]
+    created_by: Mapped[uuid.UUID]
+    created_at: Mapped[datetime]
+
+
+class LearningPublication(Base):
+    """Um conjunto de regras aprendidas posto em vigor de uma vez. Uma por empresa vale; as outras são história."""
+
+    __tablename__ = "learning_publications"
+    __table_args__ = (
+        _learned("learning_publications", "restored_from", "learning_publications", "RESTRICT"),
+        _by("learning_publications", "published_by"),
+        _by("learning_publications", "ended_by"),
+        UniqueConstraint("company_id", "id", name="uq_learning_publications_company"),
+        UniqueConstraint("company_id", "number", name="uq_learning_publications_number"),
+        CheckConstraint("(ended_at IS NULL) = (ended_by IS NULL)", name="ended_whole"),
+        Index(
+            "uq_learning_publications_current",
+            "company_id",
+            unique=True,
+            postgresql_where=text("ended_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    number: Mapped[int]
+    restored_from: Mapped[uuid.UUID | None]
+    published_by: Mapped[uuid.UUID]
+    published_at: Mapped[datetime]
+    ended_by: Mapped[uuid.UUID | None]
+    ended_at: Mapped[datetime | None]
+
+
+class LearningRule(Base):
+    """De qual decisão nasceu cada regra de sugestão publicada por uma análise."""
+
+    __tablename__ = "learning_rules"
+    __table_args__ = (
+        _learned("learning_rules", "publication_id", "learning_publications", "RESTRICT"),
+        _learned("learning_rules", "review_id", "learning_reviews", "RESTRICT"),
+        _learned("learning_rules", "rule_id", "offer_rules", "RESTRICT"),
+        UniqueConstraint("publication_id", "review_id", name="uq_learning_rules_once"),
+    )
+
+    rule_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    publication_id: Mapped[uuid.UUID]
+    review_id: Mapped[uuid.UUID]

@@ -188,7 +188,7 @@ class Store:
         self.reads.append((permission, refusal(await self.use.access(), permission) is None))
 
     async def orders(
-        self, _: Use, start: date, end: date, page: int, limit: int, grupo: Any = None
+        self, _: Use, start: date, end: date, page: int, limit: int, grupo: Any = None, planned: Any = None
     ) -> SalesOrdersResponse:
         await self.read(Permission.VIEW_ORDERS)
         order = {"id": 1, "numero": 918273, "data": start.isoformat(), "total": 1234.57, "contato": CUSTOMER}
@@ -197,7 +197,7 @@ class Store:
             proxima_pagina=None, pedidos=[order],
         )  # fmt: skip
 
-    async def total(self, _: Use, start: date, end: date) -> SalesTotalResponse:
+    async def total(self, _: Use, start: date, end: date, planned: Any = None) -> SalesTotalResponse:
         await self.read(Permission.VIEW_REVENUE)
         value = sum((Decimal(one) for one in ("1000.10", "234.47")), Decimal())
         why = "O Bling parou de responder." if self.shop.parcial else None

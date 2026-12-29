@@ -104,6 +104,7 @@ class Sources:
     sold: SoldSource | None
     scope: Callable[[], Awaitable[DepositScope]]  # os depósitos ao alcance, lidos de novo a cada pergunta
     unit: UUID | None = None
+    rules: RulesVersion | None = None  # a versão com que o plano foi montado: as vendas são somadas por ela, ou não são
 
 
 async def carry_out(plan: Plan, seen: Witness, sources: Sources) -> Found:
@@ -177,7 +178,7 @@ async def _read_sales(plan: Plan, seen: Witness, sources: Sources, found: Found)
         if left < 0:
             raise QueryFailed(Failure.UNAVAILABLE, "A análise leria páginas demais. Escolha um período menor.")
 
-    read, found.rules = await sold_of(seen, sources.sold, plan.spans, spend)
+    read, found.rules = await sold_of(seen, sources.sold, plan.spans, spend, sources.rules)
     found.span, found.base = (*read, None)[:2]
     for one in read:
         for key, product in one.products.items():

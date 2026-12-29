@@ -59,6 +59,7 @@ O aviso só diz que algo mudou. Quem diz como a venda está é o Bling, lido dep
 | Reler vendas abertas, desconhecidas ou com dúvida | A cada 15 s procura as que estão na hora. Cada uma, de 15 em 15 min, por 2 dias | 5 por vez |
 | Retomar avaliações de [sugestões](OFFERS.md) que ficaram pelo caminho | A cada 10 s | 20 por vez |
 | Enviar [avisos ao navegador](OFFERS.md#avisos-do-navegador), se estiverem ligados | Ao criar a sugestão, e a cada 10 s | 20 por vez |
+| Fazer as [análises das vendas passadas](LEARNING.md), se estiverem ligadas | A cada 30 s | 1 por vez |
 | Procurar vendas que nenhum aviso contou | 10 min por empresa, ontem e hoje | 2 páginas de 100 por minuto, até a última |
 | Reler uma venda que acabou de terminar | Uma vez, 6 h depois da última mudança. Um aviso sem mudança não a cancela | 5 por vez |
 

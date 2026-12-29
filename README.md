@@ -217,7 +217,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - [Entrada, saída e proteção das rotas](docs/AUTHENTICATION.md)
 - [Sessões, cookie e classificação das rotas](docs/SESSIONS.md)
 - [Regras de cálculo](docs/RULES.md), [pedidos e totais](docs/SALES.md) e [produtos e estoque](docs/PRODUCTS.md)
-- [Avisos do caixa](docs/POS_EVENTS.md), [Central de Operações](docs/OPERATIONS.md) e [sugestões de venda](docs/OFFERS.md)
+- [Avisos do caixa](docs/POS_EVENTS.md), [Central de Operações](docs/OPERATIONS.md) e [sugestões de venda](docs/OFFERS.md), escritas à mão ou [aprendidas com as vendas](docs/LEARNING.md)
 - [Demonstração local](docs/DEMO.md) e [roteiro da validação na loja](docs/REAL_VALIDATION.md)
 - [Banco de dados](docs/DATABASE.md), [tarefas em segundo plano](docs/WORKER.md) e [backup](docs/BACKUP.md)
 - [Homologação local e ensaio de recuperação](docs/HOMOLOGATION.md) e [o que decidir para hospedar](docs/HOSTING.md)

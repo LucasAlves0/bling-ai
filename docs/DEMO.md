@@ -1,6 +1,6 @@
 # Demonstração local
 
-O Teseu em funcionamento no seu computador, com duas lojas inventadas e um **caixa de mentira** no lugar do Frente de Caixa. Serve para conferir as entregas 6 a 12 e a 14 sem nenhum dado real.
+O Teseu em funcionamento no seu computador, com duas lojas inventadas e um **caixa de mentira** no lugar do Frente de Caixa. Serve para conferir as entregas 6 a 12, a 14 e a 15 sem nenhum dado real.
 
 - **Não lê o `.env`**, não sai do computador, não chama IA e não acessa o Bling. O assistente segue um roteiro fixo.
 - **Usa o banco dos testes**, na porta 55432. Cria um banco próprio e o apaga ao encerrar.
@@ -40,6 +40,17 @@ Para encerrar, use **Ctrl+C** no PowerShell. Fechar a janela deixa o banco da de
 | 7 | **Vender uma bomba** no caixa de Otto e **Entrar como Davi** | Só a venda da outra loja, mesmo com os mesmos códigos do Bling |
 | 8 | Como Ana, em Sugestões, **Pausar** a regra. Vender outra bomba com Fábio | A venda aparece, sem sugestão. Depois, **Retomar** a regra |
 | 9 | Como Fábio, **Pausar sugestões** | Nenhuma nova chega a Fábio. Nina continua recebendo |
+
+### Recomendações aprendidas
+
+Entre como Ana e abra **Sugestões**. As vendas de seis meses são inventadas, com dois hábitos plantados.
+
+| O que fazer | O que deve acontecer |
+| --- | --- |
+| **Pedir análise** e, em instantes, **Atualizar** | A análise fica pronta e diz que as vendas são inventadas |
+| **Ver pares** | Bomba e retentor aparecem com o aviso de que já há uma regra escrita à mão. Filtro e anel de vedação, não |
+| Decidir sobre filtro → anel, aceitando com a compatibilidade confirmada, e publicar | A regra aparece na lista, marcada como "Aprendida" |
+| **Tirar de vigor** | A do anel sai de vigor, e a da bomba continua |
 
 Também funcionam Produtos, com um catálogo inventado, e Administração.
 

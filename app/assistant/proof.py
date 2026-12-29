@@ -64,10 +64,16 @@ async def holds(operation: Operation, proof: Proof) -> bool:
 class Witness:
     """A empresa da sessão, anotando em que conexão do Bling cada leitura aconteceu."""
 
-    def __init__(self, use: Company, still: Callable[[], Awaitable[None]] | None = None) -> None:
-        """`still` recusa com uma exceção. É perguntado antes de cada consulta, e não só no começo."""
+    def __init__(
+        self, use: Company, still: Callable[[], Awaitable[None]] | None = None, generation: int | None = None
+    ) -> None:
+        """`still` recusa com uma exceção. É perguntado antes de cada consulta, e não só no começo.
+
+        `generation` é a conexão de que a pergunta depende, se ela cita algo lido antes. Sem ela, vale a da primeira
+        leitura. Nenhuma consulta sai em outra.
+        """
         self._use, self._still = use, still
-        self.generation: int | None = None
+        self.generation = generation
 
     async def require(self, permission: Permission) -> None:
         await self._use.require(permission)
@@ -79,12 +85,17 @@ class Witness:
         self, permission: Permission, call: Callable[[BlingReading], Awaitable[T]], *, unit: uuid.UUID | None = None
     ) -> T:
         async def noted(bling: BlingReading) -> T:
-            if self._still is None:
+            async def same_connection() -> None:
+                if self.generation not in (None, bling.generation):  # em outra conta, a mesma identidade é outra coisa
+                    raise ConnectionChanged()
+                if self._still is not None:
+                    await self._still()
+
+            with bling.only_while(same_connection):
                 result = await call(bling)
-            else:
-                with bling.only_while(self._still):
-                    result = await call(bling)
-            if self.generation not in (None, bling.generation):  # duas leituras, duas contas: nenhuma vale
+            if bling.generation is None:  # nada foi pedido ao Bling: não há conta para comparar, nem para anotar
+                return result
+            if self.generation not in (None, bling.generation):
                 raise ConnectionChanged()
             self.generation = bling.generation
             return result

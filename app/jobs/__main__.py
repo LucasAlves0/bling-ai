@@ -50,6 +50,7 @@ from app.jobs.supervisor import (
     worker_process,
 )
 from app.jobs.worker import Stuck, Worker, WorkerOptions
+from app.learning.learner import Learner, learning_chores
 from app.log_safety import install_sdk_log_redaction
 from app.mail import SmtpMailer
 from app.offers.push import OfferPusher, push_transport
@@ -98,7 +99,7 @@ async def work(
     connections = service_connections(database, access, bling)
     # Nenhuma fonte de produtos foi comprovada no Bling real: sem ela, a avaliação registra que não consultou.
     pusher = OfferPusher(database, access, bling.keys(), push_transport(pos), live=pos.offers)
-    offers = offer_evaluator(database, access, connections, live=pos.offers, pusher=pusher)
+    offers = offer_evaluator(database, access, connections, live=pos.offers, learned=pos.learned, pusher=pusher)
     projection = pos_projection(database, connections, offers)
     queue = _queue(settings, mail, register_pos_tasks(projection), connections=options.concurrency + 3)
     chores = (
@@ -107,6 +108,8 @@ async def work(
         usage_chore(),
         cleaning_chore(chat.file_retention_days),
         alert_chore(),
+        # Nenhuma fonte de vendas passadas foi comprovada: sem ela, a API nem aceita o pedido.
+        *learning_chores(Learner(database, connections, None), on=pos.learned),
     )
     leaving = threading.Thread(target=leave_after, args=(options.grace_seconds + MARGIN_SECONDS,), daemon=True)
     worker = Worker(database, queue, options, chores, on_stuck=leaving.start)

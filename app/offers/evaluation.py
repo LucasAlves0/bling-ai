@@ -136,11 +136,12 @@ class OfferEvaluator:
         stock: StockReader | None,
         *,
         live: bool = False,
+        learned: bool = False,
         pusher: OfferPusher | None = None,
     ) -> None:
         # `live` é a chave do servidor. Sem ela, nenhuma empresa avisa ninguém, qualquer que seja a escolha dela.
         self._database, self._access, self._stock, self._live = database, access, stock, live
-        self._pusher = pusher
+        self._pusher, self._learned = pusher, learned  # as regras nascidas de uma análise das vendas valem?
 
     async def judge(self, sale: uuid.UUID | None = None) -> bool:
         """Decide sobre esta venda, ou sobre a decisão mais antiga que espera. Falso se não havia nenhuma."""
@@ -176,7 +177,8 @@ class OfferEvaluator:
             return await self._finish(decision, reason)
 
         now = datetime.now(UTC)
-        found = await published_rules(self._database, Identity(SERVICE, decision.place.company), service_transaction)
+        who = Identity(SERVICE, decision.place.company)
+        found = await published_rules(self._database, who, service_transaction, learned=self._learned)
         rules = self._fitting(found, decision.sale, now, refusals, Reason.OTHER_UNIT)
         if not rules:
             return await self._finish(decision, Outcome.NO_RULE, refusals)

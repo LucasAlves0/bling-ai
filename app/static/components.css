@@ -114,7 +114,7 @@ dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 dl > .wide { grid-column: 1 / -1; }
 
 /* `relative`: sem isto, um texto só para leitor de tela escapa da rolagem e estica a página. */
-.table { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); overflow-x: auto; }
+.table { position: relative; border: 1px solid var(--border); border-radius: var(--radius); background: var(--paper); overflow-x: auto; overflow-wrap: normal; }
 table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 th, td { padding: .75rem 1rem; text-align: left; }
 th { color: var(--muted); font-size: var(--small); }
@@ -124,6 +124,8 @@ tbody tr { border-top: 1px solid var(--edge); }
 .rows { margin: 0; padding: 0; list-style: none; }
 .rows > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: .875rem 0; border-bottom: 1px solid var(--edge); }
 .rows > li > div:first-child { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
+#learning-details .rows { min-width: 0; }
+#learning-details .rows > li > div:first-child { flex-basis: 100%; }
 .rows p { color: var(--muted); font-size: var(--small); }
 
 /* A situação vem sempre por escrito; a cor só reforça. */

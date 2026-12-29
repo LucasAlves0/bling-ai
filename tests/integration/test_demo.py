@@ -42,6 +42,16 @@ class DemoTests(unittest.IsolatedAsyncioTestCase):
     def printed(self) -> str:
         return self.log.read_text(encoding="utf-8", errors="replace")
 
+    async def owner(self, http, register: str, page: str, port: int) -> dict:
+        entered = await http.post(f"{register}/entrar/ana")
+        origin = f"http://teseu-demo.localhost:{port}"
+        who = {
+            "host": f"teseu-demo.localhost:{port}",
+            "cookie": f"{SESSION_COOKIE}={entered.cookies[SESSION_COOKIE]}",
+            "origin": origin,
+        }
+        return who | {CONTEXT_HEADER: (await http.get(f"{page}/sessao", headers=who)).json()["contexto"]}
+
     async def test_a_sale_becomes_a_suggestion_and_the_end_cleans_up(self):
         port = free_port()
         flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
@@ -103,6 +113,20 @@ class DemoTests(unittest.IsolatedAsyncioTestCase):
             asking = {"chave": str(uuid4()), "mensagem": "Tem esta peça?", "anexos": [kept["id"]]}
             told = await http.post(f"{page}/conversas/{talk}/perguntas", headers=who | origin, json=asking)
             self.assertIn("Retentor da bomba", told.text)
+            owner = await self.owner(http, register, page, port)
+            self.assertEqual((await http.post(f"{page}/aprendizado/analises", headers=owner, json={})).status_code, 200)
+            for _ in range(60):
+                [run] = (await http.get(f"{page}/aprendizado", headers=owner)).json()["analises"]
+                if run["estado"] not in ("waiting", "running"):
+                    break
+                await asyncio.sleep(0.5)
+            self.assertTrue(run["simulada"], run)
+            pairs = (await http.get(f"{page}/aprendizado/analises/{run['id']}", headers=owner)).json()["pares"]
+            told = {
+                (one["produto_x"]["descricao"], one["produto_y"]["descricao"]): one["regra_manual"] for one in pairs
+            }
+            self.assertEqual(told["Filtro de água", "Anel de vedação do filtro"], False)
+            self.assertEqual(told["Bomba de drenagem", "Retentor da bomba"], True)
         process.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
         self.assertEqual(await asyncio.to_thread(process.wait, 60), 0)
         [name] = re.findall(r"apaga o banco (\w+)", self.printed())
