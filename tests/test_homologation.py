@@ -92,6 +92,8 @@ class RecipeTests(unittest.TestCase):
                 self.assertFalse([one for one in environment if one.startswith(("BLING_", "OPENAI_", "PDV_"))])
                 self.assertEqual((found[name]["read_only"], found[name]["cap_drop"]), (True, ["ALL"]))
         self.assertTrue(all(found[name]["profiles"] for name in ("migrate", "api", "worker")))
+        # Todos chegam ao banco por 127.0.0.1, de onde a imagem oficial não pediria senha.
+        self.assertIn("scram", found["postgres"]["environment"]["POSTGRES_INITDB_ARGS"])
 
 
 class EnvironmentTests(unittest.TestCase):

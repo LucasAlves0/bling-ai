@@ -555,6 +555,23 @@ class DiscardTests(BackupTestCase):
             backup.discard(self.admin, self.target)
         self.assertEqual((entered, self.exists(self.target)), ([], False))
 
+    async def test_a_second_deletion_does_not_open_the_door_of_the_first(self):
+        self.restore(self.create())
+        check, entered = backup._fingerprint, []
+
+        def check_and_try_again(connection):
+            found = check(connection)
+            with self.assertRaisesRegex(OpsError, "outra exclusão"):
+                backup.discard(self.admin, self.target)
+            with contextlib.suppress(psycopg.OperationalError):
+                self.query_in(self.target, "INSERT INTO companies (name) VALUES ('Trabalho novo')")
+                entered.append(self.target)
+            return found
+
+        with patch.object(backup, "_fingerprint", side_effect=check_and_try_again) as counted:
+            backup.discard(self.admin, self.target)
+        self.assertEqual((entered, counted.call_count, self.exists(self.target)), ([], 1, False))
+
     async def test_an_interrupted_deletion_can_be_repeated(self):
         """O computador desligou com a porta já fechada: repetir o comando termina o trabalho."""
         self.restore(self.create())

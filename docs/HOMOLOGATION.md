@@ -45,6 +45,7 @@ A página fica em `http://teseu-homologacao.localhost:8040`, e os e-mails simula
 | `worker` | `aplicacao` | só a própria senha | `python -m app.jobs.alive`: algum worker deu sinal no último minuto |
 
 - Todas as portas publicadas são de `127.0.0.1`. Não há senha padrão: sem a configuração, o Compose recusa.
+- O banco pede senha também a quem vem de `127.0.0.1`. A imagem oficial não pede, e aqui é desse endereço que a API e o worker chegam. Vale ao criar o volume: um ambiente mais antigo precisa de `destroy` e `up`.
 - API, worker e e-mail **dividem o endereço do banco**, como em um pod. Fora de produção, a aplicação só aceita o banco e o simulador de e-mail em `127.0.0.1`, e isso continua valendo sem exceção.
 - Bling, modelos de IA e avisos do caixa ficam sem chave e desligados.
 - Ao parar, a API termina as respostas em andamento por até 20 s, e o worker, as tarefas.

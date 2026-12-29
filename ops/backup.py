@@ -411,6 +411,10 @@ def discard(server: Server, name: str) -> None:
         if _oid(connection, name) is None:
             raise OpsError(f"O banco {name} não existe.")
         mark = read_mark(connection, server, name)
+        # Uma por vez, até esta conexão fechar: outra exclusão do mesmo banco abriria a porta que esta fechou.
+        reserve = "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))"
+        if not connection.execute(reserve, [f"discard:{name}"]).fetchone()[0]:
+            raise OpsError(f"O banco {name} está em uso por outra exclusão.")
         # Uma exclusão interrompida deixa a porta fechada. A marca já provou que o banco é desta ferramenta.
         _allow_connections(connection, name, True)
         try:

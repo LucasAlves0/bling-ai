@@ -35,6 +35,8 @@ x-settings: &settings
 services:
   postgres:
     extends: { file: compose.yaml, service: postgres }
+    # A imagem oficial não pede senha a quem vem de 127.0.0.1, e aqui é de lá que todos vêm.
+    environment: { POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256 }
     ports: !override
       - "127.0.0.1:${POSTGRES_PORT:?use python -m ops.homologation}:5432"
       - "127.0.0.1:${API_PORT}:${API_PORT}"

@@ -114,6 +114,21 @@ def _start(place: Environment) -> None:
     place.start_application()
 
 
+# De dentro da API, sem senha e com a errada, como cada papel e como o administrador.
+_KNOCK = """
+import os, psycopg
+place = {"host": "127.0.0.1", "dbname": os.environ["POSTGRES_DB"], "connect_timeout": 5}
+for user in ("teseu_admin", "bling_ai_api", "bling_ai_worker", "bling_ai_migracao", "bling_ai_backup"):
+    for password in ({}, {"password": "errada"}):
+        try:
+            psycopg.connect(**place, user=user, **password)
+            raise SystemExit(f"{user} entrou")
+        except psycopg.OperationalError:
+            pass
+print("recusadas")
+"""
+
+
 def _check_doors(place: Environment) -> None:
     right = f"http://teseu-homologacao.localhost:{place.values['API_PORT']}"
     host = right.removeprefix("http://")
@@ -123,6 +138,7 @@ def _check_doors(place: Environment) -> None:
     elsewhere = place.answer("/sessao", "POST", Host=host, Origin="http://outro.example")
     must(elsewhere == 403, "uma ação vinda de outra página foi aceita")
     services = place.compose("ps", "--format", "{{.Service}} {{.Ports}}").stdout
+    must(place.compose("exec", "-T", "api", "python", "-c", _KNOCK).stdout.strip() == "recusadas", "o banco abriu")
     must("0.0.0.0" not in services and "[::]" not in services, "uma porta está aberta para a rede")  # noqa: S104
 
 
