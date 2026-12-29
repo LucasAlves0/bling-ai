@@ -1,6 +1,6 @@
 # Prontidão para homologar
 
-O que já tem prova, o que só vale com simulação, o que está bloqueado e o que depende de uma pessoa. Cada linha aponta o teste que a sustenta, na `main` em `94b4b79` mais os testes desta página.
+O que já tem prova, o que só vale com simulação, o que está bloqueado e o que depende de uma pessoa. Cada linha aponta o teste que a sustenta, na `main` com as quatro entregas da megaentrega de dezembro de 2026 juntas (PRs 219 a 222).
 
 **Nada aqui é aceite.** Não houve Bling real, modelo real, dado da empresa nem servidor contratado. As caixas do [ROADMAP](ROADMAP.md) são do proprietário.
 
@@ -12,6 +12,8 @@ O que já tem prova, o que só vale com simulação, o que está bloqueado e o q
 | **Simulado** | O nosso lado é de verdade, e o de fora (Bling, modelo, analisador, Google) é inventado |
 | **Bloqueado** | Fica desligado até existir algo que ainda falta |
 | **Pessoa** | Só uma pessoa decide ou confere |
+
+Todo o código desta página está **implementado e integrado** à `main`. Integrado não é aceito, e **nenhuma linha está homologada com dados reais**.
 
 ## Entregas 6 a 16
 
@@ -26,11 +28,11 @@ O que já tem prova, o que só vale com simulação, o que está bloqueado e o q
 | 11 | O administrador compara provedores com custo e qualidade | **Bloqueado** | `test_ai_budget.py`, `test_question_cost.py` e a [avaliação](EVALUATION.md) com regras | Orçamento aprovado e uma medida com provedor real (DT-04, DT-51) |
 | 12 | O vendedor envia uma foto ou PDF, confere e apaga | **Bloqueado** | `test_attachments.py`, `test_attachment_lifecycle.py`, `test_attachment_data.py` | Analisador de ameaças e isolamento na hospedagem (DT-52), leitor de imagens (DT-53) |
 | 14 | O proprietário vê falhas e gastos, e interrompe | Simulado | `test_overview.py`, `test_alerts.py`, `test_controls.py`, `test_off_means_off.py` | Metas, devoluções e limites de gasto |
-| 15 | A gerência revisa pares e mede o resultado | Fora deste SHA | Vai em um PR próprio | Revisão, e histórico real suficiente |
-| 16.1 | Ambientes separados e empacotados | Fora deste SHA | Vai em um PR próprio | Hospedagem, HTTPS e orçamento |
+| 15 | A gerência revisa pares e mede o resultado | Simulado, e desligado | `test_recommendations.py`, `test_learning.py`, `learning.test.mjs` | Uma fonte real das vendas passadas (DT-57, DT-49) e as [decisões que faltam](LEARNING.md#decisões-que-faltam). Nenhum experimento está ligado |
+| 16.1 | Ambientes separados e empacotados | Simulado, em contêineres neste computador e na CI | `test_homologation.py` e o [ensaio](HOMOLOGATION.md#o-ensaio) | [Hospedagem](HOSTING.md), HTTPS e orçamento |
 | 16.2 | Isolamento, retenção e credenciais | Provado, menos os prazos e o limite entre unidades (DT-32) | A tabela abaixo | Os prazos que ninguém decidiu |
 | 16.3 | Jornada, carga e falhas | Simulado | `test_whole_teseu.py`, `test_readiness.py`, `test_sustained_load.py` | Repetir na hospedagem |
-| 16.4 | Publicar, restaurar e voltar | Fora deste SHA | Vai em um PR próprio | Um ensaio no servidor escolhido |
+| 16.4 | Publicar, restaurar e voltar | Simulado | O ensaio, `test_backup.py`, `test_offsite.py` | Um ensaio no servidor escolhido. Lugar externo da cópia, chaves e perda aceitável |
 
 A entrega 13 é um trabalho separado.
 
@@ -47,8 +49,11 @@ A entrega 13 é um trabalho separado.
 | Aviso repetido, fora de ordem, ou o worker cai no meio | Um resultado só | `test_pos_guarantees.py`, `test_processes.py` |
 | Provedor fora do ar, orçamento no limite | O próximo da lista, ou a recusa. Nunca acima do limite | `test_whole_teseu.py`, `test_ai_budget.py` |
 | Um controle é desligado | O que já estava em andamento também para | `test_off_means_off.py`, `test_controls.py` |
-| Instalação sem nenhuma configuração | Assistente, Bling, produtos, anexos, vendas, sugestões e avisos desligados | `test_default_installation.py` |
-| Produção com vendas ao vivo ou sugestões ligadas | A API não inicia | `test_default_installation.py` |
+| Instalação sem nenhuma configuração | Assistente, Bling, produtos, anexos, vendas, sugestões, avisos e recomendações aprendidas desligados | `test_default_installation.py` |
+| Produção com vendas ao vivo, sugestões ou recomendações aprendidas ligadas | A API não inicia | `test_default_installation.py` |
+| Um par aprendido é superado, recusado ou perde a confirmação antes de publicar | A publicação é recusada, na aplicação e no banco | `test_recommendations.py` |
+| O servidor é destruído e volta de um backup cifrado | O conteúdo confere, o que foi apagado não volta e uma cópia alterada é recusada | [Ensaio](HOMOLOGATION.md#o-ensaio) |
+| Uma versão que não inicia | É percebida, e a anterior volta a atender | [Ensaio](HOMOLOGATION.md#o-ensaio) |
 
 Nos dois casos de `test_readiness.py`, os logs não têm a pergunta, o texto do arquivo, os códigos das sessões, a senha nem o segredo dos avisos. A pasta temporária termina vazia.
 
@@ -91,6 +96,7 @@ Até lá, os anexos continuam desligados.
 | Memória | **Sem prazo decidido** | Só a própria pessoa |
 | Uso da IA, sem perguntas nem respostas | **Sem prazo decidido** | O proprietário |
 | Trilha administrativa e de acesso | **Sem prazo decidido** (DT-33) | O proprietário e o administrador; a de acesso não tem tela |
+| Análises das vendas passadas, só contagens | 90 dias; as que têm alguma decisão ficam | Quem tem a curadoria |
 
 Antes de guardar o primeiro dado real:
 
@@ -98,7 +104,7 @@ Antes de guardar o primeiro dado real:
 - [ ] Decidir o que fazer com conversas e arquivos de quem saiu da empresa.
 - [ ] Avisar a equipe do que é guardado, por quanto tempo e quem vê ([decisão 0003](decisions/0003-leitura-de-conversas.md)).
 - [ ] Decidir o que pode sair para um provedor de IA, e em que país ele guarda.
-- [ ] Ter o backup cifrado, em outro lugar, e a volta testada (DT-27).
+- [ ] Ter o backup cifrado, em outro lugar, e a volta testada (DT-27). A cifra e o ensaio existem; o lugar externo e o agendamento, não.
 - [ ] Ter duas pessoas proprietárias e o procedimento de quem perde todas as provas (DT-41).
 - [ ] Conferir as obrigações legais com quem responde por elas. Este documento não é um parecer.
 
@@ -135,7 +141,8 @@ Nas duas: 330 pedidos e nenhum erro, 0,95 resposta por segundo, fila de no máxi
 | Frente de Caixa sem lentidão, aviso a tempo | **Sem prova** |
 | Leitor de tela real e computador de um vendedor (DT-42, DT-43) | **Sem prova.** Em 29/12/2026, as 22 áreas e abas do proprietário foram percorridas na demonstração, com 375 e 1280 px: nenhuma página transborda, todo controle visível tem nome e cada tela tem um título. Isso não substitui uma pessoa |
 | Analisador de ameaças | **Sem prova** |
-| Restauração e volta de versão no servidor de verdade | **Sem prova** |
+| Restauração e volta de versão no servidor de verdade | **Sem prova.** Ensaiadas em contêineres, neste computador e na CI |
+| Recomendações aprendidas com vendas reais | **Sem prova.** Não há de onde ler as vendas (DT-57) |
 | HTTPS, proxy, limite por origem (DT-40, DT-56) | **Sem prova** |
 
 ## Depois de integrar os outros PRs
@@ -152,6 +159,7 @@ Estes testes valem para o SHA desta página. Com as mudanças de resposta do ass
 ## Risco que resta
 
 - **O maior é o que nunca foi medido:** o Bling real. Contratos de produto, filtro de loja, ritmo de consultas e atraso dos avisos podem mudar o desenho, e não só os números.
+- **A migração `0063` só volta antes do primeiro uso.** Depois que alguém pede uma análise, desfazer é restaurar um [backup](BACKUP.md).
 - **Os anexos não podem ser ligados** por uma configuração esquecida: não existe uma. É preciso mudar o código, e isso passa por um PR.
 - **A biblioteca de imagens tem um aviso de segurança sem correção publicada** (GHSA-rr9w-vmjp-9cg9, no Pillow, em `ImageMath`). O Teseu não usa essa parte. Atualize quando a correção sair.
 - Quem opera o servidor lê o banco. Nenhuma regra deste projeto muda isso.

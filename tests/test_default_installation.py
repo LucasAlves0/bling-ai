@@ -21,6 +21,7 @@ print(json.dumps({
     "vendas ao vivo": state.pos.events,
     "sugestões": state.pos.offers,
     "avisos do navegador": state.pos.push,
+    "recomendações aprendidas": state.pos.learned,
     "conexão com o Bling": state.bling_keys.newest > 0,
     "limite por origem": bool(state.access.origin_limit),
 }))
@@ -52,7 +53,7 @@ class DefaultInstallationTests(unittest.TestCase):
             "BLING_CALLBACK_URL": "https://loja.example/auth/bling/callback",
         }
         self.assertEqual(self.started(**page).returncode, 0)
-        for name in ("PDV_EVENTS", "PDV_OFFERS"):
+        for name in ("PDV_EVENTS", "PDV_OFFERS", "PDV_LEARNED"):
             with self.subTest(name):
                 done = self.started(**page, **{name: "true"})
                 self.assertNotEqual(done.returncode, 0)
