@@ -70,7 +70,7 @@ O filtro do Linux (seccomp) libera só as chamadas que calcular, ler a entrada e
 
 - **No Windows**, um código nativo malicioso ainda leria o que o usuário do worker lê e chegaria à rede. Ele serve para desenvolver, não para receber arquivos de verdade.
 - O filtro foi medido em x86-64. A lista de ARM64 foi escrita, mas não executada.
-- O worker continua com um usuário só. Na hospedagem, a recomendação é um contêiner próprio para a análise: Linux, sem rede, sem as senhas da API, com usuário sem privilégios e disco só de leitura. É uma decisão da hospedagem. Um [protótipo](READINESS.md#leitura-de-arquivos-em-um-contêiner-dt-52) mostra que o leitor atual funciona assim, com arquivos inofensivos.
+- O worker continua com um usuário só. Na hospedagem, a recomendação é um contêiner próprio para a análise: Linux, sem rede, sem as senhas da API, com usuário sem privilégios e disco só de leitura. Usá-lo é uma decisão da hospedagem. [Ele está escrito e medido](#o-leitor-em-um-contêiner-só-dele), com arquivos inofensivos, e desligado.
 - Não há um analisador de ameaças de verdade ligado. O [caminho proposto](#o-analisador-proposto) está pronto e desligado.
 
 Até isso ser resolvido, os anexos continuam desligados.
@@ -104,13 +104,30 @@ O que a instalação precisa ter:
 - `StreamMaxLength` de pelo menos 10 MB, o nosso limite;
 - `AlertExceedsMax yes`. Sem isso, ele responde "nada encontrado" para um arquivo que só leu em parte.
 
-Quem abre o arquivo é outra peça. A proposta evita dar ao worker o controle do Docker:
+### O leitor em um contêiner só dele
 
-1. O worker inteiro roda em Linux x86-64, onde o filtro do kernel já foi provado.
-2. O leitor vira um contêiner fixo, sem rede, sem senhas, sem privilégios e com o disco só de leitura. Ele recebe cada arquivo por um *socket* local, em um volume que só ele e o worker alcançam, e cria o processo isolado de sempre.
-3. O `clamd` fica em um terceiro contêiner.
+Quem abre o arquivo é outra peça, para que o worker não precise do controle do Docker, que equivale ao de administrador da máquina. **Ela está escrita e medida, e nada na aplicação a usa.**
 
-Para ligar, depende do proprietário: aceitar essa forma, escolher a máquina e autorizar o download. Depois, faltam escrever o passo 2, repetir ali os testes de isolamento e do analisador, inclusive com o arquivo de teste EICAR, e só então ligar.
+| Peça | O que é |
+| --- | --- |
+| `reader.Dockerfile` | O Python, duas bibliotecas e cinco arquivos do leitor. Sem o resto da aplicação |
+| `compose.reader.yaml` | As paredes: sem rede, disco só de leitura, usuário comum, nenhum privilégio, e limites de memória, processador e processos |
+| `app/attachments/remote.py` | O serviço, do lado do contêiner, e `RemoteReader`, do lado do worker. Os dois se falam por um *socket* local, em um volume que só eles alcançam |
+
+- **O leitor confere as paredes ao iniciar e não abre sem elas.** Falta de uma só, inclusive uma variável de ambiente a mais, encerra o serviço dizendo qual.
+- Cada arquivo ainda passa pelo processo isolado, com o prazo e o filtro do kernel de sempre. O processo não consegue ler a memória do serviço, onde outro arquivo poderia estar.
+- O worker confere a resposta como a de um estranho: formato, tamanho, páginas e motivo da recusa.
+- Dois arquivos por vez. Leitor cheio, desligado ou mudo devolve o arquivo à quarentena, **sem gastar uma das três tentativas dele**. Se a leitura começou e quebrou, a tentativa conta.
+- Desistir encerra a leitura do outro lado.
+
+O worker e o leitor precisam de Linux e do mesmo número de usuário. No Windows, o Docker roda o leitor, mas o worker de fora não alcança o *socket*.
+
+**Para ligar**, depende do proprietário aceitar esta forma, escolher a máquina e autorizar o download do ClamAV. Depois:
+
+1. pôr o `clamd` em um terceiro contêiner, e o worker em Linux x86-64 com o volume `canal`;
+2. repetir nessa máquina `test_attachment_isolation.py`, `test_reader_container.py` e `test_reader_service.py`;
+3. conferir o analisador com o arquivo de teste EICAR, que precisa ser recusado, e com um arquivo comum;
+4. entregar `ClamAV` e `RemoteReader(...).inspect` a `attachment_chore` e `library_chore`, e mudar o teste que hoje impede isso.
 
 ### O que se teme e o que responde a isso
 

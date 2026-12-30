@@ -14,7 +14,7 @@ from test_attachments import AttachmentTestCase
 from app.attachments import sandbox, store
 from app.attachments.files import FileKind
 from app.attachments.processing import Claimed, Processing, attachment_chore
-from app.attachments.sandbox import Broken, Inspected
+from app.attachments.sandbox import Broken, Inspected, ReaderUnavailable
 from app.config import WorkerDatabase
 from app.database.errors import DatabaseFailure
 from app.routers.attachments import REASONS
@@ -103,6 +103,18 @@ class ProcessingTests(AttachmentTestCase):
             self.expire()
         self.assertEqual(await self.processing.turn(), 0)
         self.assertEqual((self.rows(), self.count()), ([("rejected", "falha", 3)], (1, 0)))
+
+    async def test_without_the_reader_the_file_waits_and_loses_no_attempt(self):
+        await self.send()
+        self.inspect.side_effect = ReaderUnavailable
+        for _ in range(4):  # uma a mais do que recusaria o arquivo
+            with self.assertLogs("app.attachments.processing", "WARNING"):
+                await self.processing.turn()
+            self.assertEqual(self.rows(), [("quarantine", None, 0)])
+            self.query("UPDATE attachments SET retry_at = now() - interval '1 second'")
+        self.inspect.side_effect = None
+        await self.processing.turn()
+        self.assertEqual(self.rows(), [("ready", None, 1)])
 
     async def test_two_workers_never_take_the_same_file(self):
         for number in range(5):

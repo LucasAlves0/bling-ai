@@ -74,11 +74,13 @@ O [processo isolado](ATTACHMENTS.md#o-que-o-processo-isolado-não-pode-fazer) ro
 | Usar 3 GB, com limite de 1 GB | Encerrado |
 | Nunca terminar | Encerrado no prazo, sem deixar contêiner |
 
-**O protótipo não está ligado à aplicação e não fecha a DT-52.** Os arquivos usados são inventados e inofensivos. Faltam:
+Esse leitor já existe [como um serviço](ATTACHMENTS.md#o-leitor-em-um-contêiner-só-dele), que não precisa de ninguém com o controle do Docker. `tests/integration/test_reader_service.py` tira uma parede de cada vez e mostra que ele não inicia sem nenhuma delas.
 
-1. Escolher a hospedagem, e se ela aceita um contêiner por arquivo ou um serviço próprio.
+**Ele não está ligado à aplicação e não fecha a DT-52.** Os arquivos usados são inventados e inofensivos. Faltam:
+
+1. Escolher a hospedagem, com o worker e o leitor em Linux x86-64.
 2. Escolher o analisador de ameaças, com o custo e a decisão de privacidade.
-3. Decidir quem inicia o contêiner. O worker não pode receber o controle do Docker, que equivale ao de administrador da máquina.
+3. Aceitar o serviço próprio como a forma do isolamento.
 4. Repetir estes testes nela, e só então pedir a uma pessoa de segurança uma avaliação com amostras próprias para isso.
 
 Até lá, os anexos continuam desligados.

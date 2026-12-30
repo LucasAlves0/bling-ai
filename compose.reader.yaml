@@ -1,0 +1,35 @@
+# O leitor de arquivos com as paredes da DT-52. Não faz parte de nenhum ambiente ainda (docs/ATTACHMENTS.md).
+# O worker, em outro contêiner Linux, monta o volume `canal` e usa o mesmo número de usuário, 10001.
+services:
+  leitor:
+    build:
+      context: .
+      dockerfile: reader.Dockerfile
+    network_mode: none
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true  # recolhe os processos que terminam, e atende ao pedido de parar
+    pids_limit: 32
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    cpus: 1.5
+    tmpfs: ["/tmp:size=1m,mode=1777,noexec,nosuid,nodev"]  # a pasta vazia de cada processo
+    volumes: ["canal:/canal"]
+    healthcheck:
+      # O leitor responde com um sinal a quem chega. Um arquivo só é lido se vier depois.
+      test: ["CMD", "python", "-c", "import socket; s=socket.socket(socket.AF_UNIX); s.settimeout(3); s.connect('/canal/leitor.sock'); assert s.recv(1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 1s
+    restart: unless-stopped
+    stop_grace_period: 5s
+    logging:
+      driver: local
+      options: {max-size: 1m, max-file: "2"}
+
+volumes:
+  canal:

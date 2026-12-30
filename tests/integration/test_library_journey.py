@@ -6,7 +6,7 @@ import unittest
 import uuid
 from dataclasses import replace
 from datetime import timedelta
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import psycopg
 from access_support import DAVI
@@ -23,7 +23,7 @@ from test_links import DEPOSITO, NORTE
 from app.access.context import Identity, company_transaction
 from app.assistant.engine import ChatAssistant
 from app.assistant.simulated import SimulatedProvider
-from app.attachments.sandbox import Inspected
+from app.attachments.sandbox import Inspected, ReaderUnavailable
 from app.config import AdminDatabase
 from app.database.errors import DatabaseError
 from app.knowledge import library
@@ -353,6 +353,17 @@ class FileTests(LibraryTestCase):
         self.scanner.state = Scan.WORKING
         self.assertEqual(await self.processing.turn(), 0)  # derrubou quem o abria três vezes
         self.assertEqual((await self.documents(self.ana))[0]["situacao"], "recusado")
+
+    async def test_without_the_reader_it_waits_and_loses_no_attempt(self):
+        with self.allowed():
+            await self.put(self.ana, manual("Texto do manual"))
+        away = LibraryProcessing(self.processing._database, self.scanner, AsyncMock(side_effect=ReaderUnavailable))
+        with self.assertLogs("app.knowledge.library_work", "WARNING"):
+            await away.turn()
+        self.assertEqual(self.query("SELECT attempts, lease FROM library_files"), [(0, None)])
+        self.query("UPDATE library_files SET next_at = now() - interval '1 minute'")
+        await self.processing.turn()
+        self.assertEqual((await self.documents(self.ana))[0]["situacao"], "valendo")
 
     async def test_a_late_answer_does_not_bring_it_back(self):
         with self.allowed():

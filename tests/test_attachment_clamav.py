@@ -99,8 +99,9 @@ class ScanTests(unittest.IsolatedAsyncioTestCase):
 class GateTests(unittest.TestCase):
     def test_nothing_in_the_application_turns_it_on(self):
         """O portão da DT-52. Ligar o analisador é uma decisão, e começa por mudar este teste."""
-        users = [one.name for one in APP.rglob("*.py") if "clamav" in one.read_text(encoding="utf-8").lower()]
-        self.assertEqual(users, ["clamav.py"])
+        for name, file in (("clamav", "clamav.py"), ("remotereader", "remote.py")):
+            users = [one.name for one in APP.rglob("*.py") if name in one.read_text(encoding="utf-8").lower()]
+            self.assertEqual(users, [file])
 
 
 if __name__ == "__main__":

@@ -17,7 +17,7 @@ from sqlalchemy import text
 
 from app.attachments import labels, sandbox
 from app.attachments.files import FileKind
-from app.attachments.sandbox import Broken, Inspected
+from app.attachments.sandbox import Broken, Inspected, ReaderUnavailable
 from app.database.engine import Database
 from app.jobs.worker import Chore
 
@@ -102,6 +102,10 @@ class Processing:
             return
         try:
             found = await self._inspect(claimed.kind, claimed.content)
+        except ReaderUnavailable:
+            logger.warning("Leitor de arquivos indisponível. O arquivo continua em quarentena.")
+            await self._call("release_attachment(:id, :lease, :seconds)", claimed, seconds=WAIT_AGAIN)
+            return
         except Broken:
             # O prazo continua correndo: outra tentativa vem depois dele, e a terceira falha recusa o arquivo.
             logger.warning("Um arquivo não pôde ser aberto pelo processo isolado.")
@@ -145,13 +149,13 @@ class Processing:
                     {"id": claimed.id, "lease": claimed.lease, "fields": fields},
                 )
             return await session.scalar(
-                text(f"SELECT {function}"),  # noqa: S608 (só as duas chamadas acima)
+                text(f"SELECT {function}"),  # noqa: S608 (só as chamadas acima)
                 {"id": claimed.id, "lease": claimed.lease, **values},
             )
 
 
-def attachment_chore(scanner: Scanner, reader: Reader | None = None) -> Chore:
+def attachment_chore(scanner: Scanner, reader: Reader | None = None, inspect: Inspect = sandbox.inspect) -> Chore:
     async def do(database: Database) -> None:
-        await Processing(database, scanner, reader=reader).turn()
+        await Processing(database, scanner, inspect, reader).turn()
 
     return Chore("arquivos da conversa", 2, do)
