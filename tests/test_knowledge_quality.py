@@ -237,6 +237,16 @@ CASES = (
         )
     ),
     case("sentido", "A AFT-900 e a 0012345679 substituem a 0012345678 da Syn Alfa?", state=S.UNPROVEN),
+    # A tensão que a pessoa diz é a das peças: a AFT-900 e a 0012345678 são de 127 V.
+    case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa 220V?", state=S.UNPROVEN, text="em 220 V"),
+    case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa?", "E em 220V?", state=S.UNPROVEN, text="em 220 V"),
+    case("tensão", "O que substitui a 0012345678 da Syn Alfa 220V?", state=S.UNPROVEN, text="em 220 V"),
+    case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa 220V na LAV-0012?", state=S.UNPROVEN, text="em 220 V"),
+    case("tensão", "O que substitui a 0012345678 da Syn Alfa 220V da LAV-0012?", state=S.UNPROVEN, text="em 220 V"),
+    case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa 380V?", state=S.UNPROVEN),
+    case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa.220V?", state=S.UNPROVEN),
+    case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa 127V?", state=S.CONDITIONAL),
+    case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa 127V na LAV-0012?", state=S.CONDITIONAL),
     # Sexta revisão: só confirma a frase que cabe inteira em um modelo. Estas estão certas ou quase, e nenhuma cabe: a
     # resposta mostra a relação e pede os dois códigos. Não as devolva ao modelo uma a uma.
     *(
@@ -270,6 +280,8 @@ CASES = (
                 f"A W-7700 serve na LAV-0012 da Syn Alfa, {WHOLE}?",
                 "Ela entra no lugar da 0012345678 da Syn Alfa e da AFT-900?",
             ),
+            (f"A W-7700 serve na LAV-0012 da Syn Alfa, {WHOLE}?", "E substituta da 0012345678 da Syn Alfa?"),
+            (f"A W-7700 serve na LAV-0012 da Syn Alfa, {WHOLE}?", "Sera que e substituta da 0012345678 da Syn Alfa?"),
             ("A AFT-900 serve na LAV-0012 127V da Syn Alfa?", "E pra substituir 0012345678 da Syn Alfa resolve?"),
         )
     ),

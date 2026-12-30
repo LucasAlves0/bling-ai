@@ -894,7 +894,9 @@ async def _technical(asked: Asked, found: _Technical) -> Outcome:
             return refuse(technical.OUT_OF_USE)
         shelf = Published(operation.session, publication)
         proposed = await technical.settled(asked.message, shelf, proposed)
-        read = technical.understood(asked.message, proposed, earlier, await shelf.brands(), asked.confirmed)
+        read = technical.understood(
+            asked.message, proposed, earlier, await shelf.brands(), asked.confirmed, first=asked.before.lookup is None
+        )
         if read.asked is None:
             return clarify(read.ask)
         if read.asked.about is About.VOLTAGE and not read.asked.model and not read.asked.part:

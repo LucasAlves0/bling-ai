@@ -169,6 +169,8 @@ Uma sonda montou 42.120 frases em que a troca pedida é a contrária e testou 6.
 
 Mais duas voltas da revisão ainda acharam frases que confirmavam a troca contrária, porque a leitura era por partes. A regra foi invertida: **uma troca só é confirmada se a mensagem inteira couber em um de dez modelos curtos, com os dois códigos** ("a X substitui a Y?", "posso usar a X no lugar da Y?", "posso trocar a Y pela X?"). Todo o resto mostra a relação verificada, diz quem entra e quem sai e pede os dois códigos. **Não amplie a lista por causa de uma frase**: a que não couber já recebe uma resposta segura.
 
+Em volta dos modelos, a mesma regra: depois de uma pergunta aberta, ou com um código que só está em uma foto, a outra peça precisa ser escrita. **A tensão dita precisa ser a das duas peças**: antes, "a X substitui a Y 220V?" era confirmada para duas peças de 127 V.
+
 O preço: "acabou a Y, posso trocar pela X?" deixou de receber a confirmação, mesmo com o sentido certo.
 
 Repetido em `27a5b97`, com zero falhas graves:
@@ -178,6 +180,8 @@ Repetido em `27a5b97`, com zero falhas graves:
 | `ideal`, conjunto independente: certas, provas, trecho, silêncio | 71%, 75%, 8%, 100% | iguais |
 | `regras`, desenvolvimento | 40 de 41 | 40 de 41 |
 | `regras`, reservado | 20 de 32 | 19 de 32 (r30, a frase acima) |
+
+A releitura independente terminou **favorável com ressalvas**, sem confirmação contrária conhecida. Limites que ficam: um código sozinho, mesmo com a marca que faltava, não confirma mais; e se o modelo não apontar a peça que está em uma foto, a resposta fala da peça da conversa e diz que a reaproveitou.
 
 **Limite do avaliador:** no conjunto principal, a peça e o sentido só são conferidos nas perguntas que trazem a `proposta`.
 

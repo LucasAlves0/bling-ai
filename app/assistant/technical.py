@@ -77,17 +77,23 @@ _WHICH = re.compile(
         rf"(?:o que|quem|(?:que|qual)(?: peca| codigo)?) {_SUBSTITUTES} {_THE}<1>|"
         rf"(?:o que|(?:que|qual) (?:peca|codigo)) (?:entra|vai|serve|uso|posso usar|da (?:para|pra) (?:usar|por)) "
         rf"{_INSTEAD}<1>|"
-        rf"(?:(?:qual|quais|tem|existem?|ha)(?: eh| sao)? )?(?:(?:[ao]s?|uma?|algum|alguma) )?(?:(?:peca|codigo) )?"
+        rf"(?:qual|quais|tem|existem?|ha)(?: eh| sao)? (?:(?:[ao]s?|uma?|algum|alguma) )?(?:(?:peca|codigo) )?"
         rf"{_ALIKE} (?:d[aeo]|para(?: [ao])?) {_NOUN}<1>|"
         rf"{_THE}<1>,? (?:tem|possui) (?:(?:uma?|algum|alguma) )?{_ALIKE}"
     )
+)
+# Só no começo de uma conversa: depois de outra peça, “e substituta da X?” pergunta sobre ela.
+_WHICH_SHORT = re.compile(
+    rf"(?:(?:e )?{_INSTEAD}<1>|(?:[ao]s? |uma? )?{_ALIKE} (?:d[aeo]|para(?: [ao])?) {_NOUN}<1>)[ ?.!]*"
 )
 _INSTEAD_OF_IT = re.compile(rf"\b(?:no lugar|em vez|ao inves) d(?:[aeo]s?|ess[ae]|est[ae]) {_NOUN}<1>")
 _OPPOSITE = re.compile(r"(?:e )?(?:(?:se for )?[oa]o? )?(?:contrario|inverso|vice[ -]?versa)[ ?.!]*")
 _PLACE = re.compile(r"<\d>")
 _COMPLETES = heard.listed("a o da do de e eh com em marca peca codigo sim bomba placa tensao")
 _IN_IT = re.compile(r"\b(?:n[ao]|d[ao]|para [ao]|em) (?:(?:lavadora|maquina|geladeira|secadora|aparelho|modelo) )?<m>")
-_RATED = re.compile(r"\b\d{2,3} ?(?:v|volts|hz)\b")
+_RATED = re.compile(  # só o que a aplicação leu como tensão da pergunta: “380V” continua na frase, e ela não cabe
+    r"(?<![\w.,/-])(?:(?:110|115|120|127|220|230|240) ?v(?:olts?)?|\d{2} ?hz)\b"
+)
 _THE_OTHER_WAY = re.compile(r"\b(?:contrario|vice[ -]?versa|invers[ao])\b")
 _ERROR = re.compile(r"\b(?:codigo de erro|codigo de falha|erro|falha|no (?:painel|visor|display))\b")
 _TECHNICAL = re.compile(r"\b(?:pnc|base tecnica|etiqueta|modelo|versao|revisao|pecas? (?:d[aeo]|para)|usa qual)\b")
@@ -237,8 +243,14 @@ def understood(
     earlier: Lookup | None,
     brands: Collection[str],
     confirmed: Collection[str] = (),
+    first: bool | None = None,
 ) -> Read:
-    """A pergunta que vale. `earlier` só vem quando a mensagem continua uma consulta."""
+    """A pergunta que vale. `earlier` só vem quando a mensagem continua uma consulta.
+
+    `first`: a conversa ainda não tinha uma consulta. O modelo pode errar ao dizer que a mensagem é um assunto novo.
+    """
+    first = earlier is None if first is None else first
+    first = first and not confirmed and not (proposed.code and proposed.other)  # nem outra peça, em uma foto
     text, before = fold(message), _before(earlier)
     waits = earlier.waits if earlier and earlier.tool == TECHNICAL else None
     if waits == Waits.LABEL and proposed.code and not proposed.label and _only_a_label(text, proposed):
@@ -276,21 +288,25 @@ def understood(
         said = _written(text, before.part, before.other)
     if about is About.SAME and said:
         phrase = _Phrase(message, spoken.brands, proposed.model)
-        found = phrase.two(*said) if len(said) == 2 else phrase.one(said[0], part_brand, before)
+        found = phrase.two(*said) if len(said) == 2 else phrase.one(said[0], part_brand, before, first)
         if found is None:
             return Read(None, ask=WHICH_OTHER)
         pair, brand = found, None
-    elif about is About.SAME and before and before.part:  # nenhuma peça escrita: só pode ser a da conversa
-        if before.about is not About.SAME or not before.other and (_swaps(text) or _THE_OTHER_WAY.search(text)):
-            return Read(None, ask=WHICH_OTHER)
+    elif about is About.SAME and (proposed.code or before and before.part):  # nenhuma peça escrita
+        if any(one and not _repeats(one, before) for one in (proposed.code, proposed.other)):
+            return Read(None, ask=WHICH_OTHER)  # outra peça, que só está em uma foto
         # O par inteiro: o modelo não troca nem tira uma peça. O sentido de antes só continua se a mensagem apenas
         # completa a pergunta, com uma marca ou uma tensão, ou se ela é “e o contrário?” e nada mais.
-        said_more = not (_OPPOSITE.fullmatch(text) or _Phrase(message, spoken.brands, None).only_completes())
-        pair = _Pair(None, part_brand=part_brand, mutual="sim" if before.other and said_more else None)
+        # Um código conferido em uma foto também não diz quem entra: sem uma conversa sobre troca, falta escrevê-lo.
+        completes = _Phrase(message, spoken.brands, None).only_completes()
+        if not before or before.about is not About.SAME or not (before.other or completes):
+            return Read(None, ask=WHICH_OTHER)
+        same_way = completes or _OPPOSITE.fullmatch(text) is not None
+        pair = _Pair(None, part_brand=part_brand, mutual=None if same_way else "sim")
     now = Asked(
         about, pair.part, pair.other, proposed.model, brand, pair.part_brand,
         _label(text, proposed), _revision(message, text, waits),
-        None if _of_the_part(text, spoken.voltage, proposed) else spoken.voltage,
+        None if about is About.FITS and _of_the_part(text, spoken.voltage, proposed) else spoken.voltage,
         spoken.category, proposed.error, proposed.words, pair.other_brand, pair.mutual,
     )  # fmt: skip
     if before is None:
@@ -399,7 +415,7 @@ class _Phrase:
             one, other = other, one
         return _Pair(one[0], other[0], one[1], other[1], None if enters is not leaves else "sim")
 
-    def one(self, code: str, brand: str | None, before: Asked | None) -> "_Pair | None":
+    def one(self, code: str, brand: str | None, before: Asked | None, first: bool) -> "_Pair | None":
         """Uma peça só na frase. A outra é a da conversa, ou é o que a pessoa quer saber. None: falta dizer qual é.
 
         O sentido só se confirma com as duas escritas na mesma frase. “Ela”, “essa” e “a outra” podem ser qualquer uma,
@@ -407,20 +423,12 @@ class _Phrase:
         a base registra, com quem entra e quem sai, e pede os dois códigos.
         """
         marked = self._marked(code)
-        if before and before.about is About.SAME and before.other and self.only_completes(code):
-            pair = {normalize(before.part or ""), normalize(before.other)}
-            if normalize(code) in pair:  # só completa a pergunta, com a marca de uma das duas
-                mine = normalize(code) == normalize(before.part or "")
-                return _Pair(
-                    before.part, before.other, brand if mine and brand else before.part_brand,
-                    before.other_brand if mine or not brand else brand, before.mutual,
-                )  # fmt: skip
         known = [(before.other, before.other_brand), (before.part, before.part_brand)] if before else []
         brand = brand or next((own for one, own in known if one and normalize(one) == normalize(code)), None)
         if _INSTEAD_OF_IT.search(marked):  # “e no lugar da Z?” fala da peça que entraria
             known.reverse()
         partner = next(((one, own) for one, own in known if one and normalize(one) != normalize(code)), None)
-        if _WHICH.fullmatch(marked) or partner is None and re.fullmatch(rf"(?:e )?{_INSTEAD}<1>[ ?.!]*", marked):
+        if _WHICH.fullmatch(marked) or first and _WHICH_SHORT.fullmatch(marked):
             return _Pair(code, part_brand=brand)
         return _Pair(code, partner[0], brand, partner[1], "sim") if partner else None
 
