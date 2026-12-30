@@ -71,9 +71,45 @@ O filtro do Linux (seccomp) libera só as chamadas que calcular, ler a entrada e
 - **No Windows**, um código nativo malicioso ainda leria o que o usuário do worker lê e chegaria à rede. Ele serve para desenvolver, não para receber arquivos de verdade.
 - O filtro foi medido em x86-64. A lista de ARM64 foi escrita, mas não executada.
 - O worker continua com um usuário só. Na hospedagem, a recomendação é um contêiner próprio para a análise: Linux, sem rede, sem as senhas da API, com usuário sem privilégios e disco só de leitura. É uma decisão da hospedagem. Um [protótipo](READINESS.md#leitura-de-arquivos-em-um-contêiner-dt-52) mostra que o leitor atual funciona assim, com arquivos inofensivos.
-- Não há um analisador de ameaças de verdade.
+- Não há um analisador de ameaças de verdade ligado. O [caminho proposto](#o-analisador-proposto) está pronto e desligado.
 
 Até isso ser resolvido, os anexos continuam desligados.
+
+### O analisador proposto
+
+A recomendação é o [ClamAV](https://docs.clamav.net/): gratuito (GPLv2, como programa à parte), roda na própria máquina e nenhum arquivo sai dela. **Ele não substitui o processo isolado.** Um antivírus só conhece o que já foi visto; o isolamento é o que segura o resto.
+
+| Alternativa | Por que não |
+| --- | --- |
+| Microsoft Defender | Só existe no Windows, que não serve para receber arquivos de verdade |
+| VirusTotal e serviços parecidos | O arquivo da empresa sairia da máquina |
+| Nenhum, só o isolamento | A regra atual exige uma resposta de alguém antes de abrir |
+
+`app/attachments/clamav.py` já conversa com ele, e nada na aplicação o usa: `tests/test_attachment_clamav.py` falha se alguém o ligar. Foi testado só contra um serviço de mentira. **O ClamAV de verdade não foi baixado nem executado.**
+
+| Situação | O que acontece |
+| --- | --- |
+| Respondeu que nada foi encontrado | O arquivo segue para o processo isolado |
+| Reconheceu uma ameaça | Recusado, e os bytes são apagados |
+| Desligado, lento, erro, resposta cortada ou desconhecida | Continua em quarentena |
+| Lista de ameaças ausente ou com mais de 7 dias | Continua em quarentena |
+| Arquivo maior que o limite dele | Continua em quarentena |
+
+O que a instalação precisa ter:
+
+- a versão com suporte longo (1.4), de 3 a 4 GB de memória e 5 GB de disco;
+- acesso à internet só para o programa que atualiza a lista. O `clamd` não precisa;
+- a porta 3310 fechada para fora, porque ela não tem senha nem cifra: `127.0.0.1`, ou uma rede só dele e do worker;
+- `StreamMaxLength` de pelo menos 10 MB, o nosso limite;
+- `AlertExceedsMax yes`. Sem isso, ele responde "nada encontrado" para um arquivo que só leu em parte.
+
+Quem abre o arquivo é outra peça. A proposta evita dar ao worker o controle do Docker:
+
+1. O worker inteiro roda em Linux x86-64, onde o filtro do kernel já foi provado.
+2. O leitor vira um contêiner fixo, sem rede, sem senhas, sem privilégios e com o disco só de leitura. Ele recebe cada arquivo por um *socket* local, em um volume que só ele e o worker alcançam, e cria o processo isolado de sempre.
+3. O `clamd` fica em um terceiro contêiner.
+
+Para ligar, depende do proprietário: aceitar essa forma, escolher a máquina e autorizar o download. Depois, faltam escrever o passo 2, repetir ali os testes de isolamento e do analisador, inclusive com o arquivo de teste EICAR, e só então ligar.
 
 ### O que se teme e o que responde a isso
 

@@ -61,7 +61,7 @@ export function installLibraryView(library, { confirm = (text) => window.confirm
     ];
   }
 
-  function opened({ documento, versoes, trechos, tem_mais: more }, { direitos, curadoria }) {
+  function opened({ documento, versoes, trechos, tem_mais: more, paginas_sem_texto: silent }, { direitos, curadoria }) {
     return [
       el("h4", { id: "library-open-title", tabIndex: -1, textContent: documento.titulo }),
       pairs([
@@ -69,6 +69,7 @@ export function installLibraryView(library, { confirm = (text) => window.confirm
         ["Versão em uso", documento.vale === null ? "Nenhuma" : String(documento.vale)], ["Vale até", documento.valido_ate ? day(documento.valido_ate) : "Sem prazo"],
         ["Atualizado em", moment(documento.atualizado_em)],
       ]),
+      silent.length ? said(`Sem texto ${silent.length === 1 ? "na página" : "nas páginas"} ${new Intl.ListFormat("pt-BR").format(silent.map(String))}. O que está em imagem ali não é lido, e a busca não o encontra. Confira no original.`, "warning") : null,
       trechos.length ? el("div", { className: "stack" }, ...trechos.map(({ pagina, secao, texto }) => el("section", {},
         pagina || secao ? said([pagina ? `Página ${pagina}` : null, secao].filter(Boolean).join(" · "), "hint") : null,
         el("p", { className: "passage", textContent: texto })))) : said("Não há texto para mostrar.", "empty"),

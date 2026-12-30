@@ -271,6 +271,17 @@ class FileTests(LibraryTestCase):
         self.assertIn("página 2", found["referencia"])
         self.assertEqual(self.value("SELECT count(*) FROM library_files"), 0)  # o arquivo não fica
 
+    async def test_the_pages_without_text_are_told(self):
+        with self.allowed():
+            made = await self.put(self.ana, manual("Lave o filtro.", "", "Seque a borracha.", " "))
+            whole = await self.put(self.ana, manual("Lave o filtro.", "Seque a borracha."), titulo="Inteiro")
+        await self.processing.turn()
+        for person in (self.ana, await self.page(FABIO)):
+            self.assertEqual((await self.got(person, f"/biblioteca/{made['id']}"))["paginas_sem_texto"], [2, 4])
+            self.assertEqual((await self.got(person, f"/biblioteca/{whole['id']}"))["paginas_sem_texto"], [])
+        written = await self.put(self.ana, titulo="Escrito")  # um texto não tem páginas
+        self.assertEqual((await self.got(self.ana, f"/biblioteca/{written['id']}"))["paginas_sem_texto"], [])
+
     async def test_a_refused_file_keeps_the_version_in_force(self):
         made = await self.put(self.ana)
         for bad, reason in (
