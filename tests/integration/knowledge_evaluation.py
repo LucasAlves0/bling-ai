@@ -202,7 +202,7 @@ class Program(Evaluated):
             began = time.perf_counter()
             Program.report["vetores"] = {
                 "modelo": embedder.name, "corte": embedder.cut, "trechos": await give_meaning(self.worker, embedder),
-                "segundos": round(time.perf_counter() - began, 1),
+                "segundos": round(time.perf_counter() - began, 1), "sem_palavras": self.options.sem_palavras,
             }  # fmt: skip
         if self.options.local:
             local, models = Local(self.options.local, self.options.autorizado_por), [self.options.local]
@@ -237,6 +237,8 @@ def main() -> int:
         parser.error("--vetores e --corte andam juntos")
     if options.sem_palavras and not options.vetores:
         parser.error("--sem-palavras exige --vetores")
+    if options.sem_palavras and (options.volume or options.codigos):
+        parser.error("--sem-palavras vale só para as perguntas")
     result = unittest.TextTestRunner(stream=sys.stderr).run(Program())
     if not result.wasSuccessful():
         return 1

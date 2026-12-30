@@ -68,7 +68,7 @@ A documentação do MCP também oferece ferramentas que **escrevem**: criar e al
 
 `app/products/bling.py` lê produtos, depósitos, saldos, categorias e o código da peça no fornecedor. Segue `ProductSource`, usa a conexão, a permissão e o ritmo que já existem, e **não pode ser chamado**: nenhuma das ferramentas dele está em `READ_TOOLS`, e `create_app` não o recebe. Dois testes garantem isso.
 
-A documentação mostrou três enganos fáceis, que o leitor já evita:
+A documentação mostrou três enganos fáceis, que o leitor foi escrito para evitar. Só a conta real confirma:
 
 | Engano | O que faz |
 | --- | --- |
@@ -76,14 +76,14 @@ A documentação mostrou três enganos fáceis, que o leitor já evita:
 | Ler `saldoFisicoTotal` como disponível | O disponível é o `saldoVirtualTotal`, que já desconta o reservado |
 | Repassar a resposta inteira | O custo vem ao lado do preço. Ele nunca é lido |
 
-**Por que MCP e não REST:** a decisão 0001 continua valendo, e o MCP documenta todas estas leituras. A REST é a alternativa se uma delas não existir ou responder diferente. As respostas têm o mesmo formato documentado, e por isso a conversão serve aos dois caminhos. Kits, listas de preços, vendedores e canais só existem na REST, que pede um aplicativo e outra autorização.
+**Por que MCP e não REST:** a decisão 0001 continua valendo, e o MCP documenta todas estas leituras. A REST é a alternativa se uma delas não existir ou responder diferente. O formato das respostas do MCP não é público: o leitor supõe que é igual ao da REST, e o passo 1 abaixo confere. Kits, listas de preços, vendedores e canais só existem na REST, que pede um aplicativo e outra autorização.
 
 ## Para ligar: a conferência em uma conta real
 
 Precisa da autorização de Lucas, com data, conta e pessoas. É a DT-49. Só leitura, e nenhum valor é copiado para o GitHub.
 
-1. Conferir no catálogo os contratos de `listProducts`, `listWarehouses`, `getStockBalance`, `listProductCategories` e `listProductSuppliers`: nomes dos argumentos, se se declaram de leitura e o formato da resposta. O leitor supõe os nomes da REST.
-2. Escolher cinco produtos: um comum, um inativo, um com variação, um com código começado em zero e um com saldo reservado.
+1. Conferir no catálogo os contratos de `listProducts`, `listWarehouses`, `getStockBalance`, `listProductCategories` e `listProductSuppliers`: nomes dos argumentos, se se declaram de leitura, o formato da resposta e **se o saldo diz de que depósito é**. O leitor supõe os nomes da REST. Ver também se dá para escolher os campos, para o custo nem ser enviado.
+2. Escolher os produtos: um comum, um inativo, um excluído, um com variação, um kit, um com código começado em zero, um com saldo reservado e **um com saldos diferentes em dois depósitos**.
 3. Comparar com a tela do Bling, na mesma hora:
 
 | Conferir | Passa quando |
@@ -91,12 +91,16 @@ Precisa da autorização de Lucas, com data, conta e pessoas. É a DT-49. Só le
 | Código | Igual, com os zeros |
 | Busca por código | Traz só o pedido. Se o filtro for ignorado, a ferramenta não serve |
 | Produto antigo e inativo | Aparecem |
-| Disponível e físico | Cada um igual ao da tela, no depósito certo |
+| Busca por descrição e por ID | Traz o produto certo. Um ID inexistente e um excluído não aparecem |
+| Disponível e físico | Cada um igual ao da tela |
+| **Isolamento entre unidades** | O produto com saldos diferentes mostra o de cada depósito, e não o total da empresa. Um gerente de uma só unidade vê só o dela. **Se vier o total, a fonte não liga** |
+| Depósito inativo | Lucas decide se ele aparece |
+| Quantas consultas uma busca gasta | Cabe no limite do Bling: é uma por depósito |
 | Produto com saldo zero | Vem com zero. Se não vier, a tela diz "não informado", e é preciso pedir com `filtroSaldoEstoque` |
 | Depósito marcado para não contar no saldo | Lucas decide se ele entra |
 | Mais de 100 itens | A última página termina a lista |
 
-4. Só então passar cada entrada de `PROPOSED` a `USES`, acrescentar o nome a `READ_TOOLS`, ligar a fonte em `app/main.py` e fechar a DT-49.
+4. Só então passar `listProducts`, `listWarehouses` e `getStockBalance` de `PROPOSED` a `USES`, acrescentar os nomes a `READ_TOOLS`, ligar a fonte em `app/main.py` e fechar a DT-49. Categorias e fornecedores ficam fora até terem quem os use, com a permissão conferida no código: a resposta de fornecedores traz custo.
 
 ## A ordem
 

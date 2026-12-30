@@ -54,10 +54,11 @@ class SwitchedOffTests(unittest.IsolatedAsyncioTestCase):
                 await call
 
     async def test_only_the_proposed_arguments_are_sent(self) -> None:
-        bling = Answers(*[[]] * 7)
+        bling = Answers(*[[]] * 8)
         source = BlingProducts()
         for by in SearchBy:
             await source.search(bling, by, "12", 1, 10)
+        await source.by_ids(bling, ["1"])
         await source.deposits(bling)
         await source.balances(bling, ["1"], ["2"])
         await source.categories(bling)
@@ -65,6 +66,15 @@ class SwitchedOffTests(unittest.IsolatedAsyncioTestCase):
         for name, arguments in bling.asked:
             extra = {"idsProdutos", "codigos"} if name == "listProducts" else set()
             self.assertLessEqual(arguments.keys(), PROPOSED[name].keys() | extra, name)
+        # Sem `criterio`, só viriam os últimos incluídos. Cada busca manda exatamente isto.
+        first = {"pagina": 1, "limite": 10, "criterio": 5}
+        self.assertCountEqual(
+            [arguments for name, arguments in bling.asked if name == "listProducts"],
+            [
+                first | {"idsProdutos": [12]}, first | {"codigos": ["12"]}, first | {"nome": "12"},
+                {"pagina": 1, "limite": 100, "criterio": 5, "idsProdutos": [1]},
+            ],
+        )  # fmt: skip
 
 
 class ProductTests(unittest.IsolatedAsyncioTestCase):
@@ -88,9 +98,15 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await BlingProducts().search(bling, SearchBy.ID, text, 1, 10)).products, ())
         self.assertEqual(bling.asked, [])
 
-    async def test_an_ignored_filter_does_not_bring_other_products(self) -> None:
-        bling = Answers([PIECE, PIECE | {"id": 99}], more=False)
-        self.assertEqual([one.id for one in await BlingProducts().by_ids(bling, ["11", "12"])], ["11"])
+    async def test_a_missing_product_is_only_said_when_the_answer_proves_it(self) -> None:
+        async def ask(*rows: Any, more: bool = False) -> list[str]:
+            return [one.id for one in await BlingProducts().by_ids(Answers(list(rows), more=more), ["11", "12"])]
+
+        gone = PIECE | {"id": 12, "situacao": "E"}
+        self.assertEqual((await ask(PIECE), await ask(PIECE, gone, more=True)), (["11"], ["11"]))
+        for wrong in (ask(PIECE, PIECE | {"id": 99}), ask(PIECE, more=True), ask(more=True)):
+            with self.assertRaises(UnexpectedToolResponse):
+                await wrong
 
     async def test_many_products_are_asked_in_parts(self) -> None:
         bling = Answers([], [], [])
@@ -98,7 +114,10 @@ class ProductTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([len(arguments["idsProdutos"]) for _, arguments in bling.asked], [100, 100, 50])
 
     async def test_a_strange_answer_is_refused(self) -> None:
-        for wrong in ({"id": None}, {"id": True}, {"id": "11"}, {"codigo": 12}, {"preco": "dez"}, {"preco": "NaN"}):
+        for wrong in (
+            {"id": None}, {"id": True}, {"id": "11"}, {"codigo": 12}, {"preco": "dez"}, {"preco": "NaN"},
+            {"preco": "1E+999999"}, {"situacao": {"id": 1}}, {"situacao": ["A"]},
+        ):  # fmt: skip
             with self.subTest(wrong), self.assertRaises(UnexpectedToolResponse):
                 await BlingProducts().search(Answers([PIECE | wrong]), SearchBy.CODE, "0012", 1, 10)
 
@@ -113,6 +132,22 @@ class StockTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual([arguments["idDeposito"] for _, arguments in bling.asked], [10, 20])
         self.assertEqual(available_in(found, ["1"], ["10", "20"]), {"1": Decimal("1.5")})
+
+    async def test_a_balance_of_another_deposit_is_refused(self) -> None:
+        for named in ({"depositos": [{"id": 10}, {"id": 20}]}, {"deposito": {"id": 20}}, {"depositos": [{}]}):
+            with self.subTest(named), self.assertRaises(UnexpectedToolResponse):
+                await BlingProducts().balances(Answers([stock(1, 7) | named]), ["1"], ["10"])
+        right = await BlingProducts().balances(Answers([stock(1, 7) | {"depositos": [{"id": 10}]}]), ["1"], ["10"])
+        self.assertEqual(right.rows[0].available, 7)
+        with self.assertRaises(UnexpectedToolResponse):
+            await BlingProducts().balances(Answers([stock(1, 7)], more=True), ["1", "2"], ["10"])
+
+    async def test_a_mistyped_deposit_does_not_hide_the_others(self) -> None:
+        bling = Answers([stock(1, 3)])
+        found = await BlingProducts().balances(bling, ["1"], ["0010", "20"])
+        self.assertEqual([arguments["idDeposito"] for _, arguments in bling.asked], [20])
+        self.assertEqual(available_in(found, ["1"], ["20"]), {"1": 3})
+        self.assertEqual(available_in(found, ["1"], ["0010", "20"]), {"1": None})
 
     async def test_a_missing_balance_is_unknown_and_not_zero(self) -> None:
         found = await BlingProducts().balances(Answers([stock(1, None, 4)]), ["1", "2"], ["10"])
