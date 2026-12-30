@@ -338,7 +338,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 | --- | --- |
 | 13.1 | A curadoria das contribuições e a [biblioteca da loja](KNOWLEDGE_BASE.md#a-biblioteca-da-loja) funcionam, com dados fictícios. PDF só depois de escolher um analisador de ameaças (DT-52) |
 | 13.2 | O contrato, a busca e a decisão funcionam, com publicações fictícias. **Nenhuma compatibilidade real existe ainda** |
-| 13.3 | Código exato e palavras funcionam. A [busca por significado](KNOWLEDGE_BASE.md#busca-por-significado) está pronta e desligada: nenhum modelo local foi escolhido nem medido |
+| 13.3 | Código exato e palavras funcionam. A [busca por significado](KNOWLEDGE_BASE.md#busca-por-significado) está pronta e desligada: o `bge-m3` foi [medido neste computador](EVALUATION.md#com-um-modelo-de-verdade) com dados fictícios e recomendado; ligar depende de conteúdo liberado |
 | 13.4 | Cada afirmação traz a fonte, com o documento, a versão e a página ou seção. O estoque pode vir na mesma resposta, como outra consulta; o preço, não |
 | 13.5 | [Medida](EVALUATION.md#base-técnica-e-biblioteca) com perguntas inventadas e modelos simulados. O [conjunto independente](EVALUATION.md#conjunto-independente) teve zero falhas graves e **não alcançou três metas de acerto**. Os modelos locais estão recomendados, e falta autorizar o download |
 

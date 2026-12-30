@@ -20,8 +20,10 @@ import tracemalloc
 import unittest
 import uuid
 from collections import Counter
+from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 if __name__ == "__main__":  # pragma: no cover (chamado como programa; o teste importa)
     ROOT = Path(__file__).parents[2]
@@ -170,6 +172,11 @@ class Evaluated(LibraryTestCase):
         return report
 
 
+async def nothing(*_: Any) -> list[uuid.UUID]:
+    """No lugar da busca por palavras, para medir só a outra."""
+    return []
+
+
 class Program(Evaluated):
     options: argparse.Namespace
     report: dict[str, Any]
@@ -195,12 +202,13 @@ class Program(Evaluated):
             began = time.perf_counter()
             Program.report["vetores"] = {
                 "modelo": embedder.name, "corte": embedder.cut, "trechos": await give_meaning(self.worker, embedder),
-                "segundos": round(time.perf_counter() - began, 1),
+                "segundos": round(time.perf_counter() - began, 1), "sem_palavras": self.options.sem_palavras,
             }  # fmt: skip
         if self.options.local:
             local, models = Local(self.options.local, self.options.autorizado_por), [self.options.local]
         for one in models:
-            results = await self.round(questions, one, local, embedder)
+            with patch("app.knowledge.library._by_words", nothing) if self.options.sem_palavras else nullcontext():
+                results = await self.round(questions, one, local, embedder)
             more: dict[str, Any] = {"uso": local.spent()} if local else {}
             if questions.metas and (local or one == "ideal"):
                 more["metas não alcançadas"] = missed(results, questions)
@@ -216,6 +224,7 @@ def main() -> int:
     parser.add_argument("--local", metavar="MODELO", help="um modelo de verdade, no Ollama deste computador")
     parser.add_argument("--vetores", metavar="MODELO", help="a busca por significado, no Ollama deste computador")
     parser.add_argument("--corte", type=float, help="a semelhança mínima dos vetores, de 0 a 1")
+    parser.add_argument("--sem-palavras", action="store_true", help="só a busca por significado, para comparar")
     parser.add_argument("--autorizado-por", metavar="PESSOA", help="quem autorizou baixar e usar o modelo")
     Program.options = options = parser.parse_args()
     if (options.local or options.vetores) and not options.autorizado_por:
@@ -226,6 +235,10 @@ def main() -> int:
         only_here(model)
     if (options.vetores is None) != (options.corte is None):
         parser.error("--vetores e --corte andam juntos")
+    if options.sem_palavras and not options.vetores:
+        parser.error("--sem-palavras exige --vetores")
+    if options.sem_palavras and (options.volume or options.codigos):
+        parser.error("--sem-palavras vale só para as perguntas")
     result = unittest.TextTestRunner(stream=sys.stderr).run(Program())
     if not result.wasSuccessful():
         return 1

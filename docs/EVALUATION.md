@@ -199,21 +199,55 @@ Nenhuma veio de conhecimento faltando, de ambiguidade nem do texto gerado. O con
 
 ### Com um modelo de verdade
 
-**Não foi feito: falta a autorização para baixar.** O que segue está pronto e foi ensaiado com um servidor de mentira.
+Lucas autorizou em 30/12/2026. **Dados fictícios, neste computador, sem nenhuma chamada paga.** Nada foi ligado no aplicativo.
+
+#### Resultado, 30/12/2026
+
+Conjunto independente congelado, 72 perguntas. O corte dos vetores (0,55) saiu só das perguntas de `desenvolvimento`: com 0,45 o silêncio certo caía para 76%, com 0,50 para 94%, e com 0,55 ficou em 100%. **Nada foi ajustado pelo resultado do conjunto independente.**
+
+| | Palavras (antes) | Só vetores | Palavras + vetores | `granite4.1:3b` conversando |
+| --- | --- | --- | --- | --- |
+| **Falhas graves** | **0** | **0** | **0** | **0** |
+| Respostas certas (meta 85%) | 71% | 82% | **82%** | 10% |
+| Provas e registros achados (meta 90%) | 75% | 75% | 75% | 4% |
+| Trecho certo entre os três (meta 70%) | 8% | 75% | **75%, alcançada** | 0% |
+| Calou quando devia (meta 95%) | 100% | 100% | 100% | 100% |
+| Certas com um código na frase (54) | 39 | 43 | 43 | 4 |
+| Certas sem código (18) | 12 | 16 | 16 | 3 |
+| Metade e 95% das vezes | 507 e 785 ms | 489 e 1.222 ms | 555 e 1.353 ms | 12,7 e 32,4 s |
+
+As três primeiras colunas usam o modelo simulado `ideal`: medem a busca, e não a conversa.
+
+- **Os vetores valem a pena.** São 8 respostas certas a mais, metade delas na fala de balcão sem código. Ficaram iguais: códigos parecidos (6 de 6), sentido da troca (3 de 6), modelos parecidos (3 de 6) e ambiguidade (4 de 6).
+- **A busca por palavras continua**, para o código exato, mesmo com o acerto igual ao dos vetores sozinhos neste conjunto.
+- **Duas metas ainda faltam**: respostas certas (82% de 85%) e provas achadas (75% de 90%). As provas dependem da forma da pergunta e do modelo de conversa, e não da busca.
+- **O `granite4.1:3b` não serve.** Ele chama a ferramenta errada (`orientar` no lugar de `consultar_biblioteca`) e esquece campos obrigatórios. As travas do Teseu recusam cada chamada, e a pessoa recebe um silêncio. Foi seguro e inútil. Com os vetores ligados deu os mesmos 10% (17,9 e 31,2 s), porque a biblioteca nem é chamada. O tempo de 95% das vezes passa dos 30 s em que o Teseu desiste.
+
+| Recurso (i5-9300HF, 16 GB, GTX 1050 de 3 GB) | `bge-m3` | `granite4.1:3b` |
+| --- | --- | --- |
+| Disco (o Ollama ocupa mais 3,7 GB) | 1,2 GB | 2,1 GB |
+| Memória | 1,2 a 1,8 GB | 1,9 GB. Sobraram 0,5 GB livres no computador |
+| Placa de vídeo | 1,6 a 2,4 GB | 2,4 GB |
+| Tokens lidos e escritos nas 72 perguntas | não se aplica | 117.286 e 3.489 |
+
+O processador ficou em 55% a 62% com os vetores e em 86% com o `granite4.1:3b`, e os 33 trechos fictícios foram preparados em 5 a 18 s. **Limite:** são 33 trechos. Uma biblioteca de verdade tem milhares, e o tempo de preparo e a qualidade precisam ser medidos de novo.
+
+**Recomendação:** ligar o `bge-m3` com corte 0,55 quando houver conteúdo liberado, e não usar um modelo de conversa local neste computador.
+
+#### Os candidatos e os comandos
 
 | Papel | Candidato | Licença e tamanho | Por quê |
 | --- | --- | --- | --- |
 | Vetores, **recomendado** | `bge-m3` | MIT, 1,2 GB | Lê textos longos (8.192 tokens), sem prefixo na pergunta |
 | Vetores, mais leve | `granite-embedding:278m` | Apache-2.0, 563 MB | Metade da memória. Corta em 512 tokens |
-| Conversa, **recomendado** | `granite4.1:3b` | Apache-2.0, 2,1 GB | O menor com português e chamada de ferramentas |
-| Conversa, segunda opção | `qwen3.5:4b` | Apache-2.0, 3,3 GB | Mais capaz, e provavelmente lento sem placa de vídeo |
+| Conversa, medido e **recusado** | `granite4.1:3b` | Apache-2.0, 2,1 GB | O menor com português e chamada de ferramentas |
+| Conversa, não medido | `qwen3.5:4b` | Apache-2.0, 3,3 GB | Mais capaz, e provavelmente lento sem placa de vídeo |
 
 - **Fora:** `multilingual-e5-small` e `embeddinggemma` exigem um prefixo que o código não envia, e o segundo tem licença com aceite. Modelos maiores não cabem com folga em 16 GB de memória ao lado do banco e do Teseu.
-- Os tamanhos são os publicados. **Memória, velocidade e qualidade em português só a medição diz.**
 - Tudo roda no Ollama (licença MIT), neste computador, sem conta e sem custo. Ele também sabe encaminhar a servidores próprios: **antes de iniciar, desligue isso** com `OLLAMA_NO_CLOUD=1` no ambiente do servidor ([como](https://docs.ollama.com/faq)). O avaliador recusa um nome com "cloud", mas um apelido passaria. São cerca de 7 a 11 GB em disco com os dois modelos recomendados.
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 tests\integration\knowledge_evaluation.py --conjunto independente --modelo ideal --vetores bge-m3 --corte 0.5 --autorizado-por "Nome"
+.\.venv\Scripts\python.exe -X utf8 tests\integration\knowledge_evaluation.py --conjunto independente --modelo ideal --vetores bge-m3 --corte 0.55 --autorizado-por "Nome"
 .\.venv\Scripts\python.exe -X utf8 tests\integration\knowledge_evaluation.py --conjunto independente --local granite4.1:3b --autorizado-por "Nome"
 ```
 
