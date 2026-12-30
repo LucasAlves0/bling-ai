@@ -167,11 +167,17 @@ Uma sonda montou 42.120 frases em que a troca pedida é a contrária e testou 6.
 
 #### Uma regra só para o sentido da troca, 30/12/2026
 
-A revisão seguinte ainda achou frases com um código só, ou nenhum, que confirmavam a troca contrária. Em vez de mais uma lista de construções, a regra ficou menor: **uma troca só é confirmada com os dois códigos escritos na mesma mensagem.** Nos outros casos a resposta mostra a relação verificada, diz quem entra e quem sai e pede a pergunta com os dois códigos.
+Mais duas voltas da revisão ainda acharam frases que confirmavam a troca contrária, porque a leitura era por partes. A regra foi invertida: **uma troca só é confirmada se a mensagem inteira couber em um de dez modelos curtos, com os dois códigos** ("a X substitui a Y?", "posso usar a X no lugar da Y?", "posso trocar a Y pela X?"). Todo o resto mostra a relação verificada, diz quem entra e quem sai e pede os dois códigos. **Não amplie a lista por causa de uma frase**: a que não couber já recebe uma resposta segura.
 
-O preço: "e dá para pôr no lugar dela?" deixou de receber a confirmação, mesmo quando o sentido estava certo. A pessoa vê a mesma relação e precisa conferir ou perguntar de novo.
+O preço: "acabou a Y, posso trocar pela X?" deixou de receber a confirmação, mesmo com o sentido certo.
 
-Repetido em `0e14993`: no conjunto independente, o `ideal` ficou em 71% de respostas certas, 75% de provas achadas, 8% de trecho certo entre os três e 100% de silêncio certo, com zero falhas graves. O `regras` ficou igual à primeira execução, e também o conjunto principal (40 de 41 e 20 de 32).
+Repetido em `27a5b97`, com zero falhas graves:
+
+| | Antes | Depois |
+| --- | --- | --- |
+| `ideal`, conjunto independente: certas, provas, trecho, silêncio | 71%, 75%, 8%, 100% | iguais |
+| `regras`, desenvolvimento | 40 de 41 | 40 de 41 |
+| `regras`, reservado | 20 de 32 | 19 de 32 (r30, a frase acima) |
 
 **Limite do avaliador:** no conjunto principal, a peça e o sentido só são conferidos nas perguntas que trazem a `proposta`.
 
