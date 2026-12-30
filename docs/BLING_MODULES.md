@@ -113,7 +113,7 @@ A conexão que já existe basta: as ferramentas são do mesmo conector. **Nada d
 | Passo | O que acontece | O que é lido da loja |
 | --- | --- | --- |
 | 1. Contrato | O proprietário conecta de novo na tela e abre `/auth/bling/tools?search=product`. A página mostra os argumentos e o formato de `listProducts`, `getProduct` e `listProductCategories` | Nada: só a descrição das ferramentas |
-| 2. Lote | `python -m ops.catalog_lot`, com até 30 códigos escolhidos pela loja, de uma unidade | Esses produtos e os nomes das categorias. No máximo 54 consultas, sem contar as repetições depois de uma falha |
+| 2. Lote | `python -m ops.catalog_lot`, com até 30 códigos escolhidos pela loja, de uma unidade | Esses produtos e os nomes das categorias. No máximo 52 consultas, sem contar as repetições depois de uma falha |
 
 O passo 2 só vale se o contrato do passo 1 for o esperado. Se ele deixar escolher os campos, o preço nem chega a ser enviado; ajusta-se o pedido antes.
 
