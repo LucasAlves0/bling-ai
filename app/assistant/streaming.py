@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from enum import StrEnum
+from enum import Enum, StrEnum
 from typing import Any, Protocol
 
 from starlette.responses import StreamingResponse
@@ -92,7 +92,13 @@ class Shown:
     data: dict[str, Any]
 
 
-Written = Piece | Shown | Whole  # o último é sempre `Whole`
+class Doing(Enum):
+    """O que está sendo feito, para quem espera. A página tem a frase de cada um."""
+
+    SEARCHING = "pesquisando"
+
+
+Written = Piece | Doing | Shown | Whole  # o último é sempre `Whole`
 
 
 class Writer(Protocol):
@@ -235,9 +241,11 @@ async def answer_events(
                     if length > MAX_TEXT:
                         raise AnswerFailed(Failure.TOO_LONG)
                     yield Event("texto", {"texto": found.text}).encode()
+                elif isinstance(found, Doing):
+                    yield Event("andamento", {"etapa": found.value}).encode()
                 else:
                     # A sessão valer não basta: quem sabe do que estes dados dependem é a resposta que vem depois.
-                    shown = Event("dados", found.data).encode()
+                    shown += Event("dados", found.data).encode()
         except _Over as over:
             settled = over.state is not State.INTERRUPTED and over.state is not State.RUNNING
             state = State.INTERRUPTED if over.state is State.RUNNING else over.state

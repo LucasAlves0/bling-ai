@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import date
 from typing import Any
 
-from app.assistant import erp, library, meaning, technical
+from app.assistant import erp, library, meaning, technical, web
 from app.assistant.contracts import (
     Ended,
     Finish,
@@ -26,6 +26,7 @@ from app.assistant.contracts import (
 )
 from app.assistant.heard import Time, When, read_when
 from app.assistant.phrases import fold
+from app.websearch.query import asks
 
 _MONTHS = [
     *("janeiro", "fevereiro", "marco", "abril", "maio", "junho"),
@@ -218,6 +219,8 @@ def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) 
             dates = {"data_inicial": start, "data_final": end, "periodo": None}
             return ToolProposed(waiting.name, waiting.arguments | dates | {"continua": True})
     last = next((found[1] for one in reversed(before) if (found := _MADE.match(one.text))), None)
+    if web.WEB in names and asks(message):
+        return ToolProposed(web.WEB, {"continua": False})
     source = last == technical.TECHNICAL and technical.asks_source(message) and not _ANY_CODE.search(message)
     if library.LIBRARY in names and not source and _of_the_library(message, last):
         return ToolProposed(library.LIBRARY, {"continua": last == library.LIBRARY, "texto": None})
@@ -264,7 +267,11 @@ def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) 
         return found
     if re.search(r"\b(pedidos?|vendas?|vendemos|total|estoque)\b", said):
         return "Ainda não consigo consultar isso para você."
-    return HELLO if re.match(r"(oi|ola|bom dia|boa tarde|boa noite)\b", said) else GENERAL
+    if re.match(r"(oi|ola|bom dia|boa tarde|boa noite)\b", said):
+        return HELLO
+    if web.WEB in names and re.match(r"(o que|qual|quais|como)\b", said):
+        return ToolProposed(web.WEB, {"continua": False})
+    return GENERAL
 
 
 def tokens(characters: int) -> int:

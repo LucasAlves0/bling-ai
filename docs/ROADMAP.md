@@ -341,7 +341,7 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 | 13.3 | Código exato e palavras funcionam. A [busca por significado](KNOWLEDGE_BASE.md#busca-por-significado) está pronta e desligada: o `bge-m3` foi [medido neste computador](EVALUATION.md#com-um-modelo-de-verdade) com dados fictícios e recomendado; ligar depende de conteúdo liberado |
 | 13.4 | Cada afirmação traz a fonte, com o documento, a versão e a página ou seção. O estoque pode vir na mesma resposta, como outra consulta; o preço, não |
 | 13.5 | [Medida](EVALUATION.md#base-técnica-e-biblioteca) com perguntas inventadas e modelos simulados. O [conjunto independente](EVALUATION.md#conjunto-independente) teve zero falhas graves e **não alcançou três metas de acerto**. Os modelos locais estão recomendados |
-| 13.6 | A leitura dos [outros módulos do Bling](BLING_MODULES.md#o-leitor-dos-outros-módulos) está escrita, testada com respostas inventadas e **desligada**. Nenhuma delas foi conferida em uma conta real |
+| 13.6 | A leitura dos [outros módulos do Bling](BLING_MODULES.md#o-leitor-dos-outros-módulos) está escrita, testada com respostas inventadas e **desligada**. Nenhuma delas foi conferida em uma conta real. A [pesquisa na internet](WEB_SEARCH.md) também está escrita e desligada: nenhuma busca real foi feita |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 

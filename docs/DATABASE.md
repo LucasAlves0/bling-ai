@@ -104,6 +104,8 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `offer_answers` | **só por funções** | — | ler | dona |
 | `conversations`, `chat_questions`, `chat_answers` | ler e gravar, **só as da própria pessoa** | — | ler | dona |
 | `assistant_settings` | ler, só a da própria empresa; **grava só por função**, que exige o proprietário | — | ler | dona |
+| `web_settings` | ler, só a da própria empresa; **grava só por função**, que exige o proprietário | — | ler | dona |
+| `web_searches` | ler, **só o proprietário**; grava só por `reserve_web_search` e `settle_web_search`. Não guarda as palavras pesquisadas | — | ler | dona |
 | `ai_usage` | ler, **só o proprietário**; grava só por `reserve_ai_usage` e `settle_ai_usage` | só marca as sem fim conhecido, por `expire_ai_usage` | ler | dona |
 | `chat_memory`, `chat_memories`, `chat_temporary_runs` | ler e gravar, **só as da própria pessoa** | — | ler; `chat_temporary_runs`, sem conteúdo | dona |
 | `attachments` | ler, apagar e ligar a uma pergunta, **só os da própria pessoa**; grava só por `add_attachment` | **só por funções** | ler, sem conteúdo | dona |

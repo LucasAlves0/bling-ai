@@ -72,6 +72,7 @@ _HELD_BACK = "Parei aqui: para falar dos dados da loja, eu preciso consultá-los
 _HINTS = (
     ("procurar_produto", "Para um produto, informe o código ou parte da descrição."),
     ("consultar_base_tecnica", "Para saber se uma peça serve, informe o código dela e o modelo do aparelho."),
+    ("pesquisar_na_internet", "Para procurar em páginas públicas, comece com “pesquise na internet”."),
     ("consultar_pedidos_de_venda", "Para pedidos e totais, informe a data inicial e a final, com o ano."),
 )
 

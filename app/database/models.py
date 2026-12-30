@@ -1724,6 +1724,65 @@ class AssistantSettings(Base):
     model_epochs: Mapped[dict[str, int]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
 
 
+class WebSettings(Base):
+    """Se a empresa pesquisa na internet, com quem e até quanto. Sem uma linha, nada é pesquisado."""
+
+    __tablename__ = "web_settings"
+    __table_args__ = (
+        CheckConstraint("mode::text IN ('off', 'manual', 'automatic')", name="mode_known"),
+        CheckConstraint(
+            "cardinality(roles) >= 1 AND cardinality(roles) <= 4"
+            " AND roles <@ ARRAY['owner'::text, 'admin'::text, 'manager'::text, 'seller'::text]",
+            name="roles_known",
+        ),
+        CheckConstraint(
+            "person_day_limit > 0 AND company_day_limit >= person_day_limit AND company_day_limit <= 5000",
+            name="limits_in_order",
+        ),
+        CheckConstraint("version > 0", name="version_positive"),
+    )
+
+    company_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("companies.id", ondelete="RESTRICT"), primary_key=True)
+    mode: Mapped[str] = mapped_column(String(20))
+    roles: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    person_day_limit: Mapped[int]
+    company_day_limit: Mapped[int]
+    version: Mapped[int]
+    changed_at: Mapped[datetime]
+
+
+class WebSearched(Base):
+    """Uma pesquisa na internet: quem, quando, por onde e a que custo. Nunca o que foi pesquisado."""
+
+    __tablename__ = "web_searches"
+    __table_args__ = (
+        CheckConstraint("origin::text IN ('manual', 'automatic')", name="origin_known"),
+        CheckConstraint("state::text IN ('started', 'found', 'empty', 'failed')", name="state_known"),
+        CheckConstraint("(state = 'started') = (ended_at IS NULL)", name="ended_when_over"),
+        CheckConstraint("pages >= 0 AND cost >= 0", name="numbers_not_negative"),
+        ForeignKeyConstraint(
+            ["company_id", "user_id"],
+            ["company_memberships.company_id", "company_memberships.user_id"],
+            name="fk_web_searches_user_id",
+            ondelete="RESTRICT",
+        ),
+        Index("ix_web_searches_period", "company_id", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    company_id: Mapped[uuid.UUID]
+    user_id: Mapped[uuid.UUID]
+    origin: Mapped[str] = mapped_column(String(20))
+    state: Mapped[str] = mapped_column(String(20))
+    engine: Mapped[str | None] = mapped_column(String(40))
+    simulated: Mapped[bool | None]
+    cached: Mapped[bool]
+    pages: Mapped[int]
+    cost: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime]
+    ended_at: Mapped[datetime | None]
+
+
 class AiUsage(Base):
     """Uma chamada de IA: a reserva, o custo estimado e o que o provedor contou. Nenhum texto."""
 

@@ -47,6 +47,8 @@ GRANTED = {
         "public.chat_temporary_runs": {"SELECT", "INSERT", "DELETE"},
         "public.assistant_settings": {"SELECT"},
         "public.ai_usage": {"SELECT"},
+        "public.web_settings": {"SELECT"},
+        "public.web_searches": {"SELECT"},
         "public.attachments": {"SELECT", "DELETE"},
         "public.attachment_contents": {"SELECT"},
         "public.attachment_fields": {"SELECT"},
@@ -188,7 +190,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 79)
+        self.assertEqual(len(tables), 81)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -419,6 +421,7 @@ class PermissionTests(DatabaseTestCase):
                 ("reserve_attempt", False, safe_path, []),
                 ("reserve_origin", True, safe_path, api),
                 ("reserve_password", False, safe_path, []),
+                ("reserve_web_search", True, safe_path, api),
                 ("reset_state", False, safe_path, []),
                 ("resolve_bling_destination", True, safe_path, worker),
                 ("review_contribution", True, safe_path, api),
@@ -434,6 +437,7 @@ class PermissionTests(DatabaseTestCase):
                 ("save_offer_draft", True, safe_path, api),
                 ("save_passage_meaning", True, safe_path, worker),
                 ("save_preferences", True, safe_path, api),
+                ("save_web_settings", True, safe_path, api),
                 ("see_alerts", True, safe_path, api),
                 ("service_health", True, safe_path, api),
                 ("session_access", True, safe_path, api),
@@ -450,6 +454,7 @@ class PermissionTests(DatabaseTestCase):
                 ("settle_bling_revocation", True, safe_path, api),
                 ("settle_origin", True, safe_path, api),
                 ("settle_pos_order", True, safe_path, worker),
+                ("settle_web_search", True, safe_path, api),
                 ("show_bling_attempt", True, safe_path, api),
                 ("simulate_alert_rule", True, safe_path, api),
                 ("start_bling_attempt", True, safe_path, api),

@@ -36,8 +36,9 @@ from app.assistant.fence import Fence
 from app.assistant.library import LIBRARY
 from app.assistant.routing import VERSION, Load, Why, available, choose, passed_over
 from app.assistant.speech import Speech, Subject, instead, subject
-from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown, Written
+from app.assistant.streaming import AnswerFailed, Doing, Failure, Piece, Shown, Written
 from app.assistant.technical import TECHNICAL
+from app.assistant.web import WEB, automatic
 from app.attachments import store as attachments
 from app.attachments.labels import Field
 from app.attachments.store import Source
@@ -45,10 +46,12 @@ from app.knowledge.embeddings import Embedder
 from app.products.sold import SoldSource
 from app.products.source import ProductSource
 from app.sales_service import QueryFailed
+from app.websearch import settings as web_settings
+from app.websearch.service import WebSearch
 
 logger = logging.getLogger("uvicorn.error")
 
-INSTRUCTIONS_VERSION = 6
+INSTRUCTIONS_VERSION = 7
 INSTRUCTIONS = (
     "Você é o Teseu, assistente de uma loja de peças de eletrodomésticos. Responda em português do Brasil, em poucas "
     "frases, com palavras simples e sem formatação.\n"
@@ -72,6 +75,10 @@ WITH_THE_BASE = (
 WITH_THE_LIBRARY = (
     "\n- Para o que está em um manual ou é uma regra de atendimento da loja (prazo, troca, garantia, desconto), "
     "proponha a busca na biblioteca."
+)
+WITH_THE_WEB = (
+    "\n- Se a pessoa pedir a internet, proponha a pesquisa. Proponha também quando a pergunta for geral e nenhuma "
+    "orientação nem outra consulta a responder. Não invente o que uma página diz."
 )
 NAMES = {
     Field.BRAND: "marca",
@@ -136,9 +143,12 @@ def described(sources: Sequence[Source]) -> str:
     return "\n".join(lines)
 
 
-def instructed(remembered: Sequence[str], technical: bool = False, library: bool = False) -> str:
+def instructed(
+    remembered: Sequence[str], technical: bool = False, library: bool = False, internet: bool = False
+) -> str:
     """As regras primeiro. O que a pessoa mandou lembrar entra como preferência dela, e não muda o que ela pode."""
     rules = INSTRUCTIONS + (WITH_THE_BASE if technical else "") + (WITH_THE_LIBRARY if library else "")
+    rules += WITH_THE_WEB if internet else ""
     if not remembered:
         return rules
     listed = "\n".join(f"- {text}" for text in remembered)
@@ -165,16 +175,23 @@ class ChatAssistant:
         knowledge: bool = False,
         erp: bool = False,
         embedder: Embedder | None = None,
+        web: WebSearch | None = None,
     ) -> None:
         self._providers = {one.name: one for one in providers}
         self._products, self._sold, self._now, self._catalog = products, sold, now, catalog
         self._knowledge, self._erp, self._embedder = knowledge, erp, embedder
+        self._web = web
         self._cooldown = Cooldown()
 
     @property
     def simulated(self) -> bool:
-        """Também quando só as vendas são inventadas: a produção recusa os dois."""
-        return any(one.simulated for one in (*self._providers.values(), *([self._sold] if self._sold else [])))
+        """Também quando só as vendas ou as páginas da internet são inventadas: a produção recusa todos."""
+        return any(one.simulated for one in (*self._providers.values(), self._sold, self._web) if one)
+
+    @property
+    def searches(self) -> bool:
+        """Se esta instalação tem com que pesquisar na internet. Quem liga é o proprietário de cada empresa."""
+        return self._web is not None
 
     @property
     def providers(self) -> frozenset[str]:
@@ -225,7 +242,8 @@ class ChatAssistant:
         if begun.grant is None:
             begun = replace(begun, grant=(await settings.read(use.database, who)).grant)
         access = await use.access()
-        allowed = tools.offered(access, self._products, self._sold, self._knowledge, self._erp)
+        allowed = tools.offered(access, self._products, self._sold, self._knowledge, self._erp, self.searches)
+        policy = await web_settings.read(use.database, who) if self.searches else None
         remembered: tuple[str, ...] = ()
         if begun.before is not None:  # temporária: nem lê nem usa o que está guardado
             before = begun.before
@@ -238,9 +256,9 @@ class ChatAssistant:
             raise AnswerFailed(Failure.SOURCE)
         question = f"{begun.text}\n\n{described(sources)}" if sources else begun.text
         earlier = context.before(before)
-        offered = tools.narrowed(allowed, begun.text, earlier)
+        offered = tools.narrowed(allowed, begun.text, earlier, automatic(policy, access.role))
         names = {one.name for one in offered}
-        rules = instructed(remembered, TECHNICAL in names, LIBRARY in names)
+        rules = instructed(remembered, TECHNICAL in names, LIBRARY in names, WEB in names)
         prompt = Prompt(
             rules,
             (*history(before), Message(Speaker.PERSON, question)),
@@ -300,15 +318,20 @@ class ChatAssistant:
             knowledge=self._knowledge,
             erp=self._erp,
             embedder=self._embedder,
+            web=self._web,
+            policy=policy,
         )
         try:
             outcome = await tools.run(said.proposed.name, said.proposed.arguments, asked)
+            if outcome.search is not None:
+                yield Doing.SEARCHING
+                outcome = await tools.online(outcome, asked)
         except QueryFailed as exc:  # a frase é da aplicação, nunca do Bling
             raise AnswerFailed(Failure.LOOKUP, exc.shown) from None
         if outcome.whole.kind is Kind.LOOKUP and outcome.whole.proof is None:
             raise RuntimeError("Uma consulta sem a prova do que foi lido.")
-        if outcome.table:
-            yield Shown(outcome.table)
+        for table in filter(None, (outcome.table, outcome.pages)):
+            yield Shown(table)
         yield replace(outcome.whole, detail=(outcome.whole.detail or {}) | by, uses=uses, approval=approval)
 
     async def _answered(

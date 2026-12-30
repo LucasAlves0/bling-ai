@@ -14,6 +14,8 @@ const settings = (more = {}) => ({
   versao: 3, ligado: true, reserva: false, limites: LIMITS,
   modelos: [model("um", "Modelo Um", { aprovado: true }), model("dois", HOSTILE), model("tres", "Modelo Três", { instalado: false })], ...more,
 });
+const searches = (more = {}) => ({ pesquisas: 0, sem_resposta: 0, repetidas: 0, custo: "0", ...more });
+const internet = (more = {}) => ({ versao: 2, instalada: true, modo: "manual", perfis: ["owner", "seller"], pessoa_por_dia: 20, empresa_por_dia: 100, dia: searches(), mes: searches(), ...more });
 const A = { id: "a", nome: "Loja A", perfil: "owner" };
 const view = (more = {}) => ({
   etapa: "pronta", nome: "Ana", email: "ana@demo.example", empresa: A, empresas: [A], impedimento: null,
@@ -51,6 +53,7 @@ function defaults() {
   routes.set("GET /sessao/abertas", []);
   routes.set("GET /assistente/configuracao", settings());
   routes.set("GET /assistente/consumo", usage());
+  routes.set("GET /assistente/pesquisa", internet());
 }
 defaults();
 Object.assign(globalThis, { window, document });
@@ -109,6 +112,35 @@ describe("configuração do assistente", { concurrency: false }, () => {
     await submit("assistant-form");
     assert.deepEqual(sent("POST /assistente/configuracao"), [{ versao: 3, ligado: true, reserva: false, modelos: ["dois", "um"], limites: LIMITS }]);
     assert.match($("team-notice").textContent, /gravada/);
+  });
+
+  test("a pesquisa na internet é decidida à parte, com quem e até quanto", async () => {
+    routes.set("GET /assistente/pesquisa", internet({ mes: searches({ pesquisas: 3, sem_resposta: 1, custo: "0.02" }) }));
+    await openAssistant();
+    const form = $("web-form");
+    const box = (value) => form.querySelector(`[name="perfis"][value="${value}"]`);
+    assert.deepEqual(["owner", "admin", "manager", "seller"].map((one) => box(one).checked), [true, false, false, true]);
+    assert.match($("web-usage").textContent, /24 horas: 0 pesquisas\. Últimos 30 dias: 3 pesquisas, 1 sem resposta, US\$ 0,02\./);
+    form.elements.pessoa_por_dia.value = "200";
+    await submit("web-form");
+    assert.match($("web-form-error").textContent, /precisa caber/);
+    form.elements.pessoa_por_dia.value = "5";
+    box("owner").checked = box("seller").checked = false;
+    await submit("web-form");
+    assert.match($("web-form-error").textContent, /ao menos um perfil/);
+    assert.deepEqual(sent("POST /assistente/pesquisa"), []);
+    box("manager").checked = true;
+    form.elements.modo.value = "automatic";
+    routes.set("POST /assistente/pesquisa", { resultado: "feito" });
+    await submit("web-form");
+    assert.deepEqual(sent("POST /assistente/pesquisa"), [{ versao: 2, modo: "automatic", perfis: ["manager"], pessoa_por_dia: 5, empresa_por_dia: 100 }]);
+  });
+
+  test("sem um buscador no servidor, a pesquisa só pode ficar desligada", async () => {
+    routes.set("GET /assistente/pesquisa", internet({ instalada: false, modo: "off" }));
+    await openAssistant();
+    assert.match($("web-state").textContent, /Falta configurar/);
+    assert.deepEqual([...$("web-form").elements.modo.options].map((one) => one.disabled), [false, true, true]);
   });
 
   test("não liga sem um modelo aprovado", async () => {

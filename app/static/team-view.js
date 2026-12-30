@@ -58,6 +58,7 @@ export const ACTIONS = {
   "offer_rule.resumed": "Regra de sugestão retomada",
   "offer_rule.archived": "Regra de sugestão arquivada",
   "offer_settings.changed": "Avaliação das vendas ligada ou desligada",
+  "web_settings.changed": "Pesquisa na internet ligada, desligada ou com outros limites",
   "assistant_settings.changed": "Assistente ligado, desligado ou com outros modelos",
   "alert_rule.saved": "Regra de alerta gravada",
   "alert_rule.activated": "Regra de alerta ativada",

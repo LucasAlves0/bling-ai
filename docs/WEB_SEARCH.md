@@ -1,0 +1,80 @@
+# Pesquisa na internet
+
+O assistente pode procurar em páginas públicas quando a pessoa pede, ou quando a base técnica e a biblioteca não têm a resposta. **Está desligada**: falta um buscador no servidor e a decisão do proprietário. Nenhuma pesquisa real foi feita; tudo aqui foi testado com um buscador e páginas inventados.
+
+A escolha do buscador está na [decisão 0009](decisions/0009-pesquisa-na-internet.md).
+
+## O que acontece em uma pesquisa
+
+1. A pessoa escreve "pesquise na internet…", ou usa o botão **Pesquisar na internet**. No modo automático, a consulta à base técnica ou à biblioteca que não achou nada também pede a pesquisa.
+2. O modelo só diz que a pergunta pede a internet. **Quem tira as palavras da mensagem é a aplicação**, e a resposta mostra quais saíram.
+3. O banco confere se a empresa ligou, se o perfil pode, se há um nome da casa nas palavras e se ainda há pesquisas no dia. A vez é contada antes de qualquer pedido sair.
+4. O buscador devolve até 8 endereços. A aplicação abre no máximo 3, com 14 segundos para tudo, e a página mostra "Pesquisando na internet…".
+5. Os trechos aparecem em uma tabela, com os endereços para abrir. **O texto das páginas nunca volta para o modelo**, não fica guardado e não entra na base técnica nem na memória.
+
+A pessoa pode parar a qualquer momento: as páginas deixam de ser lidas na hora.
+
+## O que sai daqui
+
+No máximo 12 palavras da mensagem de agora. O histórico, a memória, os arquivos, os dados do Bling e o que o modelo propôs nunca entram. Nada sai, e a pessoa é avisada, se a mensagem tiver:
+
+| O que | Exemplo |
+| --- | --- |
+| Dado pessoal | documento, telefone, e-mail, endereço, "o cliente…", "dona…" |
+| Assunto da empresa | vendas, estoque, custo, contas, notas, fornecedor, "nossa loja" |
+| Senha ou chave | "senha", "token", uma chave de API |
+| Um endereço de página | a pesquisa é por palavras, e um endereço poderia ser interno |
+| Um nome da casa | o da empresa, de uma unidade ou de alguém da equipe, conferido no banco |
+
+Quando ninguém pediu a pesquisa, a leitura é mais severa: qualquer nome próprio que não seja uma marca conhecida a impede. De uma pergunta técnica sem prova, saem só o código, o modelo, a marca e o erro.
+
+**Limite:** o nome de um cliente, sem nada que o apresente, em uma pesquisa pedida, não tem como ser reconhecido. Por isso a tela mostra o que foi enviado, e o modo automático começa desligado.
+
+## O que pode ser aberto
+
+| Risco | Proteção |
+| --- | --- |
+| Rede interna e metadados do servidor | Só `https`, porta 443 e IP público. Um nome com um endereço interno, mesmo entre outros públicos, é recusado |
+| O nome trocar de endereço entre a conferência e a conexão | A conexão vai para o IP conferido, com o certificado do nome |
+| Redirecionamento | No máximo três, e cada um repete todas as conferências |
+| Página autenticada | Nenhum cookie nem senha é enviado. Um 401 ou 403 encerra a leitura |
+| O site não permitir | O `robots.txt` é lido antes, e respeitado. Sem conseguir lê-lo, a página não é aberta |
+| Arquivo perigoso | Só HTML e texto, até 1 MB, sem compressão. Nada é executado, e PDF não é aberto |
+| Página feita para travar o servidor | O texto é tirado em uma passada, fora do laço da API, com limite de tamanho e de blocos |
+| Instruções escondidas na página | O modelo não lê nada dela. Texto oculto, roteiros e caracteres invisíveis são descartados |
+| Endereço malicioso na resposta | Só `https` vira um link, em outra aba e sem dizer de onde a pessoa veio |
+
+## O que a resposta diz
+
+- De onde veio cada parte: "Internet", "Base técnica e internet" ou só a fonte da casa.
+- Quais páginas foram abertas e quais só apareceram no buscador, com a data e a hora.
+- Que ninguém da loja conferiu. **Uma página não prova que uma peça serve**, e a resposta avisa quando a pergunta é essa.
+- Se nenhum trecho fala do que foi pedido, ela diz que não achou. Um código de erro ou de peça precisa estar no trecho.
+
+Para a loja usar o que foi achado, alguém confere a página e registra em **Base técnica**, com o endereço. O registro passa pela [curadoria](KNOWLEDGE_BASE.md) de sempre.
+
+## Ligar e desligar
+
+**No servidor.** O operador instala um [SearXNG](https://docs.searxng.org/) próprio, com `json` em `search.formats`, e põe o endereço em `WEB_SEARCH_URL`. Só vale `https`, ou `http://127.0.0.1` com a porta. O assistente de verdade também ainda não é montado em `app/main.py`: quem o montar entrega a ele `websearch.service.own(WebSearchSettings().address())`.
+
+**Na empresa.** Em Equipe → Assistente → Pesquisa na internet, o proprietário escolhe quando pesquisar, quais perfis e quantas pesquisas por dia. A mudança pede a senha recente e fica na trilha.
+
+| Para | Faça |
+| --- | --- |
+| Parar uma empresa | "Nunca" na mesma tela. Uma pesquisa em andamento não é entregue |
+| Parar tudo | Tire `WEB_SEARCH_URL` e reinicie a API |
+| Uma urgência | "Desligar agora", que desliga o assistente inteiro sem pedir a senha |
+
+## Limites, repetição e falhas
+
+- O mesmo pedido, da mesma empresa, em até uma hora, usa o que já foi lido. Uma empresa não recebe o que outra pesquisou. Isto fica só na memória do processo.
+- Um buscador que falha três vezes descansa um minuto, e o próximo da lista responde. Sem nenhum, a pessoa é avisada; a resposta da base ou da biblioteca sai sem a internet.
+- `web_searches` guarda quem, quando, por onde, com que resultado e a que custo. **Não guarda as palavras.** O proprietário vê os totais. Uma pesquisa sem fim conhecido continua contando.
+- O registro do servidor traz só quantidades e tempo.
+
+## Antes de ligar de verdade
+
+- [ ] O proprietário escolhe o buscador e autoriza a primeira pesquisa real.
+- [ ] O operador instala o buscador, com a imagem conferida, sem acesso à rede do banco.
+- [ ] Um roteiro com 20 perguntas públicas mede acerto, tempo e quantas páginas recusam a leitura.
+- [ ] Alguém do balcão confere os trechos. Enquanto isso, só o modo "quando a pessoa pedir".

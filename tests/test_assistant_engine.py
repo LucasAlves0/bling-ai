@@ -31,6 +31,7 @@ from app.assistant.library import LIBRARY
 from app.assistant.settings import Grant, Policy
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown
 from app.assistant.technical import TECHNICAL
+from app.assistant.web import WEB
 from app.attachments.labels import Field
 from app.attachments.store import Source
 from app.business_rules.versions import RulesVersion
@@ -200,7 +201,7 @@ class PromptTests(EngineTestCase):
 
     async def test_only_what_the_profile_allows_is_offered(self):
         for role, products, names in (
-            (Role.OWNER, SimulatedProducts(), set(tools.REGISTRY) - {TECHNICAL, LIBRARY, ERP}),
+            (Role.OWNER, SimulatedProducts(), set(tools.REGISTRY) - {TECHNICAL, LIBRARY, ERP, WEB}),
             (Role.OWNER, None, {tools.ORDERS, tools.TOTAL, tools.MISSING, tools.GUIDE}),
             (Role.SELLER, SimulatedProducts(), {tools.PRODUCT, tools.MISSING, tools.GUIDE, tools.ANALYSIS}),
         ):
@@ -215,6 +216,27 @@ class PromptTests(EngineTestCase):
             access = await FakeUse(role).access()
             found = {one.name for one in tools.offered(access, None, None, False, on)}
             self.assertEqual(ERP in found, offered, (role, on))
+
+    async def test_the_internet_is_offered_only_when_it_was_asked_or_allowed(self):
+        allowed = tools.offered(await self.use.access(), SimulatedProducts(), None, True, False, True)
+        self.assertNotIn(WEB, [one.name for one in tools.offered(await self.use.access(), None, None, True, True)])
+        for message, automatic, sent in (
+            ("Pesquise na internet o erro E99", False, True),
+            ("Pesquise na internet quanto vendemos", True, True),  # a aplicação explica por que não pesquisou
+            ("Quanto vendemos pela internet ontem?", True, False),
+            ("Pedidos online de ontem", True, False),
+            ("O que é um inversor de frequência?", False, False),
+            ("O que é um inversor de frequência?", True, True),
+            ("O que o Beltrano falou do inversor?", True, False),
+            ("Tem estoque do código 0012-A?", True, False),
+        ):
+            with self.subTest(message, automatic=automatic):
+                found = [one.name for one in tools.narrowed(allowed, message, Before(), automatic)]
+                self.assertEqual(WEB in found, sent)
+                if message.startswith("Pesquise"):
+                    self.assertEqual(found, [WEB])
+        self.assertIn(engine.WITH_THE_WEB, engine.instructed((), internet=True))
+        self.assertNotIn(engine.WITH_THE_WEB, engine.instructed((), True, True))
 
     async def test_the_technical_base_is_offered_only_where_there_is_one(self):
         allowed = {

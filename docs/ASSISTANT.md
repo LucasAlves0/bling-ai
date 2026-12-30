@@ -87,6 +87,7 @@ O modelo escreve texto ou **propõe uma consulta**. A aplicação decide se ela 
 | `analisar_produtos` | Itens vendidos, estoque e orientação de um ou mais produtos. [Como funciona](#análises-de-produtos) | Vendas: quem vê faturamento na empresa toda. Estoque: quem vê estoque |
 | `consultar_base_tecnica` | Se uma peça serve, o que a substitui e códigos de erro, na [base técnica](KNOWLEDGE_BASE.md). Só existe com a base ligada | Quem usa o assistente |
 | `consultar_biblioteca` | Trechos dos documentos da [biblioteca da loja](KNOWLEDGE_BASE.md#a-biblioteca-da-loja). Só existe com a base ligada | Quem usa o assistente, com o que alcança |
+| `pesquisar_na_internet` | Páginas públicas, só com palavras da própria mensagem. Desligada. [Como funciona](WEB_SEARCH.md) | Os perfis que o proprietário escolher |
 | `pedir_informacao` | Nada. Faz uma pergunta pronta | Todos |
 
 - **Nenhuma consulta altera o Bling**, e não há como o modelo criar uma nova.

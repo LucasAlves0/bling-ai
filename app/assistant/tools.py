@@ -19,7 +19,7 @@ from app.access.capabilities import NO_UNITS_YET, UNIT_NOT_SEPARATED, refusal
 from app.access.context import Identity, company_transaction
 from app.access.links import deposit_scope
 from app.access.permissions import Access, AccessDenied, Permission
-from app.assistant import analysis, erp, erp_answers, guidance, heard, library, meaning, planning, technical
+from app.assistant import analysis, erp, erp_answers, guidance, heard, library, meaning, planning, technical, web
 from app.assistant.context import Before, Lookup, Place, pick, places, which
 from app.assistant.contracts import ToolSpec
 from app.assistant.conversations import Kind, Whole
@@ -32,6 +32,7 @@ from app.assistant.planning import ANALYSIS, Ask, Waits
 from app.assistant.proof import Proof, Witness
 from app.assistant.speech import NOT_LOOKED, Subject, subject
 from app.assistant.technical import TECHNICAL
+from app.assistant.web import WEB
 from app.bling_mcp import BlingReading
 from app.business_rules.policy import Relative
 from app.business_rules.versions import RulesVersion
@@ -61,6 +62,9 @@ from app.sales_service import (
     periods_of,
     total_of,
 )
+from app.websearch.query import asks
+from app.websearch.service import WebSearch
+from app.websearch.settings import Mode, NotNow, Origin, WebPolicy
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -88,6 +92,8 @@ class Use(Company, Protocol):
 class Outcome:
     whole: Whole
     table: dict[str, Any] | None = None  # para a tela, e não para guardar
+    search: web.Search | None = None  # o que ainda falta procurar na internet: quem faz é `online`
+    pages: dict[str, Any] | None = None  # os trechos das páginas, também só para a tela
 
 
 @dataclass(frozen=True)
@@ -108,6 +114,8 @@ class Asked:
     knowledge: bool = False  # se esta instalação usa a base técnica e a biblioteca
     erp: bool = False  # se esta instalação consulta os outros módulos do Bling
     embedder: Embedder | None = None  # a busca por significado, se houver um modelo neste computador
+    web: WebSearch | None = None  # a internet, se quem opera o servidor a ligou
+    policy: WebPolicy | None = None  # o que o proprietário decidiu sobre ela
 
     def earlier(self, found: "_Continues") -> Lookup | None:
         """A consulta que esta continua, se o modelo entendeu que continua uma."""
@@ -220,6 +228,10 @@ class _Technical(_Arguments):
 class _Library(_Arguments):
     continua: bool = False
     texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = None
+
+
+class _Web(_Arguments):
+    continua: bool = False
 
 
 class _Erp(_Period):
@@ -962,7 +974,10 @@ async def _technical(asked: Asked, found: _Technical) -> Outcome:
     detail = _detail(
         asked, source, asked.now, criteria, lookup, avisos=warnings, simulada=simulated, base=str(publication.id),
     )  # fmt: skip
-    return _looked_up(text, detail, proof, table)
+    done = _looked_up(text, detail, proof, table)
+    if answer.state is State.UNPROVEN and web.automatic(asked.policy, (await asked.use.access()).role):
+        return replace(done, search=web.about(read.asked, asked.message))
+    return done
 
 
 def _sources(answer: answers.Answer) -> str:
@@ -1194,7 +1209,13 @@ async def _library(asked: Asked, found: _Library) -> Outcome:
     logger.info("Biblioteca: %d documentos, %.0f ms.", len(used), (time.monotonic() - started) * 1000)
     lookup = Lookup(LIBRARY, technical=library.kept(sought))
     if not used:
-        return clarify(library.nothing(sought), lookup)
+        nothing = clarify(library.nothing(sought), lookup)
+        # Só o que tem cara de técnico: uma regra da loja não está na internet.
+        outside = sought.asked.codes or sought.only.brand or sought.only.category
+        outside = outside and sought.only.kind is not shelves.Kind.PROCEDURE
+        if outside and web.automatic(asked.policy, (await asked.use.access()).role):
+            return replace(nothing, search=web.unasked(asked.message))
+        return nothing
     asked.reused.extend(sought.reused)
     criteria = [*sought.criteria]
     if listing:
@@ -1213,6 +1234,47 @@ async def _library(asked: Asked, found: _Library) -> Outcome:
     proof = Proof(Permission.USE_CHAT, None, documents=used, owners=owners)
     detail = _detail(asked, "Biblioteca da loja", asked.now, criteria, lookup, avisos=warnings)
     return _looked_up(text, detail, proof, table)
+
+
+# --- internet -------------------------------------------------------------------------------------
+
+
+async def _web(asked: Asked, found: _Web) -> Outcome:
+    """O modelo só diz que a pergunta pede a internet. O que sai é lido na mensagem, e procurado por `online`."""
+    if asked.web is None:
+        return refuse(web.WITHOUT)
+    policy = asked.policy or WebPolicy()
+    if policy.mode is Mode.OFF:
+        return refuse(web.REFUSED[NotNow.OFF])
+    if not policy.lets((await asked.use.access()).role):
+        return refuse(web.REFUSED[NotNow.ROLE])
+    if asks(asked.message):
+        search = web.wanted(asked.message)
+        return clarify(search) if isinstance(search, str) else Outcome(clarify("").whole, search=search)
+    # A pessoa não pediu: só vale para uma pergunta geral, com a pesquisa automática ligada e nada de particular nela.
+    general = subject(asked.message, asked.before) is Subject.GENERAL
+    search = web.unasked(asked.message) if general and policy.searches(Origin.AUTOMATIC) else None
+    if search is None or found.continua:
+        return clarify("Para eu pesquisar na internet, peça com o assunto na mesma mensagem.")
+    return Outcome(clarify("").whole, search=search)
+
+
+async def online(outcome: Outcome, asked: Asked) -> Outcome:
+    """Faz a pesquisa que uma consulta deixou pendente. O que a consulta já respondeu continua valendo sem ela."""
+    search, done = outcome.search, replace(outcome, search=None)
+    if search is None or asked.web is None:
+        return done
+    alone = not done.whole.body
+    found = await web.look(asked.web, asked.use.database, asked.who, search, asked.still)
+    if isinstance(found, NotNow):
+        return refuse(web.REFUSED[found]) if alone else done
+    if found is None:
+        return refuse(web.FAILED) if alone else done
+    body = f"{done.whole.body} {web.text(found)}".strip()
+    more = web.detail(found, technical.asks_if_it_fits(asked.message))
+    detail = web.beside(done.whole.detail or {}, more, asked.now.isoformat())
+    proof = replace(done.whole.proof or Proof(Permission.USE_CHAT, None), web=True)
+    return replace(_looked_up(body, detail, proof, done.table), pages=web.table(found))
 
 
 async def _missing(_: Asked, found: _Missing) -> Outcome:
@@ -1342,6 +1404,19 @@ REGISTRY: Mapping[str, Tool] = {
             Permission.USE_CHAT,
             _library,
         ),
+        Tool(
+            ToolSpec(
+                WEB,
+                "Procura em páginas públicas da internet. Leva só a escolha: quem tira da mensagem as palavras que "
+                "saem é a aplicação.",
+                _schema(
+                    continua={"type": "boolean", "description": "true se a mensagem depende da anterior."},
+                ),
+            ),
+            _Web,
+            Permission.USE_CHAT,
+            _web,
+        ),
         # O esquema muda com a pessoa: quem o monta é `offered`. Cada operação confere a própria permissão.
         Tool(ToolSpec(ANALYSIS, "", {}), _Analysis, Permission.USE_CHAT, _analysis),
         Tool(_erp_spec(tuple(Topic)), _Erp, Permission.USE_CHAT, _erp),
@@ -1355,6 +1430,7 @@ def offered(
     sold: SoldSource | None = None,
     knowledge: bool = False,
     others: bool = False,
+    internet: bool = False,
 ) -> tuple[ToolSpec, ...]:
     """Só o que o perfil permite e a instalação sabe fazer. O modelo não fica sabendo do resto."""
     found = tuple(
@@ -1363,6 +1439,7 @@ def offered(
         if refusal(access, tool.needs) is None
         and not (name == PRODUCT and products is None)
         and not (name in (TECHNICAL, LIBRARY) and not knowledge)
+        and not (name == WEB and not internet)
         and name not in (ANALYSIS, ERP)
     )
     more = [_analysis_spec(access, products, sold)]
@@ -1371,12 +1448,20 @@ def offered(
     return (*found, *(one for one in more if one))
 
 
-def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tuple[ToolSpec, ...]:
+def narrowed(
+    allowed: tuple[ToolSpec, ...], message: str, earlier: Before, automatic: bool = False
+) -> tuple[ToolSpec, ...]:
     """Das permitidas, só as que a aplicação aceitaria para esta mensagem. Cada uma custa texto em toda pergunta.
 
     Não é um palpite sobre a intenção: é a mesma leitura que depois recusaria a proposta. Na dúvida, vão todas.
+    A internet é a exceção: ela só vai se a pessoa a pediu, ou se `automatic` e a pergunta é geral.
     """
     names = {one.name for one in allowed}
+    if WEB in names:
+        if asks(message):  # também desligada: a resposta diz quem a liga
+            return tuple(one for one in allowed if one.name == WEB)
+        if not automatic or subject(message, earlier) is not Subject.GENERAL or not web.unasked(message):
+            allowed = tuple(one for one in allowed if one.name != WEB)
     if ERP in names:
         was = earlier.lookup is not None and earlier.lookup.tool == ERP
         before = Topic(dict(earlier.lookup.erp)["assunto"]) if was else None

@@ -54,6 +54,7 @@ Instruções comuns a todas as IAs que colaboram neste repositório público. Lo
 | Gestão de tarefas | [docs/TASK_MANAGEMENT.md](docs/TASK_MANAGEMENT.md) |
 | Revisão com o toolkit do Claude Code | [docs/TOOLKIT.md](docs/TOOLKIT.md) |
 | Conhecimento e RAG | [docs/KNOWLEDGE_BASE.md](docs/KNOWLEDGE_BASE.md) |
+| Pesquisa na internet | [docs/WEB_SEARCH.md](docs/WEB_SEARCH.md) |
 
 O roadmap representa o planejamento e os aceites; Issues representam execução; PRs e CI representam alterações e evidências. Leia o contrato especializado da tarefa e as proteções correspondentes antes de modificar código. Em conflito entre fontes, preserve as restrições de segurança e peça decisão ao proprietário.
 

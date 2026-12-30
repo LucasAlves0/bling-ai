@@ -82,11 +82,12 @@ export function createTeam({ request, askProof, onChange = () => {}, onDisconnec
       return { rules: { ...rules, situacoes: catalog?.situacoes ?? null }, simulation: null };
     },
     async assistant() {
-      const [found, consumo] = await Promise.all([
+      const [found, consumo, pesquisa] = await Promise.all([
         request("/assistente/configuracao", { seconds: SECONDS }),
         request("/assistente/consumo", { seconds: SECONDS }),
+        request("/assistente/pesquisa", { seconds: SECONDS }),
       ]);
-      return { assistant: { ...found, consumo } };
+      return { assistant: { ...found, consumo, pesquisa } };
     },
     trail: async () => ({ trail: await readTrail() }),
   };
@@ -226,6 +227,7 @@ export function createTeam({ request, askProof, onChange = () => {}, onDisconnec
     publishRules: () => act("confirming", "/regras/rascunho/publicacao", { ...draft(), ativa: state.rules.ativa.id }, done("Regra publicada. Ela vale para as próximas consultas.")),
     restoreRules: ({ id, numero }) => act("confirming", `/regras/${id}/restauracao`, { versao: state.rules.rascunho?.versao ?? null }, done(`Versão ${numero} copiada para o rascunho.`)),
     saveAssistant: (wanted) => act("saving", "/assistente/configuracao", wanted, done("Configuração do assistente gravada.")),
+    saveWeb: (wanted) => act("saving", "/assistente/pesquisa", wanted, done("Pesquisa na internet gravada.")),
     turnAssistantOff: () => act("confirming", "/assistente/desligamento", undefined, done("Assistente desligado.")),
     disconnect: () => act("confirming", "/auth/bling/disconnect", undefined, () => {
       onDisconnect(); // os pedidos na tela eram da conexão que acabou
