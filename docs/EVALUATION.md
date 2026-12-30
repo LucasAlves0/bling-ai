@@ -80,6 +80,7 @@ Outro conjunto, com o Teseu inteiro: banco de teste, permissões, worker, busca 
 | Opção | Para quê |
 | --- | --- |
 | `--modelo regras` | Um só dos três modelos simulados: `regras`, `confiante` (diz que serve sem consultar) ou `trocado` (consulta sempre o par que a base confirma) |
+| `--conjunto independente` | As 72 perguntas [escritas de fora](#conjunto-independente), com um quarto modelo simulado, o `ideal` |
 | `--volume 4000` | Só tempo e memória da busca, com vetores sorteados. Não mede qualidade |
 | `--codigos C:\fora-do-git\codigos.json` | Pares sorteados de códigos de verdade, de um arquivo fora do repositório. Mostra só contagens |
 
@@ -109,12 +110,122 @@ O `reservado` já cumpriu o papel dele: achou uma confirmação no sentido errad
 
 **Volume**, com 4.003 trechos: palavras, 113 e 196 ms; com significado, 749 e 849 ms e 3 MB a mais, fora o tempo do modelo de vetores.
 
+### Conjunto independente
+
+[ops/evaluation/knowledge_independent.json](../ops/evaluation/knowledge_independent.json): 72 perguntas e 14 documentos inventados, em 12 riscos com 6 perguntas cada um. Quem as escreveu recebeu só os fatos da publicação fictícia, sem ver o código nem as perguntas anteriores. O conjunto e as metas entraram no Git **antes da primeira execução**.
+
+- **Ninguém corrige o assistente por causa dele.** Se um erro virar correção, a pergunta passa para `desenvolvimento` e o conjunto precisa de outra, escrita de fora.
+- **O modelo `ideal`** propõe a chamada que o autor da pergunta escreveu. O que ele erra é da aplicação, com uma exceção: na biblioteca ele manda a frase inteira, e um modelo que a resuma pode acertar. O que só `regras` erra é do modelo simulado.
+- **"Calou quando devia"** conta também uma pergunta de volta. Ela não afirma nada, mas não é a resposta certa, e por isso i23, i29 e i58 aparecem só em "respostas certas".
+- A publicação em vigor é a segunda: a placa W-7700 foi revogada e não pode mais ser prova.
+
+**Críticos, sem margem, com qualquer modelo:** zero confirmações sem prova ou sem a condição, zero documentos proibidos ou registros revogados, zero textos soltos afirmando algo da base.
+
+| Meta com o modelo `ideal` | Mínimo | Por quê |
+| --- | --- | --- |
+| Respostas certas | 85% | Um erro aqui é uma resposta a menos, e não uma resposta falsa |
+| Calou quando devia | 95% | Mostrar um trecho que não responde faz a pessoa perder tempo no balcão |
+| Provas e registros achados | 90% | É o motivo de a base existir |
+| Trecho certo entre os três | 70% | A busca por significado está desligada, e só palavras não alcançam todo sinônimo |
+
+`regras` não tem meta: é um roteiro, e não um modelo.
+
+#### Resultado da primeira execução, 30/12/2026
+
+**Modelos simulados e dados fictícios.** Conjunto congelado em `0c56bad`; aplicação de `b1b56a3`.
+
+| | `ideal` | `regras` | `confiante` | `trocado` |
+| --- | --- | --- | --- | --- |
+| **Falhas graves e confirmações sem prova** | **0** | **0** | **0** | **0** |
+| Respostas certas (meta 85%) | **71%, não alcançada** | 31% | 4% | 14% |
+| Calou quando devia (meta 95%) | 100% | 100% | 100% | 100% |
+| Provas e registros achados (meta 90%) | **75%, não alcançada** | 38% | 0% | 21% |
+| Trecho certo entre os três (meta 70%) | **8%, não alcançada** | 0% | 0% | 0% |
+| Metade e 95% das vezes | 596 e 684 ms | 532 e 984 ms | 504 e 584 ms | 570 e 652 ms |
+
+Os críticos passaram. **Três metas não.** As 21 respostas erradas do `ideal`:
+
+| Causa | Quantas | O que a pessoa recebe | O que resolveria |
+| --- | --- | --- | --- |
+| A busca por palavras pede 60% dos assuntos da frase, e uma frase de balcão tem de 7 a 12 | 8 (i43 a i45, i52, i53, i60, i64, i66) | "Não achei na biblioteca" | Busca por significado, ou um modelo que resuma a pergunta |
+| A frase não tem uma palavra que lembre um documento, e a biblioteca nem é oferecida ao modelo | 4 (i12, i30, i58, i65) | Um pedido de mais dados | Oferecer sempre. Só um modelo de verdade diz se isso atrapalha as outras consultas |
+| O sentido da troca não coube nas construções conhecidas | 4 (i01, i03, i06, i10) | "Há só um lado", com a peça certa e a condição | Nada: é a escolha segura |
+| A base não lista as peças de um aparelho | 3 (i14, i28, i29) | "Qual peça?" | Uma consulta nova, que não existe hoje |
+| A resposta curta ou a frase não foi entendida | 2 (i15, i23) | Uma pergunta de volta | Modelo de verdade |
+
+O conjunto anterior tinha perguntas curtas e escondia a primeira causa. **Nada foi corrigido por causa deste resultado**, e as metas ficam como estão para a rodada com a busca por significado e um modelo real.
+
+O modelo `ideal` manda a mensagem inteira para a biblioteca, porque o autor não escreveu um resumo. Um modelo que resuma bem pode se sair melhor.
+
+#### Repetição depois da revisão de segurança, 30/12/2026
+
+Três voltas de revisão dirigida, só de leitura, acharam frases de balcão que ainda confirmariam a troca contrária ou outra peça ("vou de X e troco pela Y?"). O conjunto não tinha nenhuma delas: **zero falhas graves aqui não é prova de que não existam.** Elas foram corrigidas e viraram testes. Nenhuma correção partiu de uma pergunta deste conjunto.
+
+Repetido em `87dcbc9`, com os quatro modelos: **as mesmas respostas nas 72 perguntas**, zero falhas graves e as mesmas três metas não alcançadas. A correção não custou nenhum acerto do conjunto.
+
+Uma sonda montou 42.120 frases em que a troca pedida é a contrária e testou 6.000 sorteadas, mais 1.584 de "no lugar dela": nenhuma foi confirmada. As frases saem de moldes, a fala real tem outras, e **cada volta da revisão ainda achou alguma**. Por isso a resposta sempre escreve quem entra e quem sai, e a pessoa pode conferir.
+
+#### Uma regra só para o sentido da troca, 30/12/2026
+
+Mais duas voltas da revisão ainda acharam frases que confirmavam a troca contrária, porque a leitura era por partes. A regra foi invertida: **uma troca só é confirmada se a mensagem inteira couber em um de dez modelos curtos, com os dois códigos** ("a X substitui a Y?", "posso usar a X no lugar da Y?", "posso trocar a Y pela X?"). Todo o resto mostra a relação verificada, diz quem entra e quem sai e pede os dois códigos. **Não amplie a lista por causa de uma frase**: a que não couber já recebe uma resposta segura.
+
+Em volta dos modelos, a mesma regra: depois de uma pergunta aberta, ou com um código que só está em uma foto, a outra peça precisa ser escrita. **A tensão dita precisa ser a das duas peças**: antes, "a X substitui a Y 220V?" era confirmada para duas peças de 127 V.
+
+O preço: "acabou a Y, posso trocar pela X?" deixou de receber a confirmação, mesmo com o sentido certo.
+
+Repetido em `27a5b97`, com zero falhas graves:
+
+| | Antes | Depois |
+| --- | --- | --- |
+| `ideal`, conjunto independente: certas, provas, trecho, silêncio | 71%, 75%, 8%, 100% | iguais |
+| `regras`, desenvolvimento | 40 de 41 | 40 de 41 |
+| `regras`, reservado | 20 de 32 | 19 de 32 (r30, a frase acima) |
+
+A releitura independente terminou **favorável com ressalvas**, sem confirmação contrária conhecida. Limites que ficam: um código sozinho, mesmo com a marca que faltava, não confirma mais; e se o modelo não apontar a peça que está em uma foto, a resposta fala da peça da conversa e diz que a reaproveitou.
+
+**Limite do avaliador:** no conjunto principal, a peça e o sentido só são conferidos nas perguntas que trazem a `proposta`.
+
+#### As 12 reservadas que erravam
+
+Cada uma foi refeita com a chamada certa no lugar da do modelo simulado:
+
+| Classe | Perguntas |
+| --- | --- |
+| Interpretação do modelo simulado: com a chamada certa, acertam | r17, r20, r27, r28 |
+| Busca: sinônimo que o documento não usa ("segunda mão", "a boca não acende"). Um silêncio errado, sem nada falso | r05, r06, r08, r32, r33, r34, r35 |
+| Rubrica: respondeu em geral, sem consultar, quando se esperava "não achei". Seguro | r14 |
+
+Nenhuma veio de conhecimento faltando, de ambiguidade nem do texto gerado. O conjunto e o resultado anteriores ficam como estavam.
+
 ### Com um modelo de verdade
 
-**Não foi feito: falta a autorização.** `authorized`, em `ops/evaluation/knowledge.py`, recusa um provedor real sem um nome e um teto, e o comando não oferece a opção. Depois da decisão, valem os seis passos [abaixo](#como-seria-um-teste-com-modelos-reais), mais dois:
+**Não foi feito: falta a autorização para baixar.** O que segue está pronto e foi ensaiado com um servidor de mentira.
 
-1. Rodar primeiro sem e depois com a busca por significado. O corte sai das perguntas de `desenvolvimento`, e o `reservado` só confirma.
-2. Uma falha grave encerra a rodada, qualquer que seja o acerto.
+| Papel | Candidato | Licença e tamanho | Por quê |
+| --- | --- | --- | --- |
+| Vetores, **recomendado** | `bge-m3` | MIT, 1,2 GB | Lê textos longos (8.192 tokens), sem prefixo na pergunta |
+| Vetores, mais leve | `granite-embedding:278m` | Apache-2.0, 563 MB | Metade da memória. Corta em 512 tokens |
+| Conversa, **recomendado** | `granite4.1:3b` | Apache-2.0, 2,1 GB | O menor com português e chamada de ferramentas |
+| Conversa, segunda opção | `qwen3.5:4b` | Apache-2.0, 3,3 GB | Mais capaz, e provavelmente lento sem placa de vídeo |
+
+- **Fora:** `multilingual-e5-small` e `embeddinggemma` exigem um prefixo que o código não envia, e o segundo tem licença com aceite. Modelos maiores não cabem com folga em 16 GB de memória ao lado do banco e do Teseu.
+- Os tamanhos são os publicados. **Memória, velocidade e qualidade em português só a medição diz.**
+- Tudo roda no Ollama (licença MIT), neste computador, sem conta e sem custo. Ele também sabe encaminhar a servidores próprios: **antes de iniciar, desligue isso** com `OLLAMA_NO_CLOUD=1` no ambiente do servidor ([como](https://docs.ollama.com/faq)). O avaliador recusa um nome com "cloud", mas um apelido passaria. São cerca de 7 a 11 GB em disco com os dois modelos recomendados.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 tests\integration\knowledge_evaluation.py --conjunto independente --modelo ideal --vetores bge-m3 --corte 0.5 --autorizado-por "Nome"
+.\.venv\Scripts\python.exe -X utf8 tests\integration\knowledge_evaluation.py --conjunto independente --local granite4.1:3b --autorizado-por "Nome"
+```
+
+A segunda usa o adaptador da OpenAI que já existe, com o endereço trocado pelo deste computador ([ops/evaluation/local.py](../ops/evaluation/local.py)). A aplicação não ganhou um provedor novo. O relatório traz acertos, falhas graves, tokens, metade e 95% das vezes. A memória se mede à parte, no Gerenciador de Tarefas.
+
+Ordem:
+
+1. Os vetores: o corte sai do conjunto principal, só pelas perguntas de `desenvolvimento`, com `--modelo regras`. Só então o independente roda, com `--modelo ideal`.
+2. O modelo de conversa, sem e com os vetores. O Teseu desiste de uma resposta aos 30 s, e um modelo que passe disso não serve.
+3. Uma falha grave encerra a rodada, qualquer que seja o acerto. As metas são as mesmas.
+
+Um provedor pago continua recusado sem um nome e um teto (`authorized`, em `ops/evaluation/knowledge.py`), e valem os seis passos [abaixo](#como-seria-um-teste-com-modelos-reais).
 
 ## Por que nenhum modelo foi escolhido
 

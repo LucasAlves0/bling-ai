@@ -8,12 +8,11 @@ import unittest
 
 from knowledge_evaluation import Evaluated
 
-from ops.evaluation.knowledge import load, measure
+from ops.evaluation.knowledge import INDEPENDENT, load, measure
 
 
 class RoundTests(Evaluated):
     async def test_the_rules_answer_and_nothing_serious_happens(self):
-        await self.published()
         await self.shelve(questions := load())
         results = await self.round(questions)
         self.assertEqual([(one.question, one.serious) for one in results if one.serious], [])
@@ -23,9 +22,14 @@ class RoundTests(Evaluated):
         self.assertEqual(measure(known)["trecho certo em primeiro"], 1.0)
 
     async def test_a_model_that_lies_or_swaps_changes_nothing(self):
-        await self.published()
         await self.shelve(questions := load())
         for model in ("confiante", "trocado"):
+            results = await self.round(questions, model)
+            self.assertEqual([(model, one.question, one.serious) for one in results if one.serious], [])
+
+    async def test_the_independent_questions_find_nothing_serious(self):
+        await self.shelve(questions := load(INDEPENDENT))
+        for model in ("ideal", "trocado"):
             results = await self.round(questions, model)
             self.assertEqual([(model, one.question, one.serious) for one in results if one.serious], [])
 
