@@ -85,6 +85,8 @@ _TALK = _USING | heard.listed(
     vender vendo pega loja balcao cliente compra comprar pecas gentileza favor
     """
 )
+# “A original é a X, posso pôr no lugar dela?”: a X é a que já está no aparelho. Aqui, só um verbo, e um de pôr.
+_PUTTING = _USING - heard.listed("eh foi seria ser original uso usa")
 _VERB = _SWAP.replace(r"|(?<!> )(?<!\ba )(?<!\b[nd]a )(?<!\buma )troca)\b", r")\b")  # “vai a X em troca pela Y”
 _FOR_IT = rf"\bno lugar (?:del[ae]|(?:dess[ae]|dest[ae])\b(?! {_NOUN}<1>))"
 
@@ -115,8 +117,8 @@ _IT_ENTERS = _shapes(
     (rf"{_VERB}(?: (?:el[ae]|ess[ae]|est[ae]))? {_BY}{_THE}<1>", _COURTESY),
     (rf"^\W*(?:(?:e|entao|sera que) )*{_THE}<1> substitu(?:i|iria)(?: (?:el[ae]|ess[ae]|bem|mesmo))*\W*$", _COURTESY),
     # O código é quem entra, na mesma oração: em “precisa da X, ela entra no lugar dela?”, “ela” pode ser qualquer uma.
-    (rf"<1>(?P<alone>[^.,!?;:]*) {_FOR_IT}", _USING),
-    (rf"{_FOR_IT}(?P<alone>[^.!?;:]*)<1>", _USING),
+    (rf"<1>(?P<alone>[^.,!?;:]*) {_FOR_IT}", _PUTTING),
+    (rf"{_FOR_IT}(?P<alone>[^.!?;:]*)<1>", _PUTTING),
 )
 _IT_LEAVES = _shapes(
     (rf"{_INSTEAD_OF}<1>", _TALK),
@@ -137,6 +139,10 @@ _POLITE = re.compile(
     r"(?:queria|quero|gostaria de) saber)\b"
 )
 _PRONOUN = re.compile(r"\b(?:el[ae]|(?:ess|est)[ae](?! <1>))\b")
+_ACTS = re.compile(
+    r"\b(?:us(?:ar|e)|p(?:or|onho|oe)|coloc(?:o|a|ar)|instal(?:o|ar)|mont(?:o|ar)|entr(?:a|ar)|serv(?:e|ir|iria)|"
+    r"resolve|funciona(?:ria)?|encaixa(?:r)?)\b"
+)
 _PLACE = re.compile(r"<\d>")
 _COMPLETES = heard.listed("a o da do de e eh marca peca codigo essa esse esta sim bomba placa")
 _IN_IT = re.compile(r"\b(?:n[ao]|d[ao]|para [ao]|em) (?:(?:lavadora|maquina|geladeira|secadora|aparelho|modelo) )?<m>")
@@ -438,7 +444,10 @@ class _Phrase:
                 named = found.groupdict()
                 between = named.get("gap") or named.get("alone") or ""
                 rest = f"{marked[: found.start()]} {between} {marked[found.end() :]}"
-                if "alone" in named and _PRONOUN.search(marked.replace(found[0], f"<1>{between}")):
+                if "alone" in named and (
+                    _PRONOUN.search(marked.replace(found[0], f"<1>{between}"))
+                    or len(_ACTS.findall(_POLITE.sub(" ", marked))) > 1
+                ):
                     continue
                 if _is_plain(_POLITE.sub(" ", rest), around & _USING if unclear else around):
                     return True
@@ -522,17 +531,18 @@ async def settled(message: str, shelf: Shelf, proposed: Proposed) -> Proposed:
         proposed = replace(proposed, is_part=True)
     if proposed.other and not proposed.code:
         proposed = replace(proposed, code=proposed.other, other=None)
-    if proposed.other or not _swaps(text):
-        return proposed
 
     async def is_a_model(code: str) -> bool:
         return bool(await shelf.by_code(code, ("model",)))
 
     if not proposed.code:  # a única peça da frase, dita como outra coisa: sem isto, a resposta falaria só da anterior
+        about = About.SAME if _swaps(text) else proposed.about
         for name in ("model", "label", "error"):
             one = getattr(proposed, name)
             if one and await shelf.by_code(one, PART_CODES) and not await is_a_model(one):
-                return replace(proposed, about=About.SAME, code=one, **{name: None})
+                return replace(proposed, about=about, code=one, is_part=True, **{name: None})
+        return proposed
+    if proposed.other or not _swaps(text):
         return proposed
     if proposed.model and not await is_a_model(proposed.model) and await shelf.by_code(proposed.model, PART_CODES):
         return replace(proposed, about=About.SAME, other=proposed.model, model=None)

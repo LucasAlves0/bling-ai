@@ -7,7 +7,7 @@ negada, e a fonte em toda afirmação. `python -m tests.test_knowledge_quality` 
 
 import unittest
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.assistant import tools
 from app.assistant.context import Before, Lookup
@@ -231,6 +231,11 @@ CASES = (
         for says in (
             "O cliente precisa da AFT-900 entra no lugar dela?",
             "Posso usar no lugar dela, o cliente precisa da AFT-900?",
+            "A original é a AFT-900 posso colocar no lugar dela?",
+            "A máquina usa a AFT-900 pode entrar no lugar dela?",
+            "Posso colocar no lugar dela, a original é a AFT-900?",
+            "A máquina usa a AFT-900 no lugar dela pode?",
+            "Uso a AFT-900 posso pôr no lugar dela?",
         )
     ),
     *(
@@ -368,9 +373,10 @@ class HiddenPartTests(unittest.IsolatedAsyncioTestCase):
         asked = Asked(About.FITS, "AFT-900", model="LAV-0012", brand="Syn Alfa")
         before = Lookup(TECHNICAL, waits=Waits.LABEL, technical=kept(asked))
         message = "E a 0012345679 da Syn Alfa, 127V, serve?"
-        proposed = await settled(message, shelf, Proposed(About.FITS, "0012345679"))
-        read = understood(message, proposed, before, await shelf.brands(), ())
-        self.assertEqual(read.asked and read.asked.part, "0012345679")
+        for name in ("code", "label", "error", "model"):
+            proposed = await settled(message, shelf, replace(Proposed(About.FITS), **{name: "0012345679"}))
+            read = understood(message, proposed, before, await shelf.brands(), ())
+            self.assertEqual(read.asked and read.asked.part, "0012345679", name)
 
     async def test_a_longer_code_is_another_part(self):
         for longer in ("AFT-900-PLUS", "AFT-900/PLUS"):
