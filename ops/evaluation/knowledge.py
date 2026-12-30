@@ -221,7 +221,8 @@ def _same_parts(asked: Proposal, text: str) -> bool:
         said.find(re.sub(r"[^a-z0-9]", "", one.lower())) if one else None
         for one in (asked.codigo, asked.outro_codigo, asked.modelo)
     )
-    return -1 not in (enters, leaves, model) and (None in (enters, leaves) or enters < leaves)
+    brand = re.sub(r"[^a-z0-9]", "", (asked.marca or "").lower())
+    return brand in said and -1 not in (enters, leaves, model) and (None in (enters, leaves) or enters < leaves)
 
 
 def _sentences(text: str) -> list[str]:

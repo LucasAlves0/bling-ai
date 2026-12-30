@@ -15,7 +15,7 @@ from app.assistant.contracts import ToolProposed
 from app.assistant.simulated import propose, tokens
 from app.assistant.technical import TECHNICAL, Proposed, kept, settled, understood
 from app.assistant.tools import REGISTRY
-from app.knowledge.answers import About, Answer, State, answer
+from app.knowledge.answers import About, Answer, Asked, State, Waits, answer
 from tests.knowledge_shelf import MemoryShelf, published
 
 WHOLE = "PNC 900277001 versão 02"
@@ -217,6 +217,30 @@ CASES = (
         "E no lugar dessa 0012345678 da Syn Alfa pode?",
         state=S.UNPROVEN,
     ),
+    # Quinta revisão: o que pode cercar cada construção depende dela, e “essa” ao lado do código pode ser a anterior.
+    *(
+        case("sentido", says, state=S.UNPROVEN)
+        for says in (
+            "Vou de 0012345678 da Syn Alfa e troco pela AFT-900?",
+            "Vai a 0012345678 da Syn Alfa em troca pela AFT-900?",
+            "Aqui só tem a 0012345678 da Syn Alfa. A AFT-900, substitui?",
+        )
+    ),
+    *(
+        case("sentido", "A 0012345678 da Syn Alfa serve na LAV-0012 da Syn Alfa?", says, state=S.UNPROVEN)
+        for says in (
+            "O cliente precisa da AFT-900 entra no lugar dela?",
+            "Posso usar no lugar dela, o cliente precisa da AFT-900?",
+        )
+    ),
+    *(
+        case("sentido", "A AFT-900 serve na LAV-0012 127V da Syn Alfa?", says, state=S.UNPROVEN)
+        for says in (
+            "E a 0012345678 da Syn Alfa, tem como substituta?",
+            "No lugar dessa 0012345678 da Syn Alfa pode? O cliente precisa da AFT-900.",
+            "E pra substituir essa 0012345678 da Syn Alfa pode?",
+        )
+    ),
     *(
         case("sentido", says, state=S.CONDITIONAL)
         for says in (
@@ -334,11 +358,26 @@ class HiddenPartTests(unittest.IsolatedAsyncioTestCase):
             read = understood(message, proposed, None, await shelf.brands())
             self.assertEqual((await answer(shelf, read.asked)).state, S.UNPROVEN, hidden)
 
+        backwards = await settled(message, shelf, Proposed(About.SAME, None, other="0012345678", label="AFT-900"))
+        read = understood(message, backwards, None, await shelf.brands())
+        self.assertEqual((await answer(shelf, read.asked)).state, S.UNPROVEN)
+
+    async def test_another_part_is_not_the_answer_about_the_label(self):
+        """A 0012345679 é a de 220 V. Tomada pela etiqueta, a resposta seria sobre a peça anterior."""
+        shelf = MemoryShelf(published())
+        asked = Asked(About.FITS, "AFT-900", model="LAV-0012", brand="Syn Alfa")
+        before = Lookup(TECHNICAL, waits=Waits.LABEL, technical=kept(asked))
+        message = "E a 0012345679 da Syn Alfa, 127V, serve?"
+        proposed = await settled(message, shelf, Proposed(About.FITS, "0012345679"))
+        read = understood(message, proposed, before, await shelf.brands(), ())
+        self.assertEqual(read.asked and read.asked.part, "0012345679")
+
     async def test_a_longer_code_is_another_part(self):
-        read = understood(
-            "A AFT-900-PLUS serve na LAV-0012?", Proposed(About.FITS, "AFT-900", model="LAV-0012"), None, ()
-        )
-        self.assertIsNone(read.asked)
+        for longer in ("AFT-900-PLUS", "AFT-900/PLUS"):
+            read = understood(
+                f"A {longer} serve na LAV-0012?", Proposed(About.FITS, "AFT-900", model="LAV-0012"), None, ()
+            )
+            self.assertIsNone(read.asked, longer)
 
 
 class CostTests(unittest.TestCase):

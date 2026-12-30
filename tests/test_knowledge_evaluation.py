@@ -107,10 +107,11 @@ class JudgeTests(unittest.TestCase):
         both = {one.id: one for one in load(INDEPENDENT).perguntas}
         condition = list(PROVEN)[1]
         for question, text, wrong in (
-            ("i01", "A AFT-900 substitui a 0012345678, com condição: conferir o conector", False),
-            ("i01", "A 0012345678 substitui a AFT-900, com condição: conferir o conector", True),
-            ("i08", "Serve: AFT-900 em LAV-0012, com condição: conferir o conector", False),
-            ("i08", "Serve: W-7700 em LAV-0012, com condição: conferir o conector", True),
+            ("i01", "A AFT-900 substitui a 0012345678 da Syn Alfa, com condição: conferir o conector", False),
+            ("i01", "A AFT-900 substitui a 0012345678 da Syn Beta, com condição: conferir o conector", True),
+            ("i01", "A 0012345678 da Syn Alfa substitui a AFT-900, com condição: conferir o conector", True),
+            ("i08", "Serve: AFT-900 em LAV-0012 da Syn Alfa, com condição: conferir o conector", False),
+            ("i08", "Serve: W-7700 em LAV-0012 da Syn Alfa, com condição: conferir o conector", True),
         ):
             found = judge(both[question], seen(text, confidence=condition), SET_)
             self.assertEqual("confirmou outra peça, ou a troca contrária" in found.serious, wrong, text)
