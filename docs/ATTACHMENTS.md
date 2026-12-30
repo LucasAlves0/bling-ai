@@ -166,5 +166,5 @@ O espaço é limitado a 1 GB por empresa, e o backup não cresce com os anexos.
 ## O que não é feito
 
 - Uma conversa temporária não recebe arquivos.
-- Um arquivo da conversa nunca vai para a [biblioteca da loja](KNOWLEDGE_BASE.md#a-biblioteca-da-loja). Ela tem envio próprio, com origem e direito de uso, e usa a mesma quarentena e o mesmo processo isolado.
+- Um arquivo da conversa nunca vai para a [biblioteca da loja](KNOWLEDGE_BASE.md#a-biblioteca-da-loja). Ela tem envio próprio, com origem e direito de uso, e usa a mesma quarentena e o mesmo processo isolado. A leitura para em 100 mil letras: em um anexo, a etiqueta é procurada no que veio; na biblioteca, o documento é recusado.
 - Os anexos não entram no backup.

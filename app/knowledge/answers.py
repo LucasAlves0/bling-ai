@@ -522,6 +522,10 @@ async def _one_for_the_other(shelf: Shelf, asked: Asked, part: Record, rows: lis
     def proves(one: Record) -> bool:
         return one.body["is_bidirectional"] or _takes_the_place(one.body)[0] == str(part.id)
 
+    if asked.mutual and not any(one.body["is_bidirectional"] for one in found):
+        ways = [[one for one in found if proves(one) is way] for way in (True, False)]
+        if all(ways):
+            return _both_ways(part, other, *(max(way, key=lambda one: one.body["is_conditional"]) for way in ways))
     # O que responde à pergunta antes do que só diz o contrário, e a troca com condição antes da sem.
     row = min(found, key=lambda one: (not proves(one), not one.body["is_conditional"]))
     new, old = (part, other) if _takes_the_place(row.body)[0] == str(part.id) else (other, part)
@@ -547,6 +551,23 @@ async def _one_for_the_other(shelf: Shelf, asked: Asked, part: Record, rows: lis
         state, f"{text} Isso não diz em qual aparelho a peça serve.",
         None, tuple(sources("equivalência", row)), tuple(dict.fromkeys((*_cautions(part), *_cautions(other)))),
         (row.id, part.id, other.id), parts=codes_of(new) if proved else (),
+    )  # fmt: skip
+
+
+def _both_ways(part: Record, other: Record, there: Record, back: Record) -> Answer:
+    """Duas trocas de mão única, uma em cada sentido: as peças se substituem, cada lado com a sua condição."""
+    texts, conditional = [], False
+    for new, old, row in ((part, other, there), (other, part, back)):
+        condition = said(row.body["condition_details"]) if row.body["is_conditional"] else ""
+        conditional = conditional or bool(condition)
+        ending = f", com condição: {condition}" if condition else "."
+        texts.append(f"{part_name(new)} substitui {part_name(old)}{ending}")
+    return Answer(
+        State.CONDITIONAL if conditional else State.CONFIRMED,
+        f"{' '.join(texts)} Isso não diz em qual aparelho a peça serve.", None,
+        (*sources("equivalência", there), *sources("equivalência no outro sentido", back)),
+        tuple(dict.fromkeys((*_cautions(part), *_cautions(other)))), (there.id, back.id, part.id, other.id),
+        parts=codes_of(part, other),
     )  # fmt: skip
 
 

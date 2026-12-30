@@ -896,7 +896,7 @@ async def _technical(asked: Asked, found: _Technical) -> Outcome:
         proposed = await technical.settled(asked.message, shelf, proposed)
         read = technical.understood(asked.message, proposed, earlier, await shelf.brands(), asked.confirmed)
         if read.asked is None:
-            return clarify(technical.UNCLEAR)
+            return clarify(read.ask)
         if read.asked.about is About.VOLTAGE and not read.asked.model and not read.asked.part:
             return await _guide(asked, _Guide(tema=guidance.Topic.VOLTAGE))
         answer = await answers.answer(shelf, read.asked)
@@ -1024,7 +1024,7 @@ async def _library(asked: Asked, found: _Library) -> Outcome:
     if asked.still is not None:
         await asked.still()
     started, before = time.monotonic(), asked.before.lookup
-    if before and before.tool == TECHNICAL and technical.asks_source(asked.message):
+    if before and before.tool == TECHNICAL and technical.asks_source(asked.message, before):
         return await _technical(asked, _Technical(continua=True, assunto=About.FITS))
     sought = library.understood(asked.message, found.texto, before, asked.confirmed)
     if asked.before.lost and technical.asks_source(asked.message):
@@ -1035,14 +1035,15 @@ async def _library(asked: Asked, found: _Library) -> Outcome:
         listing = not sought.asked.groups and not sought.asked.codes
         if listing:
             names, count = await shelves.titles(session, company, sought.only)
-            used = tuple((one.document, one.number) for one in names)
+            shown = names
         else:
             look = partial(shelves.find, session, company, sought.asked, embedder=asked.embedder, vector=vector)
             hits = await look(sought.only)
             other = not hits and sought.only.kind is not None
             if other:  # o tipo que a pessoa disse pode não ser o que quem importou escolheu
                 hits = await look(replace(sought.only, kind=None))
-            used = tuple(dict.fromkeys((one.document, one.number) for one in hits))
+            shown = hits
+    used = tuple(dict.fromkeys((one.document, one.number) for one in shown))
     logger.info("Biblioteca: %d documentos, %.0f ms.", len(used), (time.monotonic() - started) * 1000)
     lookup = Lookup(LIBRARY, technical=library.kept(sought))
     if not used:
@@ -1061,8 +1062,10 @@ async def _library(asked: Asked, found: _Library) -> Outcome:
         criteria.append(("Confiança", library.CONFIDENCE))
     if technical.asks_if_it_fits(asked.message):
         warnings.append(library.NOT_PROOF)
+    owners = frozenset(one.unit for one in shown if one.unit)
+    proof = Proof(Permission.USE_CHAT, None, documents=used, owners=owners)
     detail = _detail(asked, "Biblioteca da loja", asked.now, criteria, lookup, avisos=warnings)
-    return _looked_up(text, detail, Proof(Permission.USE_CHAT, None, documents=used), table)
+    return _looked_up(text, detail, proof, table)
 
 
 async def _missing(_: Asked, found: _Missing) -> Outcome:
@@ -1224,8 +1227,9 @@ def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tu
         was = earlier.lookup is not None and earlier.lookup.tool == LIBRARY
         if library.asks(message) and not technical.beyond(message):
             return tuple(one for one in allowed if one.name not in (ORDERS, TOTAL, ANALYSIS, PRODUCT))
-        # Uma pergunta que não é sobre os dados da loja pode ter a resposta em um documento, mesmo sem dizer “manual”.
-        if not was and not library.may_ask(message) and subject(message, earlier) is not Subject.GENERAL:
+        # Uma pergunta que não é sobre os dados da loja pode ter a resposta em um documento, mesmo sem dizer “manual”. E
+        # começar com “a” ou “o” depois de uma consulta não a torna uma continuação.
+        if not was and not library.may_ask(message) and subject(message, Before()) is not Subject.GENERAL:
             allowed = tuple(one for one in allowed if one.name != LIBRARY)
     if TECHNICAL in names:
         was = earlier.lookup is not None and earlier.lookup.tool == TECHNICAL

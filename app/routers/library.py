@@ -56,6 +56,7 @@ class DocumentHeader(BaseModel):
     edicao: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
     valido_ate: date | None = None
     arquivo: Annotated[str, StringConstraints(max_length=500)] = ""
+    todas: bool = Field(False, description="Ao trocar, confirma que um documento de uma unidade passa a ser de todas.")
     vista: int | None = Field(None, ge=1, description="Ao trocar, a última versão que a tela mostrava.")
 
 
@@ -77,6 +78,7 @@ class DocumentView(BaseModel):
     marca: str | None
     modelos: list[str]
     unidade: str | None
+    id_unidade: UUID | None
     publico: Audience
     origem: str
     direito: Rights
@@ -160,6 +162,7 @@ def _document(found: Shelved) -> DocumentView:
         marca=named(last.brand) if last.brand else None,
         modelos=last.models,
         unidade=found.unit,
+        id_unidade=last.unit_id,
         publico=Audience(last.audience),
         origem=said(last.origin),
         direito=Rights(last.rights),
@@ -298,6 +301,7 @@ async def _keep(request: Request, header: str, document: UUID | None = None) -> 
                 content,
                 pdf=pdf,
                 replaces=(document, about.vista) if document else None,
+                everyone=about.todas,
             )  # fmt: skip
     return KeptView(id=kept.id, versao=kept.number, em_analise=kept.waiting)
 

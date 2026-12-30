@@ -1,11 +1,14 @@
 """A biblioteca da loja com banco: quem põe, quem acha, o que some, o PDF em quarentena e o que chega ao chat."""
 
+import asyncio
+import time
 import unittest
 import uuid
 from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import patch
 
+import psycopg
 from access_support import DAVI
 from app_support import app
 from assistant_support import Reading
@@ -17,8 +20,11 @@ from session_support import ANA, FABIO, A, B
 from sqlalchemy import text
 from test_links import DEPOSITO, NORTE
 
+from app.access.context import Identity, company_transaction
 from app.assistant.engine import ChatAssistant
 from app.assistant.simulated import SimulatedProvider
+from app.attachments.sandbox import Inspected
+from app.config import AdminDatabase
 from app.database.errors import DatabaseError
 from app.knowledge import library
 from app.knowledge.embeddings import NoMeaning, packed
@@ -145,6 +151,29 @@ class LibraryTests(LibraryTestCase):
             (one,) = await self.documents(ana)
         self.assertEqual((one["situacao"], one["no_chat"]), ("vencido", False))
 
+    async def test_the_team_no_longer_sees_an_expired_document(self):
+        ana, fabio = await self.page(ANA), await self.page(FABIO)
+        made = await self.put(ana, valido_ate=str(library.today()))
+        self.assertEqual(len(await self.documents(fabio)), 1)
+        self.query("UPDATE library_versions SET created_at = now() - interval '9 days', valid_until = current_date - 2")
+        self.assertEqual(await self.documents(fabio), [])
+        self.assertEqual((await fabio.get(f"{ROUTE}/{made['id']}")).status_code, 404)
+        for person, seen in ((FABIO, 0), (ANA, 1)):  # quem impõe é o banco, e não só a consulta da API
+            async with company_transaction(self.database, Identity(person, A)) as operation:
+                count = await operation.session.scalar(text("SELECT count(*) > 0 FROM library_passages"))
+                self.assertEqual(int(count), seen)
+        self.assertEqual((await self.got(ana, f"/biblioteca/{made['id']}"))["documento"]["situacao"], "vencido")
+
+    async def test_a_document_of_one_unit_only_opens_to_all_when_said(self):
+        ana = await self.page(ANA)
+        made = await self.put(ana, unidade=str(NORTE))
+        self.assertEqual((await self.documents(ana))[0]["id_unidade"], str(NORTE))
+        self.query("UPDATE units SET deactivated_at = now() WHERE id = %s", NORTE)
+        refused = await self.put(ana, status=422, of=made["id"], vista=1)
+        self.assertIn("só de uma unidade", refused["detail"])
+        await self.put(ana, of=made["id"], vista=1, todas=True)
+        self.assertIsNone((await self.documents(ana))[0]["id_unidade"])
+
     async def test_what_is_refused_says_why(self):
         ana = await self.page(ANA)
         for content, about, status in (
@@ -259,6 +288,46 @@ class FileTests(LibraryTestCase):
         self.assertEqual(len(await self.find(await self.page(FABIO), "peça queimada")), 1)
         self.assertEqual(self.value("SELECT count(*) FROM library_files"), 0)
 
+    async def test_a_piece_of_a_document_is_never_in_force(self):
+        long = manual(*["palavra " * 1000] * 20)
+        with self.allowed():
+            await self.put(self.ana, long)
+            await self.processing.turn()
+        (one,) = await self.documents(self.ana)
+        self.assertEqual((one["situacao"], one["vale"]), ("recusado", None))
+        self.assertIn("100 mil letras", one["motivo"])
+        many = Inspected(pages=1, texts=("\n".join(f"## Parte {n}\nTexto." for n in range(1600)),))
+        broken = Inspected(pages=2, texts=("Um texto.", ""), missing="ilegivel")
+        for found, reason in ((many, "Divida-o"), (broken, "incompleto")):
+
+            async def inspected(*_, found=found):
+                return found
+
+            self.processing._inspect = inspected
+            with self.allowed():
+                await self.put(self.ana, manual("Texto"), titulo=f"Documento {reason}")
+            await self.processing.turn()
+            shown = next(one for one in await self.documents(self.ana) if reason in one["titulo"])
+            self.assertIn(reason, shown["motivo"])
+        self.assertEqual(self.value("SELECT count(*) FROM library_passages"), 0)
+
+    def until_somebody_waits(self) -> None:
+        limit = time.monotonic() + 20
+        while not self.waiting() and time.monotonic() < limit:
+            time.sleep(0.05)
+
+    async def test_who_finishes_and_who_withdraws_do_not_wait_for_each_other(self):
+        with self.allowed():
+            made = await self.put(self.ana, manual("Texto do manual"))
+        settings = self.settings(AdminDatabase).connection("retirada")
+        with psycopg.connect(**settings) as withdrawing:  # com as mesmas travas, e na ordem, de quem retira
+            withdrawing.execute("SELECT FROM library_documents WHERE id = %s FOR UPDATE", [made["id"]])
+            finishing = asyncio.create_task(self.processing.turn())
+            await asyncio.to_thread(self.until_somebody_waits)
+            withdrawing.execute("DELETE FROM library_files WHERE document_id = %s", [made["id"]])
+        await finishing
+        self.assertEqual(self.value("SELECT count(*) FROM library_passages"), 0)
+
     async def test_without_an_answer_it_keeps_waiting(self):
         with self.allowed():
             await self.put(self.ana, manual("Texto do manual"))
@@ -350,6 +419,35 @@ class ChatTests(LibraryTestCase):
         await self.ask(tab, talk, "A peça 0012345678 serve na LAV-0012 da Syn Alfa, PNC 900277001 versão 02, 127V?")
         answer, _ = await self.ask(tab, talk, "Qual manual sustenta essa informação?")
         self.assertIn("O que sustenta isto: Fonte ficticia do contrato", answer["texto"])
+
+    async def test_another_part_does_not_borrow_the_last_yes(self):
+        await self.published(change=without_the_namesake)
+        tab, talk = await self.begin(FABIO)
+        first = "A peça 0012345678 serve na LAV-0012 da Syn Alfa, PNC 900277001 versão 02, 127V?"
+        for question in (
+            "Qual manual confirma que a 0099887766 serve na LAV-0012 da Syn Alfa?",
+            "A AFT-900 e a 0012345678 da Syn Alfa são equivalentes?",
+            "Qual manual sustenta isso?",  # o da equivalência, que não foi provada, e não o da primeira pergunta
+        ):
+            answer, _ = await self.ask(tab, talk, first)
+            self.assertIn("Verificada", str(answer["detalhes"]["criterios"]))
+            if question.endswith("isso?"):
+                await self.ask(tab, talk, "A AFT-900 e a 0012345678 da Syn Alfa são equivalentes?")
+            answer, _ = await self.ask(tab, talk, question)
+            self.assertNotIn("Verificada", str(answer["detalhes"]), question)
+            self.assertNotIn("Serve:", answer["texto"])
+
+    async def test_who_left_the_unit_does_not_read_the_reference_again(self):
+        await self.put(await self.page(ANA), titulo="Regras do Depósito", unidade=str(DEPOSITO))
+        tab, talk = await self.begin(FABIO)
+        answer, _ = await self.ask(tab, talk, "Existe um procedimento interno para troca de peça queimada?")
+        self.assertIn("Regras do Depósito", answer["texto"])
+        read = lambda page: page.get(f"/conversas/{talk}")  # noqa: E731
+        self.assertIn("Regras do Depósito", (await read(tab)).text)
+        self.query("DELETE FROM unit_memberships WHERE user_id = %s AND unit_id = %s", FABIO, DEPOSITO)
+        again = (await read(await self.page(FABIO))).json()
+        self.assertNotIn("Regras do Depósito", str(again["perguntas"]))
+        self.assertTrue(again["perguntas"][0]["resposta"]["retida"])
 
     async def test_what_changes_with_the_voltage(self):
         await self.published()

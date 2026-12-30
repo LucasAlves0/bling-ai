@@ -41,12 +41,15 @@ class Proof:
     rules: int | None = None  # a versão da regra, se a resposta só vale por ela
     base: uuid.UUID | None = None  # a publicação da base técnica: revogada ou trocada, a resposta não sai
     documents: tuple[tuple[uuid.UUID, int], ...] = ()  # os da biblioteca, com a versão citada de cada um
+    owners: frozenset[uuid.UUID] = frozenset()  # as unidades desses documentos
 
     @property
     def units(self) -> frozenset[uuid.UUID] | None:
         """De quem reler vai ser exigido. None é a empresa toda."""
         if self.unit is not None:
             return frozenset({self.unit})
+        if self.owners:
+            return self.owners
         return None if self.deposits is None or self.deposits.whole_company else self.deposits.reached
 
 

@@ -167,8 +167,12 @@ def still_sees(access: Access, needs: str | None, units: Sequence[uuid.UUID] | N
         permissions = [Permission(one) for one in needs.split("+")]
     except ValueError:
         return False
-    within = units is not None and set(units) <= access.units
-    return all(refusal(access, one) is None and (access.reach(one) is Reach.COMPANY or within) for one in permissions)
+    if units is not None and not access.reaches(units):  # também o que todos podem perguntar, se veio de uma unidade
+        return False
+    return all(
+        refusal(access, one) is None and (units is not None or access.reach(one) is Reach.COMPANY)
+        for one in permissions
+    )
 
 
 def _cursor(last: Row) -> str:

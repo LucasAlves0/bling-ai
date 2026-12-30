@@ -38,7 +38,7 @@ export function installLibraryView(library, { confirm = (text) => window.confirm
       el("p", {}, el("strong", { textContent: titulo }), tag(STATES[situacao] ?? [situacao, "wait"])),
       said(where.filter(Boolean).join(" · ")),
       motivo ? said(motivo, "warning") : null,
-      vale !== null && vale !== versao ? said(`Enquanto isso, a versão ${vale} continua valendo.`, "hint") : null,
+      vale !== null && vale !== versao ? said(speaks ? `Enquanto isso, a versão ${vale} continua valendo.` : `A versão ${vale} continua guardada, mas o assistente não a usa.`, "hint") : null,
       until && situacao === "valendo" ? said(`Vale até ${day(until)}.`, "hint") : null,
       curadoria && situacao === "valendo" && !speaks
         ? said(publico === "curators" ? "O assistente não usa: só quem cuida da curadoria vê." : `O assistente não usa: ${named(direitos, one.direito).toLowerCase()}.`, "hint") : null),
@@ -66,7 +66,8 @@ export function installLibraryView(library, { confirm = (text) => window.confirm
       el("h4", { id: "library-open-title", tabIndex: -1, textContent: documento.titulo }),
       pairs([
         ["De onde veio", documento.origem], ["A loja pode usar?", named(direitos, documento.direito)],
-        ["Versão em uso", documento.vale === null ? "Nenhuma" : String(documento.vale)], ["Atualizado em", moment(documento.atualizado_em)],
+        ["Versão em uso", documento.vale === null ? "Nenhuma" : String(documento.vale)], ["Vale até", documento.valido_ate ? day(documento.valido_ate) : "Sem prazo"],
+        ["Atualizado em", moment(documento.atualizado_em)],
       ]),
       trechos.length ? el("div", { className: "stack" }, ...trechos.map(({ pagina, secao, texto }) => el("section", {},
         pagina || secao ? said([pagina ? `Página ${pagina}` : null, secao].filter(Boolean).join(" · "), "hint") : null,
@@ -78,8 +79,14 @@ export function installLibraryView(library, { confirm = (text) => window.confirm
     ];
   }
 
+  const everywhere = { valor: "todas", rotulo: "Todas" };
+
   function fill({ replaces }, { pdf, aparelhos, unidades }) {
     form.reset();
+    // A unidade do documento pode ter sido desativada. Cair em “Todas” abriria o texto para a empresa inteira.
+    const gone = replaces?.id_unidade && !unidades.some(({ valor }) => valor === replaces.id_unidade);
+    const lost = gone ? [option({ valor: "", rotulo: `Escolha: ${replaces.unidade ?? "a unidade"} foi desativada` })] : [];
+    $("library-form-unit").replaceChildren(...lost, option(everywhere), ...unidades.map(option));
     $("library-form-title").textContent = replaces ? `Outra versão de “${replaces.titulo}”` : "Adicionar documento";
     $("library-form-hint").textContent = `${replaces ? "A versão de agora vale até a nova ficar pronta. Então o texto dela é apagado. " : ""}${
       pdf ? "PDF ou texto (.txt, .md), até 10 MB. Um PDF só com imagens não é lido." : "Texto (.txt, .md), até 10 MB. O envio de PDF ainda não está ativado."}`;
@@ -89,7 +96,7 @@ export function installLibraryView(library, { confirm = (text) => window.confirm
       const known = { tipo, titulo, edicao, marca, modelos: modelos.join(", "), publico, origem, direito, valido_ate: until };
       for (const [name, value] of Object.entries(known)) form.elements[name].value = value ?? "";
       form.elements.aparelho.value = aparelhos.find(({ rotulo }) => rotulo === replaces.aparelho)?.valor ?? "";
-      form.elements.unidade.value = unidades.find(({ rotulo }) => rotulo === replaces.unidade)?.valor ?? "";
+      form.elements.unidade.value = gone ? "" : replaces.id_unidade ?? everywhere.valor;
     }
     $("library-form-title").focus();
   }
@@ -105,7 +112,9 @@ export function installLibraryView(library, { confirm = (text) => window.confirm
   submit(form, () => {
     const value = (name) => form.elements[name].value.trim();
     const about = { tipo: value("tipo"), titulo: value("titulo"), origem: value("origem"), direito: value("direito"), publico: value("publico") };
-    for (const name of ["aparelho", "marca", "unidade", "edicao", "valido_ate"]) if (value(name)) about[name] = value(name);
+    for (const name of ["aparelho", "marca", "edicao", "valido_ate"]) if (value(name)) about[name] = value(name);
+    if (value("unidade") !== everywhere.valor) about.unidade = value("unidade");
+    else if (library.state.writing.replaces?.id_unidade) about.todas = true;
     const modelos = value("modelos").split(/[,;\n]/).map((one) => one.trim()).filter(Boolean);
     if (modelos.length) about.modelos = modelos;
     const [file] = form.elements.arquivo.files;
@@ -147,7 +156,6 @@ export function installLibraryView(library, { confirm = (text) => window.confirm
         $("library-form-kind").replaceChildren(choose, ...shelf.tipos.map(option));
         $("library-form-rights").replaceChildren(choose.cloneNode(true), ...shelf.direitos.map(option));
         $("library-form-category").replaceChildren(option({ valor: "", rotulo: "Qualquer um" }), ...shelf.aparelhos.map(option));
-        $("library-form-unit").replaceChildren(option({ valor: "", rotulo: "Todas" }), ...shelf.unidades.map(option));
       }
       draw("library-list", shelf && { ...shelf, withdrawn }, () => [
         shelf.documentos.length ? el("ul", { className: "rows" }, ...shelf.documentos.map((each) => document_(each, shelf)))

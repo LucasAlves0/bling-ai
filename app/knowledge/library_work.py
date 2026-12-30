@@ -70,13 +70,12 @@ class LibraryProcessing:
             await self._finish(claimed, found.reason)
             return
         passages = await asyncio.to_thread(split, found.texts, numbered=True)
-        if not passages:
-            await self._finish(claimed, "sem_texto", found.pages)
+        lost = found.missing or (None if passages else "sem_texto")
+        if lost or len(passages) > MAX_PASSAGES:  # um pedaço não pode valer como se fosse o documento inteiro
+            await self._finish(claimed, lost or "longo", found.pages)
             return
         about = claimed.about
-        rows = stored(
-            passages[:MAX_PASSAGES], claimed.title, about["category"], about["brand"], about["models"]
-        )  # fmt: skip
+        rows = stored(passages, claimed.title, about["category"], about["brand"], about["models"])
         await self._finish(claimed, None, found.pages, rows)
 
     async def _finish(

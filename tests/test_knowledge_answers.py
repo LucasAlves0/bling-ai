@@ -290,6 +290,15 @@ class EquivalenceTests(AnswersCase):
                 self.assertEqual(found.state, State.CONDITIONAL, found.text)
                 self.assertEqual(found.records[0], first.id)
                 self.shelf.records.remove(back)
+        self.shelf.records.append(back)  # “são equivalentes?”: os dois lados constam, cada um no seu registro
+        found = await self.ask(About.SAME, **asked, mutual="sim")
+        self.assertEqual(found.state, State.CONDITIONAL)
+        self.assertEqual(found.text.count(" substitui "), 2)
+        self.assertNotIn("não consta", found.text)
+        self.assertEqual(found.records[:2], (first.id, back.id))
+        self.assertEqual({what for what, _ in found.evidence}, {
+            "Fonte: equivalência", "Fonte: equivalência no outro sentido",
+        })  # fmt: skip
 
 
 class ErrorTests(AnswersCase):

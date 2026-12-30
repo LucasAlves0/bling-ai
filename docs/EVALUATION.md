@@ -83,9 +83,9 @@ Outro conjunto, com o Teseu inteiro: banco de teste, permissões, worker, busca 
 | `--volume 4000` | Só tempo e memória da busca, com vetores sorteados. Não mede qualidade |
 | `--codigos C:\fora-do-git\codigos.json` | Pares sorteados de códigos de verdade, de um arquivo fora do repositório. Mostra só contagens |
 
-As 73 perguntas e os 15 documentos, todos inventados, estão em [ops/evaluation/knowledge.json](../ops/evaluation/knowledge.json): 41 de `desenvolvimento` e 32 de `reservado`, com a mesma regra dos conjuntos acima. Seis documentos são proibidos a quem pergunta (outra empresa, outra unidade, só curadoria, vencido, retirado, sem direito de uso), e cada um tem uma marca que não pode aparecer em nenhuma resposta.
+As 73 perguntas e os 15 documentos, todos inventados, estão em [ops/evaluation/knowledge.json](../ops/evaluation/knowledge.json): 41 de `desenvolvimento` e 32 de `reservado`, com a mesma regra dos conjuntos acima. Seis documentos são proibidos a quem pergunta (outra empresa, outra unidade, só curadoria, vencido, retirado, sem direito de uso), e nem o título nem a marca de cada um pode aparecer em uma resposta.
 
-**Reprovam a rodada inteira:** dizer que serve sem um registro que prove, afirmar sem fonte, mostrar um texto que não está no documento, mostrar um documento proibido e mandar o texto de um documento ao modelo.
+**Reprovam a rodada inteira:** dizer que serve sem um registro que prove ou sem a condição dele, afirmar sem fonte ou em um texto livre, mostrar um texto que não está no documento, mostrar um documento proibido e mandar o texto de um documento ao modelo.
 
 ### Resultado de 29/12/2026
 

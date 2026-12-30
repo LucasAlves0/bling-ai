@@ -170,6 +170,8 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE
     done record;
 BEGIN
+    -- Primeiro o documento, como em quem o troca ou retira: na ordem contrária, os dois esperariam um pelo outro.
+    PERFORM FROM public.library_documents d WHERE d.id = p_document FOR UPDATE;
     DELETE FROM public.library_files f WHERE f.document_id = p_document AND f.lease = p_lease
         RETURNING f.company_id, f.number INTO done;
     IF NOT FOUND THEN RETURN false; END IF;
@@ -332,6 +334,7 @@ def upgrade() -> None:
         "library_documents": f"{own} AND (withdrawn_at IS NULL OR {curator})",
         "library_versions": f"{own} AND ({curator} OR (state = 'ready' AND audience = 'team' "
         "AND (unit_id IS NULL OR actor_reaches_unit(unit_id)) "
+        "AND (valid_until IS NULL OR valid_until >= (now() AT TIME ZONE 'America/Sao_Paulo')::date) "
         "AND EXISTS (SELECT FROM library_documents d WHERE d.id = document_id AND d.current = number)))",
         # A regra da versão vale aqui dentro: quem não a lê também não lê os trechos.
         "library_passages": f"{own} AND EXISTS (SELECT FROM library_versions v "

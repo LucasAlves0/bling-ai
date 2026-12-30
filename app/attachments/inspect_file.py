@@ -112,20 +112,27 @@ def _pdf(content: bytes) -> tuple[dict, bytes]:
     copy = PdfReader(io.BytesIO(clean), strict=False)
     if any(map(_acts, _everything(copy))):
         raise Rejected("conteudo_ativo")
-    return {"pages": len(copy.pages), "texts": _texts(copy)}, clean
+    texts, missing = _texts(copy)
+    return {"pages": len(copy.pages), "texts": texts, "missing": missing}, clean
 
 
-def _texts(reader) -> list[str]:
-    """O que está escrito em cada página, até o limite. Uma página que não pode ser lida fica vazia, e não some."""
-    texts, room = [], MAX_TEXT
+def _texts(reader) -> tuple[list[str], str | None]:
+    """O que está escrito em cada página, até o limite, e por que falta uma parte, se faltar.
+
+    Uma página que não pode ser lida fica vazia. Quem só procura uma etiqueta usa o que veio; quem guarda o texto não
+    pode mostrar um pedaço como se fosse o documento.
+    """
+    texts, room, missing = [], MAX_TEXT, None
     for page in reader.pages:
         try:
-            text = page.extract_text()[:room] if room else ""
+            text = page.extract_text()
         except Exception:  # noqa: BLE001 (o documento já foi aprovado; só não dá para ler esta página)
-            text = ""
+            text, missing = "", "ilegivel"
+        if len(text) > room:
+            text, missing = text[:room], missing or "longo"
         room -= len(text)
         texts.append(text)
-    return texts
+    return texts, missing
 
 
 def inspect(kind: str, content: bytes) -> tuple[dict, bytes]:

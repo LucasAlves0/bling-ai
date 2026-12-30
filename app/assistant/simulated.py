@@ -193,7 +193,7 @@ def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) 
             dates = {"data_inicial": start, "data_final": end, "periodo": None}
             return ToolProposed(waiting.name, waiting.arguments | dates | {"continua": True})
     last = next((found[1] for one in reversed(before) if (found := _MADE.match(one.text))), None)
-    source = last == technical.TECHNICAL and technical.asks_source(message)
+    source = last == technical.TECHNICAL and technical.asks_source(message) and not _ANY_CODE.search(message)
     if library.LIBRARY in names and not source and _of_the_library(message, last):
         return ToolProposed(library.LIBRARY, {"continua": last == library.LIBRARY, "texto": None})
     if technical.TECHNICAL in names and source:

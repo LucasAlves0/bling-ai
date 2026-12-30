@@ -66,7 +66,10 @@ Uma publicação vale no máximo 90 dias, e a de candidatos, 30. Para trocar a c
 | Sem prova | Não há registro, ou o que há é de outra versão ou tensão. **Não quer dizer que a peça não sirva** |
 
 - Uma equivalência tem sentido: se só a B substitui a A, perguntar se a A substitui a B recebe "sem prova", com a explicação. "A e B são equivalentes?" pede os dois sentidos.
-- Quem consulta às vezes troca a peça pelo aparelho. Em "no lugar da A dá para pôr a B?", a aplicação confere na base o que cada código é antes de decidir o sentido.
+- O sentido sai da frase, e nunca do modelo: a palavra que o diz precisa estar encostada em um dos códigos. Sem um sentido claro, só é confirmado o que valer nos dois, e a resposta diz qual lado consta.
+- Se a outra peça ficou na pergunta anterior ou foi esquecida pelo modelo, a aplicação a recupera. "Posso substituir pela B?", sem outra peça na conversa, recebe a pergunta "no lugar de qual?".
+- Quem consulta às vezes troca a peça pelo aparelho. A aplicação confere na base o que cada código é.
+- "Qual manual confirma isso?" repete a prova da resposta anterior. Com um código novo na frase, é outra pergunta.
 - Peças de segurança trazem um aviso para uma pessoa conferir.
 - Cada afirmação traz a fonte. O endereço interno da evidência não sai.
 - **Estoque e preço são outra consulta.** Se a pessoa pergunta também pelo estoque, a resposta traz o saldo lido na hora, à parte, para quem pode vê-lo. O preço não vem.
@@ -80,15 +83,16 @@ Manuais, procedimentos e documentos de referência que a loja pode usar, procura
 
 | Situação | O que acontece |
 | --- | --- |
-| Texto (`.txt`, `.md`) | Entra na hora, dividido por seção |
+| Texto (`.txt`, `.md`) | Entra na hora, dividido por seção. Um título sem texto embaixo e os passos de uma lista ficam no trecho. Só o `# Título` que abre o documento sai: o título é informado à parte |
 | PDF | Passa pela mesma [quarentena dos anexos](ATTACHMENTS.md#como-o-arquivo-é-analisado) e guarda a página. **Sem um analisador de ameaças de verdade (DT-52), a API recusa PDF.** Hoje só a demonstração o aceita |
-| PDF só com imagens, com senha, com scripts ou com mais de 50 páginas | Recusado, com o motivo |
+| PDF só com imagens, com senha, com scripts, com mais de 50 páginas ou de 100 mil letras, ou com uma página que não pôde ser lida | Recusado, com o motivo. Um pedaço nunca vale como se fosse o documento inteiro |
 | Outra versão | Os trechos e os vetores da anterior saem na mesma transação. Em um PDF, a anterior vale até a análise terminar |
 | Retirar | Apaga trechos, vetores e arquivo. Ficam o cabeçalho das versões e quem fez o quê. Uma conversa antiga mostra a referência, sem o texto |
-| Vencido, "não sei se pode usar" ou só para a curadoria | Fica guardado, e o assistente não o usa |
-| De uma unidade | Só quem alcança a unidade o vê. O banco impõe a mesma regra |
+| Vencido ou só para a curadoria | Só a curadoria o vê, e o assistente não o usa. O banco impõe a mesma regra |
+| "Não sei se pode usar" | A equipe o lê na tela, e o assistente não o usa |
+| De uma unidade | Só quem alcança a unidade o vê, e o banco impõe a mesma regra. Quem a perde também deixa de ver a referência nas conversas antigas. Passar para todas exige dizer isso, mesmo que a unidade tenha sido desativada |
 
-Cada documento exige título, origem e **com que direito a loja o usa**. O limite é de 500 documentos por empresa, 10 MB e 400 mil letras cada um. O arquivo do PDF é apagado depois da análise.
+Cada documento exige título, origem e **com que direito a loja o usa**. O limite é de 500 documentos por empresa e 10 MB cada um, com 400 mil letras em um texto e 100 mil em um PDF. O arquivo do PDF é apagado depois da análise. Uma página só com um desenho entra sem texto, e isso não é avisado.
 
 ### Como a busca funciona
 

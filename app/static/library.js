@@ -54,7 +54,11 @@ export function createLibrary({ request, upload, onChange = () => {} }) {
         await work(here);
       } catch (error) {
         if (!here()) return {};
-        return { ...(await listed()), opened: null, progress: null, error: error.message };
+        const now = await listed();
+        const { writing } = state;
+        const replaces = writing?.replaces && now.shelf.documentos.find(({ id }) => id === writing.replaces.id);
+        if (replaces) writing.replaces = replaces; // no mesmo objeto: o formulário fica como a pessoa o deixou
+        return { ...now, opened: null, progress: null, error: error.message };
       }
       return { ...(await listed()), opened: null, found: null, writing: null, progress: null };
     });

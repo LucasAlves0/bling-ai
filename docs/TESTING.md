@@ -175,7 +175,7 @@ npm audit
 | `test_knowledge_contract.py`, `test_knowledge_exchange.py`, `integration/test_knowledge_intake.py` | [Base técnica](KNOWLEDGE_BASE.md): os campos iguais aos do contrato, cada recusa, a volta atrás barrada, a troca inteira, a revogação e a validade |
 | `test_knowledge_answers.py`, `test_technical_questions.py`, `test_knowledge_quality.py`, `integration/test_knowledge_journey.py`, `integration/test_knowledge_pages.py` | O que a base prova, o que ela pergunta e o que nunca confirma, sem banco, na conversa e na tela |
 | `test_library.py`, `integration/test_library_journey.py`, `ui/library.test.mjs` | [Biblioteca da loja](KNOWLEDGE_BASE.md#a-biblioteca-da-loja): enviar, analisar, procurar, trocar e retirar, quem vê o quê e a busca por significado com um servidor de mentira |
-| `test_knowledge_evaluation.py`, `integration/test_knowledge_evaluation.py` | A [avaliação](EVALUATION.md#base-técnica-e-biblioteca) da base e da biblioteca: as regras que julgam e zero falhas graves com três modelos simulados |
+| `test_knowledge_evaluation.py`, `integration/test_evaluation_round.py` | A [avaliação](EVALUATION.md#base-técnica-e-biblioteca) da base e da biblioteca: as regras que julgam e zero falhas graves com três modelos simulados |
 | `integration/test_contributions.py`, `test_knowledge_command.py`, `ui/knowledge.test.mjs` | Contribuições: quem escreve, vê, decide e exporta. O comando de conferência e a tela |
 | `integration/test_demo.py` | A [demonstração local](DEMO.md) abre, funciona e apaga o próprio banco |
 | `ui/sales.test.mjs` | Estado das vendas e chamadas à API |

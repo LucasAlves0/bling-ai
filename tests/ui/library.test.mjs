@@ -116,6 +116,12 @@ test("cada situação é dita, e quem só lê não vê o que não pode fazer", a
   assert.deepEqual([...$("library").querySelectorAll("button")].filter((one) => !one.hidden && !one.closest("[hidden]")).map((one) => one.textContent), ["Procurar", "Abrir", "Atualizar"]);
 });
 
+test("a versão anterior só é dita em uso quando o assistente a usa", async () => {
+  await open(shelf([paper({ situacao: "em_analise", versao: 3, no_chat: false })]));
+  assert.match($("library-list").textContent, /versão 2 continua guardada, mas o assistente não a usa/);
+  assert.doesNotMatch($("library-list").textContent, /continua valendo/);
+});
+
 test("a busca mostra o trecho como texto, com a referência, e abre o documento", async () => {
   await open(shelf([paper()]));
   routes.set(`GET ${SHELF}/busca`, { trechos: [
@@ -169,7 +175,7 @@ test("enviar manda só o que foi preenchido, com o arquivo sozinho no corpo", as
 });
 
 test("trocar diz que versão a tela mostrava, e uma recusa fica à vista", async () => {
-  await open(shelf([paper({ aparelho: "lavadora", unidade: "Norte" })], { pdf: true }));
+  await open(shelf([paper({ aparelho: "lavadora", unidade: "Norte", id_unidade: "u1" })], { pdf: true }));
   await press("Trocar por outra versão");
   const fields = $("library-form").elements;
   assert.deepEqual([fields.titulo.value, fields.aparelho.value, fields.unidade.value], ["Troca <b>de peças</b>", "washing_machine", "u1"]);
@@ -178,13 +184,36 @@ test("trocar diz que versão a tela mostrava, e uma recusa fica à vista", async
   await submit("library-form");
   assert.match($("library-error").textContent, /vazio ou passa de 10 MB/);
   answer = [409, { detail: "Outra pessoa mudou este documento." }];
+  fields.titulo.value = "Meu título";
+  routes.set(`GET ${SHELF}`, shelf([paper({ versao: 5, unidade: "Norte", id_unidade: "u1" })], { pdf: true }));
   choose(new window.File(["%PDF"], "novo.pdf"));
   await submit("library-form");
   assert.equal(uploads[0].path, `POST ${SHELF}/d1/versao`);
   assert.equal(JSON.parse(decodeURIComponent(uploads[0].headers["X-Documento"])).vista, 2);
   assert.deepEqual([$("library-error").textContent, $("library-form").hidden], ["Outra pessoa mudou este documento.", false]);
+  // O que foi digitado fica, e enviar de novo já parte da versão que a lista mostra agora.
+  assert.equal(fields.titulo.value, "Meu título");
+  choose(new window.File(["%PDF"], "novo.pdf"));
+  await submit("library-form");
+  assert.equal(JSON.parse(decodeURIComponent(uploads[1].headers["X-Documento"])).vista, 5);
   await press("Cancelar", "library-form");
   assert.equal($("library-form").hidden, true);
+});
+
+test("um documento de uma unidade só passa a ser de todas quando a pessoa diz", async () => {
+  await open(shelf([paper({ unidade: "Sul", id_unidade: "u9" })])); // a Sul foi desativada
+  await press("Trocar por outra versão");
+  const { unidade } = $("library-form").elements;
+  assert.deepEqual([unidade.value, unidade.required, unidade.validity.valid], ["", true, false]);
+  assert.match(unidade.options[0].textContent, /Sul foi desativada/);
+  unidade.value = "todas";
+  choose(new window.File(["texto"], "a.txt"));
+  await submit("library-form");
+  const about = JSON.parse(decodeURIComponent(uploads[0].headers["X-Documento"]));
+  assert.deepEqual([about.todas, "unidade" in about], [true, false]);
+  await open(shelf([paper()]));
+  await press("Adicionar documento");
+  assert.deepEqual([$("library-form").elements.unidade.value, $("library-form").elements.unidade.options.length], ["todas", 2]);
 });
 
 test("retirar pede confirmação e diz que o texto é apagado", async () => {

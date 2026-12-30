@@ -2,6 +2,7 @@
 
 import math
 import random
+import time
 import unittest
 
 import httpx
@@ -51,6 +52,48 @@ class PassageTests(unittest.TestCase):
         self.assertTrue(all(len(one.body) <= 1200 for one in found))
         self.assertEqual(" ".join(one.body for one in found).split(), text.split())
         self.assertEqual("".join(one.body for one in split(["x" * 5000], numbered=False)), "x" * 5000)
+
+    def test_every_line_stays_in_the_text_or_in_the_title(self):
+        texts = (
+            "COMO TROCAR A BOMBA\n1. Desligue a máquina\n2. Feche o registro\n3. Solte a mangueira",
+            "1. Desligue a máquina\n\n2. Feche o registro\n\nEspere cinco minutos.\n\n3. Solte a mangueira",
+            "ATENÇÃO\nDESLIGUE DA TOMADA\nAntes de abrir o painel, espere.\nNÃO MOLHE A PLACA",
+            "## Bomba\n## Correia\nMeça a correia velha.\n### Tabela\n#### Medidas\nVeja o anexo.\n## Fim",
+            "2 Parafusos M4\n4 Arruelas de aço\n10 Presilhas\nGuarde tudo.",
+            "## " + "Um título longo demais para caber " * 6 + "\nTexto.",
+        )
+        for text in texts:
+            found = split([text], numbered=False)
+            kept = "\n".join(f"{one.section or ''}\n{one.body}" for one in found)
+            for line in text.split("\n"):
+                with self.subTest(line):
+                    self.assertIn(" ".join(line.strip("# ").split()), kept)
+        (steps,) = split([texts[0]], numbered=False)
+        self.assertEqual((steps.section, steps.body.count("\n")), ("COMO TROCAR A BOMBA", 2))
+
+    def test_a_title_inside_another_says_where_it_is(self):
+        found = split(["Capa\n\n## Bomba\n### Troca\nSolte o painel.\n### Teste\nLigue."], numbered=False)
+        self.assertEqual([one.section for one in found], [None, "Bomba › Troca", "Teste"])
+
+    def test_a_title_alone_at_the_end_of_a_page_goes_on(self):
+        found = split(["Leia tudo.\n2. Limpeza", "Lave o filtro."], numbered=True)
+        self.assertEqual([(one.page, one.section) for one in found], [(1, None), (2, "2. Limpeza")])
+        self.assertIn("2. Limpeza", found[0].body)
+
+    def test_a_code_only_in_the_title_is_found(self):
+        (one,) = split(["## Bomba W10-884\nSolte os dois parafusos."], numbered=False)
+        self.assertEqual(one.codes, ["W10884"])
+
+    def test_a_title_in_the_middle_does_not_make_a_passage_without_limit(self):
+        text = "Uma frase comum do manual. " * 200 + "\nLIMPEZA\nLave o filtro."
+        self.assertLessEqual(max(len(one.body) for one in split([text], numbered=False)), 1200)
+
+    def test_a_line_made_to_be_slow_is_not(self):
+        for line in ("# " + "#" * 399_000 + "x", "# " + " " * 399_000 + "x", "1" * 399_000, "A" * 399_000):
+            began = time.perf_counter()
+            split([line], numbered=False)
+            self.assertLess(time.perf_counter() - began, 3)
+        self.assertEqual(split(["## Prazo ##\nSete dias."], numbered=False)[0].section, "Prazo")
 
     def test_the_text_has_nothing_hidden(self):
         (one,) = split(["Serve\u202e no\u200b modelo\x07 LAV-0012"], numbered=False)
@@ -112,6 +155,11 @@ class WantedTests(unittest.TestCase):
         self.assertNotIn(LIBRARY, names("A 0012345678 serve na LAV-0012?"))
         for text in ("Qual o prazo para trocar uma peça queimada?", "A loja aceita peça de segunda mão?"):
             self.assertIn(LIBRARY, names(text))
+        # Depois de outra consulta, começar com “a” ou “o” não faz da pergunta uma continuação.
+        for before in (Lookup(technical.TECHNICAL), Lookup(tools.PRODUCT)):
+            for text in ("A loja aceita peça de segunda mão?", "O cliente tem quantos dias para trocar?"):
+                found = {one.name for one in tools.narrowed(allowed, text, Before(before))}
+                self.assertIn(LIBRARY, found, (before.tool, text))
         self.assertNotIn(tools.TOTAL, names("Qual o procedimento interno para devolução?"))
         self.assertLess(len(repr(REGISTRY[LIBRARY].spec)) / 4, 250)
 
@@ -129,6 +177,9 @@ class WantedTests(unittest.TestCase):
                 self.assertEqual(propose(text, names).name, tool)
         self.assertTrue(technical.asks_source("Qual manual sustenta essa informação?"))
         self.assertFalse(technical.asks_source("Qual manual fala da bomba?"))
+        before = Lookup(technical.TECHNICAL, technical=(("assunto", "compatibilidade"), ("peca", "0012345678")))
+        self.assertTrue(technical.asks_source("Qual manual confirma que a 0012345678 serve?", before))
+        self.assertFalse(technical.asks_source("Qual manual confirma que a 0099887766 serve?", before))
 
 
 class MeaningTests(unittest.IsolatedAsyncioTestCase):

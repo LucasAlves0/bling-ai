@@ -78,6 +78,8 @@ REFUSALS = {
     "dimensoes": "O arquivo é grande demais para abrir.",
     "invalido": "O arquivo não pôde ser lido.",
     "sem_texto": "O PDF só tem imagens. Envie uma versão com texto.",
+    "longo": "O PDF tem texto demais: o limite é de 100 mil letras. Divida-o, para nenhuma parte ficar de fora.",
+    "ilegivel": "Uma página do PDF não pôde ser lida, e o documento ficaria incompleto. Exporte-o de novo.",
     "trocada": "Outra versão chegou antes de a análise terminar.",
     "retirada": "O documento foi retirado.",
 }
@@ -122,7 +124,7 @@ def stored(passages: Sequence[Passage], title: str, kind: str | None, brand: str
                 "place": place, "page": one.page, "section": one.section, "body": one.body, "codes": one.codes,
                 "words": words_of(one, title, kind, brand, models),
             }
-            for place, one in enumerate(passages[:MAX_PASSAGES])
+            for place, one in enumerate(passages)
         ]
     )  # fmt: skip
 
@@ -175,9 +177,12 @@ class Kept:
 
 async def keep(
     database: Database, who: Identity, about: About, content: bytes, *, pdf: bool,
-    replaces: tuple[uuid.UUID, int] | None = None,
+    replaces: tuple[uuid.UUID, int] | None = None, everyone: bool = False,
 ) -> Kept:  # fmt: skip
-    """Põe um documento ou outra versão dele. `replaces` traz a última versão que a tela mostrava."""
+    """Põe um documento ou outra versão dele. `replaces` traz a última versão que a tela mostrava.
+
+    `everyone`: a pessoa disse que um documento de uma unidade passa a ser de todas. Isso nunca é deduzido.
+    """
     header = _checked(about) | {"media": "pdf" if pdf else "text", "sha256": hashlib.sha256(content).hexdigest()}
     passages = None
     if not pdf:
@@ -198,6 +203,8 @@ async def keep(
                 )
             ):
                 raise TeamRefused("Escolha uma unidade ativa.")
+            if replaces and about.unit is None and not everyone and await _of_one_unit(operation.session, replaces):
+                raise TeamRefused("Este documento é só de uma unidade. Escolha a unidade, ou “Todas”.")
             made = (
                 await operation.session.execute(
                     text(
@@ -222,6 +229,11 @@ async def keep(
     return Kept(made.made, made.number, made.outcome == "waiting")
 
 
+async def _of_one_unit(session: AsyncSession, version: tuple[uuid.UUID, int]) -> bool:
+    of = select(LibraryVersion.unit_id).where(tuple_(LibraryVersion.document_id, LibraryVersion.number) == version)
+    return await session.scalar(of) is not None
+
+
 async def withdraw(database: Database, who: Identity, document: uuid.UUID, seen: int) -> None:
     """Apaga os trechos e os vetores. Do documento fica só o cabeçalho de cada versão, para a história."""
     async with administering(database, who, Action.LIBRARY_WITHDRAWN, document, Permission.CURATE) as operation:
@@ -240,7 +252,11 @@ class Shelved:
     row: LibraryDocument
     last: LibraryVersion
     now: LibraryVersion | None
-    unit: str | None
+    unit: str | None  # o nome
+
+
+def _in_force(day: date) -> Any:
+    return or_(LibraryVersion.valid_until.is_(None), LibraryVersion.valid_until >= day)
 
 
 @dataclass(frozen=True)
@@ -253,6 +269,7 @@ class Listed:
 
 async def listing(database: Database, who: Identity, *, withdrawn: bool = False, page: int = 1) -> Listed:
     """Quem cuida da curadoria vê também o que espera análise, venceu ou foi recusado. O banco impõe o mesmo."""
+    day = today()
     async with company_transaction(database, who) as operation:
         curates = operation.access.allows(Permission.CURATE)
         document, version = LibraryDocument, LibraryVersion
@@ -265,6 +282,7 @@ async def listing(database: Database, who: Identity, *, withdrawn: bool = False,
                 .where(
                     document.company_id == who.company_id,
                     document.withdrawn_at.is_not(None) if withdrawn and curates else document.withdrawn_at.is_(None),
+                    *([] if curates else [_in_force(day)]),
                 )
                 .order_by(func.lower(version.title), document.id)
                 .limit(PAGE + 1)
@@ -319,6 +337,7 @@ async def opened(database: Database, who: Identity, document: uuid.UUID, page: i
                 select(LibraryVersion, User.name)
                 .outerjoin(User, User.id == LibraryVersion.created_by)
                 .where(LibraryVersion.document_id == document)
+                .where(*([] if operation.access.allows(Permission.CURATE) else [_in_force(today())]))
                 .order_by(LibraryVersion.number.desc())
                 .limit(PAGE)
             )
@@ -366,6 +385,7 @@ class Hit:
     page: int | None
     section: str | None
     body: str
+    unit: uuid.UUID | None = None  # a única que o alcança
     exact: bool = False  # traz um código que a pessoa escreveu
     similar: bool = False  # veio só do significado: nenhuma busca por palavras o achou
 
@@ -387,7 +407,7 @@ def _usable(day: date) -> tuple[Any, ...]:
         version.state == "ready",
         version.audience == Audience.TEAM.value,
         version.rights != Rights.UNKNOWN.value,
-        or_(version.valid_until.is_(None), version.valid_until >= day),
+        _in_force(day),
         or_(version.unit_id.is_(None), func.actor_reaches_unit(version.unit_id)),
     )
 
@@ -487,7 +507,7 @@ async def find(
     rows = await session.execute(
         _of(
             company, day, only, passage.id, passage.document_id, version.number, version.kind, version.title,
-            version.edition, passage.page, passage.section, passage.body, passage.codes,
+            version.edition, passage.page, passage.section, passage.body, passage.codes, version.unit_id,
         ).where(passage.id.in_(best))
     )  # fmt: skip
     known, words = {}, set(lexical)
@@ -495,7 +515,7 @@ async def find(
         exact = bool({*one.codes} & {*asked.codes})
         known[one.id] = Hit(
             one.id, one.document_id, one.number, Kind(one.kind), one.title, one.edition, one.page, one.section,
-            one.body, exact, one.id not in words,
+            one.body, one.unit_id, exact, one.id not in words,
         )  # fmt: skip
     return [known[key] for key in best if key in known]
 
@@ -507,6 +527,7 @@ class Title:
     kind: Kind
     title: str
     edition: str | None
+    unit: uuid.UUID | None = None
 
 
 async def titles(
@@ -517,14 +538,14 @@ async def titles(
     rules = (LibraryDocument.company_id == company, *_usable(day or today()), *_within(only))
     joined = and_(version.document_id == LibraryDocument.id, version.number == LibraryDocument.current)
     rows = await session.execute(
-        select(version.document_id, version.number, version.kind, version.title, version.edition)
+        select(version.document_id, version.number, version.kind, version.title, version.edition, version.unit_id)
         .join(LibraryDocument, joined)
         .where(*rules)
         .order_by(version.kind.desc(), func.lower(version.title), version.document_id)
         .limit(most)
     )
     count = await session.scalar(select(func.count()).select_from(version).join(LibraryDocument, joined).where(*rules))
-    return [Title(one[0], one[1], Kind(one[2]), one[3], one[4]) for one in rows], count or 0
+    return [Title(one[0], one[1], Kind(one[2]), one[3], one[4], one[5]) for one in rows], count or 0
 
 
 async def still(

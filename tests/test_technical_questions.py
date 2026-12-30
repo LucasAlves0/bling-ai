@@ -1,6 +1,7 @@
 """O que uma mensagem pergunta à base técnica: nada do que o modelo propõe vale sem estar nela."""
 
 import unittest
+from dataclasses import fields
 
 from app.assistant.context import Lookup
 from app.assistant.context import read as reread
@@ -73,6 +74,44 @@ class SaidTests(unittest.TestCase):
         found = read("A AFT-900 e a 0012345679 servem na LAV-0012?", Proposed(FITS, "AFT-900", model="LAV-0012"))
         self.assertIn("0012345679", found.warnings[0])
 
+    def test_the_order_of_the_model_does_not_matter(self):
+        before = Lookup(TECHNICAL, technical=kept(Asked(FITS, part="AFT-900", model="LAV-0012")))
+        for message, earlier, wanted in (
+            ("Posso substituir a AFT-900 pela 0012345678?", None, ("0012345678", "AFT-900", None)),
+            ("E posso substituir pela 0012345678?", before, ("0012345678", "AFT-900", None)),
+            ("E no lugar da 0012345678?", before, ("AFT-900", "0012345678", None)),
+            ("E a 0012345678 é equivalente a ela?", before, ("0012345678", "AFT-900", "sim")),
+            ("A AFT-900 e a 0012345678 são equivalentes?", None, ("AFT-900", "0012345678", "sim")),
+        ):
+            for pair in (("AFT-900", "0012345678"), ("0012345678", "AFT-900")):
+                with self.subTest(message, pair=pair):
+                    found = read(message, Proposed(About.SAME, *pair), earlier).asked
+                    self.assertEqual((found.part, found.other, found.mutual), wanted)
+
+    def test_a_replacement_of_nothing_is_asked_back(self):
+        for message in ("Posso substituir pela 0012345678?", "A 0012345678 substitui?", "Uso a 0012345678 no lugar?"):
+            found = read(message, Proposed(About.SAME, "0012345678"))
+            self.assertIsNone(found.asked, message)
+            self.assertIn("No lugar de qual peça?", found.ask)
+        for message in ("O que uso no lugar da 0012345678?", "Tem equivalente da 0012345678?"):
+            self.assertIsNone(read(message, Proposed(About.SAME, "0012345678")).asked.other, message)
+
+    def test_the_brand_that_was_missing_does_not_change_the_direction(self):
+        for mutual in (None, "sim"):
+            asked = Asked(About.SAME, part="AFT-900", other="0012345678", mutual=mutual)
+            before = Lookup(TECHNICAL, technical=kept(asked))
+            for message, proposed in (
+                ("Syn Alfa", Proposed(About.SAME)), ("a 0012345678 da Syn Alfa", Proposed(About.SAME, "0012345678")),
+            ):  # fmt: skip
+                found = read(message, proposed, before).asked
+                self.assertEqual((found.part, found.other, found.mutual), ("AFT-900", "0012345678", mutual))
+
+    def test_a_new_code_is_not_answered_with_the_old_part(self):
+        before = Lookup(TECHNICAL, technical=kept(Asked(FITS, part="0012345678", model="LAV-0012", voltage="127V")))
+        found = read("Qual manual confirma que a 0099887766 serve?", Proposed(FITS), before)
+        self.assertIsNone(found.asked)
+        self.assertIn("outro código", found.ask)
+
     def test_what_is_a_technical_question(self):
         for text in ("a peça X12 serve na Y?", "qual o equivalente da 001?", "erro E21 na lavadora"):
             self.assertTrue(asks(text), text)
@@ -94,6 +133,12 @@ class ContinuesTests(unittest.IsolatedAsyncioTestCase):
         lookup = Lookup(TECHNICAL, waits=got.waits, technical=kept(found.asked))
         self.assertEqual(reread(lookup.stored()), lookup)  # o que é guardado volta igual
         return got, lookup, found
+
+    def test_every_field_that_is_kept_comes_back(self):
+        whole = Asked(FITS, *(f"valor {one}" for one in range(len(fields(Asked)) - 1)))
+        lookup = Lookup(TECHNICAL, technical=kept(whole))
+        self.assertEqual(len(lookup.technical), len(fields(Asked)))
+        self.assertEqual(reread(lookup.stored()), lookup)
 
     async def test_each_answer_brings_only_what_was_missing(self):
         got, before, _ = await self.say(

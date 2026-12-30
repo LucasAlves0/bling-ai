@@ -7,6 +7,7 @@ import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
+from itertools import pairwise
 
 from app.assistant import heard
 from app.assistant.phrases import fold
@@ -17,11 +18,13 @@ MAX_PASSAGES = 1500
 _FULL = 900  # a partir daqui, o próximo parágrafo começa outro trecho
 _LONGEST = 1200
 _SHOWN = 480
+_TITLE = 120  # letras do nome de uma seção
+_TEXT = object()
 
 # O que some do texto guardado: um caractere invisível mudaria como o trecho é lido, ou esconderia algo de quem importa.
 _INVISIBLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
-_MARKDOWN = re.compile(r"(#{1,6})\s+(.+?)\s*#*")
-_NUMBERED = re.compile(r"\d{1,2}(?:\.\d{1,2}){0,3}[.)]?\s+[A-ZÀ-Ú].{2,90}")
+_MARKDOWN = re.compile(r"(#{1,6})\s+")
+_NUMBERED = re.compile(r"(\d{1,2}(?:\.\d{1,2}){0,3})[.)]?\s+[A-ZÀ-Ú].{2,90}")
 _CODE = re.compile(r"(?<![\w.,/-])(?=[\w-]*\d)(?=(?:[\w-]*[A-Za-z-])|\d{5,})[\w-]{4,40}(?![\w-])")
 _MEASURE = re.compile(
     r"\d+(?:v|w|hz|kg|g|mm|cm|m|l|ml|a|min|h|x\d+)|\d{1,4}-\d{1,2}(?:-\d{1,4})?|\d+-\d+v", re.IGNORECASE
@@ -36,7 +39,8 @@ class Passage:
 
     @property
     def codes(self) -> list[str]:
-        return codes_in(self.body)
+        """Também os do título: em “Bomba W10-884”, o texto embaixo pode não repetir o código."""
+        return codes_in(f"{self.section or ''}\n{self.body}")
 
 
 def codes_in(text: str) -> list[str]:
@@ -49,13 +53,67 @@ def clean(text: str) -> str:
     return _INVISIBLE.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
 
 
-def _heading(line: str) -> str | None:
-    if found := _MARKDOWN.fullmatch(line):
-        return found[2]
+@dataclass(frozen=True)
+class _Title:
+    text: str
+    kind: int  # marcado com #, todo em maiúsculas ou numerado: um dos últimos costuma estar dentro dos primeiros
+    level: int = 0
+    number: tuple[int, ...] = ()
+
+    def holds(self, other: "_Title") -> bool:
+        return (self.kind, self.level) < (other.kind, other.level)
+
+    def comes_before(self, other: "_Title") -> bool:
+        """O item 2 depois do item 1, sem nada no meio: são passos de uma lista, e não duas seções."""
+        mine, its = self.number, other.number
+        return bool(mine and its) and mine[:-1] == its[:-1] and mine[-1] + 1 == its[-1]
+
+
+def _title(line: str) -> _Title | None:
+    if not line or len(line) > _TITLE + 10:  # antes de qualquer expressão: uma linha pode ter o tamanho do documento
+        return None
+    if found := _MARKDOWN.match(line):
+        text = line[found.end() :].rstrip("# ")
+        return _Title(text, 0, len(found[1])) if 0 < len(text) <= _TITLE else None
+    if found := _NUMBERED.fullmatch(line):
+        number = tuple(int(one) for one in found[1].split("."))
+        return _Title(line, 2, len(number), number) if line[-1] not in ".;,:" else None
     letters = [char for char in line if char.isalpha()]
     loud = len(letters) > 3 and len(line) <= 80 and all(char.isupper() for char in letters)
-    numbered = _NUMBERED.fullmatch(line) and line[-1] not in ".;,:"
-    return line if (loud and line[-1] not in ".;,") or numbered else None
+    return _Title(line, 1) if loud and line[-1] not in ".;," else None
+
+
+def _sections(lines: Sequence[str], *, begins: bool) -> tuple[dict[int, str], set[int], str | None]:
+    """Em que linhas começa uma seção, com o nome dela; as que já estão em um nome; e o título solto no fim da página.
+
+    Só é título o que tem um texto embaixo. O resto fica no texto: um passo ou um aviso não pode sumir por parecer um
+    título. A exceção é o `# Título` que abre o documento, porque o título dele é informado à parte.
+    """
+    written = [place for place, line in enumerate(lines) if line]
+    titles = {place: found for place in written if (found := _title(lines[place]))}
+    steps = set()
+    for one, other in pairwise(written):
+        if one in titles and other in titles and titles[one].comes_before(titles[other]):
+            steps |= {one, other}
+    starts: dict[int, str] = {}
+    used: set[int] = set()
+    loose, below, inner = None, None, 0  # o que está embaixo: nada ainda, um texto ou uma seção, que começa em `inner`
+    for place in reversed(written):
+        title = titles.get(place) if place not in steps else None
+        if title is None:
+            below = _TEXT
+        elif below is None:
+            loose, below = title.text, _TEXT
+        elif below is _TEXT:
+            starts[place], below, inner = title.text, title, place
+        elif begins and place == written[0] and title.kind == 0 and title.holds(below):
+            used.add(place)
+        elif title.holds(below) and len(whole := f"{title.text} › {starts[inner]}") <= _TITLE:
+            starts[inner], below = whole, title
+            used.add(place)
+        else:
+            below = _TEXT
+    return starts, used, loose
 
 
 def _pieces(text: str) -> Iterator[str]:
@@ -71,37 +129,37 @@ def _pieces(text: str) -> Iterator[str]:
         yield text
 
 
-def _of_page(text: str, page: int | None, section: str | None) -> tuple[list[Passage], str | None]:
+def _of_page(text: str, page: int | None, section: str | None, *, begins: bool) -> tuple[list[Passage], str | None]:
     found: list[Passage] = []
     waiting: list[str] = []
+    paragraph: list[str] = []
 
     def close() -> None:
         if waiting:
             found.append(Passage("\n".join(waiting), page, section))
             waiting.clear()
 
-    for block in re.split(r"\n\s*\n", text):
-        lines = [" ".join(line.split()) for line in block.split("\n") if line.strip()]
-        while lines and (title := _heading(lines[0])):
-            close()
-            section = title[:120]
-            lines = lines[1:]
-        kept: list[str] = []
-        for line in lines:  # um título no meio de um bloco também começa outra seção
-            if title := _heading(line):
-                for piece in _pieces("\n".join(kept)):
-                    waiting.append(piece)
-                kept = []
-                close()
-                section = title[:120]
-            else:
-                kept.append(line)
-        for piece in _pieces("\n".join(kept)):
+    def end_paragraph() -> None:
+        for piece in _pieces("\n".join(paragraph)):
             if waiting and sum(map(len, waiting)) + len(piece) > _FULL:
                 close()
             waiting.append(piece)
+        paragraph.clear()
+
+    lines = [" ".join(line.split()) for line in text.split("\n")]
+    starts, used, loose = _sections(lines, begins=begins)
+    for place, line in enumerate(lines):
+        if place in starts:
+            end_paragraph()
+            close()
+            section = starts[place]
+        elif not line:
+            end_paragraph()
+        elif place not in used:
+            paragraph.append(line)
+    end_paragraph()
     close()
-    return found, section
+    return found, loose or section
 
 
 def _without_borders(pages: Sequence[str]) -> list[str]:
@@ -123,7 +181,7 @@ def split(pages: Sequence[str], *, numbered: bool) -> list[Passage]:
     section = None
     texts = _without_borders([clean(one) for one in pages]) if numbered else [clean(one) for one in pages]
     for number, text in enumerate(texts, 1):
-        some, section = _of_page(text, number if numbered else None, section)
+        some, section = _of_page(text, number if numbered else None, section, begins=number == 1)
         found += some
     return found
 
