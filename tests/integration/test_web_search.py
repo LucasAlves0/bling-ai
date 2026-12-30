@@ -142,7 +142,10 @@ class WebSearchTests(KnowledgeTestCase):
     async def test_a_page_never_proves_that_a_part_fits(self) -> None:
         await self.decide()
         answer, _ = await self.replied(self.ana, "Pesquise na internet se a placa do erro E99 serve na lavadora LTD09")
-        self.assertIn(chat.NOT_PROOF, answer["detalhes"]["avisos"])
+        self.assertIn(chat.NOT_CHECKED, answer["texto"])  # à vista, e não só no que se abre
+        self.assertIn("não prova que uma peça serve", answer["texto"])
+        answer, _ = await self.replied(self.ana, "Pesquise na internet o que substitui a placa do erro E99 da LTD09")
+        self.assertIn("não prova que uma peça serve", answer["texto"])
         self.assertNotRegex(answer["texto"], r"\bserve\b.*\b[Ss]im\b")
 
     async def test_names_and_store_data_stay_here(self) -> None:
@@ -158,7 +161,16 @@ class WebSearchTests(KnowledgeTestCase):
                 answer, shown = await self.replied(self.ana, message)
                 self.assertIn(part, answer["texto"])
                 self.assertEqual(shown, [])
-        self.assertEqual((self.engine.asked, self.value("SELECT count(*) FROM web_searches")), ([], 0))
+        self.assertEqual(self.engine.asked, [])
+        self.assertEqual(self.query("SELECT state FROM web_searches"), [("refused",)])  # a tentativa conta
+        self.query("UPDATE units SET name = 'JL Peças' WHERE company_id = %s AND name = 'Norte'", A)
+        self.addCleanup(self.query, "UPDATE units SET name = 'Norte' WHERE name = 'JL Peças'")
+        answer, _ = await self.replied(self.ana, "Pesquise na internet JL Peças lavadoras")
+        self.assertIn(chat.REFUSED[chat.NotNow.PRIVATE], answer["texto"])
+        self.assertEqual(self.engine.asked, [])
+        await self.decide(version=1, pessoa_por_dia=2)
+        answer, _ = await self.replied(self.ana, "Pesquise na internet JL Peças lavadoras")
+        self.assertIn(chat.REFUSED[chat.NotNow.PERSON_DAY], answer["texto"])  # e não confirma mais nenhum nome
         davi = await self.page(DAVI, B)  # o nome de uma unidade de outra empresa não é segredo desta
         await self.decide(davi)
         await self.replied(davi, f"Pesquise na internet a loja {unit} de lavadoras")
@@ -195,6 +207,8 @@ class WebSearchTests(KnowledgeTestCase):
         await self.replied(self.ana, proven)
         await self.replied(self.ana, "Quanto vendemos entre 1 e 7 de dezembro de 2026?")
         await self.replied(self.ana, "Qual é o prazo de troca da loja?")
+        await self.replied(self.ana, "Tem algum documento com o prazo de troca da lavadora Electrolux?")
+        await self.replied(self.ana, "O que é um inversor de frequência?")  # nada da casa foi consultado
         self.assertEqual(self.engine.asked, [])
         answer, _ = await self.replied(self.ana, unknown)
         (sent,) = self.engine.asked
@@ -206,11 +220,42 @@ class WebSearchTests(KnowledgeTestCase):
         self.assertEqual(answer["detalhes"]["fonte"], chat.SOURCE, answer)
         self.assertIn("Não achei na biblioteca", answer["texto"])
         self.assertEqual(len(self.engine.asked), 2)
-        answer, _ = await self.replied(self.ana, "O que é o erro E99 de uma lavadora?")
-        self.assertEqual(answer["tipo"], "consulta", answer)
-        await self.replied(self.ana, "O que Beltrano combinou sobre pintura?")  # um nome, e ninguém pediu a internet
-        self.assertEqual(len(self.engine.asked), 3)
-        self.assertEqual(self.value("SELECT count(*) FROM web_searches WHERE origin = 'automatic'"), 3)
+        await self.replied(self.ana, "Tem algum manual que Beltrano mandou?")  # nada técnico para procurar
+        self.assertEqual(self.value("SELECT count(*) FROM web_searches WHERE origin = 'automatic'"), 2)
+        self.assertNotIn("beltrano", str(self.engine.asked))
+        self.engine.broken = True
+        answer, _ = await self.replied(self.ana, "O que significa o erro E98 na lavadora Syn Alfa?")
+        self.assertIn("A base", answer["texto"])
+        self.assertIn("à busca. " + chat.FAILED, answer["texto"])  # as palavras podem ter saído
+        self.assertIn("erro e98", answer["texto"])
+
+    async def test_only_the_words_of_this_message_leave_alone(self) -> None:
+        await self.published()
+        await self.decide(modo="automatic")
+        await self.talk(self.ana, "O que significa o erro E99 na lavadora Syn Alfa?", "E o erro E98 na lavadora?")
+        self.assertEqual(len(self.engine.asked), 2, self.engine.asked)
+        self.assertNotIn("e99", self.engine.asked[1])
+
+    async def test_the_house_and_the_internet_together(self) -> None:
+        await self.published()
+        proven = "Veja na base técnica e na internet o que significa o erro E21 na lavadora Syn Alfa"
+        answer, _ = await self.replied(self.ana, proven)
+        self.assertEqual(answer["detalhes"]["fonte"], "Base técnica")
+        self.assertIn(chat.OFF, answer["texto"])
+        await self.decide()
+        answer, _ = await self.replied(self.ana, proven)
+        self.assertEqual(answer["detalhes"]["fonte"], "Base técnica e internet", answer)
+        self.assertEqual(len(self.engine.asked), 1)
+        denied = "Não pesquise na internet, veja na base o que significa o erro E21 na lavadora Syn Alfa"
+        answer, _ = await self.replied(self.ana, denied)
+        self.assertEqual((answer["detalhes"]["fonte"], len(self.engine.asked)), ("Base técnica", 1))
+
+    async def test_a_search_leaves_nothing_to_continue(self) -> None:
+        await self.published()
+        await self.decide()
+        await self.talk(self.ana, "O que significa o erro E21 na lavadora Syn Alfa?", ASKED, "Oi, tudo bem?")
+        said = str(self.provider.prompts[-1])
+        self.assertIn("respondeu com uma pesquisa na internet. O resultado não está aqui", said)
 
     async def test_turned_off_in_the_middle_nothing_is_delivered(self) -> None:
         async def web_off() -> None:
@@ -219,7 +264,19 @@ class WebSearchTests(KnowledgeTestCase):
         async def assistant_off() -> None:
             await assistant_settings.turn_off(self.database, identity(ANA))
 
+        async def off_and_on() -> None:
+            self.query("UPDATE web_settings SET version = version + 2")
+
+        async def not_this_role() -> None:
+            self.query("UPDATE web_settings SET roles = '{admin}'")
+
         await self.decide()
+        for during, why in ((off_and_on, chat.NotNow.CHANGED), (not_this_role, chat.NotNow.ROLE)):
+            self.engine.during = during
+            answer, shown = await self.replied(self.ana, ASKED)
+            self.assertEqual((answer["tipo"], answer["texto"], shown), ("recusa", chat.REFUSED[why], []))
+        self.query("DELETE FROM web_searches")
+        self.query("UPDATE web_settings SET roles = '{owner}'")
         self.engine.during = web_off
         answer, shown = await self.replied(self.ana, ASKED)
         self.assertEqual((answer["tipo"], answer["texto"], shown), ("recusa", chat.OFF, []))

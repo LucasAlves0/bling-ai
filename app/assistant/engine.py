@@ -38,7 +38,7 @@ from app.assistant.routing import VERSION, Load, Why, available, choose, passed_
 from app.assistant.speech import Speech, Subject, instead, subject
 from app.assistant.streaming import AnswerFailed, Doing, Failure, Piece, Shown, Written
 from app.assistant.technical import TECHNICAL
-from app.assistant.web import WEB, automatic
+from app.assistant.web import WEB
 from app.attachments import store as attachments
 from app.attachments.labels import Field
 from app.attachments.store import Source
@@ -76,10 +76,7 @@ WITH_THE_LIBRARY = (
     "\n- Para o que está em um manual ou é uma regra de atendimento da loja (prazo, troca, garantia, desconto), "
     "proponha a busca na biblioteca."
 )
-WITH_THE_WEB = (
-    "\n- Se a pessoa pedir a internet, proponha a pesquisa. Proponha também quando a pergunta for geral e nenhuma "
-    "orientação nem outra consulta a responder. Não invente o que uma página diz."
-)
+WITH_THE_WEB = "\n- A pessoa pediu a internet: proponha a pesquisa. Não invente o que uma página diz."
 NAMES = {
     Field.BRAND: "marca",
     Field.CODE: "código",
@@ -94,6 +91,7 @@ PROVIDER_SECONDS = 30.0  # de todas as tentativas de uma pergunta, somadas
 LEAST_SECONDS = 5.0  # com menos que isto, outro modelo não é tentado
 RESTING = "O provedor do assistente está instável. Tente de novo em um minuto."
 _LOOKED_UP = "[A aplicação respondeu com uma consulta aos dados da loja.]"
+_SEARCHED = "[A aplicação respondeu com uma pesquisa na internet. O resultado não está aqui.]"
 _LOOKED_UP_WITH = "[A aplicação respondeu com a consulta {}. O resultado não está aqui.]"
 _CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f\u202a-\u202e\u2066-\u2069]")
 
@@ -126,7 +124,8 @@ def history(turns: Sequence[Turn]) -> list[Message]:
         if answer.kind is Kind.LOOKUP or answer.withheld:
             made = None if answer.withheld or told else context.read((answer.detail or {}).get("consulta"))
             told = told or not answer.withheld
-            said = _LOOKED_UP_WITH.format(made.summary()) if made else _LOOKED_UP
+            outside = not answer.withheld and context.only_the_web(answer.detail)
+            said = _LOOKED_UP_WITH.format(made.summary()) if made else _SEARCHED if outside else _LOOKED_UP
         room -= len(turn.question) + len(said)
         if room < 0:
             break
@@ -256,7 +255,7 @@ class ChatAssistant:
             raise AnswerFailed(Failure.SOURCE)
         question = f"{begun.text}\n\n{described(sources)}" if sources else begun.text
         earlier = context.before(before)
-        offered = tools.narrowed(allowed, begun.text, earlier, automatic(policy, access.role))
+        offered = tools.narrowed(allowed, begun.text, earlier)
         names = {one.name for one in offered}
         rules = instructed(remembered, TECHNICAL in names, LIBRARY in names, WEB in names)
         prompt = Prompt(
@@ -266,6 +265,8 @@ class ChatAssistant:
             MAX_OUTPUT_TOKENS,
         )
         speech = Speech(subject(begun.text, earlier))
+        searches = policy is not None and policy.lets(access.role)
+        able = {spec.name for spec in allowed if searches or spec.name != WEB}  # o que se pode sugerir a esta pessoa
         model, said, over = None, None, {}
         async with aclosing(self._answered(use, who, prompt, begun, {one.name for one in allowed})) as parts:
             async for part in parts:
@@ -288,12 +289,12 @@ class ChatAssistant:
                 raise AnswerFailed(Failure.FORMAT)
             if not model.simulated:  # o texto nem é lido: nenhuma regra decidiria com certeza se ele inventou algo
                 about = subject(begun.text, earlier)
-                text = guidance.ELSE if about is Subject.GENERAL else instead({spec.name for spec in allowed})
+                text = guidance.ELSE if about is Subject.GENERAL else instead(able)
                 yield Whole(Kind.CLARIFY, text, by, uses=uses, approval=approval)
                 return
             if passed := speech.end():
                 yield Piece(passed)
-            text, by_the_model = speech.said(said.text, {spec.name for spec in allowed})
+            text, by_the_model = speech.said(said.text, able)
             if not by_the_model:  # afirmou um dado da loja sem consulta: quem termina a resposta é a aplicação
                 logger.warning("Assistente: o texto do modelo %s foi retido por falta de consulta.", model.key)
                 yield Whole(Kind.CLARIFY, text, by, uses=uses, approval=approval)

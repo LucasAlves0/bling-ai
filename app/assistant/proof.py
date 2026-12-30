@@ -43,7 +43,7 @@ class Proof:
     base: uuid.UUID | None = None  # a publicação da base técnica: revogada ou trocada, a resposta não sai
     documents: tuple[tuple[uuid.UUID, int], ...] = ()  # os da biblioteca, com a versão citada de cada um
     owners: frozenset[uuid.UUID] = frozenset()  # as unidades desses documentos
-    web: bool = False  # se há algo da internet: desligada ou retirada do perfil no meio, a resposta não sai
+    web: int | None = None  # se há algo da internet, a versão da decisão do proprietário que a permitiu
 
     @property
     def units(self) -> frozenset[uuid.UUID] | None:
@@ -59,10 +59,12 @@ async def holds(operation: Operation, proof: Proof) -> bool:
     """Se o que foi lido ainda vale, na transação de quem vai entregar. Perder e recuperar também muda a prova."""
     if any(refusal(operation.access, one) for one in each(proof.needs)):
         return False
-    if proof.generation is None and proof.base is None and not proof.documents and not proof.web:
+    if proof.generation is None and proof.base is None and not proof.documents and proof.web is None:
         return False
-    if proof.web and not (await read_in(operation.session, operation.access.company_id)).lets(operation.access.role):
-        return False
+    if proof.web is not None:
+        policy = await read_in(operation.session, operation.access.company_id)
+        if policy.version != proof.web or not policy.lets(operation.access.role):
+            return False
     if proof.generation is not None and await connection_generation(operation) != proof.generation:
         return False
     if proof.base is not None:

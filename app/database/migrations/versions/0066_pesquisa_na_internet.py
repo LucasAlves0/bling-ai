@@ -60,6 +60,11 @@ DECLARE
     rule public.web_settings%ROWTYPE;
     mine bigint; day bigint;
     moment timestamptz;
+    sent text;
+    links constant text[] := ARRAY['a', 'o', 'as', 'os', 'e', 'de', 'da', 'do', 'das', 'dos', 'em', 'na', 'no'];
+    trade constant text[] := ARRAY['loja', 'lojas', 'pecas', 'peca', 'assistencia', 'tecnica', 'eletro',
+        'eletrodomesticos', 'refrigeracao', 'lavadoras', 'maquinas', 'comercio', 'servicos', 'ltda', 'matriz',
+        'filial', 'unidade', 'empresa', 'casa'];
 BEGIN
     IF person IS NULL OR public.actor_role() IS NULL THEN
         RAISE EXCEPTION 'Sem uma pessoa na empresa.' USING ERRCODE = 'insufficient_privilege';
@@ -69,31 +74,38 @@ BEGIN
         RETURN 'off';
     END IF;
     IF public.actor_role()::text <> ALL (rule.roles) THEN RETURN 'role'; END IF;
-    IF EXISTS (
-        SELECT FROM (
-            SELECT 'c' AS kind, c.id, c.name FROM public.companies c WHERE c.id = company
-            UNION ALL SELECT 'u', u.id, u.name FROM public.units u WHERE u.company_id = company
-            UNION ALL SELECT 'p', p.id, p.name FROM public.users p
-                JOIN public.company_memberships m ON m.user_id = p.id AND m.company_id = company
-        ) known
-        CROSS JOIN LATERAL (
-            SELECT DISTINCT part FROM regexp_split_to_table(
-                translate(lower(known.name), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn'), '[^a-z0-9]+'
-            ) AS part
-            -- Palavras do ramo: sozinhas, não dizem de que loja se fala, e recusariam quase toda pergunta.
-            WHERE length(part) > 2 AND part <> ALL (ARRAY['loja', 'lojas', 'pecas', 'peca', 'assistencia', 'tecnica',
-                'eletro', 'eletrodomesticos', 'refrigeracao', 'lavadoras', 'maquinas', 'comercio', 'servicos', 'ltda',
-                'matriz', 'filial', 'unidade', 'empresa', 'casa', 'das', 'dos'])
-        ) parts
-        GROUP BY known.kind, known.id
-        -- Duas palavras de um nome dizem de quem se fala. Uma só, comum, não: "Silva" ou "Refrigeração".
-        HAVING count(*) FILTER (WHERE parts.part = ANY (p_words)) >= least(2, count(*))
-    ) THEN RETURN 'private'; END IF;
     moment := clock_timestamp();  -- depois de esperar a vez
     SELECT count(*) FILTER (WHERE w.user_id = person), count(*) INTO mine, day
         FROM public.web_searches w WHERE w.company_id = company AND w.created_at > moment - interval '1 day';
     IF mine >= rule.person_day_limit THEN RETURN 'person_day'; END IF;
     IF day >= rule.company_day_limit THEN RETURN 'company_day'; END IF;
+    -- "Casa das Lavadoras" e "Casa Lavadoras" são o mesmo nome: as ligações não contam, dos dois lados.
+    SELECT ' ' || coalesce(string_agg(one, ' ' ORDER BY place), '') || ' ' INTO sent
+        FROM unnest(p_words) WITH ORDINALITY AS t(one, place) WHERE one <> ALL (links);
+    IF EXISTS (
+        WITH known AS (
+            SELECT 'c' AS kind, c.id, c.name FROM public.companies c WHERE c.id = company
+            UNION ALL SELECT 'u', u.id, u.name FROM public.units u WHERE u.company_id = company
+            UNION ALL SELECT 'p', p.id, p.name FROM public.users p
+                JOIN public.company_memberships m ON m.user_id = p.id AND m.company_id = company
+        ), parts AS (
+            SELECT known.kind, known.id, part, place FROM known CROSS JOIN LATERAL regexp_split_to_table(
+                translate(lower(known.name), 'áàâãäéèêëíìîïóòôõöúùûüçñ', 'aaaaaeeeeiiiiooooouuuucn'), '[^a-z0-9]+'
+            ) WITH ORDINALITY AS t(part, place) WHERE part <> '' AND part <> ALL (links)
+        )
+        SELECT FROM parts GROUP BY kind, id
+        -- O nome inteiro, na ordem, ou duas palavras dele. As do ramo, sozinhas, não dizem de que loja se fala, e
+        -- recusariam quase toda pergunta.
+        HAVING (count(*) > 1 AND strpos(sent, ' ' || string_agg(part, ' ' ORDER BY place) || ' ') > 0)
+            OR count(DISTINCT part) FILTER (WHERE length(part) > 2 AND part <> ALL (trade) AND part = ANY (p_words))
+               >= greatest(1, least(2, count(DISTINCT part) FILTER (WHERE length(part) > 2 AND part <> ALL (trade))))
+    ) THEN
+        -- A recusa também gasta a vez: sem isso, daria para descobrir nomes da equipe tentando.
+        INSERT INTO public.web_searches
+            (id, company_id, user_id, origin, state, cached, pages, cost, created_at, ended_at)
+            VALUES (p_id, company, person, p_origin, 'refused', false, 0, 0, moment, moment);
+        RETURN 'private';
+    END IF;
     INSERT INTO public.web_searches (id, company_id, user_id, origin, state, cached, pages, cost, created_at)
         VALUES (p_id, company, person, p_origin, 'started', false, 0, 0, moment);
     RETURN NULL;
@@ -164,7 +176,7 @@ def upgrade() -> None:
         *checks(
             "web_searches",
             origin_known="origin::text IN ('manual', 'automatic')",
-            state_known="state::text IN ('started', 'found', 'empty', 'failed')",
+            state_known="state::text IN ('started', 'found', 'empty', 'failed', 'refused')",
             ended_when_over="(state = 'started') = (ended_at IS NULL)",
             numbers_not_negative="pages >= 0 AND cost >= 0",
         ),

@@ -1757,7 +1757,7 @@ class WebSearched(Base):
     __tablename__ = "web_searches"
     __table_args__ = (
         CheckConstraint("origin::text IN ('manual', 'automatic')", name="origin_known"),
-        CheckConstraint("state::text IN ('started', 'found', 'empty', 'failed')", name="state_known"),
+        CheckConstraint("state::text IN ('started', 'found', 'empty', 'failed', 'refused')", name="state_known"),
         CheckConstraint("(state = 'started') = (ended_at IS NULL)", name="ended_when_over"),
         CheckConstraint("pages >= 0 AND cost >= 0", name="numbers_not_negative"),
         ForeignKeyConstraint(

@@ -36,6 +36,7 @@ class NotNow(StrEnum):
     PRIVATE = "private"
     PERSON_DAY = "person_day"
     COMPANY_DAY = "company_day"
+    CHANGED = "changed"  # este não vem do banco: a decisão mudou enquanto se pesquisava
 
 
 @dataclass(frozen=True)
@@ -77,6 +78,17 @@ async def read_in(session: AsyncSession, company: uuid.UUID) -> WebPolicy:
         found.company_day_limit,
         found.version,
     )
+
+
+async def standing(database: Database, who: Identity, version: int) -> NotNow | None:
+    """Se a decisão de quando a pesquisa começou ainda é a mesma, e se a pessoa ainda pode. Tudo lido agora."""
+    async with company_transaction(database, who) as operation:
+        policy, role = await read_in(operation.session, who.company_id), operation.access.role
+    if policy.mode is Mode.OFF:
+        return NotNow.OFF
+    if not policy.lets(role):
+        return NotNow.ROLE
+    return None if policy.version == version else NotNow.CHANGED
 
 
 async def save(database: Database, who: Identity, wanted: WebPolicy) -> None:

@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx2
 
-from app.websearch.contracts import Hit, WebUnavailable
+from app.websearch.contracts import Hit, NothingHeard, WebUnavailable
 
 MOST_BYTES = 1_000_000
 SECONDS = 5.0
@@ -52,7 +52,7 @@ class SearXNG:
         hits = tuple(hit for one in found[: limit * 3] if (hit := _hit(one)))[:limit]
         # Vazio porque os buscadores de origem recusaram não é o mesmo que não existir.
         if not hits and document.get("unresponsive_engines"):
-            raise WebUnavailable("os buscadores de origem não responderam")
+            raise NothingHeard("os buscadores de origem não responderam")
         return hits
 
 

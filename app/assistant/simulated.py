@@ -269,8 +269,6 @@ def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) 
         return "Ainda não consigo consultar isso para você."
     if re.match(r"(oi|ola|bom dia|boa tarde|boa noite)\b", said):
         return HELLO
-    if web.WEB in names and re.match(r"(o que|qual|quais|como)\b", said):
-        return ToolProposed(web.WEB, {"continua": False})
     return GENERAL
 
 

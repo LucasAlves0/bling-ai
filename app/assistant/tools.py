@@ -62,9 +62,9 @@ from app.sales_service import (
     periods_of,
     total_of,
 )
-from app.websearch.query import asks
+from app.websearch.query import asks, asks_both
 from app.websearch.service import WebSearch
-from app.websearch.settings import Mode, NotNow, Origin, WebPolicy
+from app.websearch.settings import Mode, NotNow, WebPolicy
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -975,9 +975,7 @@ async def _technical(asked: Asked, found: _Technical) -> Outcome:
         asked, source, asked.now, criteria, lookup, avisos=warnings, simulada=simulated, base=str(publication.id),
     )  # fmt: skip
     done = _looked_up(text, detail, proof, table)
-    if answer.state is State.UNPROVEN and web.automatic(asked.policy, (await asked.use.access()).role):
-        return replace(done, search=web.about(read.asked, asked.message))
-    return done
+    return await _or_outside(done, asked) if answer.state is State.UNPROVEN else done
 
 
 def _sources(answer: answers.Answer) -> str:
@@ -1213,9 +1211,7 @@ async def _library(asked: Asked, found: _Library) -> Outcome:
         # Só o que tem cara de técnico: uma regra da loja não está na internet.
         outside = sought.asked.codes or sought.only.brand or sought.only.category
         outside = outside and sought.only.kind is not shelves.Kind.PROCEDURE
-        if outside and web.automatic(asked.policy, (await asked.use.access()).role):
-            return replace(nothing, search=web.unasked(asked.message))
-        return nothing
+        return await _or_outside(nothing, asked) if outside else nothing
     asked.reused.extend(sought.reused)
     criteria = [*sought.criteria]
     if listing:
@@ -1241,22 +1237,39 @@ async def _library(asked: Asked, found: _Library) -> Outcome:
 
 async def _web(asked: Asked, found: _Web) -> Outcome:
     """O modelo só diz que a pergunta pede a internet. O que sai é lido na mensagem, e procurado por `online`."""
-    if asked.web is None:
-        return refuse(web.WITHOUT)
-    policy = asked.policy or WebPolicy()
-    if policy.mode is Mode.OFF:
-        return refuse(web.REFUSED[NotNow.OFF])
-    if not policy.lets((await asked.use.access()).role):
-        return refuse(web.REFUSED[NotNow.ROLE])
-    if asks(asked.message):
-        search = web.wanted(asked.message)
-        return clarify(search) if isinstance(search, str) else Outcome(clarify("").whole, search=search)
-    # A pessoa não pediu: só vale para uma pergunta geral, com a pesquisa automática ligada e nada de particular nela.
-    general = subject(asked.message, asked.before) is Subject.GENERAL
-    search = web.unasked(asked.message) if general and policy.searches(Origin.AUTOMATIC) else None
-    if search is None or found.continua:
+    if (why := await _closed(asked)) is not None:
+        return refuse(why)
+    if not asks(asked.message):  # só foi oferecida se a pessoa pediu
         return clarify("Para eu pesquisar na internet, peça com o assunto na mesma mensagem.")
-    return Outcome(clarify("").whole, search=search)
+    search = web.wanted(asked.message, found.continua)
+    return clarify(search) if isinstance(search, str) else Outcome(clarify("").whole, search=search)
+
+
+async def _closed(asked: Asked) -> str | None:
+    """Por que esta pessoa não pesquisa na internet, se for o caso."""
+    policy = asked.policy or WebPolicy()
+    if asked.web is None:
+        return web.WITHOUT
+    if policy.mode is Mode.OFF:
+        return web.OFF
+    return None if policy.lets((await asked.use.access()).role) else web.REFUSED[NotNow.ROLE]
+
+
+async def _or_outside(done: Outcome, asked: Asked) -> Outcome:
+    """A casa procurou e não tem a resposta. Se o proprietário deixou, a internet é procurada sem ninguém pedir."""
+    if web.automatic(asked.policy, (await asked.use.access()).role):
+        return replace(done, search=web.unasked(asked.message))
+    return done
+
+
+async def _also_outside(done: Outcome, asked: Asked) -> Outcome:
+    """A pessoa pediu a casa e a internet na mesma frase: uma não toma o lugar da outra."""
+    why = await _closed(asked) or web.wanted(asked.message)
+    return _adding(done, why) if isinstance(why, str) else replace(done, search=why)
+
+
+def _adding(done: Outcome, sentence: str) -> Outcome:
+    return replace(done, whole=replace(done.whole, body=f"{done.whole.body} {sentence}".strip()))
 
 
 async def online(outcome: Outcome, asked: Asked) -> Outcome:
@@ -1265,15 +1278,17 @@ async def online(outcome: Outcome, asked: Asked) -> Outcome:
     if search is None or asked.web is None:
         return done
     alone = not done.whole.body
-    found = await web.look(asked.web, asked.use.database, asked.who, search, asked.still)
+    version = (asked.policy or WebPolicy()).version
+    found = await web.look(asked.web, asked.use.database, asked.who, search, version, asked.still)
     if isinstance(found, NotNow):
-        return refuse(web.REFUSED[found]) if alone else done
+        return refuse(web.REFUSED[found]) if alone else _adding(done, web.REFUSED[found])
     if found is None:
-        return refuse(web.FAILED) if alone else done
+        # A tela já disse que estava pesquisando, e as palavras podem ter saído: a pessoa fica sabendo das duas coisas.
+        return refuse(web.FAILED) if alone else _adding(done, f"Enviei “{search.words}” à busca. {web.FAILED}")
     body = f"{done.whole.body} {web.text(found)}".strip()
-    more = web.detail(found, technical.asks_if_it_fits(asked.message))
+    more = web.detail(found)
     detail = web.beside(done.whole.detail or {}, more, asked.now.isoformat())
-    proof = replace(done.whole.proof or Proof(Permission.USE_CHAT, None), web=True)
+    proof = replace(done.whole.proof or Proof(Permission.USE_CHAT, None), web=version)
     return replace(_looked_up(body, detail, proof, done.table), pages=web.table(found))
 
 
@@ -1448,20 +1463,19 @@ def offered(
     return (*found, *(one for one in more if one))
 
 
-def narrowed(
-    allowed: tuple[ToolSpec, ...], message: str, earlier: Before, automatic: bool = False
-) -> tuple[ToolSpec, ...]:
+def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tuple[ToolSpec, ...]:
     """Das permitidas, só as que a aplicação aceitaria para esta mensagem. Cada uma custa texto em toda pergunta.
 
     Não é um palpite sobre a intenção: é a mesma leitura que depois recusaria a proposta. Na dúvida, vão todas.
-    A internet é a exceção: ela só vai se a pessoa a pediu, ou se `automatic` e a pergunta é geral.
+    A internet é a exceção: ela só vai se a pessoa a pediu, e então vai sozinha. Quando a base e a biblioteca não têm a
+    resposta, quem a procura é a aplicação.
     """
     names = {one.name for one in allowed}
     if WEB in names:
-        if asks(message):  # também desligada: a resposta diz quem a liga
+        house = asks_both(message) and names & {TECHNICAL, LIBRARY}
+        if asks(message) and not house:  # também desligada: a resposta diz quem a liga
             return tuple(one for one in allowed if one.name == WEB)
-        if not automatic or subject(message, earlier) is not Subject.GENERAL or not web.unasked(message):
-            allowed = tuple(one for one in allowed if one.name != WEB)
+        allowed = tuple(one for one in allowed if one.name != WEB)
     if ERP in names:
         was = earlier.lookup is not None and earlier.lookup.tool == ERP
         before = Topic(dict(earlier.lookup.erp)["assunto"]) if was else None
@@ -1528,7 +1542,8 @@ async def run(name: str, arguments: dict[str, Any], asked: Asked) -> Outcome:
     if isinstance(found, _Continues) and found.continua and asked.before.lost:
         return clarify(LOST)
     try:
-        return await tool.run(asked, found)
+        done = await tool.run(asked, found)
+        return await _also_outside(done, asked) if name in (TECHNICAL, LIBRARY) and asks_both(asked.message) else done
     except QueryFailed as exc:
         if exc.kind in (Failure.INVALID, Failure.RECONNECT):
             return refuse(exc.shown)

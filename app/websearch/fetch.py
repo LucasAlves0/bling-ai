@@ -11,8 +11,7 @@ import re
 import socket
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from urllib.parse import urljoin, urlsplit
-from urllib.robotparser import RobotFileParser
+from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx2
 
@@ -20,6 +19,7 @@ AGENT = "TeseuLeitor/1.0"
 MOST_BYTES, ROBOTS_BYTES = 1_000_000, 100_000
 MOST_HOPS = 3
 SECONDS = 8.0
+_REDIRECTS = (301, 302, 303, 307, 308)
 _KINDS = ("text/html", "application/xhtml+xml", "text/plain")
 _HOST = re.compile(r"(?=.{4,253}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,61}[a-z0-9]\Z")
 # Nomes que só existem dentro de uma rede. O IP seria recusado também: aqui, nem o DNS fica sabendo.
@@ -85,6 +85,56 @@ def checked(url: str) -> tuple[str, str]:
     return host, (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
 
 
+Rules = tuple[tuple[bool, str], ...]
+
+
+def rules_of(robots: str) -> Rules:
+    """As regras que valem para este leitor: as dele, se o site o cita, ou as de todos. O `robotparser` do Python
+    ignora os curingas e usa a primeira regra que casa, e abriria páginas que o site proíbe."""
+    mine: dict[str, list[tuple[bool, str]]] = {}
+    agents: list[str] = []
+    naming = False
+    for line in robots.splitlines():
+        name, _, value = line.partition("#")[0].partition(":")
+        name, value = name.strip().lower(), value.strip()
+        if name == "user-agent":
+            agents = [*agents, value.lower()] if naming else [value.lower()]
+            naming = True
+            for one in agents:
+                mine.setdefault(one, [])
+        elif name in ("allow", "disallow"):
+            naming = False
+            if value:  # vazia, não diz nada
+                for one in agents:
+                    mine[one].append((name == "allow", unquote(value)))
+    own = AGENT.partition("/")[0].lower()
+    return tuple(mine.get(own, mine.get("*", [])))
+
+
+def lets(rules: Rules, path: str) -> bool:
+    """Vale a regra mais comprida entre as que casam. Empatadas, a que permite."""
+    path = unquote(path)
+    found = [(len(pattern), allowed) for allowed, pattern in rules if _covers(pattern, path)]
+    return max(found, default=(0, True))[1]
+
+
+def _covers(pattern: str, path: str) -> bool:
+    """`*` é qualquer coisa, e `$` é o fim. Sem expressão regular: quem escreve o padrão é o site."""
+    first, *others = pattern.removesuffix("$").split("*")
+    if not path.startswith(first):
+        return False
+    at = len(first)
+    last = others.pop() if pattern.endswith("$") and others else None
+    for one in others:
+        at = path.find(one, at)
+        if at < 0:
+            return False
+        at += len(one)
+    if last is not None:
+        return path.endswith(last) and len(path) - len(last) >= at
+    return at == len(path) if pattern.endswith("$") else True
+
+
 class Reader:
     def __init__(self, transport: httpx2.AsyncBaseTransport | None = None, resolver: Resolve = resolve) -> None:
         self._transport, self._resolve = transport, resolver
@@ -103,39 +153,37 @@ class Reader:
             raise NotRead("sem resposta") from None
 
     async def _read(self, url: str) -> Page:
-        allowed: dict[str, RobotFileParser] = {}
+        allowed: dict[str, Rules | None] = {}
         for _ in range(MOST_HOPS + 1):
             host, path = checked(url)
             if host not in allowed:
                 allowed[host] = await self._robots(host)
-            if not allowed[host].can_fetch(AGENT, f"https://{host}{path}"):
+            rules = allowed[host]
+            if rules is None or not lets(rules, path):
                 raise NotRead("o site não permite")
             status, headers, body = await self._get(host, path, MOST_BYTES)
-            if status in (301, 302, 303, 307, 308):
+            if status in _REDIRECTS:
                 url = urljoin(f"https://{host}{path}", headers.get("location", ""))
                 continue
             kind = headers.get("content-type", "").partition(";")[0].strip().lower()
             if status != 200:
-                raise NotRead("sem resposta")
+                raise NotRead("sem resposta" if status == 429 or status >= 500 else "não abre")
             if kind not in _KINDS:
                 raise NotRead("não é uma página")
             return Page(f"https://{host}{path}", _decoded(body, headers.get("content-type", "")), kind != "text/plain")
         raise NotRead("voltas demais")
 
-    async def _robots(self, host: str) -> RobotFileParser:
-        """O que o site deixa um programa ler. Sem o arquivo, tudo; se ele não pôde ser lido, nada."""
-        rules = RobotFileParser()
-        status, headers, body = await self._get(host, "/robots.txt", ROBOTS_BYTES)
-        if status in (301, 302, 303, 307, 308):  # quase sempre para o “www” do mesmo site
-            other, path = checked(urljoin(f"https://{host}/robots.txt", headers.get("location", "")))
-            status, headers, body = await self._get(other, path, ROBOTS_BYTES)
-        if status in (401, 403, 429) or status >= 500:
-            rules.disallow_all = True
-        elif status != 200:
-            rules.allow_all = True
-        else:
-            rules.parse(body.decode("utf-8", "replace").splitlines())
-        return rules
+    async def _robots(self, host: str) -> Rules | None:
+        """O que o site deixa um programa ler. Sem o arquivo, tudo; se ele não pôde ser lido, None, que é nada."""
+        where = host, "/robots.txt"
+        for _ in range(MOST_HOPS + 1):  # quase sempre para o “www” do mesmo site
+            status, headers, body = await self._get(*where, ROBOTS_BYTES)
+            if status not in _REDIRECTS:
+                break
+            where = checked(urljoin(f"https://{where[0]}{where[1]}", headers.get("location", "")))
+        if status == 200:
+            return rules_of(body.decode("utf-8", "replace"))
+        return () if 400 <= status < 500 and status not in (401, 403, 429) else None
 
     async def _get(self, host: str, path: str, most: int) -> tuple[int, httpx2.Headers, bytes]:
         addresses = list(dict.fromkeys(await self._resolve(host)))

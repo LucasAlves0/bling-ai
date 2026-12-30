@@ -1,18 +1,20 @@
 """O pedaço de uma página que trata da pergunta, como texto. Nada dela é executado nem interpretado."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from html import unescape
+from itertools import islice
+from unicodedata import normalize
 
 from app.assistant.heard import listed
 from app.assistant.phrases import fold
 
 MOST_CHARS, MOST_TITLE = 320, 120
-MOST_HTML, MOST_BLOCKS = 600_000, 4_000
+MOST_HTML, MOST_TAGS, MOST_BLOCKS, MOST_BLOCK = 600_000, 60_000, 4_000, 5_000
 _SKIPPED = listed(
     """
     script style noscript template svg math iframe object embed canvas audio video button select textarea nav
-    footer aside head dialog
+    footer aside dialog
     """
 )
 _VOID = listed(
@@ -22,11 +24,18 @@ _VOID = listed(
 )
 _BLOCKS = listed(
     """
-    p div li ul ol h1 h2 h3 h4 h5 h6 td th tr table section article main header blockquote pre dd dt br hr
-    figcaption summary details
+    p div li ul ol h1 h2 h3 h4 h5 h6 td th tr table section article main header blockquote pre dd dt dl br hr
+    figcaption summary details body
     """
 )
-_HIDDEN = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|opacity\s*:\s*0(?![.\d])", re.I)
+# O HTML deixa omitir o fechamento destas: outra igual, ou o fim de quem as contém, já as encerra.
+_OPTIONAL = listed("p li option td th tr dt dd")
+_CONTAINERS = listed("ul ol dl table tbody tr select section article div main body")
+_CELLS, _HEADINGS = listed("td th"), listed("h1 h2 h3 h4 h5 h6")
+_BESIDE = " | "  # entre um título e o que vem embaixo dele, e entre as células de uma linha
+_HIDDEN = re.compile(
+    r"display\s*:\s*none|visibility\s*:\s*hidden|(?:font-size|opacity)\s*:\s*0(?:\.0+)?(?![.\d])", re.I
+)
 
 # Controles, espaços sem largura, marcas de direção e as etiquetas que escondem um texto dentro de outro.
 _INVISIBLE = re.compile(
@@ -41,7 +50,9 @@ def clean(text: str, most: int) -> str:
     return found if len(found) <= most else f"{found[: most - 1].rstrip()}…"
 
 
-_TAG = re.compile(r"""</?+([a-zA-Z][\w:-]*+)((?:[^>"']++|"[^"]*+"|'[^']*+')*+)>""")
+# Uma aspa só abre um valor depois do “=”. Fora dali ela é um erro de digitação, e os navegadores a ignoram.
+_TAG = re.compile(r"""</?+([a-zA-Z][\w:-]*+)((?:[^>"'=]++|=\s*+(?:"[^"]*+"|'[^']*+')?+|["'])*+)>""")
+_MARK = re.compile(r"<(?=[!?]|/?[a-zA-Z])")  # em “a < b”, o sinal é texto
 _ATTRIBUTE = re.compile(r"""([^\s"'=/]++)(?:\s*+=\s*+("[^"]*+"|'[^']*+'|[^\s"']++))?+""")
 MOST_DEPTH, MOST_ATTRIBUTES = 200, 5_000
 _RAW = ("script", "style", "title", "textarea", "noscript", "iframe", "template")  # até o fim delas, nada é marcação
@@ -49,9 +60,9 @@ _LOWER = {ord(one): one.lower() for one in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}  # `low
 
 
 def _hidden(given: str) -> bool:
-    if len(given) > MOST_ATTRIBUTES:
-        return True
-    found = {one[1].lower(): (one[2] or "").strip("\"'") for one in _ATTRIBUTE.finditer(given)}
+    if not given:
+        return False
+    found = {one[1].lower(): (one[2] or "").strip("\"'") for one in _ATTRIBUTE.finditer(given[:MOST_ATTRIBUTES])}
     return (
         "hidden" in found
         or found.get("aria-hidden", "").lower() == "true"
@@ -68,17 +79,39 @@ def _visible(page: str) -> tuple[str, list[str]]:
     low, found, title = page.translate(_LOWER), [], ""
     parts: list[str] = []
     inside: list[str] = []  # o que está sendo pulado, de fora para dentro
-    at = 0
+    at, row = 0, False
+    waiting = False  # um título espera o que vem embaixo dele
 
-    def close() -> None:
-        if parts and (text := " ".join(unescape("".join(parts)).split())):
-            found.append(text)
+    def say(text: str) -> None:
+        nonlocal waiting
+        if text.strip():
+            parts.append(text)
+            waiting = False
+        elif parts and parts[-1] != " ":
+            parts.append(" ")
+
+    def beside() -> None:
+        if parts and parts[-1] != _BESIDE:
+            parts.append(_BESIDE)
+
+    def close(even_waiting: bool = False) -> None:
+        nonlocal waiting
+        if not parts or (waiting and not even_waiting):
+            return
+        waiting = False
+        text = " ".join(unescape("".join(parts)).split())
+        text = re.sub(r"(?:\| ){2,}", "| ", text).strip("| ")
         parts.clear()
+        while text:  # um bloco enorme é dividido: ninguém o leria, e compará-lo inteiro ocuparia o processador
+            end = len(text) if len(text) <= MOST_BLOCK else text.rfind(" ", 1, MOST_BLOCK) + 1 or MOST_BLOCK
+            found.append(text[:end].strip())
+            text = text[end:]
 
-    while len(found) < MOST_BLOCKS:
-        start = page.find("<", at)
+    for _ in range(MOST_TAGS):
+        mark = _MARK.search(page, at) if len(found) < MOST_BLOCKS else None
+        start = mark.start() if mark else -1
         if not inside:
-            parts.append(page[at : start if start >= 0 else None])
+            say(page[at : start if start >= 0 else None])
         if start < 0:
             break
         if page.startswith(("<!", "<?"), start):
@@ -87,16 +120,29 @@ def _visible(page: str) -> tuple[str, list[str]]:
             if at < len(ends):
                 break
             continue
-        if not re.match(r"</?[a-zA-Z]", page[start : start + 3]):  # “a < b”
-            if not inside:
-                parts.append("<")
-            at = start + 1
-            continue
         tag = _TAG.match(page, start)
         if tag is None:
             break
         at, name, opens = tag.end(), tag[1].lower(), page[start + 1] != "/"
-        if name in _BLOCKS:
+        if inside and opens and name in _OPTIONAL and inside[-1] == name:
+            inside.pop()
+        elif inside and inside[0] in _OPTIONAL and name not in inside and not opens and name in _CONTAINERS:
+            inside.clear()
+        if inside or name not in _BLOCKS:
+            pass
+        elif name in _CELLS and row:
+            beside()
+        elif name in _HEADINGS and not opens or name == "dt" and not opens:
+            beside()
+            waiting = bool(parts)
+        elif name == "dd" and opens:
+            pass
+        elif name in ("tr", "table"):
+            close(even_waiting=not opens)
+            row = name == "tr" and opens
+        elif row:
+            say(" ")
+        else:
             close()
         if opens and name in _RAW:
             ends = low.find(f"</{name}", at)
@@ -105,6 +151,8 @@ def _visible(page: str) -> tuple[str, list[str]]:
             if name == "title" and not title:
                 title = " ".join(unescape(page[at : min(ends, at + 1000)]).split())
             at = ends
+        elif inside and tag[2].endswith("/") and not {"svg", "math"}.isdisjoint(inside):
+            continue
         elif opens and name not in _VOID and (inside or name in _SKIPPED or _hidden(tag[2])):
             if len(inside) == MOST_DEPTH:
                 break
@@ -112,19 +160,29 @@ def _visible(page: str) -> tuple[str, list[str]]:
         elif not opens and name in inside:
             while inside.pop() != name:
                 pass
-    close()
-    return title, found
+    close(even_waiting=True)
+    return title, found[:MOST_BLOCKS]
 
 
 def blocks(text: str, html: bool) -> tuple[str, list[str]]:
     if not html:
-        return "", [" ".join(one.split()) for one in text[:MOST_HTML].splitlines() if one.strip()][:MOST_BLOCKS]
+        lines = (" ".join(one.split()) for one in text[:MOST_HTML].splitlines())
+        return "", [one[at : at + MOST_BLOCK] for one in lines for at in range(0, len(one), MOST_BLOCK)][:MOST_BLOCKS]
     title, found = _visible(text[:MOST_HTML])
     return clean(title, MOST_TITLE), found
 
 
+_WORD = re.compile(r"\w[\w./-]*\w|\w")
+
+
 def words(text: str) -> list[str]:
-    return re.findall(r"\w[\w./-]*\w|\w", fold(text))
+    # Um só caractere pode virar dezoito: o corte vem antes da parte demorada.
+    return _WORD.findall(fold(normalize("NFKD", text[: 2 * MOST_BLOCK])[: 2 * MOST_BLOCK]))
+
+
+def _said(found: Collection[str]) -> set[str]:
+    """“LTD09/LTD11” cita os dois modelos, e também vale por inteiro."""
+    return {*found, *(part for one in found if "/" in one for part in one.split("/") if part)}
 
 
 def best(found: Sequence[str], query: str) -> str | None:
@@ -132,25 +190,30 @@ def best(found: Sequence[str], query: str) -> str | None:
     sought = list(dict.fromkeys(words(query)))
     codes = {one for one in sought if any(char.isdigit() for char in one)}
     enough = max(1, (len(sought) + 1) // 2)
-    chosen, most = None, 0
+    able = []
     for place, block in enumerate(found):
         if len(block) < 25:
             continue
-        has = set(words(block))
+        has = _said(words(block))
         score = sum(one in has for one in sought)
-        if score > most and score >= enough and codes <= has:
-            chosen, most = place, score
-    return None if chosen is None else _around(found[chosen], sought)
+        if score >= enough and codes <= has:
+            able.append((-score, place))
+    for _, place in sorted(able)[:20]:  # em um bloco grande, os códigos podem estar longe um do outro
+        if (excerpt := _around(found[place], codes or set(sought), codes)) is not None:
+            return excerpt
+    return None
 
 
-def _around(block: str, sought: Sequence[str]) -> str:
-    """Um bloco grande é cortado perto da primeira palavra procurada, sem partir uma palavra."""
+def _around(block: str, near: set[str], codes: set[str]) -> str | None:
+    """Um bloco grande é cortado perto do código, sem partir uma palavra. O que sobra precisa ter todos eles."""
     if len(block) <= MOST_CHARS:
         return clean(block, MOST_CHARS)
-    folded = fold(block)
-    # Sem os acentos o texto pode mudar de tamanho: então o começo do bloco serve.
-    at = min((folded.find(one) for one in sought if one in folded), default=0) if len(folded) == len(block) else 0
-    start = 0 if at < MOST_CHARS // 2 else block.rfind(" ", 0, at - MOST_CHARS // 4) + 1
-    cut = block[start : start + MOST_CHARS]
-    cut = cut if start + MOST_CHARS >= len(block) else cut.rsplit(" ", 1)[0]
-    return clean(f"{'… ' if start else ''}{cut}{' …' if start + len(cut) < len(block) else ''}", MOST_CHARS + 4)
+    places = (one.start() for one in _WORD.finditer(block) if not near.isdisjoint(_said(words(one[0]))))
+    for at in islice(places, 50):
+        start = 0 if at < MOST_CHARS // 2 else block.rfind(" ", 0, at - MOST_CHARS // 4) + 1
+        cut = block[start : start + MOST_CHARS]
+        cut = cut if start + MOST_CHARS >= len(block) else cut.rsplit(" ", 1)[0]
+        if codes <= _said(words(cut)):
+            ends = " …" if start + len(cut) < len(block) else ""
+            return clean(f"{'… ' if start else ''}{cut}{ends}", MOST_CHARS + 4)
+    return None

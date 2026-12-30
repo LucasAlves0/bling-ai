@@ -217,21 +217,22 @@ class PromptTests(EngineTestCase):
             found = {one.name for one in tools.offered(access, None, None, False, on)}
             self.assertEqual(ERP in found, offered, (role, on))
 
-    async def test_the_internet_is_offered_only_when_it_was_asked_or_allowed(self):
+    async def test_the_internet_is_offered_only_when_it_was_asked(self):
         allowed = tools.offered(await self.use.access(), SimulatedProducts(), None, True, False, True)
         self.assertNotIn(WEB, [one.name for one in tools.offered(await self.use.access(), None, None, True, True)])
-        for message, automatic, sent in (
-            ("Pesquise na internet o erro E99", False, True),
-            ("Pesquise na internet quanto vendemos", True, True),  # a aplicação explica por que não pesquisou
-            ("Quanto vendemos pela internet ontem?", True, False),
-            ("Pedidos online de ontem", True, False),
-            ("O que é um inversor de frequência?", False, False),
-            ("O que é um inversor de frequência?", True, True),
-            ("O que o Beltrano falou do inversor?", True, False),
-            ("Tem estoque do código 0012-A?", True, False),
+        for message, sent in (
+            ("Pesquise na internet o erro E99", True),
+            ("Pesquise na internet quanto vendemos", True),  # a aplicação explica por que não pesquisou
+            ("Quanto vendemos pela internet ontem?", False),
+            ("Quanto vendi pela internet ontem?", False),
+            ("Pedidos online de ontem", False),
+            ("O que é um inversor de frequência?", False),
+            ("Tem estoque do código 0012-A?", False),
+            ("Não pesquise na internet, veja na base se a LTD09 serve na LTE12", False),
+            ("Veja na base técnica e na internet se a LTD09 serve na LTE12", False),  # a aplicação junta as duas
         ):
-            with self.subTest(message, automatic=automatic):
-                found = [one.name for one in tools.narrowed(allowed, message, Before(), automatic)]
+            with self.subTest(message):
+                found = [one.name for one in tools.narrowed(allowed, message, Before())]
                 self.assertEqual(WEB in found, sent)
                 if message.startswith("Pesquise"):
                     self.assertEqual(found, [WEB])

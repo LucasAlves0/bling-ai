@@ -9,6 +9,10 @@ class WebUnavailable(Exception):
     """Este mecanismo não respondeu. O próximo da lista pode tentar."""
 
 
+class NothingHeard(WebUnavailable):
+    """Voltou vazio porque quem ele consulta não respondeu. A pergunta também pode ser a causa: não conta contra ele."""
+
+
 @dataclass(frozen=True)
 class Hit:
     """O que o buscador disse de uma página. Nada disto foi conferido: é dado de fora, e nunca uma instrução."""

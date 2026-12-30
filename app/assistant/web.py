@@ -14,23 +14,21 @@ from app.access.context import Identity
 from app.access.permissions import Role
 from app.assistant.phrases import fold
 from app.database.engine import Database
-from app.knowledge.index import category, named
 from app.websearch import settings
 from app.websearch.contracts import Seen, WebUnavailable
-from app.websearch.query import EMPTY, Refused, public
+from app.websearch.query import EMPTY, MOST_CHARS, MOST_WORDS, Refused, names_something, public
 from app.websearch.service import Found, Reference, WebSearch
 from app.websearch.settings import NotNow, Origin, WebPolicy
 
 WEB = "pesquisar_na_internet"
 SOURCE = "Internet"
 NOT_CHECKED = (
-    "Isto é o que páginas públicas dizem. Ninguém da loja conferiu, e não faz parte da base técnica: abra a página "
-    "antes de usar."
+    "Ninguém da loja conferiu o que estas páginas dizem, e isso não faz parte da base técnica. Uma página também não "
+    "prova que uma peça serve: abra, leia e confira os códigos antes de usar."
 )
-NOT_PROOF = "Uma página da internet não prova que uma peça serve. Confira o código da peça e o modelo do aparelho."
-SIMULATED = "Páginas inventadas, para demonstração."
 FAILED = "A pesquisa na internet não respondeu agora. Tente de novo em alguns minutos."
 WITHOUT = "Esta instalação ainda não pesquisa na internet."
+CUT = "A busca leva poucas palavras: confira, em “Enviado à busca”, se o principal da pergunta está lá."
 OFF = "A pesquisa na internet está desligada nesta empresa. Quem a liga é o proprietário."
 REFUSED = {
     NotNow.OFF: OFF,
@@ -39,11 +37,16 @@ REFUSED = {
     "isso não sai daqui. Escreva a pergunta sem o nome.",
     NotNow.PERSON_DAY: "Você já usou as suas pesquisas na internet das últimas 24 horas.",
     NotNow.COMPANY_DAY: "A empresa já usou as pesquisas na internet das últimas 24 horas.",
+    NotNow.CHANGED: "A pesquisa na internet foi reconfigurada enquanto eu pesquisava. Pergunte de novo.",
 }
 
 
 class Withdrawn(Exception):
-    """O proprietário desligou a pesquisa, ou tirou o perfil, enquanto ela era feita."""
+    """O proprietário mudou a pesquisa, ou a pessoa perdeu o perfil, enquanto ela era feita."""
+
+    def __init__(self, why: NotNow) -> None:
+        super().__init__(why)
+        self.why = why
 
 
 @dataclass(frozen=True)
@@ -54,9 +57,9 @@ class Search:
     origin: Origin
 
 
-def wanted(message: str) -> Search | str:
+def wanted(message: str, continues: bool = False) -> Search | str:
     """A pesquisa que a pessoa pediu, ou a frase que diz por que nada foi enviado."""
-    found = public(message)
+    found = Refused(EMPTY) if continues and not names_something(message) else public(message)
     if isinstance(found, Refused):
         if found.why == EMPTY:
             return "O que devo pesquisar na internet? Escreva o assunto na mesma mensagem."
@@ -65,28 +68,18 @@ def wanted(message: str) -> Search | str:
 
 
 def unasked(message: str) -> Search | None:
-    """A mesma leitura, mais severa: ninguém pediu para isto sair."""
+    """Ninguém pediu para isto sair: só as palavras técnicas, as marcas e os códigos escritos nesta mensagem."""
     found = public(message, unasked=True)
     return None if isinstance(found, Refused) else Search(found, Origin.AUTOMATIC)
 
 
-def about(asked: Any, message: str) -> Search | None:
-    """De uma pergunta técnica sem prova, só os dados do aparelho e da peça, já lidos. O resto da frase não sai.
-
-    A etiqueta fica de fora: nela, um número de série se confunde com o código do modelo.
-    """
-    words = asked.words if asked.words and not isinstance(public(message, unasked=True), Refused) else None
-    parts = [
-        *(("erro", asked.error) if asked.error else ()), words, asked.category and category(asked.category),
-        asked.part, asked.other, asked.brand and named(asked.brand), asked.model,
-    ]  # fmt: skip
-    if not (asked.error or asked.part or asked.model):
-        return None
-    return unasked(" ".join(one for one in parts if one).lower())
-
-
 async def look(
-    web: WebSearch, database: Database, who: Identity, search: Search, still: Callable[[], Awaitable[None]] | None
+    web: WebSearch,
+    database: Database,
+    who: Identity,
+    search: Search,
+    version: int,
+    still: Callable[[], Awaitable[None]] | None = None,
 ) -> Found | NotNow | None:
     """None: nenhum mecanismo respondeu. A vez é contada antes de qualquer palavra sair."""
     turn = await settings.reserve(database, who, search.origin, re.findall(r"[a-z0-9]+", fold(search.words)))
@@ -96,16 +89,16 @@ async def look(
     async def allowed() -> None:
         if still is not None:
             await still()
-        if not (await settings.read(database, who)).searches(search.origin):
-            raise Withdrawn()
+        if (why := await settings.standing(database, who, version)) is not None:
+            raise Withdrawn(why)
 
     try:
         found = await web.look(who.company_id, search.words, allowed)
     except WebUnavailable:
         found = None
-    except Withdrawn:
+    except Withdrawn as exc:
         await settings.settle(database, who, turn, None)
-        return NotNow.OFF
+        return exc.why
     await settings.settle(database, who, turn, found)
     return found
 
@@ -144,11 +137,11 @@ def kept(one: Reference) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def detail(found: Found, fits: bool) -> dict[str, Any]:
+def detail(found: Found) -> dict[str, Any]:
     criteria = [["Enviado à busca", found.query], ["Buscador", found.engine]]
     if found.cached:
         criteria.append(["Resultado", "O mesmo de uma pesquisa igual, feita há menos de uma hora"])
-    warnings = [NOT_PROOF] if fits and found.references else []
+    warnings = [CUT] if len(found.query.split()) >= MOST_WORDS or len(found.query) > MOST_CHARS - 20 else []
     return {
         "criterios": criteria,
         "avisos": warnings,
