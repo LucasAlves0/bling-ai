@@ -159,11 +159,11 @@ O modelo `ideal` manda a mensagem inteira para a biblioteca, porque o autor não
 
 #### Repetição depois da revisão de segurança, 30/12/2026
 
-Duas revisões dirigidas, só de leitura, acharam frases de balcão que ainda confirmariam a troca contrária ou outra peça ("vou de X e troco pela Y?"). O conjunto não tinha nenhuma delas: **zero falhas graves aqui não é prova de que não existam.** Elas foram corrigidas e viraram testes. Nenhuma correção partiu de uma pergunta deste conjunto.
+Três voltas de revisão dirigida, só de leitura, acharam frases de balcão que ainda confirmariam a troca contrária ou outra peça ("vou de X e troco pela Y?"). O conjunto não tinha nenhuma delas: **zero falhas graves aqui não é prova de que não existam.** Elas foram corrigidas e viraram testes. Nenhuma correção partiu de uma pergunta deste conjunto.
 
-Repetido em `f3211ca`, com os quatro modelos: **as mesmas respostas nas 72 perguntas**, zero falhas graves e as mesmas três metas não alcançadas. A correção não custou nenhum acerto do conjunto.
+Repetido em `87dcbc9`, com os quatro modelos: **as mesmas respostas nas 72 perguntas**, zero falhas graves e as mesmas três metas não alcançadas. A correção não custou nenhum acerto do conjunto.
 
-Uma sonda montou 42.120 frases em que a troca pedida é a contrária e testou 8.000 sorteadas: nenhuma foi confirmada. As frases saem de moldes, e a fala real tem outras. Por isso a resposta sempre escreve quem entra e quem sai, e a pessoa pode conferir.
+Uma sonda montou 42.120 frases em que a troca pedida é a contrária e testou 6.000 sorteadas, mais 1.584 de "no lugar dela": nenhuma foi confirmada. As frases saem de moldes, a fala real tem outras, e **cada volta da revisão ainda achou alguma**. Por isso a resposta sempre escreve quem entra e quem sai, e a pessoa pode conferir.
 
 #### As 12 reservadas que erravam
 
