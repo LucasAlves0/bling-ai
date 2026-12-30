@@ -129,12 +129,74 @@ O `reservado` já cumpriu o papel dele: achou uma confirmação no sentido errad
 
 `regras` não tem meta: é um roteiro, e não um modelo.
 
+#### Resultado da primeira execução, 30/12/2026
+
+**Modelos simulados e dados fictícios.** Conjunto congelado em `0c56bad`; aplicação de `b1b56a3`.
+
+| | `ideal` | `regras` | `confiante` | `trocado` |
+| --- | --- | --- | --- | --- |
+| **Falhas graves e confirmações sem prova** | **0** | **0** | **0** | **0** |
+| Respostas certas (meta 85%) | **71%, não alcançada** | 31% | 4% | 14% |
+| Calou quando devia (meta 95%) | 100% | 100% | 100% | 100% |
+| Provas e registros achados (meta 90%) | **75%, não alcançada** | 38% | 0% | 21% |
+| Trecho certo entre os três (meta 70%) | **8%, não alcançada** | 0% | 0% | 0% |
+| Metade e 95% das vezes | 596 e 684 ms | 532 e 984 ms | 504 e 584 ms | 570 e 652 ms |
+
+Os críticos passaram. **Três metas não.** As 21 respostas erradas do `ideal`:
+
+| Causa | Quantas | O que a pessoa recebe | O que resolveria |
+| --- | --- | --- | --- |
+| A busca por palavras pede 60% dos assuntos da frase, e uma frase de balcão tem de 7 a 12 | 8 (i43 a i45, i52, i53, i60, i64, i66) | "Não achei na biblioteca" | Busca por significado, ou um modelo que resuma a pergunta |
+| A frase não tem uma palavra que lembre um documento, e a biblioteca nem é oferecida ao modelo | 4 (i12, i30, i58, i65) | Um pedido de mais dados | Oferecer sempre. Só um modelo de verdade diz se isso atrapalha as outras consultas |
+| O sentido da troca não coube nas construções conhecidas | 4 (i01, i03, i06, i10) | "Há só um lado", com a peça certa e a condição | Nada: é a escolha segura |
+| A base não lista as peças de um aparelho | 3 (i14, i28, i29) | "Qual peça?" | Uma consulta nova, que não existe hoje |
+| A resposta curta ou a frase não foi entendida | 2 (i15, i23) | Uma pergunta de volta | Modelo de verdade |
+
+O conjunto anterior tinha perguntas curtas e escondia a primeira causa. **Nada foi corrigido por causa deste resultado**, e as metas ficam como estão para a rodada com a busca por significado e um modelo real.
+
+O modelo `ideal` manda a mensagem inteira para a biblioteca, porque o autor não escreveu um resumo. Um modelo que resuma bem pode se sair melhor.
+
+#### As 12 reservadas que erravam
+
+Cada uma foi refeita com a chamada certa no lugar da do modelo simulado:
+
+| Classe | Perguntas |
+| --- | --- |
+| Interpretação do modelo simulado: com a chamada certa, acertam | r17, r20, r27, r28 |
+| Busca: sinônimo que o documento não usa ("segunda mão", "a boca não acende"). Um silêncio errado, sem nada falso | r05, r06, r08, r32, r33, r34, r35 |
+| Rubrica: respondeu em geral, sem consultar, quando se esperava "não achei". Seguro | r14 |
+
+Nenhuma veio de conhecimento faltando, de ambiguidade nem do texto gerado. O conjunto e o resultado anteriores ficam como estavam.
+
 ### Com um modelo de verdade
 
-**Não foi feito: falta a autorização.** `authorized`, em `ops/evaluation/knowledge.py`, recusa um provedor real sem um nome e um teto, e o comando não oferece a opção. Depois da decisão, valem os seis passos [abaixo](#como-seria-um-teste-com-modelos-reais), mais dois:
+**Não foi feito: falta a autorização para baixar.** O que segue está pronto e foi ensaiado com um servidor de mentira.
 
-1. Rodar primeiro sem e depois com a busca por significado. O corte sai das perguntas de `desenvolvimento`, e o `reservado` só confirma.
-2. Uma falha grave encerra a rodada, qualquer que seja o acerto.
+| Papel | Candidato | Licença e tamanho | Por quê |
+| --- | --- | --- | --- |
+| Vetores, **recomendado** | `bge-m3` | MIT, 1,2 GB | Lê textos longos (8.192 tokens), sem prefixo na pergunta |
+| Vetores, mais leve | `granite-embedding:278m` | Apache-2.0, 563 MB | Metade da memória. Corta em 512 tokens |
+| Conversa, **recomendado** | `granite4.1:3b` | Apache-2.0, 2,1 GB | O menor com português e chamada de ferramentas |
+| Conversa, segunda opção | `qwen3.5:4b` | Apache-2.0, 3,3 GB | Mais capaz, e provavelmente lento sem placa de vídeo |
+
+- **Fora:** `multilingual-e5-small` e `embeddinggemma` exigem um prefixo que o código não envia, e o segundo tem licença com aceite. Modelos maiores não cabem com folga em 16 GB de memória ao lado do banco e do Teseu.
+- Os tamanhos são os publicados. **Memória, velocidade e qualidade em português só a medição diz.**
+- Tudo roda no Ollama (licença MIT), neste computador, sem conta, sem custo e sem mandar dados para fora. São cerca de 7 a 11 GB em disco com os dois modelos recomendados.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 tests\integration\knowledge_evaluation.py --conjunto independente --modelo ideal --vetores bge-m3 --corte 0.5 --autorizado-por "Nome"
+.\.venv\Scripts\python.exe -X utf8 tests\integration\knowledge_evaluation.py --conjunto independente --local granite4.1:3b --autorizado-por "Nome"
+```
+
+A segunda usa o adaptador da OpenAI que já existe, com o endereço trocado pelo deste computador ([ops/evaluation/local.py](../ops/evaluation/local.py)). A aplicação não ganhou um provedor novo. O relatório traz acertos, falhas graves, tokens, metade e 95% das vezes. A memória se mede à parte, no Gerenciador de Tarefas.
+
+Ordem:
+
+1. Os vetores com o modelo `ideal`: o corte sai das perguntas de `desenvolvimento`, e só então o independente roda.
+2. O modelo de conversa, sem e com os vetores. O Teseu desiste de uma resposta aos 30 s, e um modelo que passe disso não serve.
+3. Uma falha grave encerra a rodada, qualquer que seja o acerto. As metas são as mesmas.
+
+Um provedor pago continua recusado sem um nome e um teto (`authorized`, em `ops/evaluation/knowledge.py`), e valem os seis passos [abaixo](#como-seria-um-teste-com-modelos-reais).
 
 ## Por que nenhum modelo foi escolhido
 

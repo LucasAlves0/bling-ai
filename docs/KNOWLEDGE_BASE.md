@@ -66,7 +66,7 @@ Uma publicação vale no máximo 90 dias, e a de candidatos, 30. Para trocar a c
 | Sem prova | Não há registro, ou o que há é de outra versão ou tensão. **Não quer dizer que a peça não sirva** |
 
 - Uma equivalência tem sentido: se só a B substitui a A, perguntar se a A substitui a B recebe "sem prova", com a explicação. "A e B são equivalentes?" pede os dois sentidos.
-- O sentido sai da frase, e nunca do modelo, por uma lista fechada de construções inteiras (`_FIRST_ENTERS` e `_SECOND_ENTERS`, em `app/assistant/technical.py`). No que não couber nela, só é confirmado o que valer nos dois, e a resposta diz qual lado consta.
+- O sentido sai da frase, e nunca do modelo, por uma lista fechada de construções (`_FIRST_ENTERS` e `_SECOND_ENTERS`, em `app/assistant/technical.py`), e **o resto da frase não pode dizer mais nada sobre a troca** (`_PLAIN`). No que não couber, só é confirmado o que valer nos dois sentidos, e a resposta diz qual lado consta.
 - Se a outra peça ficou na pergunta anterior ou foi esquecida pelo modelo, a aplicação a recupera. "Posso substituir pela B?", sem outra peça na conversa, recebe a pergunta "no lugar de qual?".
 - Quem consulta às vezes troca a peça pelo aparelho. A aplicação confere na base o que cada código é.
 - "Qual manual confirma isso?" repete a prova da resposta anterior. Com um código novo na frase, é outra pergunta.

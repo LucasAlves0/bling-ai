@@ -36,8 +36,9 @@ from test_links import NORTE
 
 from app.access.context import Identity, company_transaction
 from app.assistant.engine import ChatAssistant
-from app.knowledge.embeddings import packed
+from app.knowledge.embeddings import Embedder, LocalEmbedder, packed
 from app.knowledge.library import find
+from app.knowledge.library_work import give_meaning
 from app.knowledge.passages import wanted
 from ops.evaluation.knowledge import (
     INDEPENDENT,
@@ -53,6 +54,7 @@ from ops.evaluation.knowledge import (
     missed,
     outcome,
 )
+from ops.evaluation.local import HOST, PORT, Local
 
 
 class Evaluated(LibraryTestCase):
@@ -96,10 +98,12 @@ class Evaluated(LibraryTestCase):
         detail = answer["detalhes"] or {}
         return Seen(answer["tipo"], answer["texto"] or "", detail, rows, spent, tuple(watched.prompts))
 
-    async def round(self, questions: Questions, model: str = "regras") -> list[Judged]:
-        provider = MODELS[model]()
+    async def round(
+        self, questions: Questions, model: str = "regras", provider: Any = None, embedder: Embedder | None = None
+    ) -> list[Judged]:
+        provider = provider or MODELS[model]()
         watched = Watched(provider)
-        app.state.assistant = ChatAssistant([watched], self.products, knowledge=True)
+        app.state.assistant = ChatAssistant([watched], self.products, knowledge=True, embedder=embedder)
         tab = await self.page(FABIO)
         found = []
         for one in questions.perguntas:
@@ -185,10 +189,22 @@ class Program(Evaluated):
         if self.options.conjunto != "independente":  # só ele diz qual seria a chamada certa
             models = [one for one in models if one != "ideal"]
         Program.report = {"conjunto": self.options.conjunto, "versao": questions.versao, "modelos": []}
+        embedder = local = None
+        if self.options.vetores:
+            embedder = LocalEmbedder(f"http://{HOST}:{PORT}", self.options.vetores, self.options.corte)
+            began = time.perf_counter()
+            Program.report["vetores"] = {
+                "modelo": embedder.name, "corte": embedder.cut, "trechos": await give_meaning(self.worker, embedder),
+                "segundos": round(time.perf_counter() - began, 1),
+            }  # fmt: skip
+        if self.options.local:
+            local, models = Local(self.options.local, self.options.autorizado_por), [self.options.local]
         for one in models:
-            results = await self.round(questions, one)
-            goals = {"metas não alcançadas": missed(results, questions)} if one == "ideal" else {}
-            Program.report["modelos"].append(as_json(one, results) | goals)
+            results = await self.round(questions, one, local, embedder)
+            more: dict[str, Any] = {"uso": local.spent()} if local else {}
+            if local or one == "ideal":
+                more["metas não alcançadas"] = missed(results, questions)
+            Program.report["modelos"].append(as_json(one, results) | more)
 
 
 def main() -> int:
@@ -197,7 +213,15 @@ def main() -> int:
     parser.add_argument("--conjunto", choices=("principal", "independente"), default="principal")
     parser.add_argument("--volume", type=int, choices=range(1, 20_001), metavar="1-20000", help="só tempo e memória")
     parser.add_argument("--codigos", type=Path, help='{"pecas": [...], "modelos": [...]}, fora do repositório')
-    Program.options = parser.parse_args()
+    parser.add_argument("--local", metavar="MODELO", help="um modelo de verdade, no Ollama deste computador")
+    parser.add_argument("--vetores", metavar="MODELO", help="a busca por significado, no Ollama deste computador")
+    parser.add_argument("--corte", type=float, help="a semelhança mínima dos vetores, de 0 a 1")
+    parser.add_argument("--autorizado-por", metavar="PESSOA", help="quem autorizou baixar e usar o modelo")
+    Program.options = options = parser.parse_args()
+    if (options.local or options.vetores) and not options.autorizado_por:
+        parser.error("um modelo de verdade exige --autorizado-por")
+    if (options.vetores is None) != (options.corte is None):
+        parser.error("--vetores e --corte andam juntos")
     result = unittest.TextTestRunner(stream=sys.stderr).run(Program())
     if not result.wasSuccessful():
         return 1

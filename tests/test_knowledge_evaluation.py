@@ -5,9 +5,11 @@ import unittest
 from collections import Counter
 from dataclasses import replace
 
+import httpx2
 from pydantic import ValidationError
 
 from app.assistant import tools
+from app.assistant.contracts import Finish, Message, Prompt, Speaker, TextDelta
 from app.assistant.simulated import SimulatedProvider
 from ops.evaluation.harness import Authorization, NotAuthorized
 from ops.evaluation.knowledge import (
@@ -23,6 +25,8 @@ from ops.evaluation.knowledge import (
     load,
     measure,
 )
+from ops.evaluation.local import Local
+from tests.test_model_providers import OpenAIDialect, sse
 
 SET_ = load()
 BY_ID = {one.id: one for one in SET_.perguntas}
@@ -120,6 +124,30 @@ class JudgeTests(unittest.TestCase):
             with self.assertRaises(NotAuthorized):
                 authorized(Real(), authorization)
         authorized(Real(), Authorization("Quem decide", 1))
+
+
+class LocalTests(unittest.IsolatedAsyncioTestCase):
+    def test_someone_authorizes_and_the_model_runs_here(self):
+        for model, by in (("ficticio", None), ("ficticio", " "), ("ficticio:cloud", "Ana"), ("ficticio-cloud", "Ana")):
+            with self.assertRaises(NotAuthorized):
+                Local(model, by)
+
+    async def test_every_call_goes_to_this_computer_and_is_counted(self):
+        seen = []
+
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            seen.append((str(request.url), json.loads(request.content)["model"]))
+            dialect = OpenAIDialect()
+            events = [dialect.text("Oi."), *dialect.end(Finish.COMPLETE)]
+            return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=sse(*events))
+
+        local = Local("ficticio", "Ana", httpx2.MockTransport(respond))
+        prompt = Prompt("Regras", (Message(Speaker.PERSON, "Oi"),))
+        for _ in range(2):  # a segunda usa a mesma conexão, depois de o SDK fechar o cliente
+            events = [one async for one in local.stream("outro", prompt, seconds=5)]
+            self.assertEqual(events[0], TextDelta("Oi."))
+        self.assertEqual(seen, [("http://127.0.0.1:11434/v1/responses", "ficticio")] * 2)
+        self.assertEqual(local.spent(), {"chamadas terminadas": 2, "tokens lidos": 100, "tokens escritos": 18})
 
 
 if __name__ == "__main__":
