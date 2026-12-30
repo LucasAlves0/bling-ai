@@ -12,7 +12,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, 
 from contextlib import asynccontextmanager, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx2
 from mcp.client import Client
@@ -39,6 +39,7 @@ from app.bling_failures import (
 )
 from app.config import BlingSettings
 from app.database.errors import DatabaseError
+from app.erp.coverage import sample, tools_of
 from app.integrations.catalog import Catalog, ContractChanged, read_catalog
 from app.integrations.codes import FailureCode, SecretsUnavailable
 from app.integrations.contracts import (
@@ -79,6 +80,9 @@ from app.mcp_auth import (
     from_bling,
 )
 from app.tool_response import is_not_found
+
+if TYPE_CHECKING:
+    from app.erp.rest import RestGateway
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -234,6 +238,14 @@ class BlingConnection:
     @property
     def pace(self) -> Pace:
         return self._hub.pace
+
+    @property
+    def more(self) -> dict[str, dict[str, Any]]:
+        return self._hub.more
+
+    @property
+    def rest(self) -> "RestGateway | None":
+        return self._hub.rest
 
     async def wait_turn(self, left: Callable[[], float]) -> bool:
         """Espera a vez, e diz se esperou. O Bling pode pedir uma pausa a outro enquanto isso: a vez então é outra."""
@@ -757,7 +769,7 @@ class BlingReading:
 
     async def call_read_tool(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
         """Executa uma ferramenta de leitura permitida, sem nunca começar um login."""
-        if name not in READ_TOOLS:
+        if name not in READ_TOOLS and name not in self.tools:
             raise ValueError("Ferramenta não permitida.")
 
         async def call(client: Client, catalog: Catalog) -> CallToolResult:
@@ -770,6 +782,31 @@ class BlingReading:
 
         return await self._perform(call)
 
+    @property
+    def tools(self) -> frozenset[str]:
+        """O que pode ser chamado nesta instalação."""
+        return READ_TOOLS | self._connection.more.keys()
+
+    @property
+    def has_rest(self) -> bool:
+        return self._connection.rest is not None
+
+    async def call_rest(self, path: str, arguments: dict[str, Any]) -> Any:
+        """Uma leitura que só a REST faz, com a mesma vez, as mesmas conferências e a mesma geração da conexão.
+
+        O limite do Bling é da conta, e não do conector: as duas saem da mesma fila.
+        """
+        rest = self._connection.rest
+        if rest is None:
+            raise ValueError("Operação não permitida.")
+
+        async def send() -> Any:
+            self._refusal = None
+            await self._confirm()
+            return await rest.get(self._connection.who, path, arguments)
+
+        return await self._perform(send=send)
+
     async def verify(self) -> None:
         """Confirma que o Bling responde e lê os contratos de novo, sem consultar nenhum dado da empresa."""
 
@@ -777,7 +814,11 @@ class BlingReading:
 
         await self._perform(nothing)
 
-    async def _perform[T](self, call: Callable[[Client, Catalog], Awaitable[T]]) -> T:
+    async def _perform[T](
+        self,
+        call: Callable[[Client, Catalog], Awaitable[T]] | None = None,
+        send: Callable[[], Awaitable[T]] | None = None,
+    ) -> T:
         """Espera a vez, consulta e, em uma falha passageira, repete dentro do mesmo prazo.
 
         O prazo é da consulta inteira, com esperas e repetições: insistir nunca a deixa mais longa do que uma que
@@ -791,7 +832,7 @@ class BlingReading:
             nonlocal catalog
             kept = self._session
             # O SDK leria o catálogo de qualquer jeito, para conferir a resposta. Antes, serve também ao pedido.
-            catalog = (kept and kept.catalog) or read_catalog(await list_tools(client))
+            catalog = (kept and kept.catalog) or read_catalog(await list_tools(client), self._connection.more)
             if kept:
                 kept.catalog = catalog
             # Abrir a sessão, ler o catálogo e as páginas anteriores também são esperas (D6-09).
@@ -817,7 +858,7 @@ class BlingReading:
                     authorization = await self._current()
                 attempt, asked = attempt + 1, True
                 async with asyncio.timeout(max(left(), 0)):
-                    result = await self._use(authorization, checked)
+                    result = await (send() if send else self._use(authorization, checked))
             except RenewalLost:
                 await note(FailureCode.RENEWAL_LOST)
                 raise
@@ -886,7 +927,11 @@ class BlingConnections:
         transport: httpx2.AsyncBaseTransport | None = None,
         probe: AccountProbe | None = None,
         pace: Pace | None = None,
+        rest: "RestGateway | None" = None,
     ) -> None:
+        # O que esta instalação ligou além de READ_TOOLS, e nunca uma ferramenta que não seja de leitura.
+        self.more = {name: sample(name) for name in tools_of(settings.reads) - READ_TOOLS}
+        self.rest = rest
         self.pace = pace or Pace()
         self.settings, self.store, self.transport, self.probe = settings, store, transport, probe
         self._local: defaultdict[uuid.UUID, _Local] = defaultdict(_Local)

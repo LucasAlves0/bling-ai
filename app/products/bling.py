@@ -9,12 +9,12 @@ conta real (DT-49). Por isso nenhuma ferramenta daqui está em READ_TOOLS, `call
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from app.bling_mcp import BlingReading
 from app.products.source import Balance, Balances, Deposit, Price, Product, ProductPage, SearchBy
-from app.tool_response import UnexpectedToolResponse, read_has_more, read_list
+from app.tool_response import UnexpectedToolResponse, read_amount, read_has_more, read_list
 
 # O que seria enviado. Ao ligar, cada entrada passa a USES, em app/integrations/catalog.py, com o contrato já lido.
 PROPOSED: dict[str, dict[str, Any]] = {
@@ -27,7 +27,6 @@ PROPOSED: dict[str, dict[str, Any]] = {
 EVERY_STATE = 5  # sem isto, o Bling lista só os "últimos incluídos"
 PER_CALL = 100
 MOST_PAGES = 20
-MOST = Decimal(10) ** 12  # um preço ou saldo acima disto é defeito da resposta
 _FILTERS = {SearchBy.ID: "idsProdutos", SearchBy.CODE: "codigos", SearchBy.DESCRIPTION: "nome"}
 
 
@@ -58,7 +57,10 @@ class BlingProducts:
             value = [int(text) if by is SearchBy.ID else text]
         arguments = {"pagina": page, "limite": limit, "criterio": EVERY_STATE, _FILTERS[by]: value}
         rows, more = await _page(bling, "listProducts", arguments)
-        return ProductPage(tuple(_products(rows)), more)
+        if by is SearchBy.ID and {_id(row) for row in rows} - {text}:
+            raise UnexpectedToolResponse("produto que não foi pedido")
+        # Sem o aviso do Bling, uma página cheia pode não ser a última.
+        return ProductPage(tuple(_products(rows)), len(rows) >= limit if more is None else more)
 
     async def by_ids(self, bling: BlingReading, products: Sequence[str]) -> tuple[Product, ...]:
         found: dict[str, Product] = {}
@@ -69,7 +71,7 @@ class BlingProducts:
             # Quem pediu entende a falta como "não existe mais": só vale se o filtro funcionou e a lista está inteira.
             if came - set(map(str, some)):
                 raise UnexpectedToolResponse("produto que não foi pedido")
-            if more and len(came) < len(some):
+            if more is not False and len(came) < len(some):
                 raise UnexpectedToolResponse("produtos pedidos em mais de uma página")
             found |= {one.id: one for one in _products(rows)}
         return tuple(found[one] for one in dict.fromkeys(products) if one in found)
@@ -80,10 +82,13 @@ class BlingProducts:
 
     async def balances(self, bling: BlingReading, products: Sequence[str], deposits: Sequence[str]) -> Balances:
         """Um depósito por vez: o que a pessoa não alcança nem é pedido ao Bling."""
-        found = []
+        found: list[Balance] = []
         read_at = datetime.now(UTC)  # a hora da primeira leitura: o conjunto não é mais novo do que ela
         # Um vínculo digitado errado não derruba os outros: o saldo dele fica faltando, e quem lê diz isso.
-        for deposit in filter(_is_id, dict.fromkeys(deposits)):
+        linked = [one for one in dict.fromkeys(deposits) if _is_id(one)]
+        if deposits and not linked:
+            raise UnexpectedToolResponse("nenhum depósito vinculado tem um identificador válido")
+        for deposit in linked:
             for some in _in_parts(products):
                 arguments = {"idDeposito": _number(deposit), "idsProdutos": some}
                 rows, more = await _page(bling, "getStockBalance", arguments)
@@ -111,12 +116,10 @@ class BlingProducts:
         return tuple(found)
 
 
-async def _page(bling: BlingReading, tool: str, arguments: dict[str, Any]) -> tuple[list[dict[str, Any]], bool]:
+async def _page(bling: BlingReading, tool: str, arguments: dict[str, Any]) -> tuple[list[dict[str, Any]], bool | None]:
+    """Os registros e se há mais. None: o Bling não disse, e só uma página vazia prova que acabou."""
     result = await bling.call_read_tool(tool, arguments)
-    rows = read_list(result)
-    more = read_has_more(result)
-    # Sem o aviso de que há mais, uma página cheia pode não ser a última.
-    return rows, len(rows) >= arguments.get("limite", PER_CALL + 1) if more is None else more
+    return read_list(result), read_has_more(result)
 
 
 async def _every(bling: BlingReading, tool: str, **filters: Any) -> list[dict[str, Any]]:
@@ -124,7 +127,7 @@ async def _every(bling: BlingReading, tool: str, **filters: Any) -> list[dict[st
     for page in range(1, MOST_PAGES + 1):
         rows, more = await _page(bling, tool, {"pagina": page, "limite": PER_CALL} | filters)
         found.extend(rows)
-        if not more:
+        if more is False or (more is None and not rows):
             if len({_id(row) for row in found}) != len(found):
                 raise UnexpectedToolResponse("item repetido entre as páginas")
             return found
@@ -165,25 +168,16 @@ def _text(row: dict[str, Any], name: str) -> str | None:
 
 
 def _amount(row: dict[str, Any], name: str) -> Decimal | None:
-    value = row.get(name)
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int | float | str):
-        raise UnexpectedToolResponse(f"{name} não é número")
-    try:
-        amount = Decimal(str(value))
-    except InvalidOperation:
-        raise UnexpectedToolResponse(f"{name} não é número") from None
-    if not amount.is_finite() or abs(amount) > MOST:
-        raise UnexpectedToolResponse(f"{name} não é número")
-    return amount
+    return read_amount(row.get(name), name)
 
 
 def _products(rows: Iterable[dict[str, Any]]) -> Iterator[Product]:
     for row in rows:
         state = _text(row, "situacao")
-        if state not in {"A", "I", None}:
+        if state == "E":
             continue  # um produto excluído não é do cadastro
+        if state not in {"A", "I", None}:
+            raise UnexpectedToolResponse("situação de produto desconhecida")
         price = _amount(row, "preco")
         yield Product(
             _id(row),
@@ -196,12 +190,17 @@ def _products(rows: Iterable[dict[str, Any]]) -> Iterator[Product]:
 
 
 def _balance(row: dict[str, Any], deposit: str) -> Balance:
-    # A resposta documentada não diz de que depósito é. Se disser, tem de ser só o pedido: o total da empresa não pode
-    # passar por saldo de uma unidade. Se não disser, só a conferência em uma conta real prova (docs/BLING_MODULES.md).
-    named = row.get("depositos") or row.get("deposito") or []
-    if any(_id(one) != deposit for one in (named if isinstance(named, list) else [named])):
-        raise UnexpectedToolResponse("saldo de um depósito que não foi pedido")
+    # A resposta documentada não diz de que depósito é. Se disser, tem de ser só o pedido, e com o mesmo saldo: o total
+    # da empresa não pode passar por saldo de uma unidade. Se não disser, só a conferência em uma conta real prova
+    # (docs/BLING_MODULES.md).
+    several = row.get("depositos")
+    named = [*(several if isinstance(several, list) else [several]), row.get("deposito")]
+    available, physical = _amount(row, "saldoVirtualTotal"), _amount(row, "saldoFisicoTotal")
+    for one in (one for one in named if one is not None):
+        if _id(one) != deposit:
+            raise UnexpectedToolResponse("saldo de um depósito que não foi pedido")
+        own = _amount(one, "saldoVirtual"), _amount(one, "saldoFisico")
+        if any(mine is not None and mine != whole for mine, whole in zip(own, (available, physical), strict=True)):
+            raise UnexpectedToolResponse("saldo do depósito diferente do total")
     # Na documentação, o "virtual" já desconta o reservado. O reservado sozinho não vem, e não se calcula.
-    return Balance(
-        _id(row.get("produto")), deposit, _amount(row, "saldoVirtualTotal"), _amount(row, "saldoFisicoTotal")
-    )
+    return Balance(_id(row.get("produto")), deposit, available, physical)

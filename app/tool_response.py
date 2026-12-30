@@ -4,6 +4,7 @@ As exceções daqui nunca carregam textos do provedor, que podem conter dados de
 """
 
 import json
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from mcp_types import CallToolResult, TextContent
@@ -61,6 +62,16 @@ def _raise_tool_error(result: CallToolResult) -> None:
     raise ToolCallFailed()
 
 
+def read_document(result: CallToolResult) -> dict[str, Any]:
+    """O objeto inteiro da resposta, para as que não usam `data`."""
+    if result.is_error:
+        _raise_tool_error(result)
+    for document in _documents(result):
+        if isinstance(document, dict):
+            return document
+    raise UnexpectedToolResponse(describe_shape(result))
+
+
 def read_data(result: CallToolResult) -> Any:
     """Conteúdo de `data` na resposta."""
     if result.is_error:
@@ -79,6 +90,25 @@ def read_list(result: CallToolResult) -> list[dict[str, Any]]:
     if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
         raise UnexpectedToolResponse(describe_shape(result))
     return data
+
+
+MOST = Decimal(10) ** 12  # um preço ou saldo acima disto é defeito da resposta
+
+
+def read_amount(value: Any, name: str) -> Decimal | None:
+    """Um valor da resposta, exato. None é "não informou". O expoente é conferido antes de qualquer conta com ele."""
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        raise UnexpectedToolResponse(f"{name} não é número")
+    try:
+        amount = Decimal(str(value))
+    except InvalidOperation:
+        raise UnexpectedToolResponse(f"{name} não é número") from None
+    exponent = amount.as_tuple().exponent
+    if not isinstance(exponent, int) or not -20 <= exponent <= 12 or abs(amount) > MOST:
+        raise UnexpectedToolResponse(f"{name} não é número")
+    return amount
 
 
 def read_has_more(result: CallToolResult) -> bool | None:

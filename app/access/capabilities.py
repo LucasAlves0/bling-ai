@@ -13,7 +13,12 @@ NO_UNITS_YET = "Seu perfil consulta só as suas unidades, e os pedidos do Bling 
 UNIT_NOT_SEPARATED = "Os pedidos do Bling ainda não estão separados por unidade. Consulte a empresa toda."
 
 # As operações que usam a conexão da empresa com o Bling.
-_BLING = frozenset({Permission.MANAGE_BLING, Permission.VIEW_ORDERS, Permission.VIEW_REVENUE})
+_BLING = frozenset(
+    {
+        Permission.MANAGE_BLING, Permission.VIEW_ORDERS, Permission.VIEW_REVENUE, Permission.VIEW_PURCHASES,
+        Permission.VIEW_FINANCE, Permission.VIEW_FISCAL, Permission.VIEW_CUSTOMERS, Permission.VIEW_COMMISSIONS,
+    }
+)  # fmt: skip
 _NAMES = {
     Permission.MANAGE_BLING: "bling",
     Permission.VIEW_ORDERS: "pedidos",
@@ -29,6 +34,11 @@ _NAMES = {
     Permission.MANAGE_PEOPLE: "pessoas",
     Permission.MANAGE_UNITS: "unidades",
     Permission.VIEW_AUDIT: "auditoria",
+    Permission.VIEW_PURCHASES: "compras",
+    Permission.VIEW_FINANCE: "financeiro",
+    Permission.VIEW_FISCAL: "fiscal",
+    Permission.VIEW_CUSTOMERS: "clientes",
+    Permission.VIEW_COMMISSIONS: "comissoes",
 }
 
 

@@ -32,6 +32,7 @@ TECHNICAL_FIELDS = {
     "category": "aparelho", "error": "erro", "words": "texto",
     "other_brand": "marca_da_outra", "mutual": "sem_sentido",
 }  # fmt: skip
+ERP_FIELDS = frozenset({"assunto", "situacao", "tipo", "data", "nome", "prazo"})
 MAX_TURNS = 6  # as mesmas que o modelo recebe
 _OTHER = {"outra", "a outra", "outra unidade", "a outra unidade", "outra loja", "a outra loja"}
 
@@ -63,6 +64,7 @@ class Lookup:
     pick: int | None = None  # a posição pedida na lista que ainda vai ser montada
     sales: bool = False  # `products` ou `focus` saíram de uma conta de vendas, e dizem algo sobre elas
     technical: tuple[tuple[str, str], ...] = ()  # o que foi dito sobre uma peça e um aparelho, para a base técnica
+    erp: tuple[tuple[str, str], ...] = ()  # o assunto, a situação e o nome de uma consulta aos outros módulos do Bling
 
     def stored(self) -> dict[str, Any]:
         found = {
@@ -88,6 +90,7 @@ class Lookup:
             "posicao": self.pick,
             "de_vendas": self.sales or None,
             "tecnica": dict(self.technical) or None,
+            "bling": dict(self.erp) or None,
         }
         return {key: value for key, value in found.items() if value is not None}
 
@@ -108,6 +111,8 @@ class Lookup:
             parts.append("; ".join(f"{name} {value}" for name, value in self.technical))
         elif self.text:
             parts.append(f"produto “{self.text}”")
+        if self.erp:  # um nome procurado fica de fora: o modelo não precisa dele para continuar
+            parts.append("; ".join(f"{name} {value}" for name, value in self.erp if name != "nome"))
         if self.unit:
             parts.append("em uma unidade")
         return ", ".join(parts)
@@ -152,7 +157,10 @@ def _analysis(kept: dict[str, Any]) -> dict[str, Any]:
     technical = kept.get("tecnica", {})
     if not isinstance(technical, dict) or not technical.keys() <= {*TECHNICAL_FIELDS.values()}:
         raise ValueError
-    if any(not isinstance(one, str) or not 1 <= len(one) <= 60 for one in technical.values()):
+    erp = kept.get("bling", {})
+    if not isinstance(erp, dict) or not erp.keys() <= ERP_FIELDS:
+        raise ValueError
+    if any(not isinstance(one, str) or not 1 <= len(one) <= 60 for one in (*technical.values(), *erp.values())):
         raise ValueError
     start, end = kept.get("base", (None, None))
     return {
@@ -169,6 +177,7 @@ def _analysis(kept: dict[str, Any]) -> dict[str, Any]:
         "pick": pick,
         "sales": kept.get("de_vendas") is True,
         "technical": tuple(technical.items()),
+        "erp": tuple(erp.items()),
     }
 
 

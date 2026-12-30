@@ -36,10 +36,12 @@ O perfil pertence ao **vínculo** entre a pessoa e a empresa. A mesma pessoa pod
 | Ver faturamento | empresa | empresa | suas unidades | — |
 | Ver os resultados das sugestões | empresa | empresa | suas unidades | — |
 | Ver custos e margens | empresa | se liberado | se liberado, nas suas unidades | nunca |
+| Ver compras, contas, notas fiscais, comissões e nomes de clientes e fornecedores | empresa | — | — | — |
 | Curadoria | sim | se liberada | se liberada | se liberada |
 | Usar o chat e receber recomendações | sim | sim | sim | sim |
 
 - **Custos e margens:** só um proprietário libera.
+- **Compras, financeiro, fiscal, clientes e comissões** são cinco permissões separadas, hoje só do proprietário e sem como liberar para outro perfil. Abrir alguma é uma decisão de Lucas.
 - **Curadoria:** libera quem gerencia pessoas e já tem a permissão.
 - **As permissões adicionais nascem desligadas** e somem quando o vínculo é desativado. Uma pessoa que volta não as recupera em silêncio.
 - **O chat não amplia nada.** Ele só consulta o que a pessoa já pode ver.

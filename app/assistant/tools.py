@@ -7,22 +7,23 @@ escreve a resposta é a aplicação, e nenhum registro do Bling volta para o mod
 import logging
 import re
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import partial
 from typing import Annotated, Any, Literal, Protocol, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from app.access.capabilities import UNIT_NOT_SEPARATED, refusal
+from app.access.capabilities import NO_UNITS_YET, UNIT_NOT_SEPARATED, refusal
 from app.access.context import Identity, company_transaction
 from app.access.links import deposit_scope
-from app.access.permissions import Access, Permission
-from app.assistant import analysis, guidance, heard, library, meaning, planning, technical
+from app.access.permissions import Access, AccessDenied, Permission
+from app.assistant import analysis, erp, erp_answers, guidance, heard, library, meaning, planning, technical
 from app.assistant.context import Before, Lookup, Place, pick, places, which
 from app.assistant.contracts import ToolSpec
 from app.assistant.conversations import Kind, Whole
+from app.assistant.erp import ERP, Topic
 from app.assistant.heard import Status, Time, When
 from app.assistant.library import LIBRARY
 from app.assistant.meaning import Meaning, Operation, Refers
@@ -35,6 +36,7 @@ from app.bling_mcp import BlingReading
 from app.business_rules.policy import Relative
 from app.business_rules.versions import RulesVersion
 from app.database.engine import Database
+from app.erp.reader import NOT_ON, NotAvailable
 from app.knowledge import answers
 from app.knowledge import library as shelves
 from app.knowledge.answers import About, State
@@ -104,6 +106,7 @@ class Asked:
     reused: list[str] = field(default_factory=list)  # o que veio da pergunta anterior, para dizer na resposta
     sold: SoldSource | None = None  # os itens vendidos; sem ela, nenhuma análise de vendas
     knowledge: bool = False  # se esta instalação usa a base técnica e a biblioteca
+    erp: bool = False  # se esta instalação consulta os outros módulos do Bling
     embedder: Embedder | None = None  # a busca por significado, se houver um modelo neste computador
 
     def earlier(self, found: "_Continues") -> Lookup | None:
@@ -217,6 +220,13 @@ class _Technical(_Arguments):
 class _Library(_Arguments):
     continua: bool = False
     texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = None
+
+
+class _Erp(_Period):
+    assunto: Annotated[Topic, Field(strict=False)]
+    data_inicial: IsoDate | None = None
+    data_final: IsoDate | None = None
+    periodo: Annotated[Relative | None, Field(strict=False)] = None
 
 
 MissingPart = Literal["periodo", "produto", "unidade", "situacao"]
@@ -1016,6 +1026,118 @@ async def _in_stock(asked: Asked, parts: tuple[str, ...]) -> _Store:
     return _Store(text, tuple(warnings), rows, first.fonte, first.escopo, first.simulada, proof)
 
 
+# --- os outros módulos do Bling ---------------------------------------------------------------------
+
+ONE_TOPIC = "Consulto um assunto e uma situação por vez. Qual devo consultar primeiro?"
+_WHO = "Qual nome devo procurar? Escreva entre aspas, por exemplo: contato “Maria”."
+_YEAR = timedelta(days=erp_answers.YEAR)
+ROLLING = (
+    "Não entendi o período. Escreva a pergunta de novo com a data inicial e a final, por exemplo: “de 1 a 30 de "
+    "dezembro de 2026”. Também entendo “ontem”, “este mês” e “mês passado”."
+)
+
+
+def about_time(read: erp.Reading) -> bool:
+    """“Últimos 30 dias” ou “desde o dia 1”. A pergunta não fica esperando: o resto dela também não foi entendido."""
+    return erp.ABOUT[read.topic].span is erp.Span.ASKED and heard.read_when(read.left).time is Time.UNCLEAR
+
+
+async def _erp(asked: Asked, found: _Erp) -> Outcome:
+    """O modelo só aponta o assunto. O que consultar, a aplicação lê na mensagem; a conta e o texto também são dela."""
+    if not asked.erp:
+        return refuse(NOT_ON)
+    earlier = asked.earlier(found)
+    kept = dict(earlier.erp) if earlier and earlier.tool == ERP else {}
+    read = erp.read(asked.message, Topic(kept["assunto"]) if kept else None)
+    if read.topic is None:
+        return clarify("O que devo consultar no Bling? Por exemplo: contas a receber, notas fiscais ou compras.")
+    if read.several:
+        return clarify(ONE_TOPIC)
+    if read.unknown and about_time(read):
+        return clarify(ROLLING)
+    if read.unknown:
+        return clarify(
+            f"Não sei separar esta consulta por “{'”, “'.join(read.unknown[:3])}”. Peça sem isso, ou veja no Bling."
+        )
+    if read.topic is not found.assunto:
+        return clarify(ONE_TOPIC)
+    about, access = erp.ABOUT[read.topic], await asked.use.access()
+    for one in about.needs:
+        if reason := refusal(access, one) or (None if erp.holds(access, [one]) else NO_UNITS_YET):
+            return refuse(reason)
+    read, reused = erp.merged(read, kept)
+    if reused:
+        asked.reused.append("critérios")
+    waiting = Lookup(ERP, erp=tuple(erp.kept(read).items()))
+    known = await places(asked.use.database, asked.who, Permission.USE_CHAT)
+    if found.unidade or heard.names_a_unit(asked.message, [one.name for one in known]):
+        return refuse(UNIT_NOT_SEPARATED)
+    if read.topic is Topic.CONTACTS and not read.text:
+        return clarify(_WHO)
+    stocked = read.topic in (Topic.BUY, Topic.RUNNING_OUT)
+    if stocked and asked.sold is None:
+        return refuse(NO_SALES)
+    if stocked and asked.products is None:
+        return refuse(NO_SOURCE)
+    rules, span = await asked.use.rules(), None
+    today = asked.now.astimezone(erp_answers.LOCAL).date()
+    if about.span is erp.Span.ASKED:
+        said = replace(asked, message=read.left)
+        late = read.state == "vencidas" and heard.read_when(read.left).time is Time.NONE
+        if late and found.periodo is None and not (earlier and earlier.start):
+            span = today - _YEAR, today - timedelta(days=1)
+        else:
+            dates = await _dates(said, found, rules)
+            if isinstance(dates, Outcome):
+                return _waiting(dates, waiting)
+            span = dates
+        waiting = replace(waiting, start=span[0], end=span[1], rules=rules.number)
+    if stocked and read.horizon is None:
+        return clarify(planning.QUESTIONS[Waits.HORIZON], replace(waiting, waits=Waits.HORIZON))
+    if stocked and not 1 <= read.horizon <= meaning.MAX_HORIZON:
+        return clarify(planning.QUESTIONS[Waits.HORIZON])
+    needs = about.needs
+    if read.topic in erp_answers.WITH_NAMES and erp.holds(access, [Permission.VIEW_CUSTOMERS]):
+        needs = tuple(dict.fromkeys((*needs, Permission.VIEW_CUSTOMERS)))
+
+    async def still() -> None:
+        """Todas as permissões, antes de cada leitura: a rota confere uma, e a resposta usa várias."""
+        if not erp.holds(await asked.use.access(), needs):
+            raise AccessDenied()
+        if asked.still is not None:
+            await asked.still()
+
+    scope = partial(deposit_scope, asked.use.database, asked.who, Permission.VIEW_STOCK, unit=None)
+    seen = Witness(asked.use, still)
+    question = erp_answers.Question(read, span, needs, rules, asked.now, asked.products, asked.sold, scope)
+    try:
+        done = await erp_answers.answer(question, seen)
+    except NotAvailable as exc:  # nada foi pedido ao Bling
+        return refuse(exc.shown)
+    warnings = [*done.warnings, *(_changed_rule(asked, found, done.rules) if done.rules else [])]
+    source = " e ".join(dict.fromkeys(one.name for one in done.sources)) or "Bling"
+    detail = _detail(
+        asked, source, (done.stock and done.stock.read_at) or asked.now, done.criteria, waiting, avisos=warnings,
+        simulada=any(one.simulated for one in done.sources),
+    )  # fmt: skip
+    proof = Proof(needs, seen.generation, done.stock and done.stock.scope, rules=done.rules)
+    return _looked_up(done.text, detail, proof, done.table)
+
+
+def _erp_spec(topics: Sequence[Topic]) -> ToolSpec:
+    dates = {name: value for name, value in _DATES.items() if name != "unidade"}
+    return ToolSpec(
+        ERP,
+        "Consulta no Bling um destes assuntos da empresa toda. Leva só o assunto e o período: a aplicação lê a "
+        "situação e os outros critérios na mensagem. " + _NO_GUESS,
+        _schema(
+            **dates,
+            unidade=_text("O nome da unidade como a pessoa escreveu, ou null."),
+            assunto={"type": "string", "enum": [one.value for one in topics], "description": "O assunto."},
+        ),
+    )
+
+
 # --- biblioteca ------------------------------------------------------------------------------------
 
 
@@ -1199,12 +1321,17 @@ REGISTRY: Mapping[str, Tool] = {
         ),
         # O esquema muda com a pessoa: quem o monta é `offered`. Cada operação confere a própria permissão.
         Tool(ToolSpec(ANALYSIS, "", {}), _Analysis, Permission.USE_CHAT, _analysis),
+        Tool(_erp_spec(tuple(Topic)), _Erp, Permission.USE_CHAT, _erp),
     )
 }
 
 
 def offered(
-    access: Access, products: ProductSource | None, sold: SoldSource | None = None, knowledge: bool = False
+    access: Access,
+    products: ProductSource | None,
+    sold: SoldSource | None = None,
+    knowledge: bool = False,
+    others: bool = False,
 ) -> tuple[ToolSpec, ...]:
     """Só o que o perfil permite e a instalação sabe fazer. O modelo não fica sabendo do resto."""
     found = tuple(
@@ -1213,10 +1340,12 @@ def offered(
         if refusal(access, tool.needs) is None
         and not (name == PRODUCT and products is None)
         and not (name in (TECHNICAL, LIBRARY) and not knowledge)
-        and name != ANALYSIS
+        and name not in (ANALYSIS, ERP)
     )
-    analysis_ = _analysis_spec(access, products, sold)
-    return (*found, analysis_) if analysis_ else found
+    more = [_analysis_spec(access, products, sold)]
+    if others and (topics := erp.allowed(access)):
+        more.append(_erp_spec(topics))
+    return (*found, *(one for one in more if one))
 
 
 def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tuple[ToolSpec, ...]:
@@ -1225,6 +1354,19 @@ def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tu
     Não é um palpite sobre a intenção: é a mesma leitura que depois recusaria a proposta. Na dúvida, vão todas.
     """
     names = {one.name for one in allowed}
+    if ERP in names:
+        was = earlier.lookup is not None and earlier.lookup.tool == ERP
+        before = Topic(dict(earlier.lookup.erp)["assunto"]) if was else None
+        read = erp.read(message, before)
+        offered_topics = next(one for one in allowed if one.name == ERP).parameters["properties"]["assunto"]["enum"]
+        allowed = tuple(one for one in allowed if one.name != ERP)
+        # Só o assunto lido vai no esquema: um catálogo inteiro custaria texto em toda pergunta.
+        if read.topic is not None and read.topic in offered_topics:
+            spec = _erp_spec([read.topic])
+            said_now = erp.read(message)
+            if said_now.clear:
+                return (*(one for one in allowed if one.name in (MISSING, GUIDE)), spec)
+            allowed = (*allowed, spec)
     if LIBRARY in names:
         was = earlier.lookup is not None and earlier.lookup.tool == LIBRARY
         if library.asks(message) and not technical.beyond(message):

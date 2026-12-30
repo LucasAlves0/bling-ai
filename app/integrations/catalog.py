@@ -6,7 +6,7 @@ só a ferramenta que mudou para, e as outras continuam.
 
 import hashlib
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -60,13 +60,14 @@ class Catalog:
         return name not in self.broken and name in self._used and _accepts(self._used[name], arguments)
 
 
-def read_catalog(tools: Iterable[Tool]) -> Catalog:
-    found = {tool.name: tool for tool in tools}
-    used = {name: _contract(found[name]) for name in sorted(USES) if name in found}
+def read_catalog(tools: Iterable[Tool], more: Mapping[str, dict[str, Any]] | None = None) -> Catalog:
+    """`more` são as leituras que esta instalação ligou além das de sempre, com o que é enviado a cada uma."""
+    found, uses = {tool.name: tool for tool in tools}, USES | dict(more or {})
+    used = {name: _contract(found[name]) for name in sorted(uses) if name in found}
     text = json.dumps(used, sort_keys=True, ensure_ascii=False, default=str)
     return Catalog(
         tuple(sorted(found)),
-        frozenset(name for name, sample in USES.items() if name not in found or not _accepts(found[name], sample)),
+        frozenset(name for name, sample in uses.items() if name not in found or not _accepts(found[name], sample)),
         hashlib.sha256(text.encode()).digest(),
         {name: found[name] for name in used},
     )
