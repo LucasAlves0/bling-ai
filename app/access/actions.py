@@ -31,6 +31,7 @@ class Resource(StrEnum):
     ALERT_SETTINGS = "alert_settings"  # se a loja recebe alertas; o registro é o da empresa
     LEARNING = "learning"  # o que as vendas passadas sugerem: a análise, a decisão ou a publicação
     CONTRIBUTION = "contribution"  # o que alguém da equipe propôs para a base de conhecimento
+    LIBRARY = "library"  # um documento da biblioteca da loja
     EVENT_SOURCE = "event_source"  # por onde chegam os avisos de venda do Bling
     COMPUTER = "computer"  # onde uma pessoa atua, autorizado por quem administra
 
@@ -96,6 +97,9 @@ class Action(StrEnum):
     CONTRIBUTION_WITHDRAWN = "contribution.withdrawn"
     CONTRIBUTION_REVIEWED = "contribution.reviewed"  # aceita para a base, devolvida ou recusada
     CONTRIBUTION_EXPORTED = "contribution.exported"  # as aceitas saíram em um arquivo
+    LIBRARY_ADDED = "library.added"
+    LIBRARY_REPLACED = "library.replaced"  # outra versão, que pode ainda esperar a análise
+    LIBRARY_WITHDRAWN = "library.withdrawn"  # os trechos e os vetores foram apagados
 
     @property
     def resource(self) -> Resource:

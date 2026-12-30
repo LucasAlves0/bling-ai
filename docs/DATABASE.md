@@ -97,6 +97,8 @@ Uma senha ausente nunca é substituída pela de outro papel, e senhas iguais sã
 | `knowledge_publications`, `knowledge_entries`, `knowledge_codes` | ler, iguais para todas as empresas | incluir o conteúdo; abrir e encerrar uma publicação, **só por funções** | ler | dona |
 | `knowledge_candidates` | ler, **só com a curadoria** | incluir | ler | dona |
 | `knowledge_contributions`, com versões e decisões | ler as próprias ou, com a curadoria, as da empresa; **grava só por funções** | — | ler | dona |
+| `library_documents`, `library_versions`, `library_passages` | ler o que vale para a equipe e as unidades da pessoa ou, com a curadoria, tudo da empresa; **grava só por funções** | **só por funções** | ler | dona |
+| `library_files`, os PDFs em quarentena | — | **só por funções** | ler, para a análise continuar depois de uma restauração | dona |
 | `offer_settings`, `offer_decisions`, `offers` | ler, só o que a pessoa alcança; **o modo muda só por função** | **só por funções** | ler | dona |
 | `offer_preferences`, `push_subscriptions`, `offer_pushes` | **só por funções** | **só por funções** | ler | dona |
 | `offer_answers` | **só por funções** | — | ler | dona |
@@ -290,7 +292,7 @@ erDiagram
     }
 ```
 
-As sete tabelas da base técnica têm o motivo de cada regra na migração `0064_base_de_conhecimento.py` e em [KNOWLEDGE_BASE.md](KNOWLEDGE_BASE.md).
+As sete tabelas da base técnica têm o motivo de cada regra na migração `0064_base_de_conhecimento.py` e em [KNOWLEDGE_BASE.md](KNOWLEDGE_BASE.md). As quatro da biblioteca, na `0065_biblioteca_tecnica.py`.
 
 `companies`, `units`, `users`, `user_credentials` e os dois vínculos têm também `created_at` e `updated_at`; `invitations`, só `created_at`. As tabelas da fila ficam no esquema `fila` e pertencem ao Procrastinate ([WORKER.md](WORKER.md)).
 

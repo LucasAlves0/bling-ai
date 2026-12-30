@@ -11,6 +11,7 @@ from app.access.factor_keys import FactorKeys
 from app.integrations.secrets import ConnectionKeys
 from app.keyring import parse_keys, read_keys
 from app.knowledge.contract import read_public_keys
+from app.knowledge.embeddings import LocalEmbedder
 
 
 class ModelSettings(BaseSettings):
@@ -227,6 +228,11 @@ class KnowledgeSettings(BaseSettings):
     exploratory_folder: Path | None = None
     # Aceitar publicações fictícias. Só para a demonstração e os testes.
     synthetic: bool = False
+    # A busca por significado na biblioteca: um servidor de modelos neste computador, o modelo e a semelhança mínima,
+    # que sai de uma avaliação com aquele modelo. Sem o endereço, a busca é só por código e por palavras.
+    embeddings_url: str = ""
+    embeddings_model: str = ""
+    embeddings_cut: float | None = Field(None, gt=0, lt=1)
 
     model_config = SettingsConfigDict(
         env_prefix="KNOWLEDGE_",
@@ -250,6 +256,29 @@ class KnowledgeSettings(BaseSettings):
     def exploratory(self) -> bool:
         return self.enabled and self.exploratory_folder is not None
 
+    def embedder(self) -> LocalEmbedder | None:
+        if not self.enabled or not self.embeddings_url:
+            return None
+        return LocalEmbedder(self.embeddings_url, self.embeddings_model, self.embeddings_cut)
+
+    def _check_embeddings(self) -> None:
+        """O texto de um documento da loja vai para este endereço: ele não pode ser o de outro computador."""
+        if not self.embeddings_url:
+            return
+        try:
+            address = urlsplit(self.embeddings_url)
+            local = address.hostname in ("127.0.0.1", "::1") and address.port is not None
+        except ValueError:
+            local = False
+        if not local or address.scheme != "http" or address.username or address.path.strip("/") or address.query:
+            raise KnowledgeConfigurationError("KNOWLEDGE_EMBEDDINGS_URL precisa ser http://127.0.0.1 com a porta.")
+        if not self.embeddings_model or self.embeddings_cut is None:
+            raise KnowledgeConfigurationError(
+                "a busca por significado precisa de KNOWLEDGE_EMBEDDINGS_MODEL e KNOWLEDGE_EMBEDDINGS_CUT."
+            )
+        if "cloud" in self.embeddings_model.lower():  # o servidor local repassaria o texto para fora
+            raise KnowledgeConfigurationError("o modelo de KNOWLEDGE_EMBEDDINGS_MODEL precisa rodar neste computador.")
+
     def check(self, access: AccessSettings) -> None:
         if not self.enabled:
             return
@@ -257,6 +286,7 @@ class KnowledgeSettings(BaseSettings):
             raise KnowledgeConfigurationError("a base de conhecimento precisa de KNOWLEDGE_KEYS.")
         if self.folder and self.folder == self.exploratory_folder:
             raise KnowledgeConfigurationError("os candidatos precisam de outra pasta, e não da mesma da base.")
+        self._check_embeddings()
         if self.synthetic and access.environment == "production":
             raise KnowledgeConfigurationError("KNOWLEDGE_SYNTHETIC não pode ser ligada em produção.")
 

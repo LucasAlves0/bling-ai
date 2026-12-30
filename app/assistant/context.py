@@ -15,7 +15,7 @@ from sqlalchemy import func, select
 from app.access.context import Identity, company_transaction
 from app.access.permissions import Permission, Reach
 from app.assistant.conversations import State, Turn
-from app.assistant.heard import another_unit, listed
+from app.assistant.heard import another_unit
 from app.assistant.meaning import MAX_HORIZON, MAX_TOP, Operation
 from app.assistant.phrases import fold
 from app.database.engine import Database
@@ -24,9 +24,14 @@ from app.products.analysis import Metric
 from app.products.source import SearchBy
 from app.sales_service import StatusGroup
 
-TECHNICAL_FIELDS = listed(
-    "assunto peca outra modelo marca marca_da_peca etiqueta revisao tensao aparelho erro texto marca_da_outra"
-)
+# Os campos de `app.knowledge.answers.Asked` e o nome com que cada um fica guardado. Um que falte aqui faria a consulta
+# inteira ser recusada na releitura, e a conversa voltaria a uma pergunta mais antiga.
+TECHNICAL_FIELDS = {
+    "about": "assunto", "part": "peca", "other": "outra", "model": "modelo", "brand": "marca",
+    "part_brand": "marca_da_peca", "label": "etiqueta", "revision": "revisao", "voltage": "tensao",
+    "category": "aparelho", "error": "erro", "words": "texto",
+    "other_brand": "marca_da_outra", "mutual": "sem_sentido",
+}  # fmt: skip
 MAX_TURNS = 6  # as mesmas que o modelo recebe
 _OTHER = {"outra", "a outra", "outra unidade", "a outra unidade", "outra loja", "a outra loja"}
 
@@ -145,7 +150,7 @@ def _analysis(kept: dict[str, Any]) -> dict[str, Any]:
         if number is not None and (type(number) is not int or not (1 <= number <= most or number == -1 == pick)):
             raise ValueError
     technical = kept.get("tecnica", {})
-    if not isinstance(technical, dict) or not technical.keys() <= TECHNICAL_FIELDS:
+    if not isinstance(technical, dict) or not technical.keys() <= {*TECHNICAL_FIELDS.values()}:
         raise ValueError
     if any(not isinstance(one, str) or not 1 <= len(one) <= 60 for one in technical.values()):
         raise ValueError
@@ -182,8 +187,8 @@ def before(turns: Sequence[Turn]) -> Before:
             continue
         if answer.withheld:
             return Before(lost=True)
-        if found := read((answer.detail or {}).get("consulta")):
-            return Before(found)
+        if (kept := (answer.detail or {}).get("consulta")) is not None:
+            return Before(read(kept))  # uma que não pôde ser lida não faz valer outra, mais antiga
     return Before()
 
 

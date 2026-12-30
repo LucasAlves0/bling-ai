@@ -19,11 +19,12 @@ from app.access.capabilities import UNIT_NOT_SEPARATED, refusal
 from app.access.context import Identity, company_transaction
 from app.access.links import deposit_scope
 from app.access.permissions import Access, Permission
-from app.assistant import analysis, guidance, heard, meaning, planning, technical
+from app.assistant import analysis, guidance, heard, library, meaning, planning, technical
 from app.assistant.context import Before, Lookup, Place, pick, places, which
 from app.assistant.contracts import ToolSpec
 from app.assistant.conversations import Kind, Whole
 from app.assistant.heard import Status, Time, When
+from app.assistant.library import LIBRARY
 from app.assistant.meaning import Meaning, Operation, Refers
 from app.assistant.phrases import brl, describe_page, describe_total, fold, period
 from app.assistant.planning import ANALYSIS, Ask, Waits
@@ -35,8 +36,10 @@ from app.business_rules.policy import Relative
 from app.business_rules.versions import RulesVersion
 from app.database.engine import Database
 from app.knowledge import answers
+from app.knowledge import library as shelves
 from app.knowledge.answers import About, State
 from app.knowledge.contract import Channel
+from app.knowledge.embeddings import Embedder
 from app.knowledge.lookup import Published
 from app.knowledge.published import current
 from app.products.analysis import Metric
@@ -66,6 +69,7 @@ MISSING = "pedir_informacao"
 GUIDE = "orientar"
 SHOWN_ORDERS = 20
 SHOWN_PRODUCTS = 10
+MOST_IN_STOCK = 5  # peças da base procuradas no estoque em uma pergunta: cada uma é uma leitura do Bling
 
 
 class Use(Company, Protocol):
@@ -99,7 +103,8 @@ class Asked:
     still: Callable[[], Awaitable[None]] | None = None  # se o assistente e o modelo continuam aprovados
     reused: list[str] = field(default_factory=list)  # o que veio da pergunta anterior, para dizer na resposta
     sold: SoldSource | None = None  # os itens vendidos; sem ela, nenhuma análise de vendas
-    knowledge: bool = False  # se esta instalação usa a base técnica
+    knowledge: bool = False  # se esta instalação usa a base técnica e a biblioteca
+    embedder: Embedder | None = None  # a busca por significado, se houver um modelo neste computador
 
     def earlier(self, found: "_Continues") -> Lookup | None:
         """A consulta que esta continua, se o modelo entendeu que continua uma."""
@@ -207,6 +212,11 @@ class _Technical(_Arguments):
     etiqueta: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
     erro: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=30)] | None = None
     descricao: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
+
+
+class _Library(_Arguments):
+    continua: bool = False
+    texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = None
 
 
 MissingPart = Literal["periodo", "produto", "unidade", "situacao"]
@@ -883,9 +893,12 @@ async def _technical(asked: Asked, found: _Technical) -> Outcome:
         if publication is None:
             return refuse(technical.OUT_OF_USE)
         shelf = Published(operation.session, publication)
+        proposed = await technical.settled(asked.message, shelf, proposed)
         read = technical.understood(asked.message, proposed, earlier, await shelf.brands(), asked.confirmed)
         if read.asked is None:
-            return clarify(technical.UNCLEAR)
+            return clarify(read.ask)
+        if read.asked.about is About.VOLTAGE and not read.asked.model and not read.asked.part:
+            return await _guide(asked, _Guide(tema=guidance.Topic.VOLTAGE))
         answer = await answers.answer(shelf, read.asked)
     about = read.asked.about
     # Só o assunto e o resultado: nem o código, nem quem perguntou.
@@ -904,14 +917,155 @@ async def _technical(asked: Asked, found: _Technical) -> Outcome:
         ("Publicação da base", f"{publication.published_at:%d/%m/%Y}, válida até {publication.expires_at:%d/%m/%Y}"),
     ]
     warnings = [*answer.warnings, *read.warnings]
-    if technical.beyond(asked.message):
-        warnings.append("Estoque, preço e vendas não vêm da base técnica. Pergunte sobre eles em outra mensagem.")
-    detail = _detail(
-        asked, "Base técnica", asked.now, criteria, lookup, avisos=warnings, simulada=publication.synthetic,
-        base=str(publication.id),
-    )  # fmt: skip
+    text, table, source, simulated = answer.text, answer.table, "Base técnica", publication.synthetic
     proof = Proof(Permission.USE_CHAT, None, base=publication.id)
-    return _looked_up(answer.text, detail, proof, answer.table)
+    if technical.asks_source(asked.message):
+        text = f"{text} {_sources(answer)}"
+    stock = technical.wants_stock(asked.message)
+    if stock and answer.parts:
+        store = await _in_stock(asked, answer.parts)
+        warnings += store.warnings
+        if store.proof is not None:
+            text, table = f"{text} {store.text}", store.beside(table)
+            source, simulated = f"Base técnica e {store.source}", simulated or store.simulated
+            criteria.append(("Estoque dos depósitos", store.scope))
+            proof = replace(store.proof, base=publication.id)
+    elif stock:
+        warnings.append("Sem uma peça registrada para este caso, não há o que procurar no estoque.")
+    if technical.asks_money(asked.message):
+        warnings.append("Preço e vendas não vêm da base técnica. Pergunte sobre eles em outra mensagem.")
+    detail = _detail(
+        asked, source, asked.now, criteria, lookup, avisos=warnings, simulada=simulated, base=str(publication.id),
+    )  # fmt: skip
+    return _looked_up(text, detail, proof, table)
+
+
+def _sources(answer: answers.Answer) -> str:
+    where = list(dict.fromkeys(place for _, place in answer.evidence))
+    if not where:
+        return "Nenhum registro sustenta uma afirmação aqui: foi por isso que eu não confirmei."
+    return f"O que sustenta isto: {'; '.join(where[:5])}."
+
+
+@dataclass(frozen=True)
+class _Store:
+    """O que a loja tem das peças que a base apontou. Dois assuntos na mesma resposta, e cada um com a sua fonte."""
+
+    text: str = ""
+    warnings: tuple[str, ...] = ()
+    found: Mapping[str, tuple[str, str | None]] = field(default_factory=dict)  # código: (no cadastro, disponível)
+    source: str = ""
+    scope: str = ""
+    simulated: bool = False
+    proof: Proof | None = None
+
+    def beside(self, table: dict[str, Any] | None) -> dict[str, Any]:
+        """Ao lado das peças da base, se elas já estão em uma tabela. Senão, uma só com o estoque."""
+        extra = ["No cadastro da loja", "Disponível na loja"]
+        if table and table["colunas"][0] == "Código":
+            rows = [[*row, *self.found.get(row[0], ("Não consultado", None))] for row in table["linhas"]]
+            return table | {"colunas": [*table["colunas"], *extra], "linhas": rows}
+        rows = [[code, *shown] for code, shown in self.found.items()]
+        return {"titulo": "No estoque da loja", "colunas": ["Código", *extra], "linhas": rows, "nota": None}
+
+
+async def _in_stock(asked: Asked, parts: tuple[str, ...]) -> _Store:
+    """O estoque das peças apontadas, pelo código exato. Uma falha aqui não derruba a resposta técnica."""
+    if reason := refusal(await asked.use.access(), Permission.VIEW_STOCK):
+        return _Store(warnings=(f"Não mostrei o estoque. {reason}",))
+    if asked.products is None:
+        return _Store(warnings=(NO_SOURCE,))
+    source, codes = asked.products, parts[:MOST_IN_STOCK]
+    scope = partial(deposit_scope, asked.use.database, asked.who, Permission.VIEW_STOCK, unit=None)
+
+    async def search(bling: BlingReading) -> list[Found]:
+        return [await find_products(bling, source, scope, SearchBy.CODE, one, 1, SHOWN_PRODUCTS, None) for one in codes]
+
+    seen = Witness(asked.use, asked.still)
+    try:
+        found = await seen.run(Permission.VIEW_STOCK, search)
+    except QueryFailed as exc:
+        return _Store(warnings=(f"Não mostrei o estoque. {exc.shown}",))
+    if any(one.scope != found[0].scope for one in found):  # as somas não seriam do mesmo lugar
+        return _Store(warnings=("Não mostrei o estoque: os depósitos mudaram durante a consulta. Pergunte de novo.",))
+    rows: dict[str, tuple[str, str | None]] = {}
+    warnings = dict.fromkeys(text for one in found for text in one.response.avisos)
+    for code, one in zip(codes, found, strict=True):
+        products = one.response.produtos
+        if not products:
+            rows[code] = ("Nenhum produto com este código", None)
+        elif len(products) > 1:
+            rows[code] = (f"{len(products)} produtos com este código. Veja em Produtos", None)
+        else:
+            rows[code] = (products[0].descricao, quantity(products[0].estoque))
+    if any(one.response.defasado for one in found):
+        warnings["Os saldos têm mais de 15 minutos."] = None
+    if len(parts) > len(codes):
+        warnings[f"Só consultei o estoque das {MOST_IN_STOCK} primeiras peças."] = None
+    warnings["O código do cadastro é da loja: confira se o produto é mesmo a peça da base, com a mesma marca."] = None
+    known = sum(bool(one.response.produtos) for one in found)
+    text = (
+        "Na loja, nenhum produto está cadastrado com esses códigos. Isso não quer dizer que a peça não exista."
+        if not known
+        else f"Na loja, {known} de {len(codes)} desses códigos {'está' if known == 1 else 'estão'} no cadastro."
+    )
+    first = found[0].response
+    proof = Proof((Permission.USE_CHAT, Permission.VIEW_STOCK), seen.generation, found[0].scope)
+    return _Store(text, tuple(warnings), rows, first.fonte, first.escopo, first.simulada, proof)
+
+
+# --- biblioteca ------------------------------------------------------------------------------------
+
+
+async def _library(asked: Asked, found: _Library) -> Outcome:
+    """O trecho como está escrito, com a referência. Ele não volta para o modelo nem fica guardado na conversa."""
+    if not asked.knowledge:
+        return refuse(technical.OUT_OF_USE)
+    if asked.still is not None:
+        await asked.still()
+    started, before = time.monotonic(), asked.before.lookup
+    if before and before.tool == TECHNICAL and technical.asks_source(asked.message, before):
+        return await _technical(asked, _Technical(continua=True, assunto=About.FITS))
+    sought = library.understood(asked.message, found.texto, before, asked.confirmed)
+    if asked.before.lost and technical.asks_source(asked.message):
+        return clarify(LOST)
+    vector = await shelves.meaning_of(sought.asked, asked.embedder)
+    async with company_transaction(asked.use.database, asked.who) as operation:
+        session, company = operation.session, asked.who.company_id
+        listing = not sought.asked.groups and not sought.asked.codes
+        if listing:
+            names, count = await shelves.titles(session, company, sought.only)
+            shown = names
+        else:
+            look = partial(shelves.find, session, company, sought.asked, embedder=asked.embedder, vector=vector)
+            hits = await look(sought.only)
+            other = not hits and sought.only.kind is not None
+            if other:  # o tipo que a pessoa disse pode não ser o que quem importou escolheu
+                hits = await look(replace(sought.only, kind=None))
+            shown = hits
+    used = tuple(dict.fromkeys((one.document, one.number) for one in shown))
+    logger.info("Biblioteca: %d documentos, %.0f ms.", len(used), (time.monotonic() - started) * 1000)
+    lookup = Lookup(LIBRARY, technical=library.kept(sought))
+    if not used:
+        return clarify(library.nothing(sought), lookup)
+    asked.reused.extend(sought.reused)
+    criteria = [*sought.criteria]
+    if listing:
+        text = f"A biblioteca da loja tem {count} {'documento' if count == 1 else 'documentos'} para esta pergunta."
+        text += " Diga o assunto para eu procurar dentro deles."
+        table, warnings = library.titles_table(names, count), []
+    else:
+        text, table, warnings = library.described(hits), library.table(hits, sought), library.warnings(hits)
+        if other:
+            warnings.append("Não achei no tipo de documento que você pediu. Estes trechos são de outro tipo.")
+        criteria += [(f"Trecho {place}", one.where) for place, one in enumerate(hits, 1)]
+        criteria.append(("Confiança", library.CONFIDENCE))
+    if technical.asks_if_it_fits(asked.message):
+        warnings.append(library.NOT_PROOF)
+    owners = frozenset(one.unit for one in shown if one.unit)
+    proof = Proof(Permission.USE_CHAT, None, documents=used, owners=owners)
+    detail = _detail(asked, "Biblioteca da loja", asked.now, criteria, lookup, avisos=warnings)
+    return _looked_up(text, detail, proof, table)
 
 
 async def _missing(_: Asked, found: _Missing) -> Outcome:
@@ -1008,8 +1162,9 @@ REGISTRY: Mapping[str, Tool] = {
             ToolSpec(
                 TECHNICAL,
                 "Consulta a base técnica: se uma peça serve em um aparelho, que peça substitui outra, os dados de uma "
-                "peça ou de um modelo e o que um código de erro quer dizer. Não informa estoque nem preço. Copie os "
-                "códigos como a pessoa os escreveu.",
+                "peça ou de um modelo, o que muda com a tensão e o que um código de erro quer dizer. Para o estoque "
+                "das peças que servem, use só esta: a aplicação o acrescenta. Copie os códigos como a pessoa os "
+                "escreveu.",
                 _schema(
                     continua={"type": "boolean", "description": "true se a mensagem completa a consulta anterior."},
                     assunto={"type": "string", "enum": [one.value for one in About], "description": "O assunto."},
@@ -1026,6 +1181,20 @@ REGISTRY: Mapping[str, Tool] = {
             Permission.USE_CHAT,
             _technical,
         ),
+        Tool(
+            ToolSpec(
+                LIBRARY,
+                "Procura nos manuais, procedimentos internos e outros documentos da loja, e mostra o trecho com a "
+                "página. Não diz se uma peça serve.",
+                _schema(
+                    continua={"type": "boolean", "description": "true se a mensagem depende da anterior."},
+                    texto=_text("O assunto, com as palavras da pessoa, ou null para listar os documentos."),
+                ),
+            ),
+            _Library,
+            Permission.USE_CHAT,
+            _library,
+        ),
         # O esquema muda com a pessoa: quem o monta é `offered`. Cada operação confere a própria permissão.
         Tool(ToolSpec(ANALYSIS, "", {}), _Analysis, Permission.USE_CHAT, _analysis),
     )
@@ -1041,7 +1210,7 @@ def offered(
         for name, tool in REGISTRY.items()
         if refusal(access, tool.needs) is None
         and not (name == PRODUCT and products is None)
-        and not (name == TECHNICAL and not knowledge)
+        and not (name in (TECHNICAL, LIBRARY) and not knowledge)
         and name != ANALYSIS
     )
     analysis_ = _analysis_spec(access, products, sold)
@@ -1054,9 +1223,18 @@ def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tu
     Não é um palpite sobre a intenção: é a mesma leitura que depois recusaria a proposta. Na dúvida, vão todas.
     """
     names = {one.name for one in allowed}
+    if LIBRARY in names:
+        was = earlier.lookup is not None and earlier.lookup.tool == LIBRARY
+        if library.asks(message) and not technical.beyond(message):
+            return tuple(one for one in allowed if one.name not in (ORDERS, TOTAL, ANALYSIS, PRODUCT))
+        # Uma pergunta que não é sobre os dados da loja pode ter a resposta em um documento, mesmo sem dizer “manual”. E
+        # começar com “a” ou “o” depois de uma consulta não a torna uma continuação.
+        if not was and not library.may_ask(message) and subject(message, Before()) is not Subject.GENERAL:
+            allowed = tuple(one for one in allowed if one.name != LIBRARY)
     if TECHNICAL in names:
         was = earlier.lookup is not None and earlier.lookup.tool == TECHNICAL
-        if technical.asks(message) and not technical.beyond(message):
+        both = technical.wants_stock(message)  # a base aponta as peças, e a aplicação junta o estoque delas
+        if technical.asks(message) and (both or not technical.beyond(message)):
             return tuple(one for one in allowed if one.name not in (ORDERS, TOTAL, ANALYSIS))
         if not was and not technical.may_ask(message) and technical.beyond(message):
             allowed = tuple(one for one in allowed if one.name != TECHNICAL)

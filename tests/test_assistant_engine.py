@@ -26,6 +26,7 @@ from app.assistant.contracts import (
 from app.assistant.conversations import Answer, Begun, Kind, Opened, State, Summary, Turn, Whole
 from app.assistant.engine import ChatAssistant
 from app.assistant.ledger import Spending
+from app.assistant.library import LIBRARY
 from app.assistant.settings import Grant, Policy
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown
 from app.assistant.technical import TECHNICAL
@@ -198,7 +199,7 @@ class PromptTests(EngineTestCase):
 
     async def test_only_what_the_profile_allows_is_offered(self):
         for role, products, names in (
-            (Role.OWNER, SimulatedProducts(), set(tools.REGISTRY) - {TECHNICAL}),
+            (Role.OWNER, SimulatedProducts(), set(tools.REGISTRY) - {TECHNICAL, LIBRARY}),
             (Role.OWNER, None, {tools.ORDERS, tools.TOTAL, tools.MISSING, tools.GUIDE}),
             (Role.SELLER, SimulatedProducts(), {tools.PRODUCT, tools.MISSING, tools.GUIDE, tools.ANALYSIS}),
         ):
@@ -213,7 +214,7 @@ class PromptTests(EngineTestCase):
             known: {one.name for one in tools.offered(await self.use.access(), None, None, known)}
             for known in (False, True)
         }
-        self.assertEqual(allowed[True] - allowed[False], {TECHNICAL})
+        self.assertEqual(allowed[True] - allowed[False], {TECHNICAL, LIBRARY})
         self.assertNotIn(engine.WITH_THE_BASE, engine.instructed(()))
         self.assertIn(engine.WITH_THE_BASE, engine.instructed(("Seja breve.",), technical=True))
 

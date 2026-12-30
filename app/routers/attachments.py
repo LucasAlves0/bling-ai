@@ -145,7 +145,7 @@ def attachment_view(found: Attachment) -> AttachmentView:
 
 
 @asynccontextmanager
-async def _a_place(request: Request) -> AsyncIterator[None]:
+async def a_place(request: Request) -> AsyncIterator[None]:
     """Um limite de memória, e não de acesso. Cheio, a resposta é imediata: uma fila seguraria conexões à toa."""
     places: asyncio.Semaphore = request.app.state.uploads
     if places.locked():
@@ -171,7 +171,7 @@ async def add_attachment(
         declared = request.headers.get("content-length", "")
         if declared.isdecimal() and int(declared) > files.MAX_BYTES:  # poupa a transferência; não prova nada
             raise TooLarge
-        async with _a_place(request):
+        async with a_place(request):
             try:
                 content = await files.receive(request.stream())
             except ClientDisconnect:

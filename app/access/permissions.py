@@ -4,7 +4,7 @@ O padrão é negar: o que não está escrito nas tabelas abaixo não é permitid
 """
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -122,6 +122,10 @@ class Access:
         """
         reach = self.reach(permission)
         return reach is Reach.COMPANY or (reach is Reach.UNITS and unit_id in self.units)
+
+    def reaches(self, units: Collection[uuid.UUID]) -> bool:
+        """Se alcança todas estas unidades. A mesma regra de `actor_reaches_unit`, no banco."""
+        return self.role in (Role.OWNER, Role.ADMIN) or set(units) <= self.units
 
     def units_for(self, permission: Permission) -> frozenset[uuid.UUID] | None:
         """As unidades que uma consulta pode alcançar; None é a empresa toda. Sem a permissão, recusa.

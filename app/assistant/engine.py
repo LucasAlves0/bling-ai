@@ -33,6 +33,7 @@ from app.assistant.contracts import (
 from app.assistant.conversations import Begun, Kind, State, Turn, Whole
 from app.assistant.cooldown import Cooldown
 from app.assistant.fence import Fence
+from app.assistant.library import LIBRARY
 from app.assistant.routing import VERSION, Load, Why, available, choose, passed_over
 from app.assistant.speech import Speech, Subject, instead, subject
 from app.assistant.streaming import AnswerFailed, Failure, Piece, Shown, Written
@@ -40,13 +41,14 @@ from app.assistant.technical import TECHNICAL
 from app.attachments import store as attachments
 from app.attachments.labels import Field
 from app.attachments.store import Source
+from app.knowledge.embeddings import Embedder
 from app.products.sold import SoldSource
 from app.products.source import ProductSource
 from app.sales_service import QueryFailed
 
 logger = logging.getLogger("uvicorn.error")
 
-INSTRUCTIONS_VERSION = 5
+INSTRUCTIONS_VERSION = 6
 INSTRUCTIONS = (
     "Você é o Teseu, assistente de uma loja de peças de eletrodomésticos. Responda em português do Brasil, em poucas "
     "frases, com palavras simples e sem formatação.\n"
@@ -66,6 +68,10 @@ INSTRUCTIONS = (
 WITH_THE_BASE = (
     "\n- Para saber se uma peça serve em um aparelho, o que substitui uma peça ou o que é um código de erro, proponha "
     "a consulta à base técnica, e não uma orientação."
+)
+WITH_THE_LIBRARY = (
+    "\n- Para o que está em um manual ou é uma regra de atendimento da loja (prazo, troca, garantia, desconto), "
+    "proponha a busca na biblioteca."
 )
 NAMES = {
     Field.BRAND: "marca",
@@ -130,9 +136,9 @@ def described(sources: Sequence[Source]) -> str:
     return "\n".join(lines)
 
 
-def instructed(remembered: Sequence[str], technical: bool = False) -> str:
+def instructed(remembered: Sequence[str], technical: bool = False, library: bool = False) -> str:
     """As regras primeiro. O que a pessoa mandou lembrar entra como preferência dela, e não muda o que ela pode."""
-    rules = INSTRUCTIONS + WITH_THE_BASE if technical else INSTRUCTIONS
+    rules = INSTRUCTIONS + (WITH_THE_BASE if technical else "") + (WITH_THE_LIBRARY if library else "")
     if not remembered:
         return rules
     listed = "\n".join(f"- {text}" for text in remembered)
@@ -157,10 +163,11 @@ class ChatAssistant:
         catalog: Mapping[str, Model] = CATALOG,
         sold: SoldSource | None = None,
         knowledge: bool = False,
+        embedder: Embedder | None = None,
     ) -> None:
         self._providers = {one.name: one for one in providers}
         self._products, self._sold, self._now, self._catalog = products, sold, now, catalog
-        self._knowledge = knowledge
+        self._knowledge, self._embedder = knowledge, embedder
         self._cooldown = Cooldown()
 
     @property
@@ -231,7 +238,8 @@ class ChatAssistant:
         question = f"{begun.text}\n\n{described(sources)}" if sources else begun.text
         earlier = context.before(before)
         offered = tools.narrowed(allowed, begun.text, earlier)
-        rules = instructed(remembered, TECHNICAL in {one.name for one in offered})
+        names = {one.name for one in offered}
+        rules = instructed(remembered, TECHNICAL in names, LIBRARY in names)
         prompt = Prompt(
             rules,
             (*history(before), Message(Speaker.PERSON, question)),
@@ -289,6 +297,7 @@ class ChatAssistant:
             fence,
             sold=self._sold,
             knowledge=self._knowledge,
+            embedder=self._embedder,
         )
         try:
             outcome = await tools.run(said.proposed.name, said.proposed.arguments, asked)

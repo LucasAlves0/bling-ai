@@ -97,6 +97,10 @@ Aparelhos, peças e códigos inventados, assinados por uma chave que só existe 
 | Fábio | Em **Base técnica**, procurar `0012345679` e tocar em **Contestar** | Abre um formulário ligado àquela peça |
 | Fábio | Enviar uma contribuição e depois entrar como Ana | Ana a vê na fila e decide. A busca não muda |
 | Ana | **Exportar** as aceitas | Baixa um arquivo sem o nome de quem escreveu |
+| Fábio | Em Conversas: "Qual o prazo para trocar uma peça queimada?" | Mostra o trecho do procedimento, com a versão e a seção |
+| Fábio | "Qual o desconto máximo do balcão?" | Diz que não achou. O documento existe, só para a curadoria |
+| Ana | Em **Base técnica**, **Retirar** o documento "Troca de peças", e Fábio pergunta de novo | Não acha mais. A resposta antiga fica só com a referência |
+| Ana | **Adicionar documento**, com um `.txt` ou o `manual.pdf` do caixa | O texto vale na hora. O PDF passa por "em análise" |
 | Ana | Abrir os candidatos | Aparecem à parte, com o aviso de que ninguém os verificou. Fábio não os vê |
 
 ### Memória, conversa temporária e modelo

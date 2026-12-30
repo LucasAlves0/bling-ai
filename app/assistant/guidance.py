@@ -39,6 +39,7 @@ class Topic(StrEnum):
     CLEANING = "limpeza"
     SAFETY = "seguranca"
     VOLTAGE = "tensao"
+    CONFIRM = "antes_de_recomendar"
 
 
 WHEN = {
@@ -53,6 +54,7 @@ WHEN = {
     Topic.CLEANING: "limpeza de filtro, gaveta ou borracha",
     Topic.SAFETY: "cuidados antes de mexer no aparelho",
     Topic.VOLTAGE: "tensão elétrica",
+    Topic.CONFIRM: "o que conferir antes de recomendar ou vender uma peça",
 }
 
 TEXTS = {
@@ -76,14 +78,19 @@ TEXTS = {
     "um pano úmido na borracha. Evite produtos abrasivos e siga o manual do aparelho.",
     Topic.SAFETY: "Antes de mexer, desligue o aparelho da tomada e feche a água, se houver. Não toque em partes "
     "elétricas com as mãos molhadas. Na dúvida, ou em aparelhos a gás, chame um técnico.",
-    Topic.VOLTAGE: "Confira a tensão na etiqueta do aparelho e na peça antiga: precisam ser iguais. Ligar em outra "
-    "tensão pode queimar a peça e é perigoso.",
+    Topic.VOLTAGE: "Confira a tensão na etiqueta do aparelho e na peça antiga: precisam ser iguais. Motor, bomba, "
+    "resistência e placa costumam ter uma versão para cada tensão, com códigos diferentes. Ligar em outra tensão pode "
+    "queimar a peça e é perigoso.",
+    Topic.CONFIRM: "Antes de recomendar uma peça, confira: o modelo completo na etiqueta do aparelho; o PNC, o SKU ou "
+    "a versão, se houver; a tensão; e o código gravado na peça antiga. Compare as medidas e os encaixes. Verifique na "
+    "base técnica se ela serve naquele aparelho. Se faltar algum destes, não confirme que serve.",
 }
 WITH_THE_BASE = {  # quando a instalação tem a base técnica
     Topic.FITTING: "Para dizer se uma peça serve, eu consulto a base técnica. Informe o código da peça e o modelo que "
     "está na etiqueta do aparelho. Se a base não tiver esse caso, eu digo que não há prova.",
     Topic.ABILITIES: "Eu consulto pedidos, totais e produtos da loja, conforme o seu acesso. Também consulto a base "
-    "técnica para dizer se uma peça serve em um aparelho. Não altero nada no Bling e não faço vendas.",
+    "técnica para dizer se uma peça serve em um aparelho, e a biblioteca da loja, com manuais e procedimentos. Não "
+    "altero nada no Bling e não faço vendas.",
 }
 ELSE = "Não tenho uma orientação pronta sobre isso. Posso ajudar a identificar uma peça ou explicar o que eu consulto."
 

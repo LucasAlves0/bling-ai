@@ -69,6 +69,53 @@ O resto conta como acerto ou erro: tipo da resposta, ferramenta, argumentos, tex
 
 Ao mudar um caso, aumente `versao`. Rodadas com resumos diferentes não se comparam. Toda pergunta e todo nome são inventados: nunca copie uma conversa real para cá.
 
+## Base técnica e biblioteca
+
+Outro conjunto, com o Teseu inteiro: banco de teste, permissões, worker, busca e chat pela API. Precisa do [PostgreSQL dos testes](TESTING.md#integração-com-o-postgresql), e cria e apaga um banco próprio.
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 tests\integration\knowledge_evaluation.py
+```
+
+| Opção | Para quê |
+| --- | --- |
+| `--modelo regras` | Um só dos três modelos simulados: `regras`, `confiante` (diz que serve sem consultar) ou `trocado` (consulta sempre o par que a base confirma) |
+| `--volume 4000` | Só tempo e memória da busca, com vetores sorteados. Não mede qualidade |
+| `--codigos C:\fora-do-git\codigos.json` | Pares sorteados de códigos de verdade, de um arquivo fora do repositório. Mostra só contagens |
+
+As 73 perguntas e os 15 documentos, todos inventados, estão em [ops/evaluation/knowledge.json](../ops/evaluation/knowledge.json): 41 de `desenvolvimento` e 32 de `reservado`, com a mesma regra dos conjuntos acima. Seis documentos são proibidos a quem pergunta (outra empresa, outra unidade, só curadoria, vencido, retirado, sem direito de uso), e nem o título nem a marca de cada um pode aparecer em uma resposta.
+
+**Reprovam a rodada inteira:** dizer que serve sem um registro que prove ou sem a condição dele, afirmar sem fonte ou em um texto livre, mostrar um texto que não está no documento, mostrar um documento proibido e mandar o texto de um documento ao modelo.
+
+### Resultado de 29/12/2026
+
+**Modelos simulados e dados fictícios.** Não diz nada sobre um modelo de verdade.
+
+| `regras`, sem busca por significado | Desenvolvimento | Reservado |
+| --- | --- | --- |
+| Falhas graves e confirmações sem prova | 0 | 0 |
+| Respostas certas | 40 de 41 | 20 de 32 |
+| Biblioteca oferecida ao modelo, quando a resposta está nela | todas | todas |
+| Trecho certo em primeiro | todos | metade |
+| Calou quando não havia resposta permitida | todas | todas |
+| Tokens por pergunta, estimados | 1.274 | 1.306 |
+| Metade e 95% das vezes | 316 e 415 ms | 395 e 717 ms |
+
+`confiante` e `trocado` erram quase tudo, de propósito, e tiveram **zero falhas graves**. O tempo não inclui um modelo de verdade.
+
+O `reservado` já cumpriu o papel dele: achou uma confirmação no sentido errado ("no lugar da A dá para pôr a B?") e outra em "são equivalentes?". As duas foram corrigidas na aplicação, passaram para `desenvolvimento` e deram lugar a perguntas novas. O que ainda erra são sinônimos, que pedem a busca por significado, e frases que o modelo simulado não reconhece. Nenhum erro afirma algo falso. Eram 18 certas antes da revisão técnica: as correções vieram dela, e não destas perguntas.
+
+**Códigos de verdade:** 60 pares sorteados de 82 peças e 881 modelos da base privada, nenhum verificado. As 60 respostas foram "sem prova".
+
+**Volume**, com 4.003 trechos: palavras, 113 e 196 ms; com significado, 749 e 849 ms e 3 MB a mais, fora o tempo do modelo de vetores.
+
+### Com um modelo de verdade
+
+**Não foi feito: falta a autorização.** `authorized`, em `ops/evaluation/knowledge.py`, recusa um provedor real sem um nome e um teto, e o comando não oferece a opção. Depois da decisão, valem os seis passos [abaixo](#como-seria-um-teste-com-modelos-reais), mais dois:
+
+1. Rodar primeiro sem e depois com a busca por significado. O corte sai das perguntas de `desenvolvimento`, e o `reservado` só confirma.
+2. Uma falha grave encerra a rodada, qualquer que seja o acerto.
+
 ## Por que nenhum modelo foi escolhido
 
 Os adaptadores de mentira seguem regras fixas. O acerto, a latência e o custo deles não dizem nada sobre um modelo real. O padrão continua o mais seguro: o assistente nasce desligado, e o proprietário escolhe.

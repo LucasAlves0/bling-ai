@@ -64,6 +64,9 @@ GRANTED = {
         "public.knowledge_contributions": {"SELECT"},
         "public.knowledge_contribution_versions": {"SELECT"},
         "public.knowledge_contribution_reviews": {"SELECT"},
+        "public.library_documents": {"SELECT"},  # `library_files`, a quarentena, ninguém lê
+        "public.library_versions": {"SELECT"},
+        "public.library_passages": {"SELECT"},
     },
     "bling_ai_worker": {
         "public.task_results": {"SELECT", "INSERT"},
@@ -185,7 +188,7 @@ class PermissionTests(DatabaseTestCase):
                 "",
             )
         ]
-        self.assertEqual(len(tables), 75)
+        self.assertEqual(len(tables), 79)
         for kind in ROLES:
             for table in tables:
                 if kind is MigrationDatabase:
@@ -237,6 +240,7 @@ class PermissionTests(DatabaseTestCase):
                 ("actor_sale_stores", True, safe_path, api),
                 ("add_attachment", True, safe_path, api),
                 ("add_learning_rule", True, safe_path, api),
+                ("add_library_version", True, safe_path, api),
                 ("alert_applies", True, safe_path, []),
                 ("alert_moment", True, safe_path, []),
                 ("alert_occurrence", True, safe_path, []),
@@ -270,6 +274,7 @@ class PermissionTests(DatabaseTestCase):
                 ("claim_attachment", True, safe_path, worker),
                 ("claim_due_pos_order", True, safe_path, worker),
                 ("claim_learning_run", True, safe_path, worker),
+                ("claim_library_file", True, safe_path, worker),
                 ("claim_offer_decision", True, safe_path, worker),
                 ("claim_offer_push", True, safe_path, worker),
                 ("claim_pos_listing", True, safe_path, worker),
@@ -315,6 +320,7 @@ class PermissionTests(DatabaseTestCase):
                 ("finish_bling_renewal", True, safe_path, both),
                 ("finish_factor_check", True, safe_path, api),
                 ("finish_learning_run", True, safe_path, worker),
+                ("finish_library_file", True, safe_path, worker),
                 ("finish_offer_decision", True, safe_path, worker),
                 ("finish_offer_push", True, safe_path, worker),
                 ("finish_password_reset", True, safe_path, api),
@@ -359,6 +365,7 @@ class PermissionTests(DatabaseTestCase):
                 ("open_session", True, safe_path, api),
                 ("own_preferences", True, safe_path, api),
                 ("own_sessions", True, safe_path, api),
+                ("passages_without_meaning", True, safe_path, worker),
                 ("pause_my_offers", True, safe_path, api),
                 ("pause_offer_rule", True, safe_path, api),
                 ("pending_email_change", True, safe_path, api),
@@ -376,6 +383,7 @@ class PermissionTests(DatabaseTestCase):
                 ("prove_email", True, safe_path, api),
                 ("publish_business_rules", True, safe_path, api),
                 ("publish_offer_rule", True, safe_path, api),
+                ("put_library_passages", True, safe_path, []),
                 ("queue_email", False, safe_path, []),
                 ("queue_notice", False, safe_path, []),
                 ("read_session", True, safe_path, api),
@@ -393,6 +401,7 @@ class PermissionTests(DatabaseTestCase):
                 ("register_bling_event_source", True, safe_path, api),
                 ("release_attachment", True, safe_path, worker),
                 ("release_attempt", False, safe_path, []),
+                ("release_library_file", True, safe_path, worker),
                 ("remove_bling_event_source", True, safe_path, api),
                 ("remove_computer", True, safe_path, api),
                 ("remove_factor", True, safe_path, api),
@@ -423,6 +432,7 @@ class PermissionTests(DatabaseTestCase):
                 ("save_bling_authorization", True, safe_path, api),
                 ("save_business_rules", True, safe_path, api),
                 ("save_offer_draft", True, safe_path, api),
+                ("save_passage_meaning", True, safe_path, worker),
                 ("save_preferences", True, safe_path, api),
                 ("see_alerts", True, safe_path, api),
                 ("service_health", True, safe_path, api),
@@ -463,6 +473,7 @@ class PermissionTests(DatabaseTestCase):
                 ("view_invitation", True, safe_path, api),
                 ("view_password_reset", True, safe_path, api),
                 ("withdraw_contribution", True, safe_path, api),
+                ("withdraw_library_document", True, safe_path, api),
                 ("works_at_unit", True, safe_path, []),
             ],
         )

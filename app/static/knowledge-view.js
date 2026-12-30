@@ -18,20 +18,21 @@ const USES = {
   equivalencia: ["codigo", "marca_da_peca", "outro_codigo"],
   peca: ["codigo", "marca_da_peca"],
   modelo: ["modelo", "marca", "etiqueta"],
+  tensao: ["modelo", "marca", "aparelho"],
   erro: ["erro", "marca", "aparelho", "modelo"],
 };
 const TARGETS = { part: "part", model: "appliance_model", error_code: "error_code" };
 
-const who = (name) => name ?? "alguém que saiu";
+export const who = (name) => name ?? "alguém que saiu";
 const plural = (many, one, more) => `${many.toLocaleString("pt-BR")} ${many === 1 ? one : more}`;
 
-function tag([textContent, tone]) {
+export function tag([textContent, tone]) {
   const node = el("span", { className: "status-tag", textContent });
   node.dataset.tone = tone;
   return node;
 }
-const said = (textContent, className = "") => el("p", { className, textContent });
-const pairs = (rows) => el("dl", {}, ...rows.map(([name, value]) => el("div", {}, el("dt", { textContent: name }), el("dd", { textContent: value }))));
+export const said = (textContent, className = "") => el("p", { className, textContent });
+export const pairs = (rows) => el("dl", {}, ...rows.map(([name, value]) => el("div", {}, el("dt", { textContent: name }), el("dd", { textContent: value }))));
 const sources = (fontes) => (fontes.length ? el("details", {}, el("summary", { textContent: "De onde veio" }), el("ul", {}, ...fontes.map((textContent) => el("li", { textContent })))) : null);
 
 function table({ titulo, colunas, linhas }) {
@@ -310,7 +311,7 @@ export function installKnowledgeView(knowledge, { confirm = (text) => window.con
         candidates.tem_mais ? button("Mostrar mais", () => void act(knowledge.moreCandidates(), "Mais candidatos carregados.")) : null,
       ]);
       $("knowledge-export").hidden = !view?.a_exportar;
-      for (const one of $("knowledge").querySelectorAll("button")) one.disabled = loading;
+      for (const one of $("knowledge").querySelectorAll("button:not(#library button)")) one.disabled = loading;
       if (chosen !== writing) {
         writing = chosen;
         if (chosen) fill(chosen, view);

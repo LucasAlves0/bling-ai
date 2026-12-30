@@ -53,6 +53,7 @@ from app.jobs.supervisor import (
 )
 from app.jobs.worker import Stuck, Worker, WorkerOptions
 from app.knowledge.intake import knowledge_chores
+from app.knowledge.library_work import meaning_chore
 from app.learning.learner import Learner, learning_chores
 from app.log_safety import install_sdk_log_redaction
 from app.mail import SmtpMailer
@@ -115,6 +116,8 @@ async def work(
         # Nenhuma fonte de vendas passadas foi comprovada: sem ela, a API nem aceita o pedido.
         *learning_chores(Learner(database, connections, None), on=pos.learned),
         *knowledge_chores(knowledge),
+        # Os PDFs da biblioteca esperam o mesmo que os anexos: um verificador de ameaças de verdade.
+        *([meaning_chore(embedder)] if (embedder := knowledge.embedder()) else []),
     )
     leaving = threading.Thread(target=leave_after, args=(options.grace_seconds + MARGIN_SECONDS,), daemon=True)
     worker = Worker(database, queue, options, chores, on_stuck=leaving.start)

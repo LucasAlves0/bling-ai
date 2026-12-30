@@ -103,6 +103,18 @@ class SourceTests(unittest.IsolatedAsyncioTestCase):
         about, _ = inspect_file.inspect("pdf", long)
         self.assertEqual(len(about["texts"]), 20)
         self.assertLessEqual(sum(map(len, about["texts"])), inspect_file.MAX_TEXT)
+        self.assertEqual(sandbox.run(FileKind.PDF, long).missing, "longo")  # quem guarda o texto precisa saber
+        self.assertIsNone(sandbox.run(FileKind.PDF, manual("Texto")).missing)
+
+    async def test_a_page_that_cannot_be_read_is_told(self):
+        class Page:
+            def __init__(self, text):
+                self.extract_text = lambda: text if text else 1 / 0
+
+        class Reader:
+            pages = (Page("um"), Page(""), Page("três"))
+
+        self.assertEqual(inspect_file._texts(Reader), (["um", "", "três"], "ilegivel"))
 
     async def test_the_pretend_reader_only_knows_our_labels(self):
         clean = sandbox.run(FileKind.PNG, label()).content

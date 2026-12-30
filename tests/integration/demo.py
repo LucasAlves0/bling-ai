@@ -9,6 +9,7 @@ navegador ficam desligados.
 
 import asyncio
 import html
+import json
 import os
 import signal
 import socket
@@ -20,6 +21,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 HOST = "teseu-demo.localhost"  # outro nome: o cookie da demonstração nunca substitui o do Teseu de verdade
@@ -37,6 +39,8 @@ from attachment_samples import ACTIVE, PretendReader, PretendScanner, label, man
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.responses import HTMLResponse, RedirectResponse, Response  # noqa: E402
 from knowledge_support import Publisher  # noqa: E402
+from library_support import MANUAL as APPLIANCE  # noqa: E402
+from library_support import ROUTE, TROCA  # noqa: E402
 from offer_support import BOMBA, RETENTOR  # noqa: E402
 from product_support import SimulatedSold, line  # noqa: E402
 from session_support import ANA, FABIO, A, B, approve  # noqa: E402
@@ -52,6 +56,7 @@ from app.http_security import COMPUTER_COOKIE, SESSION_COOKIE  # noqa: E402
 from app.insights.alerts import evaluate  # noqa: E402
 from app.knowledge.contract import Channel  # noqa: E402
 from app.knowledge.intake import refresh_all  # noqa: E402
+from app.knowledge.library_work import LibraryProcessing  # noqa: E402
 from app.learning.curation import window  # noqa: E402
 from app.learning.history import Coverage  # noqa: E402
 from app.learning.learner import Learner  # noqa: E402
@@ -67,6 +72,20 @@ FILES = {
     "manual.pdf": lambda: manual(*MANUAL),
     "com-programa.pdf": lambda: ACTIVE["abre um programa"],
 }
+LIBRARY = (  # o texto e o que a proprietária diria dele na tela
+    (TROCA, {"tipo": "procedure", "titulo": "Troca de peças", "origem": "Escrito pela gerência", "direito": "own"}),
+    (
+        APPLIANCE,
+        {
+            "tipo": "manual", "titulo": "Manual da LAV-0012", "origem": "Fabricante fictício", "direito": "authorized",
+            "aparelho": "washing_machine", "marca": "Syn Alfa", "modelos": ["LAV-0012"], "edicao": "2026",
+        },
+    ),
+    (
+        "# Margem\n\n## Desconto\nO desconto máximo do balcão é decidido pela gerência, caso a caso.\n",
+        {"tipo": "procedure", "titulo": "Desconto", "origem": "Gerência", "direito": "own", "publico": "curators"},
+    ),
+)  # fmt: skip
 SPARE = (  # só para o catálogo não ter apenas três peças
     ("901", "MAN-1", "Mangueira de entrada"),
     ("902", "COR-1", "Correia dentada"),
@@ -131,6 +150,7 @@ class Demo(StoreTestCase):
         self.worker = self.open(WorkerDatabase)
         await self.technical_base()
         self.attachments = Processing(self.worker, PretendScanner(), reader=PretendReader())
+        self.library = LibraryProcessing(self.worker, PretendScanner())
         for company in (A, B):
             approve(self, company, "simulado", "simulado-reserva", fallback=True)
         self.products.products += (*PRODUCTS, replace(BOMBA, id=OTHER, code="FIL-1", description=NAMES[OTHER]))
@@ -154,6 +174,7 @@ class Demo(StoreTestCase):
             await self.rule(company, title="Bomba com retentor", trigger=PRODUCTS[0], offer=PRODUCTS[1])
             await self.turn(Mode.LIVE, company)
         await self.alerts()
+        await self.shelve()
         self.numbers, self.moves = 500, 0
         self.tills: list[Till] = []
         people = [("Fábio", FABIO, DEPOSITO, 7, 101, A)]
@@ -185,6 +206,13 @@ class Demo(StoreTestCase):
             synthetic=True,
         )
         await refresh_all(self.worker, app.state.knowledge)
+
+    async def shelve(self) -> None:
+        """Os documentos de Ana, pela mesma rota da página. O último só a curadoria vê."""
+        tab = await self.page(ANA)
+        for content, about in LIBRARY:
+            answer = await tab.upload(ROUTE, content.encode(), **{"x-documento": quote(json.dumps(about))})
+            self.assertEqual(answer.status_code, 200, answer.text)
 
     def sales_of_the_past(self) -> SimulatedSold:
         """As três peças ontem, e em todos os dias da semana passada, com o filtro vendendo cada vez menos."""
@@ -324,6 +352,7 @@ class Demo(StoreTestCase):
             await self.work()
             await self.evaluator.catch_up()
             await self.attachments.turn()
+            await self.library.turn()
             await evaluate(self.worker)
             await self.learner.work()
             await asyncio.sleep(0.5)

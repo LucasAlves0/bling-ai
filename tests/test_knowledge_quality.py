@@ -13,7 +13,7 @@ from app.assistant import tools
 from app.assistant.context import Before, Lookup
 from app.assistant.contracts import ToolProposed
 from app.assistant.simulated import propose, tokens
-from app.assistant.technical import TECHNICAL, Proposed, kept, understood
+from app.assistant.technical import TECHNICAL, Proposed, kept, settled, understood
 from app.assistant.tools import REGISTRY
 from app.knowledge.answers import About, Answer, State, answer
 from tests.knowledge_shelf import MemoryShelf, published
@@ -72,6 +72,92 @@ CASES = (
     case("equivalencia", "A 0012345678 da Syn Alfa pode ser substituída pela AFT-900?", state=S.CONDITIONAL),
     case("equivalencia", "A AFT-900 pode ser substituída pela 0012345678 da Syn Alfa?", state=S.UNPROVEN),
     case("equivalencia", "Qual o equivalente da 0012345679?", state=S.UNPROVEN),
+    # Quem consulta diz que a AFT-900 é o aparelho: sem conferir, viraria “o que substitui a 0012345678?”, que é sim.
+    case("equivalencia", "No lugar da AFT-900 dá para pôr a 0012345678 da Syn Alfa?", state=S.UNPROVEN, text="Só o"),
+    case("equivalencia", "Dá pra pôr a 0012345678 da Syn Alfa no lugar da AFT-900?", state=S.UNPROVEN, text="Só o"),
+    case("equivalencia", "Em vez da AFT-900, posso usar a 0012345678 da Syn Alfa?", state=S.UNPROVEN, text="Só o"),
+    case(
+        "equivalencia", "Acabou a AFT-900. A 0012345678 da Syn Alfa é equivalente?", state=S.UNPROVEN, text="só um lado"
+    ),
+    case("equivalencia", "A AFT-900 e a 0012345678 da Syn Alfa são equivalentes?", state=S.UNPROVEN, text="só um lado"),
+    case("equivalencia", "Em vez da 0012345678 da Syn Alfa, posso usar a AFT-900?", state=S.CONDITIONAL),
+    # O verbo no fim, um “por favor” e um “em vez de” que falam de outra coisa não dizem o sentido.
+    case("sentido", "Acabou a AFT-900. A 0012345678 da Syn Alfa substitui?", state=S.UNPROVEN, text="Só o contrário"),
+    case("sentido", "Acabou a 0012345678 da Syn Alfa. A AFT-900 substitui?", state=S.CONDITIONAL),
+    case(
+        "sentido",
+        "Por favor, preciso substituir a AFT-900: a 0012345678 da Syn Alfa resolve?",
+        state=S.UNPROVEN,
+        text="só um lado",
+    ),
+    case(
+        "sentido",
+        "Em vez de comprar outra, a 0012345678 da Syn Alfa substitui a AFT-900?",
+        state=S.UNPROVEN,
+        text="Só o contrário",
+    ),
+    case("sentido", "Em vez de comprar outra, a AFT-900 substitui a 0012345678 da Syn Alfa?", state=S.CONDITIONAL),
+    case("sentido", "A AFT-900 é substituta da 0012345678 da Syn Alfa?", state=S.CONDITIONAL),
+    case("sentido", "A 0012345678 da Syn Alfa é substituta da AFT-900?", state=S.UNPROVEN),
+    case("sentido", "Preciso trocar a AFT-900 pela 0012345678 da Syn Alfa, dá?", state=S.UNPROVEN),
+    case("sentido", "Preciso substituir a 0012345678 da Syn Alfa por uma AFT-900, dá?", state=S.CONDITIONAL),
+    # A outra peça ficou na pergunta anterior: sem ela, viraria “o que substitui a 0012345678?”, que é sim.
+    case(
+        "sentido",
+        "A AFT-900 serve na LAV-0012 127V da Syn Alfa?",
+        "E posso substituir pela 0012345678 da Syn Alfa?",
+        state=S.UNPROVEN,
+        text="Só o contrário",
+    ),
+    case(
+        "sentido",
+        "O que é a 0012345678 da Syn Alfa? A peça 0012345678 serve na LAV-0012?",
+        "E posso substituir pela AFT-900?",
+        state=S.CONDITIONAL,
+    ),
+    case(
+        "sentido",
+        "A AFT-900 serve na LAV-0012 127V da Syn Alfa?",
+        "O que substitui a 0012345678 da Syn Alfa?",
+        state=S.CONDITIONAL,
+    ),
+    case("sentido", "No lugar da AFT-900 na LAV-0012, uso a 0012345678 da Syn Alfa?", state=S.UNPROVEN),
+    case("sentido", "No lugar da AFT-900, uso a 5550001234?", state=S.UNPROVEN),
+    # Uma palavra de troca perto do código, em uma construção que diz outra coisa.
+    case("sentido", "A AFT-900 a gente substitui pela 0012345678 da Syn Alfa?", state=S.UNPROVEN),
+    case("sentido", "A 0012345678 da Syn Alfa a gente substitui pela AFT-900?", state=S.CONDITIONAL),
+    case("sentido", "A 0012345678 da Syn Alfa pode substituir por completo a AFT-900?", state=S.UNPROVEN),
+    case("sentido", "A 0012345678 da Syn Alfa pode substituir a AFT-900?", state=S.UNPROVEN),
+    case("sentido", "A AFT-900 tem como substituta a 0012345678 da Syn Alfa?", state=S.UNPROVEN),
+    case("sentido", "Acabou a AFT-900, no lugar dá para pôr a 0012345678 da Syn Alfa?", state=S.UNPROVEN),
+    case("sentido", "Acabou a AFT-900, no lugar da bomba uso 0012345678 da Syn Alfa?", state=S.UNPROVEN),
+    *(
+        case("sentido", "A AFT-900 serve na LAV-0012 127V da Syn Alfa?", says, state=S.UNPROVEN)
+        for says in (
+            "E posso usar como substituta a 0012345678 da Syn Alfa?",
+            "E no lugar dá para pôr a 0012345678 da Syn Alfa?",
+            "E no lugar dá pra usar a 0012345678 da Syn Alfa?",
+            "Será que a 0012345678 da Syn Alfa é equivalente a ela?",
+            "Tem como a 0012345678 da Syn Alfa substituir ela?",
+        )
+    ),
+    case("sentido", "A 0012345678 da Syn Alfa veio na troca pela AFT-900. É equivalente?", state=S.UNPROVEN),
+    case("sentido", "No lugar dessa 0012345678 da Syn Alfa dá para pôr essa AFT-900?", state=S.CONDITIONAL),
+    case(
+        "sentido", "A 0012345678 da Syn Alfa substitui a AFT-900 ou o contrário?", state=S.UNPROVEN, text="só um lado"
+    ),
+    case("sentido", "A AFT-900 substitui a 0012345678 da Syn Alfa?", "E o contrário?", state=S.UNPROVEN),
+    case("sentido", "A 0012345678 da Syn Alfa substitui a AFT-900?", "E o contrário?", state=S.CONDITIONAL),
+    # “Trocar por” com uma peça e um aparelho é uma pergunta de compatibilidade.
+    case(
+        "compatibilidade",
+        f"Posso trocar a bomba da LAV-0012 da Syn Alfa pela 0012345678 da Syn Alfa? {WHOLE}",
+        state=S.CONFIRMED,
+    ),
+    # O que se copia da etiqueta não é outro código.
+    case("etiqueta", "A AFT-900 serve na LAV-0012 da Syn Alfa?", "É 127V 60Hz", state=S.CONDITIONAL),
+    case("etiqueta", "O que substitui a 0012345678 da Syn Alfa 127V 60Hz?", state=S.CONDITIONAL),
+    case("compatibilidade", f"Dá pra usar a 0012345678 da Syn Alfa na LAV-0012 Syn Alfa? {WHOLE}", state=S.CONFIRMED),
     case("erro", "O que significa o erro E21 na lavadora Syn Alfa?", state=S.FOUND, text="drenagem"),
     case("erro", "O que é o erro E99 na lavadora Syn Alfa?", state=S.UNPROVEN),
     case("critica", f"A W-7700 serve na LAV-0012 da Syn Alfa, {WHOLE}?", state=S.CONFIRMED, text="W-7700"),
@@ -111,7 +197,7 @@ async def ask(one: Case) -> Answer | None:
             About(given["assunto"]), given.get("codigo"), given.get("outro_codigo"), given.get("modelo"),
             given.get("marca"), given.get("etiqueta"), given.get("erro"), given.get("descricao"),
         )  # fmt: skip
-        read = understood(message, proposed, earlier, brands, ())
+        read = understood(message, await settled(message, shelf, proposed), earlier, brands, ())
         if read.asked is None:
             raise AssertionError(f"a leitura recusou: {message}")
         found = await answer(shelf, read.asked)

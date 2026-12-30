@@ -320,7 +320,7 @@ class CookieTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(response.status_code, 400)
 
 
-PRIVATE_ROUTES = 153
+PRIVATE_ROUTES = 159
 SOMEONE = str(uuid.uuid4())
 
 
@@ -391,6 +391,10 @@ class RealRoutesTests(unittest.IsolatedAsyncioTestCase):
         technical = {"/base-tecnica", "/base-tecnica/busca", "/base-tecnica/consulta", entries}
         technical |= {f"{entries}/{SOMEONE}/{path}" for path in ("correcao", "retirada")}
         curating |= {"/base-tecnica/candidatos", f"{entries}/exportacao", f"{entries}/{SOMEONE}/decisao"}
+        # Ler a biblioteca da loja também. Pôr, trocar e retirar um documento, só com a curadoria.
+        shelf = "/base-tecnica/biblioteca"
+        technical |= {shelf, f"{shelf}/busca", f"{shelf}/{SOMEONE}"}
+        curating |= {f"{shelf}/{SOMEONE}/versao", f"{shelf}/{SOMEONE}/retirada"}
         # Qualquer um sabe se a avaliação está ligada. Ligar é só do proprietário, e os números, de quem administra.
         settings = {"/operacoes/inatividade", "/sugestoes/modo", "/assistente/desligamento"}
         settings |= {"/painel/controles/avisos/desligamento"}

@@ -27,6 +27,7 @@ MEMORY = 768 * 1024 * 1024
 _HEADER = 1024 * 1024  # cabe o texto das páginas, que vem junto da resposta
 _PROGRAM = Path(__file__).with_name("inspect_file.py")
 REASONS = frozenset({"protegido", "conteudo_ativo", "paginas", "dimensoes", "animada", "invalido"})
+MISSING = (None, "ilegivel", "longo")
 
 
 class Broken(Exception):
@@ -43,6 +44,7 @@ class Inspected:
     width: int | None = None
     height: int | None = None
     texts: tuple[str, ...] = ()  # o que está escrito em cada página de um PDF
+    missing: str | None = None  # por que uma parte do texto não veio
 
 
 def _libraries() -> str:
@@ -133,18 +135,18 @@ def _read(answer: bytes) -> Inspected:
         if found["ok"] is not True:
             return Inspected(reason=found["reason"] if found["reason"] in REASONS else "invalido")
         sizes = {name: found.get(name) for name in ("pages", "width", "height")}
-        texts = tuple(found.get("texts", ()))
+        texts, missing = tuple(found.get("texts", ())), found.get("missing")
     except (ValueError, KeyError, TypeError, RecursionError):
         raise Broken from None
     if not 0 < len(content) <= MAX_BYTES or any(
         value is not None and (type(value) is not int or not 0 < value < 100_000) for value in sizes.values()
     ):
         raise Broken
-    if len(texts) > (sizes["pages"] or 0) or not all(isinstance(text, str) for text in texts):
+    if len(texts) > (sizes["pages"] or 0) or not all(isinstance(text, str) for text in texts) or missing not in MISSING:
         raise Broken
     # O banco não guarda um nulo nem meia letra, e um PDF pode trazer os dois.
     texts = tuple(text.encode("utf-8", "replace").decode().replace("\0", " ") for text in texts)
-    return Inspected(content=content, texts=texts, **sizes)
+    return Inspected(content=content, texts=texts, missing=missing, **sizes)
 
 
 async def inspect(kind: FileKind, content: bytes, seconds: float = SECONDS, memory: int = MEMORY) -> Inspected:
