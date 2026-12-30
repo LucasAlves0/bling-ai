@@ -589,7 +589,7 @@ class TeamRouteTests(SessionRouteTestCase):
             "sugestoes",
             "resultados",
             "assistente",
-        }
+        } | {"compras", "financeiro", "fiscal", "clientes", "comissoes"}  # só o proprietário, por enquanto
         self.assertEqual(set(view["pode"]) - {"chat"}, may)
         self.assertEqual((await owner.post("/equipe/pessoas/consulta")).json()["total"], 4)
         orders = await owner.get("/pedidos/vendas?data_inicial=2026-12-01&data_final=2026-12-02")
