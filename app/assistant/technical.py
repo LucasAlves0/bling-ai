@@ -84,7 +84,7 @@ _WHICH = re.compile(
 )
 # Só no começo de uma conversa: depois de outra peça, “e substituta da X?” pergunta sobre ela.
 _WHICH_SHORT = re.compile(
-    rf"(?:e )?(?:{_INSTEAD}<1>|(?:[ao]s? |uma? )?{_ALIKE} (?:d[aeo]|para(?: [ao])?) {_NOUN}<1>)[ ?.!]*"
+    rf"(?:(?:e )?{_INSTEAD}<1>|(?:[ao]s? |uma? )?{_ALIKE} (?:d[aeo]|para(?: [ao])?) {_NOUN}<1>)[ ?.!]*"
 )
 _INSTEAD_OF_IT = re.compile(rf"\b(?:no lugar|em vez|ao inves) d(?:[aeo]s?|ess[ae]|est[ae]) {_NOUN}<1>")
 _OPPOSITE = re.compile(r"(?:e )?(?:(?:se for )?[oa]o? )?(?:contrario|inverso|vice[ -]?versa)[ ?.!]*")
@@ -92,7 +92,7 @@ _PLACE = re.compile(r"<\d>")
 _COMPLETES = heard.listed("a o da do de e eh com em marca peca codigo sim bomba placa tensao")
 _IN_IT = re.compile(r"\b(?:n[ao]|d[ao]|para [ao]|em) (?:(?:lavadora|maquina|geladeira|secadora|aparelho|modelo) )?<m>")
 _RATED = re.compile(  # só o que a aplicação leu como tensão da pergunta: “380V” continua na frase, e ela não cabe
-    r"\b(?:(?:110|115|120|127|220|230|240) ?v(?:olts?)?|\d{2} ?hz)\b"
+    r"(?<![\w.,/-])(?:(?:110|115|120|127|220|230|240) ?v(?:olts?)?|\d{2} ?hz)\b"
 )
 _THE_OTHER_WAY = re.compile(r"\b(?:contrario|vice[ -]?versa|invers[ao])\b")
 _ERROR = re.compile(r"\b(?:codigo de erro|codigo de falha|erro|falha|no (?:painel|visor|display))\b")
@@ -250,6 +250,7 @@ def understood(
     `first`: a conversa ainda não tinha uma consulta. O modelo pode errar ao dizer que a mensagem é um assunto novo.
     """
     first = earlier is None if first is None else first
+    first = first and not confirmed and not (proposed.code and proposed.other)  # nem outra peça, em uma foto
     text, before = fold(message), _before(earlier)
     waits = earlier.waits if earlier and earlier.tool == TECHNICAL else None
     if waits == Waits.LABEL and proposed.code and not proposed.label and _only_a_label(text, proposed):

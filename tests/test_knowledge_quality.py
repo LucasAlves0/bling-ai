@@ -244,6 +244,7 @@ CASES = (
     case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa 220V na LAV-0012?", state=S.UNPROVEN, text="em 220 V"),
     case("tensão", "O que substitui a 0012345678 da Syn Alfa 220V da LAV-0012?", state=S.UNPROVEN, text="em 220 V"),
     case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa 380V?", state=S.UNPROVEN),
+    case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa.220V?", state=S.UNPROVEN),
     case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa 127V?", state=S.CONDITIONAL),
     case("tensão", "A AFT-900 substitui a 0012345678 da Syn Alfa 127V na LAV-0012?", state=S.CONDITIONAL),
     # Sexta revisão: só confirma a frase que cabe inteira em um modelo. Estas estão certas ou quase, e nenhuma cabe: a

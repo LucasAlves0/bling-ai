@@ -61,7 +61,9 @@ class SaidTests(unittest.TestCase):
             self.assertEqual((found.asked, found.ask), (None, WHICH_OTHER))
 
     def test_a_short_question_is_open_only_when_no_part_was_talked_about(self):
-        says, asked = f"E substituta da {A}?", Proposed(About.SAME, A)
+        self.assertIsNone(read(f"E substituta da {A}?", Proposed(About.SAME, A)).asked)  # “é”, sem o acento
+        says, asked = f"Substituta da {A}?", Proposed(About.SAME, A)
+        self.assertIsNone(read(says, Proposed(About.SAME, "W-7700", A), None, ("W-7700",)).asked)
         self.assertEqual(read(says, asked).asked.part, A)
         self.assertIsNone(understood(says, asked, None, BRANDS, first=False).asked)
 

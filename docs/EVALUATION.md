@@ -181,6 +181,8 @@ Repetido em `27a5b97`, com zero falhas graves:
 | `regras`, desenvolvimento | 40 de 41 | 40 de 41 |
 | `regras`, reservado | 20 de 32 | 19 de 32 (r30, a frase acima) |
 
+A releitura independente terminou **favorável com ressalvas**, sem confirmação contrária conhecida. Limites que ficam: um código sozinho, mesmo com a marca que faltava, não confirma mais; e se o modelo não apontar a peça que está em uma foto, a resposta fala da peça da conversa e diz que a reaproveitou.
+
 **Limite do avaliador:** no conjunto principal, a peça e o sentido só são conferidos nas perguntas que trazem a `proposta`.
 
 #### As 12 reservadas que erravam
