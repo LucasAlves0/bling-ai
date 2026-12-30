@@ -251,6 +251,16 @@ RULES: Mapping[str, Rule] = {
     "POST /base-tecnica/consulta": _company(
         Permission.USE_CHAT, "Se uma peça serve, o que a substitui ou o que é um erro. Só lê"
     ),
+    "GET /base-tecnica/biblioteca": _company(Permission.USE_CHAT, "Os documentos da loja que a pessoa alcança"),
+    "GET /base-tecnica/biblioteca/busca": _company(Permission.USE_CHAT, "Procura trechos nos documentos da loja"),
+    "GET /base-tecnica/biblioteca/{id_documento}": _company(
+        Permission.USE_CHAT, "Um documento, em trechos, com a história para quem cuida da curadoria"
+    ),
+    "POST /base-tecnica/biblioteca": _company(Permission.CURATE, "Põe um documento, sozinho no corpo"),
+    "POST /base-tecnica/biblioteca/{id_documento}/versao": _company(Permission.CURATE, "Troca por outra versão"),
+    "POST /base-tecnica/biblioteca/{id_documento}/retirada": _company(
+        Permission.CURATE, "Apaga os trechos e os vetores de um documento"
+    ),
     "GET /base-tecnica/candidatos": _company(Permission.CURATE, "O que ninguém verificou, separado da busca"),
     "GET /base-tecnica/contribuicoes": _company(
         Permission.USE_CHAT, "As da própria pessoa; as da empresa, para quem cuida da curadoria"

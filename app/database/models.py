@@ -2290,3 +2290,120 @@ class KnowledgeContributionReview(Base):
     reason: Mapped[str | None] = mapped_column(String(500))
     created_by: Mapped[uuid.UUID]
     created_at: Mapped[datetime]
+
+
+class LibraryDocument(Base):
+    """Um documento da loja. `current` é a versão que vale: sem ela, nada dele é achado."""
+
+    __tablename__ = "library_documents"
+    __table_args__ = (
+        _by("library_documents", "created_by"),
+        UniqueConstraint("company_id", "id", name="uq_library_documents_company"),
+        CheckConstraint("current BETWEEN 1 AND latest", name="current_exists"),
+        CheckConstraint("withdrawn_at IS NULL OR current IS NULL", name="withdrawn_is_empty"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    current: Mapped[int | None]
+    latest: Mapped[int]
+    created_by: Mapped[uuid.UUID]
+    created_at: Mapped[datetime]
+    updated_at: Mapped[datetime]
+    withdrawn_at: Mapped[datetime | None]
+
+
+class LibraryVersion(Base):
+    """O cabeçalho de cada versão. O texto é só o da que vale, em `library_passages`."""
+
+    __tablename__ = "library_versions"
+    __table_args__ = (
+        _learned("library_versions", "document_id", "library_documents", "RESTRICT"),
+        _by("library_versions", "created_by"),
+        ForeignKeyConstraint(
+            ["company_id", "unit_id"], ["units.company_id", "units.id"], name="fk_library_versions_units",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint("state::text IN ('waiting', 'ready', 'refused')", name="state_known"),
+        CheckConstraint("(state = 'refused') = (refusal IS NOT NULL)", name="refused_with_reason"),
+        CheckConstraint("kind::text IN ('manual', 'procedure', 'reference')", name="kind_known"),
+        CheckConstraint("audience::text IN ('team', 'curators')", name="audience_known"),
+        CheckConstraint("rights::text IN ('own', 'authorized', 'public', 'unknown')", name="rights_known"),
+        CheckConstraint("media::text IN ('text', 'pdf')", name="media_known"),
+        CheckConstraint("btrim(title) <> '' AND btrim(origin) <> ''", name="with_title"),
+    )  # fmt: skip
+
+    company_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    document_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    number: Mapped[int] = mapped_column(primary_key=True)
+    state: Mapped[str] = mapped_column(String(10))
+    refusal: Mapped[str | None] = mapped_column(String(20))
+    kind: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(String(160))
+    category: Mapped[str | None] = mapped_column(String(60))
+    brand: Mapped[str | None] = mapped_column(String(80))
+    models: Mapped[list[str]] = mapped_column(ARRAY(Text))  # como `normalize` os escreve
+    unit_id: Mapped[uuid.UUID | None]
+    audience: Mapped[str] = mapped_column(String(10))
+    edition: Mapped[str | None] = mapped_column(String(60))
+    origin: Mapped[str] = mapped_column(String(300))
+    rights: Mapped[str] = mapped_column(String(20))
+    valid_until: Mapped[date | None]
+    media: Mapped[str] = mapped_column(String(10))
+    file_name: Mapped[str | None] = mapped_column(String(120))
+    sha256: Mapped[str] = mapped_column(String(64))
+    pages: Mapped[int | None]
+    created_by: Mapped[uuid.UUID]
+    created_at: Mapped[datetime]
+
+
+def _of_version(table: str) -> ForeignKeyConstraint:
+    return ForeignKeyConstraint(
+        ["company_id", "document_id", "number"],
+        ["library_versions.company_id", "library_versions.document_id", "library_versions.number"],
+        name=f"fk_{table}_library_versions",
+        ondelete="CASCADE",
+    )
+
+
+class LibraryFile(Base):
+    """Um PDF em quarentena, até a análise terminar. Ninguém o lê pela API, e ele é apagado no fim."""
+
+    __tablename__ = "library_files"
+    __table_args__ = (_of_version("library_files"), Index("ix_library_files_next", "next_at"))
+
+    company_id: Mapped[uuid.UUID]
+    document_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    number: Mapped[int]
+    content: Mapped[bytes] = mapped_column(LargeBinary)
+    attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    lease: Mapped[uuid.UUID | None]
+    next_at: Mapped[datetime]
+
+
+class LibraryPassage(Base):
+    """Um trecho da versão que vale. `vector` é opcional, e só aproxima textos parecidos."""
+
+    __tablename__ = "library_passages"
+    __table_args__ = (
+        _of_version("library_passages"),
+        CheckConstraint("(vector IS NULL) = (vector_model IS NULL)", name="vector_whole"),
+        UniqueConstraint("document_id", "place", name="uq_library_passages_place"),
+        Index("ix_library_passages_company", "company_id", "document_id"),
+        Index("ix_library_passages_search", "search", postgresql_using="gin"),
+        Index("ix_library_passages_codes", "codes", postgresql_using="gin"),
+    )
+
+    id: Mapped[uuid.UUID] = _new_id()
+    company_id: Mapped[uuid.UUID]
+    document_id: Mapped[uuid.UUID]
+    number: Mapped[int]
+    place: Mapped[int]
+    page: Mapped[int | None]
+    section: Mapped[str | None] = mapped_column(String(120))
+    body: Mapped[str] = mapped_column(Text)
+    codes: Mapped[list[str]] = mapped_column(ARRAY(Text))
+    words: Mapped[str] = mapped_column(Text)
+    search: Mapped[Any] = mapped_column(TSVECTOR, Computed(_SEARCH, persisted=True))
+    vector: Mapped[bytes | None] = mapped_column(LargeBinary)
+    vector_model: Mapped[str | None] = mapped_column(String(80))

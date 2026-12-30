@@ -26,6 +26,7 @@ class About(StrEnum):
     PART = "peca"
     MODEL = "modelo"
     ERROR = "erro"
+    VOLTAGE = "tensao"
 
 
 class Waits(StrEnum):
@@ -76,6 +77,7 @@ class Answer:
     warnings: tuple[str, ...] = ()
     records: tuple[UUID, ...] = ()  # os que sustentam a resposta
     waits: Waits | None = None
+    parts: tuple[str, ...] = ()  # os códigos que a resposta aponta, para quem também pergunta pelo estoque
 
 
 _LABELS = {"pnc": "PNC", "whirlpool_sku": "SKU", "engineering_code": "código de engenharia", "serial_range": "série"}
@@ -324,9 +326,15 @@ def _verdict(part: Record, model: Record, judged: Sequence[Judged], asked: Asked
         listed = " ".join(conditions)
         return Answer(
             State.CONDITIONAL, f"Serve com condição: {pair}.{scope} Antes de vender: {listed}", None, evidence,
-            warnings, records,
+            warnings, records, parts=codes_of(part),
         )  # fmt: skip
-    return Answer(State.CONFIRMED, f"Serve: {pair}.{scope}", None, evidence, warnings, records)
+    return Answer(
+        State.CONFIRMED, f"Serve: {pair}.{scope}", None, evidence, warnings, records, parts=codes_of(part)
+    )  # fmt: skip
+
+
+def codes_of(*parts: Record) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(said(one.body["primary_code"], 60) for one in parts))
 
 
 def _cautions(part: Record) -> tuple[str, ...]:
@@ -384,6 +392,7 @@ async def _what_fits(shelf: Shelf, asked: Asked, model: Record, rows: list[Recor
         table,
         tuple(line for part, row in some for line in sources(f"{said(part.body['primary_code'], 60)}", row)),
         records=tuple(row.id for _, row in some),
+        parts=codes_of(*(part for part, _ in some)),
     )
 
 
@@ -489,7 +498,10 @@ async def same_as(shelf: Shelf, asked: Asked) -> Answer:
         text = f"A base tem {len(listed)} substitutas para {part_name(part)}."
     text += f"{one_way} Isso não diz em qual aparelho a peça serve."
     state = State.CONDITIONAL if conditional else State.CONFIRMED
-    return Answer(state, text, table, tuple(evidence), _cautions(part), tuple(row.id for _, row in listed[:SHOWN]))
+    return Answer(
+        state, text, table, tuple(evidence), _cautions(part), tuple(row.id for _, row in listed[:SHOWN]),
+        parts=codes_of(*(other for other, _ in listed[:SHOWN])),
+    )  # fmt: skip
 
 
 async def _one_for_the_other(shelf: Shelf, asked: Asked, part: Record, rows: list[Record]) -> Answer:
@@ -528,7 +540,7 @@ async def _one_for_the_other(shelf: Shelf, asked: Asked, part: Record, rows: lis
     return Answer(
         state, f"{text} Isso não diz em qual aparelho a peça serve.",
         None, tuple(sources("equivalência", row)), tuple(dict.fromkeys((*_cautions(part), *_cautions(other)))),
-        (row.id, part.id, other.id),
+        (row.id, part.id, other.id), parts=codes_of(new) if proved else (),
     )  # fmt: skip
 
 
@@ -575,7 +587,9 @@ async def about_part(shelf: Shelf, asked: Asked) -> Answer:
     if codes:
         text += f" Outros códigos: {', '.join(codes[:5])}."
     text += " Para saber se serve, diga o modelo do aparelho."
-    return Answer(State.FOUND, text, None, tuple(sources("peça", part)), _cautions(part), (part.id,))
+    return Answer(
+        State.FOUND, text, None, tuple(sources("peça", part)), _cautions(part), (part.id,), parts=codes_of(part)
+    )  # fmt: skip
 
 
 async def about_model(shelf: Shelf, asked: Asked) -> Answer:
@@ -649,7 +663,57 @@ async def about_error(shelf: Shelf, asked: Asked) -> Answer:
     return Answer(State.FOUND, text, None, tuple(sources("código de erro", one)), warnings, (one.id,))
 
 
+async def by_voltage(shelf: Shelf, asked: Asked) -> Answer:
+    """O que muda entre 127 V e 220 V, só pelo que está registrado. Uma tensão sem registro não diz nada da outra."""
+    if asked.model is None:
+        if asked.part is None:
+            return _missing(Waits.MODEL, "De qual aparelho? Diga o modelo que está na etiqueta.")
+        return await about_part(shelf, asked)
+    model = await _the_model(shelf, asked)
+    if isinstance(model, Answer):
+        return model
+    rows = [one for one in await shelf.by_code(asked.model, ("fits",)) if _same_appliance(one, model)]
+    parts = {one.id: one for one in await shelf.get({UUID(one.body["part_id"]) for one in rows})}
+    listed = []
+    for row in rows:
+        part = parts.get(UUID(row.body["part_id"]))
+        volts = next((one for one in (row.body["variant_voltage"], row.body["part_voltage"]) if one in _FIXED), None)
+        if part and volts:
+            listed.append((volts, part, row))
+    if not listed:
+        return Answer(
+            State.UNPROVEN,
+            f"A base não registra o que muda com a tensão em {model_name(model)}. Isso não quer dizer que nada mude: "
+            "confira a tensão na etiqueta do aparelho e na peça.",
+        )
+    listed.sort(key=lambda one: (one[0], one[1].title))
+    known = {volts for volts, _, _ in listed}
+    text = (
+        f"{model_name(model)}: a base tem peças registradas para 127 V e para 220 V. Uma peça de uma tensão não vale "
+        "na outra sem um registro que diga isso. Confira a tensão na etiqueta do aparelho antes de escolher."
+        if len(known) == 2
+        else f"{model_name(model)}: a base só tem peças registradas para {_voltage(*known)}. Ela não diz nada sobre a "
+        "outra tensão: não use uma no lugar da outra."
+    )
+    table = {
+        "titulo": f"O que muda com a tensão em {said(model.body['commercial_code'], 60)}",
+        "colunas": ["Código", "Peça", "Tensão", "Vale para"],
+        "linhas": [
+            [said(part.body["primary_code"], 60), said(part.title), _voltage(volts), _limits_of(row.body)]
+            for volts, part, row in listed[:SHOWN]
+        ],
+        "nota": f"Mais {len(listed) - SHOWN}. Veja em Base técnica." if len(listed) > SHOWN else None,
+    }
+    some = listed[:SHOWN]
+    return Answer(
+        State.FOUND, text, table,
+        tuple(dict.fromkeys(line for _, part, row in some for line in sources(codes_of(part)[0], row))),
+        records=tuple(row.id for _, _, row in some), parts=codes_of(*(part for _, part, _ in some)),
+    )  # fmt: skip
+
+
 _ANSWERS = {
+    About.VOLTAGE: by_voltage,
     About.FITS: fits,
     About.SAME: same_as,
     About.PART: about_part,
@@ -659,6 +723,10 @@ _ANSWERS = {
 
 
 async def answer(shelf: Shelf, asked: Asked) -> Answer:
+    """Um código só, que nenhuma peça tem e um aparelho tem, é o do aparelho: quem consulta trocou os campos."""
+    alone = asked.about in (About.FITS, About.VOLTAGE) and asked.part and asked.model is None
+    if alone and not await shelf.by_code(asked.part, PART_CODES) and await shelf.by_code(asked.part, ("model",)):
+        asked = replace(asked, part=None, model=asked.part)
     return await _ANSWERS[asked.about](shelf, asked)
 
 

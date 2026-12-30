@@ -14,6 +14,7 @@ from app.access.links import DepositScope, connection_generation, read_deposit_s
 from app.access.permissions import AccessDenied, Permission
 from app.bling_mcp import BlingReading
 from app.business_rules.versions import RulesVersion, number_in_force
+from app.knowledge import library
 from app.knowledge.contract import Channel
 from app.knowledge.published import current
 from app.mcp_auth import ConnectionChanged
@@ -34,11 +35,12 @@ def written(needs: Needs | None) -> str | None:
 @dataclass(frozen=True)
 class Proof:
     needs: Needs  # todas as que a leitura usou: perder uma basta para a resposta não valer
-    generation: int | None  # a conexão do Bling em que tudo foi lido; sem ela e sem `base`, a prova não vale
+    generation: int | None  # a conexão do Bling em que tudo foi lido; sem nenhuma das três fontes, a prova não vale
     deposits: DepositScope | None = None  # só o estoque é separado por unidade
     unit: uuid.UUID | None = None
     rules: int | None = None  # a versão da regra, se a resposta só vale por ela
     base: uuid.UUID | None = None  # a publicação da base técnica: revogada ou trocada, a resposta não sai
+    documents: tuple[tuple[uuid.UUID, int], ...] = ()  # os da biblioteca, com a versão citada de cada um
 
     @property
     def units(self) -> frozenset[uuid.UUID] | None:
@@ -52,7 +54,7 @@ async def holds(operation: Operation, proof: Proof) -> bool:
     """Se o que foi lido ainda vale, na transação de quem vai entregar. Perder e recuperar também muda a prova."""
     if any(refusal(operation.access, one) for one in each(proof.needs)):
         return False
-    if proof.generation is None and proof.base is None:
+    if proof.generation is None and proof.base is None and not proof.documents:
         return False
     if proof.generation is not None and await connection_generation(operation) != proof.generation:
         return False
@@ -60,6 +62,8 @@ async def holds(operation: Operation, proof: Proof) -> bool:
         standing = await current(operation.session, Channel.VERIFIED)
         if standing is None or standing.id != proof.base:
             return False
+    if not await library.still(operation.session, operation.access.company_id, proof.documents):
+        return False
     if proof.rules is not None and await number_in_force(operation) != proof.rules:
         return False
     if proof.deposits is None:

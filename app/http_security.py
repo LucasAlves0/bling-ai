@@ -30,7 +30,7 @@ MAX_BODY_BYTES = 16 * 1024
 # Para o corpo inteiro, e não para cada pedaço: um byte de vez em quando renovaria o prazo para sempre.
 BODY_SECONDS = 15
 # A única exceção: quem lê este corpo é a rota, aos poucos e até o limite dela, depois de conferir a sessão.
-UPLOAD_PATH = re.compile(r"/conversas/[0-9a-fA-F-]{36}/anexos")
+UPLOAD_PATH = re.compile(r"/conversas/[0-9a-fA-F-]{36}/anexos|/base-tecnica/biblioteca(?:/[0-9a-fA-F-]{36}/versao)?")
 
 
 class SameOriginMiddleware:

@@ -192,7 +192,7 @@ class Exporting(BaseModel):
     novamente: bool = Field(False, description="Repete também as que já saíram: a base reconhece cada uma.")
 
 
-def _only_on(request: Request) -> None:
+def only_on(request: Request) -> None:
     if not request.app.state.knowledge.enabled:
         raise HTTPException(409, OFF)
 
@@ -225,7 +225,7 @@ _FORMS = [
     )
     for kind, form in FORMS.items()
 ]
-_APPLIANCES = [OptionView(valor=code, rotulo=label) for code, label in CATEGORIES.items()]
+APPLIANCES = [OptionView(valor=code, rotulo=label) for code, label in CATEGORIES.items()]
 
 
 @router.get("")
@@ -246,7 +246,7 @@ async def read(request: Request) -> StatusView:
             a_exportar=False,
             candidatos=_publication(exploratory),
             exploratorio=settings.exploratory and curates,
-            aparelhos=_APPLIANCES,
+            aparelhos=APPLIANCES,
             formularios=_FORMS,
         )
     if settings.enabled and curates:
@@ -288,7 +288,7 @@ def _record(found: Record, exact: bool) -> RecordView:
 @router.get("/busca")
 async def search(request: Request, texto: Search, pagina: PageNumber = 1) -> SearchView:
     """O código exato vem antes. As palavras só ajudam a achar: estar na lista não diz que uma peça serve."""
-    _only_on(request)
+    only_on(request)
     if not (wanted := texto.strip()):
         return SearchView(registros=[], tem_mais=False, parecidos=[])
     async with company_transaction(database_of(request), identity_of(request)) as operation:
@@ -313,7 +313,7 @@ def _slug(brand: str | None) -> str | None:
 @router.post("/consulta")
 async def ask(asked: Question, request: Request) -> AnswerView:
     """A mesma resposta do chat, com os campos preenchidos pela própria pessoa. Nenhum modelo de IA participa."""
-    _only_on(request)
+    only_on(request)
     owner = _slug(asked.marca_da_peca)
     wanted = Asked(
         asked.assunto, asked.codigo, None, asked.modelo, _slug(asked.marca), owner, asked.etiqueta,
@@ -394,7 +394,7 @@ def _contribution(found: contributions.Known) -> ContributionView:
 async def list_contributions(
     request: Request, situacao: State | None = None, todas: bool = False, antes: UUID | None = None
 ) -> ContributionsView:
-    _only_on(request)
+    only_on(request)
     with team_refusals():
         found, more = await contributions.listing(
             database_of(request), identity_of(request), state=situacao, everyone=todas, before=antes
@@ -409,7 +409,7 @@ class Made(BaseModel):
 @router.post("/contribuicoes")
 async def contribute(wanted: NewContribution, request: Request) -> Made:
     """Fica à espera de quem cuida da curadoria. Nada muda nas respostas do Teseu."""
-    _only_on(request)
+    only_on(request)
     with team_refusals():
         new = contributions.written(wanted.tipo, wanted.aparelho, wanted.conteudo, wanted.evidencia)
         return Made(id=await contributions.submit(database_of(request), identity_of(request), new))
@@ -418,7 +418,7 @@ async def contribute(wanted: NewContribution, request: Request) -> Made:
 @router.post("/contribuicoes/exportacao")
 async def export(wanted: Exporting, request: Request) -> Response:
     """O arquivo é privado e segue para a base por fora do Teseu. Quem escreveu vai como um código, sem o nome."""
-    _only_on(request)
+    only_on(request)
     with team_refusals():
         content, _ = await contributions.export(database_of(request), identity_of(request), again=wanted.novamente)
     headers = {"Content-Disposition": 'attachment; filename="contribuicoes.json"', "Cache-Control": "no-store"}
@@ -427,7 +427,7 @@ async def export(wanted: Exporting, request: Request) -> Response:
 
 @router.post("/contribuicoes/{id_contribuicao}/correcao")
 async def correct(id_contribuicao: UUID, wanted: Correction, request: Request) -> Done:
-    _only_on(request)
+    only_on(request)
     with team_refusals():
         new = contributions.written(wanted.tipo, wanted.aparelho, wanted.conteudo, wanted.evidencia)
         await contributions.correct(database_of(request), identity_of(request), id_contribuicao, wanted.vista, new)
@@ -436,7 +436,7 @@ async def correct(id_contribuicao: UUID, wanted: Correction, request: Request) -
 
 @router.post("/contribuicoes/{id_contribuicao}/retirada")
 async def withdraw(id_contribuicao: UUID, wanted: Seen, request: Request) -> Done:
-    _only_on(request)
+    only_on(request)
     with team_refusals():
         await contributions.withdraw(database_of(request), identity_of(request), id_contribuicao, wanted.vista)
     return Done()
@@ -445,7 +445,7 @@ async def withdraw(id_contribuicao: UUID, wanted: Seen, request: Request) -> Don
 @router.post("/contribuicoes/{id_contribuicao}/decisao")
 async def decide(id_contribuicao: UUID, wanted: Decision, request: Request) -> Done:
     """Uma de cada vez. Aceitar só autoriza a exportar: quem verifica é a base."""
-    _only_on(request)
+    only_on(request)
     with team_refusals():
         await contributions.review(
             database_of(request), identity_of(request), id_contribuicao, wanted.vista, wanted.decisao, wanted.motivo

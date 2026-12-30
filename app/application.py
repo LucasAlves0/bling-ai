@@ -45,6 +45,7 @@ from app.routers import (
     attachments as attachment_routes,
 )
 from app.routers import knowledge as knowledge_routes
+from app.routers import library as library_routes
 from app.routers.conversations import Assistant
 from app.routers.failures import explain_failed_query
 from app.routers.guard import (
@@ -105,6 +106,7 @@ def create_app(
     app.state.assistant = assistant
     app.state.pos = pos
     app.state.knowledge = knowledge  # a API só lê o banco: quem lê a pasta das publicações é o worker
+    app.state.embedder = knowledge.embedder()
     # Só com uma análise de arquivos ligada no worker: sem ela, tudo ficaria em quarentena para sempre.
     app.state.attachments = attachments
     app.state.uploads = asyncio.Semaphore(attachment_routes.MAX_AT_ONCE)
@@ -136,6 +138,7 @@ def create_app(
         offers,
         learning,
         knowledge_routes,
+        library_routes,
         chat,
         conversations,
         attachment_routes,

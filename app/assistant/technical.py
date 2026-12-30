@@ -43,8 +43,21 @@ _BY = re.compile(r"\b(?:por|pel[ao])\b")
 _ERROR = re.compile(r"\b(?:codigo de erro|codigo de falha|erro|falha|no (?:painel|visor|display))\b")
 _TECHNICAL = re.compile(r"\b(?:pnc|base tecnica|etiqueta|modelo|versao|revisao|pecas? (?:d[aeo]|para)|usa qual)\b")
 _NOT_TECHNICAL = re.compile(r"\b(?:estoques?|saldos?|precos?|custam?|vendas?|vendemos|vendid[ao]s?|pedidos?|total)\b")
+_STOCK = re.compile(r"\b(?:estoques?|saldos?|temos|disponive(?:l|is)|na loja|na prateleira)\b")
+_VOLTAGES = re.compile(
+    r"\b(?:diferenca|diferente\w*|muda\w*)\b.*\b(?:tensao|tensoes|voltage(?:m|ns)|1[12][07] ?v?|220 ?v?|bivolt)\b"
+)
+# A pergunta sobre a resposta anterior, e não sobre outra peça.
+_SOURCE = re.compile(
+    r"\bde onde (?:vem|veio|saiu|voce tirou)\b|\b(?:qual|quais|que)\b[^.?!]{0,30}\b(?:fontes?|manua(?:l|is)|"
+    r"referencias?|documentos?)\b[^.?!]{0,40}\b(?:sustenta\w*|comprova\w*|confirma\w*|isso|isto|disso|disto|"
+    r"dess[ae] (?:resposta|informacao))\b"
+)
 _PNC = re.compile(r"\bpnc\W{0,3}(\d[\d .-]{4,20}\d)\b")
-_REVISION = re.compile(r"\b(?:rev(?:isao)?|versao|ver)\b\W{0,3}(?:numero |n\W{0,2})?((?=\w*\d)\w{1,6})\b")
+_REVISION = re.compile(
+    r"\b(?:rev(?:isao)?|versao|ver)\b\W{0,3}(?:numero |n\W{0,2})?"
+    r"(?!(?:110|115|120|127|220|230|240) ?v?\b)((?=\w*\d)\w{1,6})\b"
+)
 _REVISION_LETTER = re.compile(r"\b(?:[Rr]ev(?:is[ãa]o)?|[Vv]ers[ãa]o)\b\W{0,3}([A-Z])\b(?!\w)")
 _BARE = re.compile(r"\W*((?=[\w-]*\d)[\w-]{1,6})\W*")
 _CODE = re.compile(r"(?<![\w.,/-])(?=[\w-]*\d)[\w-]{4,}(?![\w-]|[.,/]\d)")
@@ -58,6 +71,8 @@ def asks_if_it_fits(message: str) -> bool:
 def asks(message: str) -> bool:
     """Só a base técnica responde a isto. Um código sozinho não basta: pode ser o estoque de um produto."""
     said = fold(message)
+    if _VOLTAGES.search(said):  # sem um modelo, quem responde é a orientação geral
+        return _CODE.search(re.sub(r"\b\d{3} ?v\b", " ", said)) is not None
     return any(shape.search(said) for shape in (_FITS, _SAME, _ERROR))
 
 
@@ -68,6 +83,23 @@ def may_ask(message: str) -> bool:
 def beyond(message: str) -> bool:
     """Pede também o que só a loja sabe."""
     return _NOT_TECHNICAL.search(fold(message)) is not None
+
+
+_MONEY = re.compile(r"\b(?:precos?|custam?|vendas?|vendemos|vendid[ao]s?|pedidos?|total)\b")
+
+
+def asks_money(message: str) -> bool:
+    return _MONEY.search(fold(message)) is not None
+
+
+def wants_stock(message: str) -> bool:
+    """Também pergunta o que há na loja, das peças que a base apontar."""
+    return _STOCK.search(fold(message)) is not None
+
+
+def asks_source(message: str) -> bool:
+    """“Qual manual sustenta isso?”: quer a prova do que acabou de ser dito."""
+    return _SOURCE.search(fold(message)) is not None
 
 
 @dataclass(frozen=True)
@@ -151,13 +183,14 @@ def understood(
         return Read(None)
     named = fold(proposed.brand).replace(" ", "-") if proposed.brand else None  # uma que a base ainda não tem
     spoken = hear(message, {*brands, *COMMON, *([named] if named else [])}, only_volts=waits == Waits.LABEL)
-    if spoken.doubtful:
+    differs = _VOLTAGES.search(text) is not None
+    if spoken.doubtful and not differs:
         return Read(None)
     brand, part_brand = _whose(text, spoken.brands, proposed)
     if waits == Waits.PART_BRAND and brand and not part_brand:
         brand, part_brand = None, brand
-    about = _about(text, proposed, before)
-    if about is not About.FITS and about is not About.MODEL and about is not About.ERROR and brand and not part_brand:
+    about = About.VOLTAGE if differs else _about(text, proposed, before)
+    if about in (About.SAME, About.PART) and brand and not part_brand:
         brand, part_brand = None, brand
     other = proposed.other if about is About.SAME else None
     other_brand = None

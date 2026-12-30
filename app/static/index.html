@@ -518,7 +518,7 @@
           <h3 id="knowledge-ask-title">Consultar</h3>
           <p class="hint">A resposta sai dos registros, sem IA. O que faltar é pedido, e nunca presumido.</p>
           <div class="filters">
-            <label>Pergunta <select name="assunto"><option value="compatibilidade">A peça serve neste aparelho?</option><option value="equivalencia">O que substitui esta peça?</option><option value="peca">O que é esta peça?</option><option value="modelo">O que há sobre este modelo?</option><option value="erro">O que é este código de erro?</option></select></label>
+            <label>Pergunta <select name="assunto"><option value="compatibilidade">A peça serve neste aparelho?</option><option value="equivalencia">O que substitui esta peça?</option><option value="peca">O que é esta peça?</option><option value="modelo">O que há sobre este modelo?</option><option value="tensao">O que muda entre 127 V e 220 V?</option><option value="erro">O que é este código de erro?</option></select></label>
             <label data-field="codigo">Código da peça <input name="codigo" type="text" maxlength="60" autocomplete="off" spellcheck="false" required></label>
             <label data-field="outro_codigo">Código da substituta <input name="outro_codigo" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="Vazio: tudo o que substitui"></label>
             <label data-field="marca_da_peca">Marca da peça <input name="marca_da_peca" type="text" maxlength="60" autocomplete="off"></label>
@@ -534,6 +534,51 @@
         </form>
         <div id="knowledge-answer" class="card" tabindex="-1" role="region" aria-label="Resposta da base técnica" hidden></div>
       </div>
+      <section id="library" class="stack" aria-labelledby="library-title" hidden>
+        <div class="title">
+          <h3 id="library-title" tabindex="-1">Biblioteca da loja</h3>
+          <p class="hint">Manuais, procedimentos e tabelas que a loja pode usar. O assistente mostra o trecho e diz de onde veio. Um trecho não prova que uma peça serve: para isso, use Consultar.</p>
+        </div>
+        <p id="library-loading" class="loading" role="status"></p>
+        <p id="library-said" class="hint" role="status"></p>
+        <p id="library-error" class="message warning" role="alert"></p>
+        <form id="library-search" class="filters narrow" method="post" role="search" aria-label="Procurar na biblioteca da loja">
+          <label>O que procurar nos documentos <input name="texto" type="search" maxlength="100" autocomplete="off" required></label>
+          <label>Tipo <select id="library-kind" name="tipo"></select></label>
+          <button type="submit">Procurar</button>
+        </form>
+        <div id="library-found" class="stack" hidden></div>
+        <div id="library-open" class="card" hidden></div>
+        <div id="library-list" hidden></div>
+        <div class="actions">
+          <button id="library-add" type="button" hidden>Adicionar documento</button>
+          <button id="library-withdrawn" type="button" class="secondary" aria-pressed="false" hidden>Ver retirados</button>
+          <button id="library-refresh" type="button" class="secondary">Atualizar</button>
+        </div>
+        <form id="library-form" class="card" method="post" aria-labelledby="library-form-title" hidden>
+          <h4 id="library-form-title" tabindex="-1">Adicionar documento</h4>
+          <p id="library-form-hint" class="hint"></p>
+          <label>Arquivo <input name="arquivo" type="file" required></label>
+          <div class="filters">
+            <label>Tipo <select id="library-form-kind" name="tipo" required></select></label>
+            <label>Título <input name="titulo" type="text" maxlength="160" autocomplete="off" required></label>
+            <label>Edição ou versão <input name="edicao" type="text" maxlength="60" autocomplete="off"></label>
+            <label>Aparelho <select id="library-form-category" name="aparelho"></select></label>
+            <label>Marca <input name="marca" type="text" maxlength="60" autocomplete="off"></label>
+            <label>Modelos, separados por vírgula <input name="modelos" type="text" maxlength="2000" autocomplete="off" spellcheck="false"></label>
+            <label>Unidade <select id="library-form-unit" name="unidade"></select></label>
+            <label>Vale até <input name="valido_ate" type="date"></label>
+            <label>Quem vê <select name="publico"><option value="team">A equipe, e o assistente</option><option value="curators">Só quem cuida da curadoria</option></select></label>
+          </div>
+          <label>De onde veio <input name="origem" type="text" maxlength="300" autocomplete="off" placeholder="Quem escreveu ou onde a loja o conseguiu" required></label>
+          <label>A loja pode usar? <select id="library-form-rights" name="direito" required></select></label>
+          <p class="hint">Se ninguém sabe se a loja pode usar o documento, ele fica guardado e o assistente não responde com ele. Não envie dados de clientes.</p>
+          <div class="actions">
+            <button type="submit">Enviar</button>
+            <button id="library-cancel" type="button" class="secondary">Cancelar</button>
+          </div>
+        </form>
+      </section>
       <div id="knowledge-contributing" class="stack" hidden>
         <h3 id="knowledge-mine-title" tabindex="-1">Suas contribuições</h3>
         <p class="hint">Conte o que você conferiu na bancada. Outra pessoa decide, e a base ainda verifica antes de valer. Não escreva dados de clientes.</p>

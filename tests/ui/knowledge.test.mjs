@@ -222,7 +222,7 @@ test("contribuir, ler o pedido de quem decide, corrigir e retirar", async () => 
   await press("Retirar", "knowledge-mine");
   assert.deepEqual(sent("/contribuicoes/k1/retirada"), [{ vista: 1 }]);
   await press("Contribuir");
-  await press("Cancelar");
+  await press("Cancelar", "knowledge-contributing");
   assert.deepEqual([$("knowledge-form").hidden, document.activeElement.id], [true, "knowledge-kind"]);
 });
 

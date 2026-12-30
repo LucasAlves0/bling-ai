@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import date
 from typing import Any
 
-from app.assistant import meaning, technical
+from app.assistant import library, meaning, technical
 from app.assistant.contracts import (
     Ended,
     Finish,
@@ -135,7 +135,7 @@ def _analyse(message: str, names: Sequence[str], before: Sequence[Message], last
 
 
 _MODEL = re.compile(
-    r"\b(?:n[oa]s?|em(?: um[a]?)?|d[oa]|para [oa]|modelo|lavadora|geladeira|secadora|fog[ãa]o)\s+"
+    r"\b(?:n[oa]s?|em(?: um[a]?)?|d[oa]|com [oa]|para [oa]|modelo|lavadora|geladeira|secadora|fog[ãa]o)\s+"
     r"((?=[\w-]*[A-Za-z])(?=[\w-]*\d)[\w-]{4,})",
     re.IGNORECASE,
 )
@@ -161,7 +161,7 @@ def _technical(message: str, before: Sequence[Message], last: str | None) -> Too
         technical.TECHNICAL,
         {
             "continua": bool(follows) or bool(last),
-            "assunto": "erro" if error else "equivalencia" if same else "compatibilidade",
+            "assunto": "erro" if error else "equivalencia" if same else "compatibilidade",  # a tensão, a aplicação lê
             "codigo": first,
             "outro_codigo": second if same else None,
             "modelo": model[1] if model else None if same else second,
@@ -171,6 +171,11 @@ def _technical(message: str, before: Sequence[Message], last: str | None) -> Too
             "descricao": None,
         },
     )
+
+
+def _of_the_library(message: str, last: str | None) -> bool:
+    follows = last == library.LIBRARY and re.match(r"\W*(?:e|agora)\b", fold(message)) is not None
+    return library.asks(message) or (library.may_ask(message) or follows) and not technical.asks(message)
 
 
 def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) -> ToolProposed | str:
@@ -184,6 +189,11 @@ def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) 
             dates = {"data_inicial": start, "data_final": end, "periodo": None}
             return ToolProposed(waiting.name, waiting.arguments | dates | {"continua": True})
     last = next((found[1] for one in reversed(before) if (found := _MADE.match(one.text))), None)
+    source = last == technical.TECHNICAL and technical.asks_source(message)
+    if library.LIBRARY in names and not source and _of_the_library(message, last):
+        return ToolProposed(library.LIBRARY, {"continua": last == library.LIBRARY, "texto": None})
+    if technical.TECHNICAL in names and source:
+        return ToolProposed(technical.TECHNICAL, {"continua": True, "assunto": "compatibilidade"})
     if technical.TECHNICAL in names and (asked := _technical(message, before, last)):
         return asked
     if ANALYSIS in names and (analysis := _analyse(message, names, before, last)):

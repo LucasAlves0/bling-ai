@@ -59,12 +59,17 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_an_answer_carries_its_sources_and_the_publication(self):
         found = await self.ask(
-            "A AFT-900 serve na LAV-0012 da Syn Alfa 127V? Tem em estoque?",
+            "A AFT-900 serve na LAV-0012 da Syn Alfa 127V? Tem em estoque, e qual o preço?",
             assunto="compatibilidade", codigo="AFT-900", modelo="LAV-0012", marca="Syn Alfa",
         )  # fmt: skip
         self.assertEqual(found.whole.proof.base, STANDING.id)
         shown = str(found.whole.detail)
-        for expected in ("Fonte: compatibilidade", "Verificada, com a condição", "Estoque, preço e vendas"):
+        for expected in (
+            "Fonte: compatibilidade",
+            "Verificada, com a condição",
+            "Preço e vendas não vêm",
+            "Não mostrei o estoque",
+        ):
             self.assertIn(expected, shown)
         self.assertTrue(found.whole.body.startswith("Serve com condição"))
 

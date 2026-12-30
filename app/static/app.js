@@ -19,6 +19,8 @@ import { createLearning } from "./learning.js";
 import { installLearningView } from "./learning-view.js";
 import { createKnowledge } from "./knowledge.js";
 import { installKnowledgeView } from "./knowledge-view.js";
+import { createLibrary } from "./library.js";
+import { installLibraryView } from "./library-view.js";
 import { installOperationsView } from "./operations-view.js";
 import { createOperations } from "./operations.js";
 import { createFiles, createUpload } from "./files.js";
@@ -64,6 +66,7 @@ let talksView = { render() {}, forget() {} };
 let filesView = { render() {} };
 let productsView = { render() {}, forget() {} };
 let knowledgeView = { render() {}, forget() {} };
+let libraryView = { render() {}, forget() {} };
 let operationsView = { render() {}, forget() {} };
 let offerRulesView = { render() {}, forget() {} };
 let learningView = { render() {}, forget() {} };
@@ -138,6 +141,8 @@ const knowledge = createKnowledge({
   request,
   onChange: (state) => knowledgeView.render(state),
 });
+
+const library = createLibrary({ request, upload: createUpload(session), onChange: (state) => libraryView.render(state) });
 
 const operations = createOperations({
   request,
@@ -282,8 +287,10 @@ function followKnowledge(state) {
     reader = next;
     knowledge.reset();
     knowledgeView.forget();
+    library.reset();
+    libraryView.forget();
   }
-  if (next && areaOf(state) === "knowledge") void knowledge.start();
+  if (next && areaOf(state) === "knowledge") void knowledge.start().then(() => knowledge.state.view?.ligada && library.start());
 }
 
 // O que cada pessoa vê das vendas do caixa depende do perfil, das unidades e da empresa.
@@ -411,6 +418,7 @@ talksView = installTalksView(talks, {
 rememberView = installRememberView(remember);
 productsView = installProductsView(products);
 operationsView = installOperationsView(operations);
+libraryView = installLibraryView(library);
 knowledgeView = installKnowledgeView(knowledge, {
   stock: {
     allowed: () => opens("products", auth.state.can),
