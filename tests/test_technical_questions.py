@@ -1,7 +1,7 @@
 """O que uma mensagem pergunta à base técnica: nada do que o modelo propõe vale sem estar nela."""
 
 import unittest
-from dataclasses import fields, replace
+from dataclasses import fields
 
 from app.assistant.context import Lookup
 from app.assistant.context import read as reread
@@ -48,14 +48,22 @@ class SaidTests(unittest.TestCase):
                 found = read(says, Proposed(About.SAME, A, B), None, (A, B))
                 self.assertEqual((found.asked, found.ask), (None, WHICH_OTHER))
 
-    def test_only_the_missing_brand_keeps_the_direction(self):
-        pair = Asked(About.SAME, B, A)
-        found = read(f"a {A} da Syn Alfa", Proposed(About.SAME, A), asked_before(pair)).asked
-        self.assertEqual((found.part, found.other, found.other_brand, found.mutual), (B, A, "syn-alfa", None))
-        whole = asked_before(replace(pair, other_brand="syn-alfa"))
-        for says in (f"E a {A} da Syn Alfa?", f"E a {A}?"):
-            with self.subTest(says):
-                self.assertEqual(read(says, Proposed(About.SAME, A), whole).asked.mutual, "sim")
+    def test_with_one_code_alone_the_direction_is_never_kept(self):
+        for brand in (None, "syn-alfa"):
+            before = asked_before(Asked(About.SAME, B, A, other_brand=brand))
+            for says in (f"a {A} da Syn Alfa", f"E a {A} da Syn Alfa?", f"E a {A}?"):
+                with self.subTest(says, brand=brand):
+                    self.assertEqual(read(says, Proposed(About.SAME, A), before).asked.mutual, "sim")
+
+    def test_a_part_that_is_only_in_a_photo_is_not_replaced_by_the_earlier_one(self):
+        for before in (Asked(About.SAME, A), Asked(About.SAME, B, A)):
+            found = read("E a bomba?", Proposed(About.SAME, "W-7700"), asked_before(before), ("W-7700",))
+            self.assertEqual((found.asked, found.ask), (None, WHICH_OTHER))
+
+    def test_a_short_question_is_open_only_when_no_part_was_talked_about(self):
+        says, asked = f"E substituta da {A}?", Proposed(About.SAME, A)
+        self.assertEqual(read(says, asked).asked.part, A)
+        self.assertIsNone(understood(says, asked, None, BRANDS, first=False).asked)
 
     def test_a_value_confirmed_in_a_photo_counts_as_said(self):
         found = read(
@@ -148,11 +156,8 @@ class SaidTests(unittest.TestCase):
         for mutual in (None, "sim"):
             asked = Asked(About.SAME, part="AFT-900", other="0012345678", mutual=mutual)
             before = Lookup(TECHNICAL, technical=kept(asked))
-            for message, proposed in (
-                ("Syn Alfa", Proposed(About.SAME)), ("a 0012345678 da Syn Alfa", Proposed(About.SAME, "0012345678")),
-            ):  # fmt: skip
-                found = read(message, proposed, before).asked
-                self.assertEqual((found.part, found.other, found.mutual), ("AFT-900", "0012345678", mutual))
+            found = read("Syn Alfa", Proposed(About.SAME), before).asked
+            self.assertEqual((found.part, found.other, found.mutual), ("AFT-900", "0012345678", mutual))
 
     def test_the_model_cannot_drop_or_turn_the_pair_of_the_conversation(self):
         for mutual in (None, "sim"):
