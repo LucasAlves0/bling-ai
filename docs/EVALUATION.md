@@ -278,6 +278,28 @@ Para avaliar um modelo real, Lucas precisa antes decidir o provedor, o modelo e 
 
 Os contratos da OpenAI, da Anthropic e do Google são testados com respostas gravadas (`tests/test_model_providers.py`). Isso prova o formato, e não a qualidade nem o preço.
 
+### Quanto custaria
+
+**Estimativa, sem nenhuma chamada paga.** Preços lidos nas páginas oficiais em 30/12/2026: [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing), [OpenAI](https://developers.openai.com/api/docs/pricing) e [Google](https://aistudio.google.com/docs/pricing). Cada pergunta faz uma chamada só.
+
+- **Comum:** 2.000 tokens lidos e 300 escritos. Nas 72 perguntas do ensaio local foram 1.629 e 48, em média. A folga cobre a contagem maior dos modelos novos e o raciocínio, que é cobrado como texto escrito e não foi medido.
+- **Pesada:** 5.500 lidos e 800 escritos, que é o limite da resposta. Com tudo ligado, as regras e as ferramentas somam de 2 a 9 KB, e a conversa entra com até 6.000 caracteres.
+
+| Modelo | No catálogo | Mil perguntas comuns | Mil pesadas |
+| --- | --- | --- | --- |
+| Claude Haiku 5.5 | sim | US$ 0,35 | US$ 0,95 |
+| GPT-6 Luna | sim | US$ 0,40 | US$ 1,09 |
+| Gemini 3.5 Flash-Lite | sim | US$ 1,35 | US$ 3,65 |
+| GPT-6.1 Terra | não | US$ 4,00 | US$ 10,90 |
+| Gemini Helium | sim | US$ 6,00 | US$ 16,30 |
+| Claude Sonnet 5.6 | sim | US$ 7,00 | US$ 19,00 |
+
+Nos da OpenAI e no Helium, a entrada está pelo preço de gravar no cache, 1,25 vez o normal. Imposto e câmbio ficam de fora. Imagens não entram na conta.
+
+- **Por onde começar:** Haiku 5.5 e GPT-6 Luna, no mesmo teste. O preço é quase igual, e só a avaliação diz qual acerta mais em português com estas ferramentas. O Sonnet 5.6 fica como referência, se os dois não alcançarem as metas.
+- **O teste:** os 100 casos dos três conjuntos, 10 vezes cada, e as 145 perguntas da base, 5 vezes, são cerca de 1.700 chamadas. Se todas fossem pesadas, daria até US$ 2 em cada um dos dois, e cerca de US$ 33 no Sonnet.
+- **Fora:** o plano gratuito do Google, que usa as perguntas para melhorar os produtos, e o `granite4.1:3b`, já recusado.
+
 ## Um limite conhecido
 
 A aplicação lê o período, a situação e o produto na mensagem e só consulta se o modelo propôs o mesmo. O preço são **perguntas a mais**, quando alguém usa uma forma que essa leitura não conhece. A coluna com esse nome mede isso. Os casos são poucos e nossos: quanto isso incomoda na loja só o uso real vai dizer.
