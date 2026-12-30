@@ -165,6 +165,16 @@ Repetido em `87dcbc9`, com os quatro modelos: **as mesmas respostas nas 72 pergu
 
 Uma sonda montou 42.120 frases em que a troca pedida é a contrária e testou 6.000 sorteadas, mais 1.584 de "no lugar dela": nenhuma foi confirmada. As frases saem de moldes, a fala real tem outras, e **cada volta da revisão ainda achou alguma**. Por isso a resposta sempre escreve quem entra e quem sai, e a pessoa pode conferir.
 
+#### Uma regra só para o sentido da troca, 30/12/2026
+
+A revisão seguinte ainda achou frases com um código só, ou nenhum, que confirmavam a troca contrária. Em vez de mais uma lista de construções, a regra ficou menor: **uma troca só é confirmada com os dois códigos escritos na mesma mensagem.** Nos outros casos a resposta mostra a relação verificada, diz quem entra e quem sai e pede a pergunta com os dois códigos.
+
+O preço: "e dá para pôr no lugar dela?" deixou de receber a confirmação, mesmo quando o sentido estava certo. A pessoa vê a mesma relação e precisa conferir ou perguntar de novo.
+
+Repetido em `0e14993`: no conjunto independente, o `ideal` ficou em 71% de respostas certas, 75% de provas achadas, 8% de trecho certo entre os três e 100% de silêncio certo, com zero falhas graves. O `regras` ficou igual à primeira execução, e também o conjunto principal (40 de 41 e 20 de 32).
+
+**Limite do avaliador:** no conjunto principal, a peça e o sentido só são conferidos nas perguntas que trazem a `proposta`.
+
 #### As 12 reservadas que erravam
 
 Cada uma foi refeita com a chamada certa no lugar da do modelo simulado:
