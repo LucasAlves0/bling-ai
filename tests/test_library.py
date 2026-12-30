@@ -1,5 +1,7 @@
 """A biblioteca sem banco: como um documento vira trechos, o que uma pergunta procura e o que um vetor pode fazer."""
 
+import math
+import random
 import unittest
 
 import httpx
@@ -108,6 +110,8 @@ class WantedTests(unittest.TestCase):
         names = lambda text: {one.name for one in tools.narrowed(allowed, text, Before())}  # noqa: E731
         self.assertNotIn(LIBRARY, names("Quanto vendemos ontem?"))
         self.assertNotIn(LIBRARY, names("A 0012345678 serve na LAV-0012?"))
+        for text in ("Qual o prazo para trocar uma peça queimada?", "A loja aceita peça de segunda mão?"):
+            self.assertIn(LIBRARY, names(text))
         self.assertNotIn(tools.TOTAL, names("Qual o procedimento interno para devolução?"))
         self.assertLess(len(repr(REGISTRY[LIBRARY].spec)) / 4, 250)
 
@@ -117,6 +121,7 @@ class WantedTests(unittest.TestCase):
             ("Existe um procedimento interno para devolução?", LIBRARY),
             ("O manual diz como limpar o filtro?", LIBRARY),
             ("Quanto tempo tem a garantia da peça?", LIBRARY),
+            ("Qual o prazo para trocar uma peça queimada?", LIBRARY),
             ("A 0012345678 serve na LAV-0012?", technical.TECHNICAL),
             ("Qual a diferença entre a 127 V e a 220 V na LAV-0012?", technical.TECHNICAL),
         ):
@@ -140,6 +145,15 @@ class MeaningTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.assertEqual([key for key, _ in closest(asked, known, 0.5, 5)], ["igual", "perto"])
         self.assertEqual(fused(["a", "b"], ["b", "c"])[0], "b")
+
+    def test_a_byte_for_each_number_is_enough(self):
+        draw = random.Random(3)  # noqa: S311
+        for _ in range(50):
+            one, other = ([draw.gauss(0, 1) for _ in range(384)] for _ in range(2))
+            other = [a * 0.6 + b * 0.8 for a, b in zip(one, other, strict=True)]
+            exact = math.sumprod(one, other) / math.sqrt(math.sumprod(one, one) * math.sumprod(other, other))
+            ((_, found),) = closest(packed(one), [("x", packed(other))], 0.0, 1)
+            self.assertAlmostEqual(found, exact, delta=0.005)
 
     async def test_the_server_receives_the_texts(self):
         def answer(request: httpx.Request) -> httpx.Response:

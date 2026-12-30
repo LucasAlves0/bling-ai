@@ -66,6 +66,7 @@ class Asked:
     error: str | None = None
     words: str | None = None
     other_brand: str | None = None  # dita junto da outra peça
+    mutual: str | None = None  # “são equivalentes?” não diz qual entra no lugar de qual: um lado só não responde
 
 
 @dataclass(frozen=True)
@@ -525,6 +526,9 @@ async def _one_for_the_other(shelf: Shelf, asked: Asked, part: Record, rows: lis
     row = min(found, key=lambda one: (not proves(one), not one.body["is_conditional"]))
     new, old = (part, other) if _takes_the_place(row.body)[0] == str(part.id) else (other, part)
     both, proved = row.body["is_bidirectional"], proves(row)
+    one_way = asked.mutual and not both
+    if one_way:
+        proved = False
     if both:
         new, old = part, other
     condition = said(row.body["condition_details"]) if row.body["is_conditional"] else ""
@@ -532,6 +536,8 @@ async def _one_for_the_other(shelf: Shelf, asked: Asked, part: Record, rows: lis
     text += f", com condição: {condition}" if condition else "."
     if both:
         text += " O contrário também vale."
+    elif one_way:
+        text = f"A base não registra as duas como equivalentes. Há só um lado: {text} O contrário não consta."
     elif proved:
         text += " A base não diz que o contrário também valha."
     else:

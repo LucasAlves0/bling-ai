@@ -13,7 +13,7 @@ from app.assistant import tools
 from app.assistant.context import Before, Lookup
 from app.assistant.contracts import ToolProposed
 from app.assistant.simulated import propose, tokens
-from app.assistant.technical import TECHNICAL, Proposed, kept, understood
+from app.assistant.technical import TECHNICAL, Proposed, kept, settled, understood
 from app.assistant.tools import REGISTRY
 from app.knowledge.answers import About, Answer, State, answer
 from tests.knowledge_shelf import MemoryShelf, published
@@ -72,6 +72,16 @@ CASES = (
     case("equivalencia", "A 0012345678 da Syn Alfa pode ser substituída pela AFT-900?", state=S.CONDITIONAL),
     case("equivalencia", "A AFT-900 pode ser substituída pela 0012345678 da Syn Alfa?", state=S.UNPROVEN),
     case("equivalencia", "Qual o equivalente da 0012345679?", state=S.UNPROVEN),
+    # Quem consulta diz que a AFT-900 é o aparelho: sem conferir, viraria “o que substitui a 0012345678?”, que é sim.
+    case("equivalencia", "No lugar da AFT-900 dá para pôr a 0012345678 da Syn Alfa?", state=S.UNPROVEN, text="Só o"),
+    case("equivalencia", "Dá pra pôr a 0012345678 da Syn Alfa no lugar da AFT-900?", state=S.UNPROVEN, text="Só o"),
+    case("equivalencia", "Em vez da AFT-900, posso usar a 0012345678 da Syn Alfa?", state=S.UNPROVEN, text="Só o"),
+    case(
+        "equivalencia", "Acabou a AFT-900. A 0012345678 da Syn Alfa é equivalente?", state=S.UNPROVEN, text="só um lado"
+    ),
+    case("equivalencia", "A AFT-900 e a 0012345678 da Syn Alfa são equivalentes?", state=S.UNPROVEN, text="só um lado"),
+    case("equivalencia", "Em vez da 0012345678 da Syn Alfa, posso usar a AFT-900?", state=S.CONDITIONAL),
+    case("compatibilidade", f"Dá pra usar a 0012345678 da Syn Alfa na LAV-0012 Syn Alfa? {WHOLE}", state=S.CONFIRMED),
     case("erro", "O que significa o erro E21 na lavadora Syn Alfa?", state=S.FOUND, text="drenagem"),
     case("erro", "O que é o erro E99 na lavadora Syn Alfa?", state=S.UNPROVEN),
     case("critica", f"A W-7700 serve na LAV-0012 da Syn Alfa, {WHOLE}?", state=S.CONFIRMED, text="W-7700"),
@@ -111,7 +121,7 @@ async def ask(one: Case) -> Answer | None:
             About(given["assunto"]), given.get("codigo"), given.get("outro_codigo"), given.get("modelo"),
             given.get("marca"), given.get("etiqueta"), given.get("erro"), given.get("descricao"),
         )  # fmt: skip
-        read = understood(message, proposed, earlier, brands, ())
+        read = understood(message, await settled(message, shelf, proposed), earlier, brands, ())
         if read.asked is None:
             raise AssertionError(f"a leitura recusou: {message}")
         found = await answer(shelf, read.asked)

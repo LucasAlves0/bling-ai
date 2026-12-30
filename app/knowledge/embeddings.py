@@ -7,7 +7,6 @@ modelo configurado, ou se ele falhar, a busca por código e por palavras continu
 import array
 import logging
 import math
-import sys
 from collections.abc import Iterable, Sequence
 from typing import Protocol
 
@@ -32,32 +31,30 @@ class Embedder(Protocol):
 
 
 def packed(values: Iterable[float]) -> bytes:
-    """O vetor com comprimento 1, em números de 4 bytes: comparar dois vira uma soma de produtos."""
+    """Um byte por número, pelo maior deles. A diferença na semelhança é de milésimos, e ler milhares fica viável."""
     try:
         vector = [float(one) for one in values]
-        size = math.sqrt(math.sumprod(vector, vector))
-        if not 0 < len(vector) <= MOST_SIZE or not size or not math.isfinite(size):
+        most = max(map(abs, vector), default=0.0)
+        if not 0 < len(vector) <= MOST_SIZE or not most or not math.isfinite(sum(vector)):
             raise NoMeaning
-        found = array.array("f", (one / size for one in vector))
+        return array.array("b", (round(one / most * 127) for one in vector)).tobytes()
     except (TypeError, ValueError, OverflowError):
         raise NoMeaning from None
-    if sys.byteorder == "big":
-        found.byteswap()
-    return found.tobytes()
 
 
-def _numbers(vector: bytes) -> array.array:
-    found = array.array("f")
-    found.frombytes(vector)
-    if sys.byteorder == "big":
-        found.byteswap()
-    return found
+def _numbers(vector: bytes) -> list[int]:
+    return memoryview(vector).cast("b").tolist()
+
+
+def _alike(one: list[int], other: list[int]) -> float:
+    """O cosseno: 1 é a mesma direção."""
+    return math.sumprod(one, other) / math.sqrt(math.sumprod(one, one) * math.sumprod(other, other))
 
 
 def closest(asked: bytes, known: Sequence[tuple[object, bytes]], cut: float, most: int) -> list[tuple[object, float]]:
     """Os mais parecidos, do mais perto para o mais longe. Um vetor de outro tamanho não se compara, e fica de fora."""
     wanted = _numbers(asked)
-    scored = ((key, math.sumprod(wanted, _numbers(vector))) for key, vector in known if len(vector) == len(asked))
+    scored = ((key, _alike(wanted, _numbers(vector))) for key, vector in known if len(vector) == len(asked))
     return sorted((one for one in scored if one[1] >= cut), key=lambda one: -one[1])[:most]
 
 

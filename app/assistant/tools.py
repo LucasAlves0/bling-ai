@@ -893,6 +893,7 @@ async def _technical(asked: Asked, found: _Technical) -> Outcome:
         if publication is None:
             return refuse(technical.OUT_OF_USE)
         shelf = Published(operation.session, publication)
+        proposed = await technical.settled(asked.message, shelf, proposed)
         read = technical.understood(asked.message, proposed, earlier, await shelf.brands(), asked.confirmed)
         if read.asked is None:
             return clarify(technical.UNCLEAR)
@@ -1223,7 +1224,8 @@ def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tu
         was = earlier.lookup is not None and earlier.lookup.tool == LIBRARY
         if library.asks(message) and not technical.beyond(message):
             return tuple(one for one in allowed if one.name not in (ORDERS, TOTAL, ANALYSIS, PRODUCT))
-        if not was and not library.may_ask(message):
+        # Uma pergunta que não é sobre os dados da loja pode ter a resposta em um documento, mesmo sem dizer “manual”.
+        if not was and not library.may_ask(message) and subject(message, earlier) is not Subject.GENERAL:
             allowed = tuple(one for one in allowed if one.name != LIBRARY)
     if TECHNICAL in names:
         was = earlier.lookup is not None and earlier.lookup.tool == TECHNICAL

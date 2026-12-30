@@ -70,7 +70,8 @@ WITH_THE_BASE = (
     "a consulta à base técnica, e não uma orientação."
 )
 WITH_THE_LIBRARY = (
-    "\n- Para o que está em um manual, um documento ou um procedimento interno da loja, proponha a busca na biblioteca."
+    "\n- Para o que está em um manual ou é uma regra de atendimento da loja (prazo, troca, garantia, desconto), "
+    "proponha a busca na biblioteca."
 )
 NAMES = {
     Field.BRAND: "marca",

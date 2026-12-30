@@ -173,9 +173,13 @@ def _technical(message: str, before: Sequence[Message], last: str | None) -> Too
     )
 
 
+_COUNTER = re.compile(r"\b(?:prazos?|devolver|reembolso|laudo|desconto maximo)\b")  # sem dizer “procedimento”
+
+
 def _of_the_library(message: str, last: str | None) -> bool:
     follows = last == library.LIBRARY and re.match(r"\W*(?:e|agora)\b", fold(message)) is not None
-    return library.asks(message) or (library.may_ask(message) or follows) and not technical.asks(message)
+    counter = _COUNTER.search(fold(message)) is not None and not technical.beyond(message)
+    return library.asks(message) or (library.may_ask(message) or follows or counter) and not technical.asks(message)
 
 
 def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) -> ToolProposed | str:

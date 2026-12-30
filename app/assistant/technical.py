@@ -13,6 +13,7 @@ from app.assistant.context import Lookup
 from app.assistant.phrases import fold
 from app.knowledge.answers import About, Asked, Waits, hear
 from app.knowledge.contract import normalize
+from app.knowledge.lookup import PART_CODES, Shelf
 
 TECHNICAL = "consultar_base_tecnica"
 OUT_OF_USE = "A base técnica não tem uma publicação em vigor. Sem ela, não posso dizer nada sobre peças e aparelhos."
@@ -27,18 +28,21 @@ _KEPT = {
     "about": "assunto", "part": "peca", "other": "outra", "model": "modelo", "brand": "marca",
     "part_brand": "marca_da_peca", "label": "etiqueta", "revision": "revisao", "voltage": "tensao",
     "category": "aparelho", "error": "erro", "words": "texto",
-    "other_brand": "marca_da_outra",
+    "other_brand": "marca_da_outra", "mutual": "sem_sentido",
 }  # fmt: skip
 _FITS = re.compile(
     r"(?<!para que )(?<!pra que )\b(?:serve[m]?|servir(?:ia)?|encaixam?|compative(?:l|is)|compatibilidade|"
-    r"da certo|funciona[m]? (?:n[oa]s?|com|em))\b"
+    r"da certo|funciona[m]? (?:n[oa]s?|com|em)|"
+    r"(?:da (?:para|pra)|posso|pode) (?:usar|por|colocar|instalar|montar)(?= .*\d))\b"
 )
 _SAME = re.compile(
-    r"\b(?:equivalentes?|equivalencia|substitu\w+|no lugar d[aeo]s?|alternativas? (?:para|a|d[aeo])|paralel[ao]s?)\b"
+    r"\b(?:equivalentes?|equivalencia|substitu\w+|no lugar d[aeo]s?|alternativas? (?:para|a|d[aeo])|paralel[ao]s?|"
+    r"(?:em vez|ao inves) d[aeo]s?(?= .*\d))\b"
 )
 # Quem substitui é a segunda: “no lugar da X, uso Y”, “o que substitui a X, a Y?”, “trocar X por Y”.
 _BEFORE_THE_OLD = re.compile(r"\b(?:no lugar|em vez|ao inves) d[aeo]s?\b|\b(?:que|quem|qual) (?:peca )?substitui\b")
 _CHANGING = re.compile(r"\b(?:troc\w+|substitu(?:ir|o|id\w+))\b")
+_REPLACES = re.compile(r"\bsubstitu(?:i|em|iria|a)\b")
 _BY = re.compile(r"\b(?:por|pel[ao])\b")
 _ERROR = re.compile(r"\b(?:codigo de erro|codigo de falha|erro|falha|no (?:painel|visor|display))\b")
 _TECHNICAL = re.compile(r"\b(?:pnc|base tecnica|etiqueta|modelo|versao|revisao|pecas? (?:d[aeo]|para)|usa qual)\b")
@@ -193,15 +197,16 @@ def understood(
     if about in (About.SAME, About.PART) and brand and not part_brand:
         brand, part_brand = None, brand
     other = proposed.other if about is About.SAME else None
-    other_brand = None
+    other_brand = mutual = None
     if other and proposed.code and min(_place(proposed.code, text), _place(other, text)) >= 0:
         proposed, part_brand, other_brand = _in_order(text, spoken.brands, proposed)
         brand, other = None, proposed.other
+        mutual = None if _one_way(text) else "sim"
     now = Asked(
         about, proposed.code, other, proposed.model, brand, part_brand,
         _label(text, proposed), _revision(message, text, waits),
         None if _of_the_part(text, spoken.voltage, proposed) else spoken.voltage,
-        spoken.category, proposed.error, proposed.words, other_brand,
+        spoken.category, proposed.error, proposed.words, other_brand, mutual,
     )  # fmt: skip
     if before is None:
         return Read(now, warnings=_left_out(text, now))
@@ -237,6 +242,12 @@ def _whose(text: str, brands: Collection[str], proposed: Proposed) -> tuple[str 
     return (whole.pop() if len(whole) == 1 else None), (of_part.pop() if len(of_part) == 1 else None)
 
 
+def _one_way(text: str) -> bool:
+    """A frase diz qual entra no lugar de qual. “A X e a Y são equivalentes?” não diz, e vale para os dois lados."""
+    changing = _CHANGING.search(text) and _BY.search(text)
+    return bool(_BEFORE_THE_OLD.search(text) or _REPLACES.search(text) or changing)
+
+
 def _in_order(text: str, brands: Collection[str], proposed: Proposed) -> tuple[Proposed, str | None, str | None]:
     """A peça que substituiria primeiro, com a marca de cada uma. Quem diz a ordem é a frase, e não o modelo."""
     pair = sorted((proposed.code, proposed.other), key=lambda one: _place(one, text))
@@ -252,6 +263,18 @@ def _in_order(text: str, brands: Collection[str], proposed: Proposed) -> tuple[P
     if _BEFORE_THE_OLD.search(lead) or (_CHANGING.search(lead + middle) and _BY.search(middle)):
         pair, owners = pair[::-1], owners[::-1]
     return replace(proposed, code=pair[0], other=pair[1]), owners[0], owners[1]
+
+
+async def settled(message: str, shelf: Shelf, proposed: Proposed) -> Proposed:
+    """“No lugar da X, dá para pôr a Y?” fala de duas peças. Quem consulta às vezes diz que uma delas é o aparelho.
+
+    Sem isto, a pergunta viraria “o que substitui a Y?”, e a troca registrada no sentido contrário pareceria um sim.
+    """
+    if proposed.other or not (proposed.code and proposed.model) or not _SAME.search(fold(message)):
+        return proposed
+    if await shelf.by_code(proposed.model, ("model",)) or not await shelf.by_code(proposed.model, PART_CODES):
+        return proposed
+    return replace(proposed, about=About.SAME, other=proposed.model, model=None)
 
 
 def _of_the_part(text: str, voltage: str | None, proposed: Proposed) -> bool:

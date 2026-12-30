@@ -68,7 +68,7 @@ class ChatTests(unittest.IsolatedAsyncioTestCase):
             "Fonte: compatibilidade",
             "Verificada, com a condição",
             "Preço e vendas não vêm",
-            "Não mostrei o estoque",
+            "estoque ainda não está",
         ):
             self.assertIn(expected, shown)
         self.assertTrue(found.whole.body.startswith("Serve com condição"))
