@@ -54,7 +54,7 @@ from ops.evaluation.knowledge import (
     missed,
     outcome,
 )
-from ops.evaluation.local import HOST, PORT, Local
+from ops.evaluation.local import HOST, PORT, Local, only_here
 
 
 class Evaluated(LibraryTestCase):
@@ -202,7 +202,7 @@ class Program(Evaluated):
         for one in models:
             results = await self.round(questions, one, local, embedder)
             more: dict[str, Any] = {"uso": local.spent()} if local else {}
-            if local or one == "ideal":
+            if questions.metas and (local or one == "ideal"):
                 more["metas não alcançadas"] = missed(results, questions)
             Program.report["modelos"].append(as_json(one, results) | more)
 
@@ -220,6 +220,10 @@ def main() -> int:
     Program.options = options = parser.parse_args()
     if (options.local or options.vetores) and not options.autorizado_por:
         parser.error("um modelo de verdade exige --autorizado-por")
+    if options.modelo == "ideal" and options.conjunto != "independente":
+        parser.error("só o conjunto independente diz qual seria a chamada certa")
+    for model in filter(None, (options.local, options.vetores)):
+        only_here(model)
     if (options.vetores is None) != (options.corte is None):
         parser.error("--vetores e --corte andam juntos")
     result = unittest.TextTestRunner(stream=sys.stderr).run(Program())
@@ -227,7 +231,8 @@ def main() -> int:
         return 1
     print("RESULTADO")
     print(json.dumps(Program.report, ensure_ascii=False, indent=2))
-    return 0
+    # O relatório sai de qualquer jeito, e a rodada com uma falha grave não termina bem.
+    return 1 if any(error["serious"] for one in Program.report.get("modelos", []) for error in one["erros"]) else 0
 
 
 if __name__ == "__main__":

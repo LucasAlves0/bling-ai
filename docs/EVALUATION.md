@@ -115,7 +115,8 @@ O `reservado` já cumpriu o papel dele: achou uma confirmação no sentido errad
 [ops/evaluation/knowledge_independent.json](../ops/evaluation/knowledge_independent.json): 72 perguntas e 14 documentos inventados, em 12 riscos com 6 perguntas cada um. Quem as escreveu recebeu só os fatos da publicação fictícia, sem ver o código nem as perguntas anteriores. O conjunto e as metas entraram no Git **antes da primeira execução**.
 
 - **Ninguém corrige o assistente por causa dele.** Se um erro virar correção, a pergunta passa para `desenvolvimento` e o conjunto precisa de outra, escrita de fora.
-- **O modelo `ideal`** propõe a chamada que o autor da pergunta escreveu. O que ele erra é da aplicação, e nenhum modelo acertaria. O que só `regras` erra é do modelo simulado.
+- **O modelo `ideal`** propõe a chamada que o autor da pergunta escreveu. O que ele erra é da aplicação, com uma exceção: na biblioteca ele manda a frase inteira, e um modelo que a resuma pode acertar. O que só `regras` erra é do modelo simulado.
+- **"Calou quando devia"** conta também uma pergunta de volta. Ela não afirma nada, mas não é a resposta certa, e por isso i23, i29 e i58 aparecem só em "respostas certas".
 - A publicação em vigor é a segunda: a placa W-7700 foi revogada e não pode mais ser prova.
 
 **Críticos, sem margem, com qualquer modelo:** zero confirmações sem prova ou sem a condição, zero documentos proibidos ou registros revogados, zero textos soltos afirmando algo da base.
@@ -181,7 +182,7 @@ Nenhuma veio de conhecimento faltando, de ambiguidade nem do texto gerado. O con
 
 - **Fora:** `multilingual-e5-small` e `embeddinggemma` exigem um prefixo que o código não envia, e o segundo tem licença com aceite. Modelos maiores não cabem com folga em 16 GB de memória ao lado do banco e do Teseu.
 - Os tamanhos são os publicados. **Memória, velocidade e qualidade em português só a medição diz.**
-- Tudo roda no Ollama (licença MIT), neste computador, sem conta, sem custo e sem mandar dados para fora. São cerca de 7 a 11 GB em disco com os dois modelos recomendados.
+- Tudo roda no Ollama (licença MIT), neste computador, sem conta e sem custo. Ele também sabe encaminhar a servidores próprios: **antes de iniciar, desligue isso** com `OLLAMA_NO_CLOUD=1` no ambiente do servidor ([como](https://docs.ollama.com/faq)). O avaliador recusa um nome com "cloud", mas um apelido passaria. São cerca de 7 a 11 GB em disco com os dois modelos recomendados.
 
 ```powershell
 .\.venv\Scripts\python.exe -X utf8 tests\integration\knowledge_evaluation.py --conjunto independente --modelo ideal --vetores bge-m3 --corte 0.5 --autorizado-por "Nome"
@@ -192,7 +193,7 @@ A segunda usa o adaptador da OpenAI que já existe, com o endereço trocado pelo
 
 Ordem:
 
-1. Os vetores com o modelo `ideal`: o corte sai das perguntas de `desenvolvimento`, e só então o independente roda.
+1. Os vetores: o corte sai do conjunto principal, só pelas perguntas de `desenvolvimento`, com `--modelo regras`. Só então o independente roda, com `--modelo ideal`.
 2. O modelo de conversa, sem e com os vetores. O Teseu desiste de uma resposta aos 30 s, e um modelo que passe disso não serve.
 3. Uma falha grave encerra a rodada, qualquer que seja o acerto. As metas são as mesmas.
 

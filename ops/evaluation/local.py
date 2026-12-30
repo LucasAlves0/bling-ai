@@ -16,6 +16,12 @@ from ops.evaluation.harness import NotAuthorized
 HOST, PORT = "127.0.0.1", 11434
 
 
+def only_here(model: str) -> None:
+    """O Ollama também encaminha a servidores dele, e um apelido pode esconder isso: desligue a nuvem no servidor."""
+    if "cloud" in model.lower():
+        raise NotAuthorized("O modelo precisa rodar neste computador.")
+
+
 class OnThisComputer(httpx2.AsyncBaseTransport):
     """Troca o endereço de toda chamada pelo deste computador, sem o proxy do ambiente e sem seguir para outro lugar."""
 
@@ -39,8 +45,7 @@ class Local:
     def __init__(self, model: str, by: str | None, transport: httpx2.AsyncBaseTransport | None = None) -> None:
         if not (by or "").strip():
             raise NotAuthorized("Baixar e usar um modelo exige o nome de quem autorizou.")
-        if "cloud" in model.lower():  # o Ollama também encaminha a servidores dele
-            raise NotAuthorized("O modelo precisa rodar neste computador.")
+        only_here(model)
         self._model = model
         self._provider = OpenAIProvider(SecretStr("neste-computador"), OnThisComputer(transport))
         self.used: list[Usage] = []

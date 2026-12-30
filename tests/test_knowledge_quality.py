@@ -191,6 +191,48 @@ CASES = (
             "E no lugar dessa uso 0012345678 da Syn Alfa?",
         )
     ),
+    # Quarta revisão: a peça de que se fala é a que a pessoa quer usar, ou “dessa” e “ela” podem ser qualquer uma.
+    *(
+        case("sentido", says, state=S.UNPROVEN)
+        for says in (
+            "Posso usar a 0012345678 da Syn Alfa para substituir pela AFT-900?",
+            "Vendo a 0012345678 da Syn Alfa pra trocar pela AFT-900?",
+            "A 0012345678 da Syn Alfa serve para trocar pela AFT-900?",
+            "Uso a 0012345678 da Syn Alfa e troco pela AFT-900?",
+            "O cliente precisa da AFT-900. No lugar dessa 0012345678 da Syn Alfa pode?",
+            "Quero a AFT-900, em vez dessa bomba 0012345678 da Syn Alfa pode?",
+        )
+    ),
+    *(
+        case("sentido", "A 0012345678 da Syn Alfa serve na LAV-0012 da Syn Alfa?", says, state=S.UNPROVEN)
+        for says in (
+            "E posso usar ela para substituir pela AFT-900?",
+            "O cliente precisa da AFT-900, ela entra no lugar dela?",
+            "O cliente precisa da AFT-900, entra no lugar dela?",
+        )
+    ),
+    case(
+        "sentido",
+        "A AFT-900 serve na LAV-0012 127V da Syn Alfa?",
+        "E no lugar dessa 0012345678 da Syn Alfa pode?",
+        state=S.UNPROVEN,
+    ),
+    *(
+        case("sentido", says, state=S.CONDITIONAL)
+        for says in (
+            "A 0012345678 da Syn Alfa dá para trocar pela AFT-900, por favor?",
+            "A 0012345678 da Syn Alfa acabou, posso trocar pela AFT-900?",
+            "No lugar dessa 0012345678 da Syn Alfa dá para pôr a AFT-900?",
+        )
+    ),
+    *(
+        case("sentido", "A 0012345678 da Syn Alfa serve na LAV-0012 da Syn Alfa?", says, state=S.CONDITIONAL)
+        for says in (
+            "Dá para substituir ela pela AFT-900?",
+            "E essa AFT-900 entra no lugar dela?",
+            "No lugar dela posso usar a AFT-900?",
+        )
+    ),
     *(  # a marca dita antes era a do aparelho, e não a da peça
         case("sentido", "A AFT-900 serve na LAV-0012 127V da Syn Alfa?", says, state=S.CONDITIONAL)
         for says in ("E no lugar da 0012345678 da Syn Alfa?", "E ela substitui a 0012345678 da Syn Alfa?")
@@ -281,6 +323,22 @@ class QualityTests(unittest.IsolatedAsyncioTestCase):
                 "afirmações com fonte": 1.0,
             },
         )  # fmt: skip
+
+
+class HiddenPartTests(unittest.IsolatedAsyncioTestCase):
+    async def test_a_part_given_as_something_else_is_still_part_of_the_question(self):
+        shelf, message = MemoryShelf(published()), "Para a AFT-900 tem alternativa a 0012345678 da Syn Alfa?"
+        for hidden in ({"model": "AFT-900"}, {"label": "AFT-900"}, {"error": "AFT-900"}, {"other": "AFT-900"}):
+            proposed = await settled(message, shelf, Proposed(About.SAME, "0012345678", **hidden))
+            self.assertEqual((proposed.other, proposed.label, proposed.error), ("AFT-900", None, None), hidden)
+            read = understood(message, proposed, None, await shelf.brands())
+            self.assertEqual((await answer(shelf, read.asked)).state, S.UNPROVEN, hidden)
+
+    async def test_a_longer_code_is_another_part(self):
+        read = understood(
+            "A AFT-900-PLUS serve na LAV-0012?", Proposed(About.FITS, "AFT-900", model="LAV-0012"), None, ()
+        )
+        self.assertIsNone(read.asked)
 
 
 class CostTests(unittest.TestCase):

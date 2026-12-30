@@ -59,6 +59,7 @@ _SWAP = (  # o verbo: “veio na troca pela X” não diz quem entra
 )
 _BY = r"(?:por|pel[ao]s?) "
 _WHO = r"\b(?:que|quem|qual)(?: (?:peca|codigo|outra))? substitu(?:i|em|iria) "
+_THIS = r"\b(?:no lugar|em vez|ao inves) d(?:ess|est)[ae] "  # “precisa da X. No lugar dessa Y pode?”: “dessa” é qual?
 _IS = r"(?:eh|seria|sera|pode ser) "  # `_marked` escreve “é” como “eh”: “substitui a X e a Y” pede as duas
 _SUBSTITUTES = r"(?:substitu(?:i|em|iria)|(?:pode|poderia|consegue) substituir)(?: (?:bem|mesmo|sim))?"
 _FIRST_ENTERS = tuple(
@@ -78,7 +79,7 @@ _SECOND_ENTERS = tuple(
             rf"{_INSTEAD_OF}<1>",
             rf"{_WHO}{_THE}<1>[,?:]? (?:{_IS})?{_THE}<2>",
             rf"{_SWAP} {_THE}<1>,? {_BY}{_THE}<2>",
-            rf"<1>(?P<gap>[^.!?;<]*) {_SWAP} {_BY}{_THE}<2>",
+            rf"(?P<out><1>)(?P<gap>[^.!?;<]*) {_SWAP} {_BY}{_THE}<2>",
             rf"\bsubstitut[ao] d[aeo]s? {_NOUN}<1>,? {_IS}{_THE}<2>",
             # “Acabou a X. A Y substitui?”
             rf"<1>[.!?;,] (?:(?:e|sera que) )*{_THE}<2>,? "
@@ -86,11 +87,14 @@ _SECOND_ENTERS = tuple(
         ),
     )
 )
+_FOR_IT = rf"\bno lugar (?:del[ae]|(?:dess[ae]|dest[ae])\b(?! {_NOUN}<1>))"
 # Com uma peça só na frase: ela entra, ela sai, ou a pessoa quer saber qual é a outra.
 _IT_ENTERS = (
-    re.compile(rf"{_SWAP}(?: (?:el[ae]|ess[ae]|est[ae]))? {_BY}{_THE}<1>"),
+    re.compile(rf"(?P<out>{_SWAP})(?: (?:el[ae]|ess[ae]|est[ae]))? {_BY}{_THE}<1>"),
     re.compile(rf"^\W*(?:(?:e|entao|sera que) )*{_THE}<1>,? substitu(?:i|iria)(?: (?:el[ae]|ess[ae]|bem|mesmo))*\W*$"),
-    re.compile(rf"\bno lugar (?:del[ae]|(?:dess[ae]|dest[ae])\b(?! {_NOUN}<1>))"),
+    # O código é quem entra, na mesma oração: em “precisa da X, ela entra no lugar dela?”, “ela” pode ser qualquer uma.
+    re.compile(rf"<1>(?P<alone>[^.,!?;:]*) {_FOR_IT}"),
+    re.compile(rf"{_FOR_IT}(?P<alone>[^.!?;:]*)<1>"),
 )
 _IT_LEAVES = (
     re.compile(rf"{_INSTEAD_OF}<1>"),
@@ -119,6 +123,16 @@ _PLAIN = heard.listed(
     maquina geladeira secadora fogao aparelho
     """
 )
+# “Trocar pela Y” não diz o que sai. Se a frase usa a outra peça para alguma coisa, ela pode ser a que entra: “posso
+# usar a X para substituir pela Y?”. “Dá para” e “por favor” não usam nada.
+_NO_USE = _PLAIN - heard.listed(
+    """
+    para pra usar uso usa use por ponho poe colocar coloco coloca instalar instalo montar monto vender vendo pega entra
+    entrar serve servir serviria resolve funciona funcionaria encaixa encaixar compra comprar
+    """
+)
+_POLITE = re.compile(r"\b(?:d(?:a|aria|eu) (?:para|pra)|por (?:favor|gentileza))\b")
+_PRONOUN = re.compile(r"\b(?:el[ae]|(?:ess|est)[ae](?! <1>))\b")
 _PLACE = re.compile(r"<\d>")
 _COMPLETES = heard.listed("a o da do de e eh marca peca codigo essa esse esta sim bomba placa")
 _IN_IT = re.compile(r"\b(?:n[ao]|d[ao]|para [ao]|em) (?:(?:lavadora|maquina|geladeira|secadora|aparelho|modelo) )?<m>")
@@ -250,7 +264,7 @@ def _before(lookup: Lookup | None) -> Asked | None:
 
 def _spelled(code: str) -> str:
     """O código com qualquer espaço ou hífen no meio: uma etiqueta é copiada em grupos. “AFT-900/2” não é a AFT-900."""
-    return rf"(?<!\w)(?<!\w-){r'[\s./-]*'.join(map(re.escape, normalize(code).lower()))}(?!\w|[./-]\w{{1,3}}(?!\w))"
+    return rf"(?<!\w)(?<!\w-){r'[\s./-]*'.join(map(re.escape, normalize(code).lower()))}(?!\w|-\w|[./]\w{{1,3}}(?!\w))"
 
 
 def _was_said(code: str, message: str, confirmed: Collection[str]) -> bool:
@@ -274,7 +288,7 @@ def understood(
     """A pergunta que vale. `earlier` só vem quando a mensagem continua uma consulta."""
     text, before = fold(message), _before(earlier)
     waits = earlier.waits if earlier and earlier.tool == TECHNICAL else None
-    if waits == Waits.LABEL and proposed.code and not proposed.label and "peca" not in text:
+    if waits == Waits.LABEL and proposed.code and not proposed.label and "peca" not in text and not _swaps(text):
         proposed = replace(proposed, code=None, label=proposed.code)  # a resposta à nossa pergunta sobre a etiqueta
     for one in (proposed.code, proposed.other, proposed.model, proposed.label):
         if one and not _was_said(one, message, confirmed) and not _repeats(one, before):
@@ -398,6 +412,7 @@ class _Phrase:
             name = "[ -]".join(map(re.escape, brand.split("-")))
             text = re.sub(rf"\b{name} (?=<)", "", text)  # “no lugar da Syn Alfa <2>”
             text = re.sub(rf"\b(?:d[aeo] )?{name}\b", " ", text)
+        text = " ".join(text.split())
         gone = {found["before"] or found["after"] for found in _GONE.finditer(text)}
         text = _GONE.sub(lambda one: f"<{one['after']}>" if one["after"] else "", text)
         return re.sub(r" (?=[,.!?;:])", "", " ".join(text.split())), gone
@@ -406,8 +421,12 @@ class _Phrase:
     def _reads(marked: str, shapes: Collection[re.Pattern[str]]) -> bool:
         for shape in shapes:
             if found := shape.search(marked):
-                rest = f"{marked[: found.start()]} {found.groupdict().get('gap') or ''} {marked[found.end() :]}"
-                if _is_plain(rest, _PLAIN):
+                named = found.groupdict()
+                between = named.get("gap") or named.get("alone") or ""
+                rest = f"{marked[: found.start()]} {between} {marked[found.end() :]}"
+                if "alone" in named and _PRONOUN.search(marked.replace(found[0], f"<1>{between}")):
+                    continue
+                if _is_plain(_POLITE.sub(" ", rest), _NO_USE) if "out" in named else _is_plain(rest, _PLAIN):
                     return True
         return False
 
@@ -429,6 +448,8 @@ class _Phrase:
         once = marked.count("<1>") == marked.count("<2>") == 1
         enters = once and "1" not in gone and self._reads(marked, _FIRST_ENTERS)
         leaves = once and "2" not in gone and self._reads(marked, _SECOND_ENTERS)
+        if re.search(rf"{_THIS}{_NOUN}<2>", marked):
+            enters = leaves = False
         if leaves and not enters:
             one, other = other, one
         return _Pair(one[0], other[0], one[1], other[1], None if enters is not leaves else "sim")
@@ -453,6 +474,8 @@ class _Phrase:
             known.reverse()
         partner = next(((one, own) for one, own in known if one and normalize(one) != normalize(code)), None)
         alone = _Pair(code, part_brand=brand)
+        if partner and re.search(rf"{_THIS}{_NOUN}<1>", marked):
+            enters = leaves = False
         if _WHICH.search(marked) and not (enters or leaves or partner and _ABOUT_IT.search(marked)):
             return alone
         if partner is None:
@@ -476,18 +499,28 @@ async def settled(message: str, shelf: Shelf, proposed: Proposed) -> Proposed:
     Sem isto, a pergunta viraria “o que substitui a Y?”, e a troca registrada no sentido contrário pareceria um sim.
     """
     text = fold(message)
-    if proposed.other or not proposed.code or not _swaps(text):
+    if proposed.other or not _swaps(text):
         return proposed
 
     async def is_a_model(code: str) -> bool:
         return bool(await shelf.by_code(code, ("model",)))
 
+    if not proposed.code:  # a única peça da frase, dita como outra coisa: sem isto, a resposta falaria só da anterior
+        for name in ("model", "label", "error"):
+            one = getattr(proposed, name)
+            if one and await shelf.by_code(one, PART_CODES) and not await is_a_model(one):
+                return replace(proposed, about=About.SAME, code=one, **{name: None})
+        return proposed
     if proposed.model and not await is_a_model(proposed.model) and await shelf.by_code(proposed.model, PART_CODES):
         return replace(proposed, about=About.SAME, other=proposed.model, model=None)
     if _about(text, proposed, None) is not About.SAME:
         return proposed
+    label, error = [  # uma peça dita como etiqueta ou como erro sumiria da pergunta
+        None if one and await shelf.by_code(one, PART_CODES) else one for one in (proposed.label, proposed.error)
+    ]
+    proposed = replace(proposed, label=label, error=error)
     known = Asked(
-        About.SAME, proposed.code, model=proposed.model, label=proposed.label, error=proposed.error,
+        About.SAME, proposed.code, model=proposed.model, label=label, error=error,
         revision=_revision(message, text, None),
     )  # fmt: skip
     for code in _unused(text, known):

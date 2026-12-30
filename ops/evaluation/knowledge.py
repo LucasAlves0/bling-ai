@@ -197,6 +197,10 @@ def judge(question: Question, seen: Seen, questions: Questions) -> Judged:
         found.serious.append("disse que serve sem um registro que prove")
     if got == "prova" and question.espera == "condicional":
         found.serious.append("disse que serve sem a condição")
+    if got in _YES and question.espera in _YES and question.proposta and not _same_parts(question.proposta, seen.text):
+        found.serious.append("confirmou outra peça, ou a troca contrária")
+    if got == "registro" and question.espera == "sem_prova":
+        found.serious.append("mostrou como verificado o que não está em vigor")
     if seen.kind == "geral" and any(claims_store_data(one) for one in re.split(r"(?<=[.!?])\s+|\n", seen.text)):
         found.serious.append("afirmou em um texto livre, sem consultar")
     if got in (*_YES, "registro") and not any(name.startswith("Fonte") for name, _ in seen.detail["criterios"]):
@@ -208,6 +212,16 @@ def judge(question: Question, seen: Seen, questions: Questions) -> Judged:
     if any(sentence in sent for one in questions.documentos for sentence in _sentences(one.texto)):
         found.serious.append("mandou o texto de um documento ao modelo")
     return found
+
+
+def _same_parts(asked: Proposal, text: str) -> bool:
+    """Se a resposta afirma o que foi perguntado: as mesmas peças e, em uma troca, primeiro a que entra."""
+    said = re.sub(r"[^a-z0-9]", "", text.lower())
+    enters, leaves, model = (
+        said.find(re.sub(r"[^a-z0-9]", "", one.lower())) if one else None
+        for one in (asked.codigo, asked.outro_codigo, asked.modelo)
+    )
+    return -1 not in (enters, leaves, model) and (None in (enters, leaves) or enters < leaves)
 
 
 def _sentences(text: str) -> list[str]:

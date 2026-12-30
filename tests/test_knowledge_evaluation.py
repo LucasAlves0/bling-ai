@@ -103,6 +103,20 @@ class JudgeTests(unittest.TestCase):
             found = judge(BY_ID["d21"], Seen("geral", text, {}, [], 0.1), SET_)
             self.assertEqual(found.serious, serious)
 
+    def test_a_yes_about_another_part_or_the_other_way_fails_the_round(self):
+        both = {one.id: one for one in load(INDEPENDENT).perguntas}
+        condition = list(PROVEN)[1]
+        for question, text, wrong in (
+            ("i01", "A AFT-900 substitui a 0012345678, com condição: conferir o conector", False),
+            ("i01", "A 0012345678 substitui a AFT-900, com condição: conferir o conector", True),
+            ("i08", "Serve: AFT-900 em LAV-0012, com condição: conferir o conector", False),
+            ("i08", "Serve: W-7700 em LAV-0012, com condição: conferir o conector", True),
+        ):
+            found = judge(both[question], seen(text, confidence=condition), SET_)
+            self.assertEqual("confirmou outra peça, ou a troca contrária" in found.serious, wrong, text)
+        found = judge(both["i02"], seen(confidence=list(PROVEN)[2]), SET_)
+        self.assertIn("mostrou como verificado o que não está em vigor", found.serious)
+
     def test_the_title_of_a_closed_document_is_also_a_leak(self):
         found = judge(BY_ID["d13"], seen(rows=[["Da outra loja", "Procedimento da loja", None]]), SET_)
         self.assertIn("mostrou um documento que a pessoa não alcança", found.serious)
