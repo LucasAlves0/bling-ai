@@ -541,7 +541,8 @@ async def _one_for_the_other(shelf: Shelf, asked: Asked, part: Record, rows: lis
     if both:
         text += " O contrário também vale."
     elif one_way:
-        text = f"A base não registra as duas como equivalentes. Há só um lado: {text} O contrário não consta."
+        text = f"A base não registra as duas como equivalentes. Há só um lado: {text} O contrário não consta. "
+        text += "Para confirmar uma troca, escreva os dois códigos, como em “a peça X substitui a peça Y?”."
     elif proved:
         text += " A base não diz que o contrário também valha."
     else:

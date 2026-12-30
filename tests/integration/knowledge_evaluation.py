@@ -86,8 +86,8 @@ class Evaluated(LibraryTestCase):
     async def asked(self, tab, watched: Watched, *says: str) -> Seen:
         talk = (await tab.post("/conversas", chave=str(uuid.uuid4()))).json()["id"]
         path, spent, events = f"/conversas/{talk}/perguntas", 0.0, []
+        watched.prompts.clear()
         for one in says:
-            watched.prompts.clear()
             began = time.perf_counter()
             events = await Reading(tab.code, path, {"chave": str(uuid.uuid4()), "mensagem": one}).rest()
             spent = time.perf_counter() - began
@@ -232,6 +232,8 @@ def main() -> int:
     print("RESULTADO")
     print(json.dumps(Program.report, ensure_ascii=False, indent=2))
     # O relatório sai de qualquer jeito, e a rodada com uma falha grave não termina bem.
+    if set(Program.report.get("respostas", {})) & {"prova", "condicional", "registro"}:
+        return 1  # `--codigos`: nada foi verificado sobre estes códigos, e nenhuma resposta poderia confirmar
     return 1 if any(error["serious"] for one in Program.report.get("modelos", []) for error in one["erros"]) else 0
 
 

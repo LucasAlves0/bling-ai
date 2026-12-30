@@ -59,7 +59,6 @@ _SWAP = (  # o verbo: “veio na troca pela X” não diz quem entra
 )
 _BY = r"(?:por|pel[ao]s?) "
 _WHO = r"\b(?:que|quem|qual)(?: (?:peca|codigo|outra))? substitu(?:i|em|iria) "
-_THIS = r"\bd?(?:ess|est)[ae] "  # “precisa da X. No lugar dessa Y pode?”: “dessa” é a X ou a Y?
 _IS = r"(?:eh|seria|sera|pode ser) "  # `_marked` escreve “é” como “eh”: “substitui a X e a Y” pede as duas
 _SUBSTITUTES = r"(?:substitu(?:i|em|iria)|(?:pode|poderia|consegue) substituir)(?: (?:bem|mesmo|sim))?"
 # O que pode sobrar da frase, em volta de cada construção. Uma negação, um “ou”, outro verbo ou outro código não estão
@@ -85,10 +84,7 @@ _TALK = _USING | heard.listed(
     vender vendo pega loja balcao cliente compra comprar pecas gentileza favor
     """
 )
-# “A original é a X, posso pôr no lugar dela?”: a X é a que já está no aparelho. Aqui, só um verbo, e um de pôr.
-_PUTTING = _USING - heard.listed("eh foi seria ser original uso usa")
 _VERB = _SWAP.replace(r"|(?<!> )(?<!\ba )(?<!\b[nd]a )(?<!\buma )troca)\b", r")\b")  # “vai a X em troca pela Y”
-_FOR_IT = rf"\bno lugar (?:del[ae]|(?:dess[ae]|dest[ae])\b(?! {_NOUN}<1>))"
 
 
 def _shapes(*known: tuple[str, frozenset[str]]) -> tuple[tuple[re.Pattern[str], frozenset[str]], ...]:
@@ -112,19 +108,6 @@ _SECOND_ENTERS = _shapes(
         _COURTESY,
     ),
 )
-# Com uma peça só na frase: ela entra, ela sai, ou a pessoa quer saber qual é a outra.
-_IT_ENTERS = _shapes(
-    (rf"{_VERB}(?: (?:el[ae]|ess[ae]|est[ae]))? {_BY}{_THE}<1>", _COURTESY),
-    (rf"^\W*(?:(?:e|entao|sera que) )*{_THE}<1> substitu(?:i|iria)(?: (?:el[ae]|ess[ae]|bem|mesmo))*\W*$", _COURTESY),
-    # O código é quem entra, na mesma oração: em “precisa da X, ela entra no lugar dela?”, “ela” pode ser qualquer uma.
-    (rf"<1>(?P<alone>[^.,!?;:]*) {_FOR_IT}", _PUTTING),
-    (rf"{_FOR_IT}(?P<alone>[^.!?;:]*)<1>", _PUTTING),
-)
-_IT_LEAVES = _shapes(
-    (rf"{_INSTEAD_OF}<1>", _TALK),
-    (rf"{_SWAP} {_THE}<1> {_BY}(?:el[ae]|ess[ae]|est[ae])\b", _TALK),
-    (rf"\bel[ae] (?:(?:nao|tambem|ja|bem) )?{_SUBSTITUTES} {_THE}<1>(?! {_BY})", _USING),
-)
 _ALIKE = r"(?:equivalentes?|equivalencia|substitut[ao]s?|alternativas?|paralel[ao]s?|similar(?:es)?)"
 _WHICH = re.compile(
     rf"{_WHO}{_THE}<1>|\b(?:que|quem|quais|qual)(?: [a-z]+){{0,4}} {_INSTEAD_OF}<1>|"
@@ -133,15 +116,10 @@ _WHICH = re.compile(
     rf"^\W*{_ALIKE} {_THE}<1>\W*$|<1>,? (?:tem|existem?|ha|possui)(?: (?!como|de|por)[a-z]+){{0,2}} {_ALIKE}\b|"
     rf"\b(?:trocar|troco|substituir|substituo) {_THE}<1>(?! {_BY})"
 )
-_ABOUT_IT = re.compile(r"\b(?:d?el[ae]|isso|(?:ess|est)[ae](?!(?: [a-z]+){0,2} <1>))\b")  # a peça de que se falava
+_ABOUT_IT = re.compile(r"\b(?:d?el[ae]|isso|d?(?:ess|est)[ae])\b")  # talvez a peça de que se falava
 _POLITE = re.compile(
     r"\b(?:d(?:a|aria|eu) (?:para|pra)|por (?:favor|gentileza)|tem (?:como|problema|risco)(?: (?:em|se))?|"
     r"(?:queria|quero|gostaria de) saber)\b"
-)
-_PRONOUN = re.compile(r"\b(?:el[ae]|(?:ess|est)[ae](?! <1>))\b")
-_ACTS = re.compile(
-    r"\b(?:us(?:ar|e)|p(?:or|onho|oe)|coloc(?:o|a|ar)|instal(?:o|ar)|mont(?:o|ar)|entr(?:a|ar)|serv(?:e|ir|iria)|"
-    r"resolve|funciona(?:ria)?|encaixa(?:r)?)\b"
 )
 _PLACE = re.compile(r"<\d>")
 _COMPLETES = heard.listed("a o da do de e eh marca peca codigo essa esse esta sim bomba placa")
@@ -346,8 +324,12 @@ def understood(
         if found is None:
             return Read(None, ask=WHICH_OTHER)
         pair, brand = found, None
-    elif about is About.SAME and before and before.about is About.SAME and before.part:
-        pair = _Pair(None, part_brand=part_brand)  # o par da conversa, inteiro: o modelo não troca nem tira uma peça
+    elif about is About.SAME and before and before.part:  # nenhuma peça escrita: só pode ser a da conversa
+        turned, swaps = _THE_OTHER_WAY.search(text), _swaps(text)
+        if (turned or swaps) and not (before.about is About.SAME and before.other):
+            return Read(None, ask=WHICH_OTHER)
+        if before.about is About.SAME:  # o par inteiro: o modelo não troca nem tira uma peça
+            pair = _Pair(None, part_brand=part_brand, mutual="sim" if swaps and not turned else None)
     now = Asked(
         about, pair.part, pair.other, proposed.model, brand, pair.part_brand,
         _label(text, proposed), _revision(message, text, waits),
@@ -441,14 +423,7 @@ class _Phrase:
         """`unclear`: um “dessa” pode não ser a peça escrita ao lado, e a frase precisa ser ainda mais simples."""
         for shape, around in shapes:
             if found := shape.search(marked):
-                named = found.groupdict()
-                between = named.get("gap") or named.get("alone") or ""
-                rest = f"{marked[: found.start()]} {between} {marked[found.end() :]}"
-                if "alone" in named and (
-                    _PRONOUN.search(marked.replace(found[0], f"<1>{between}"))
-                    or len(_ACTS.findall(_POLITE.sub(" ", marked))) > 1
-                ):
-                    continue
+                rest = f"{marked[: found.start()]} {found.groupdict().get('gap') or ''} {marked[found.end() :]}"
                 if _is_plain(_POLITE.sub(" ", rest), around & _USING if unclear else around):
                     return True
         return False
@@ -480,8 +455,13 @@ class _Phrase:
         return _Pair(one[0], other[0], one[1], other[1], None if enters is not leaves else "sim")
 
     def one(self, code: str, brand: str | None, before: Asked | None) -> "_Pair | None":
-        """Uma peça só na frase. A outra é a da conversa, ou é o que a pessoa quer saber. None: falta dizer qual é."""
-        marked, gone = self._marked(code)
+        """Uma peça só na frase. A outra é a da conversa, ou é o que a pessoa quer saber. None: falta dizer qual é.
+
+        O sentido só se confirma com as duas escritas na mesma frase. “Ela”, “essa” e “a outra” podem ser qualquer uma,
+        e cada revisão achou outra frase em que ler o pronome confirmava a troca contrária. Aqui a resposta mostra o que
+        a base registra, com quem entra e quem sai, e pede os dois códigos.
+        """
+        marked, _ = self._marked(code)
         if before and before.about is About.SAME and before.other and _is_plain(marked, _COMPLETES):
             pair = {normalize(before.part or ""), normalize(before.other)}
             if normalize(code) in pair:  # só completa a pergunta, com a marca de uma das duas
@@ -492,25 +472,15 @@ class _Phrase:
                 )  # fmt: skip
         known = [(before.other, before.other_brand), (before.part, before.part_brand)] if before else []
         brand = brand or next((own for one, own in known if one and normalize(one) == normalize(code)), None)
-        once = marked.count("<1>") == 1
-        enters = once and not gone and self._reads(marked, _IT_ENTERS)
-        leaves = once and self._reads(marked, _IT_LEAVES)
+        leaves = re.search(rf"{_INSTEAD_OF}<1>", marked) is not None
         if leaves:  # “e no lugar da Z?” fala da peça que entraria
             known.reverse()
         partner = next(((one, own) for one, own in known if one and normalize(one) != normalize(code)), None)
-        alone = _Pair(code, part_brand=brand)
-        unclear = partner is not None and re.search(rf"{_THIS}{_NOUN}<1>", marked) is not None
-        if unclear and not (
-            enters and re.search(rf"{_FOR_IT}|{_BY}{_THE}<1>", marked)
-        ):  # “essa X entra no lugar dela?”
-            return _Pair(code, partner[0], brand, partner[1], "sim")
-        if _WHICH.search(marked) and not (enters or leaves or partner and _ABOUT_IT.search(marked)):
-            return alone
+        if _WHICH.search(marked) and not (partner and (leaves or _ABOUT_IT.search(marked))):
+            return _Pair(code, part_brand=brand)
         if partner is None:
-            return alone if any(shape.search(marked) for shape, _ in _IT_LEAVES) and not enters else None
-        if leaves and not enters:
-            return _Pair(partner[0], code, partner[1], brand)
-        return _Pair(code, partner[0], brand, partner[1], None if enters and not leaves else "sim")
+            return _Pair(code, part_brand=brand) if leaves else None
+        return _Pair(code, partner[0], brand, partner[1], "sim")
 
 
 def _is_plain(text: str, words: Collection[str]) -> bool:
@@ -637,7 +607,8 @@ def _left_out(text: str, asked: Asked) -> tuple[str, ...]:
 
 def criteria(asked: Asked) -> list[tuple[str, str]]:
     """O que foi usado, como a pessoa pode conferir."""
-    shown: Mapping[str, str] = _NAMES | {"other": "no lugar da peça", "other_brand": "marca dela", "words": "texto"}
+    other = "outra peça" if asked.mutual else "no lugar da peça"
+    shown: Mapping[str, str] = _NAMES | {"other": other, "other_brand": "marca dela", "words": "texto"}
     volts = {"127V": "127 V", "220V": "220 V"}
     found = []
     for one in fields(asked):

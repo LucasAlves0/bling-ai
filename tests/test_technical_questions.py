@@ -78,8 +78,8 @@ class SaidTests(unittest.TestCase):
         before = Lookup(TECHNICAL, technical=kept(Asked(FITS, part="AFT-900", model="LAV-0012")))
         for message, earlier, wanted in (
             ("Posso substituir a AFT-900 pela 0012345678?", None, ("0012345678", "AFT-900", None)),
-            ("E posso substituir pela 0012345678?", before, ("0012345678", "AFT-900", None)),
-            ("E no lugar da 0012345678?", before, ("AFT-900", "0012345678", None)),
+            ("E posso substituir pela 0012345678?", before, ("0012345678", "AFT-900", "sim")),
+            ("E no lugar da 0012345678?", before, ("0012345678", "AFT-900", "sim")),
             ("E a 0012345678 é equivalente a ela?", before, ("0012345678", "AFT-900", "sim")),
             ("A AFT-900 e a 0012345678 são equivalentes?", None, ("AFT-900", "0012345678", "sim")),
         ):
@@ -99,7 +99,20 @@ class SaidTests(unittest.TestCase):
     def test_the_part_of_the_conversation_by_its_pronoun(self):
         before = Lookup(TECHNICAL, technical=kept(Asked(About.SAME, part="AFT-900", other="0012345678")))
         found = read("E dá para trocar a AFT-900 por ela?", Proposed(About.SAME, "AFT-900"), before).asked
-        self.assertEqual((found.part, found.other, found.mutual), ("0012345678", "AFT-900", None))
+        self.assertEqual((found.part, found.other, found.mutual), ("AFT-900", "0012345678", "sim"))
+
+    def test_without_a_code_the_direction_is_asked_back(self):
+        """“E o contrário?” de uma lista, e “ela substitui qual?”, já repetiram a troca registrada como um sim."""
+        for asked, message in (
+            (Asked(About.SAME, part="0012345678"), "E o contrário?"),
+            (Asked(FITS, part="0012345678", model="LAV-0012"), "E ela substitui qual?"),
+            (Asked(FITS, part="0012345678", model="LAV-0012"), "E a outra substitui ela?"),
+        ):
+            for pair in ((), ("0012345678",)):
+                with self.subTest(message, pair=pair):
+                    found = read(message, Proposed(About.SAME, *pair), Lookup(TECHNICAL, technical=kept(asked)))
+                    self.assertIsNone(found.asked)
+                    self.assertIn("No lugar de qual peça?", found.ask)
 
     def test_an_error_after_a_change_is_still_an_error(self):
         message = "Troquei a 0012345678 da LAV-0012 por outra e dá erro E21"

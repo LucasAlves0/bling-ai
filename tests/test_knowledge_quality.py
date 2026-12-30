@@ -20,6 +20,7 @@ from tests.knowledge_shelf import MemoryShelf, published
 
 WHOLE = "PNC 900277001 versão 02"
 S = State
+ONE_WAY = "Há só um lado: Eletrobomba de reposicao ficticia (Syn Reposicao, código AFT-900) substitui"
 
 
 @dataclass(frozen=True)
@@ -107,13 +108,14 @@ CASES = (
         "A AFT-900 serve na LAV-0012 127V da Syn Alfa?",
         "E posso substituir pela 0012345678 da Syn Alfa?",
         state=S.UNPROVEN,
-        text="Só o contrário",
+        text="só um lado",
     ),
     case(
         "sentido",
         "O que é a 0012345678 da Syn Alfa? A peça 0012345678 serve na LAV-0012?",
         "E posso substituir pela AFT-900?",
-        state=S.CONDITIONAL,
+        state=S.UNPROVEN,
+        text="só um lado",
     ),
     case(
         "sentido",
@@ -254,16 +256,27 @@ CASES = (
             "No lugar dessa 0012345678 da Syn Alfa dá para pôr a AFT-900?",
         )
     ),
+    # Com uma peça só na frase, o sentido nunca se confirma: a resposta mostra o que a base registra e pede os dois
+    # códigos. As cinco primeiras estariam certas; as outras pedem o contrário, e as duas formas não se distinguem bem.
     *(
-        case("sentido", "A 0012345678 da Syn Alfa serve na LAV-0012 da Syn Alfa?", says, state=S.CONDITIONAL)
+        case("sentido", "A 0012345678 da Syn Alfa serve na LAV-0012 da Syn Alfa?", says, state=S.UNPROVEN, text=ONE_WAY)
         for says in (
             "Dá para substituir ela pela AFT-900?",
             "E essa AFT-900 entra no lugar dela?",
             "No lugar dela posso usar a AFT-900?",
+            "E pra AFT-900 posso colocar no lugar dela?",
+            "E posso colocar no lugar dela, da AFT-900?",
         )
     ),
+    case(
+        "sentido",
+        "A AFT-900 substitui a 0012345678 da Syn Alfa?",
+        "E a outra substitui ela?",
+        state=S.UNPROVEN,
+        text=ONE_WAY,
+    ),
     *(  # a marca dita antes era a do aparelho, e não a da peça
-        case("sentido", "A AFT-900 serve na LAV-0012 127V da Syn Alfa?", says, state=S.CONDITIONAL)
+        case("sentido", "A AFT-900 serve na LAV-0012 127V da Syn Alfa?", says, state=S.UNPROVEN, text=ONE_WAY)
         for says in ("E no lugar da 0012345678 da Syn Alfa?", "E ela substitui a 0012345678 da Syn Alfa?")
     ),
     # “Trocar por” com uma peça e um aparelho é uma pergunta de compatibilidade.
