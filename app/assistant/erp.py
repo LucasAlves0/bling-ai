@@ -134,6 +134,7 @@ ABOUT: Mapping[Topic, About] = {
             r"(?:o )?que (?:falta|ainda nao) (?:chegar|chegou)(?: dos? fornecedor(?:es)?)?"
         ),
         (P.VIEW_PURCHASES, P.VIEW_COSTS),
+        states={"atrasadas": _LATE},
     ),
     Topic.RECEIVABLE: About(
         "Contas a receber",
@@ -191,15 +192,18 @@ ABOUT: Mapping[Topic, About] = {
     Topic.CONTACTS: About(
         "Contatos", _re(r"(?:contatos?|clientes?|fornecedor(?:es)?)"), (P.VIEW_CUSTOMERS,), Span.NONE
     ),
-    Topic.CATEGORIES: About("Categorias de produtos", _re(r"categorias?"), (P.VIEW_STOCK,), Span.NONE),
+    Topic.CATEGORIES: About(
+        "Categorias de produtos",
+        _re(r"categorias?(?: (?:de|dos|das) (?:produtos?|pecas))?"),
+        (P.VIEW_STOCK,),
+        Span.NONE,
+    ),
     Topic.GROUPS: About("Grupos de produtos", _re(r"grupos? de (?:produtos|pecas)"), (P.VIEW_STOCK,), Span.NONE),
     Topic.DEPOSITS: About("Depósitos", _re(r"depositos"), (P.VIEW_STOCK,), Span.NONE),
     Topic.LOGISTICS: About(
         "Logísticas", _re(r"logisticas?|transportadoras?|formas? de (?:envio|entrega)"), (P.VIEW_ORDERS,), Span.NONE
     ),
-    Topic.SELLERS: About(
-        "Vendedores", _re(r"vendedor(?:a|es|as)?|comiss(?:ao|oes)"), (P.VIEW_COMMISSIONS, P.VIEW_CUSTOMERS), Span.NONE
-    ),
+    Topic.SELLERS: About("Vendedores", _re(r"vendedor(?:a|es|as)?"), (P.VIEW_COMMISSIONS, P.VIEW_CUSTOMERS), Span.NONE),
     Topic.CASH: About(
         "Caixa e bancos",
         _re(r"(?:lancamentos|movimentos?|movimentac(?:ao|oes)|extrato) (?:de|do|dos) (?:caixa|bancos?)"),
@@ -213,9 +217,11 @@ ABOUT: Mapping[Topic, About] = {
     Topic.PRICES: About("Listas de preços", _re(r"(?:listas?|tabelas?) de precos?"), (P.VIEW_STOCK,), Span.NONE),
 }
 _SIDES = {
-    "entrada": _re(r"de entrada|recebidas|de compras?|dos? fornecedor(?:es)?"),
-    "saida": _re(r"de saida|emitidas|de vendas?"),
+    "entrada": _re(r"de entrada|de compras?|dos? fornecedor(?:es)?"),
+    "saida": _re(r"de saida|de vendas?"),
 }
+# Sozinhas dizem o lado; ao lado de “de entrada”, “emitidas” é só outra palavra para a data.
+_HINTS = {"entrada": _re(r"recebidas"), "saida": _re(r"emitidas")}
 _FIELDS = {
     "vencimento": _re(r"(?:que )?(?:vencem|vencendo|vence)|(?:com |por |pelo )?vencimento"),
     "emissao": _re(r"(?:que foram )?(?:emitid[oa]s|lancad[oa]s)|(?:com |por |pela )?emissao"),
@@ -226,17 +232,32 @@ _HORIZON = re.compile(r"\b(?:para|por)\s+(?:(?:os|mais|proximos)\s+)*(\d{1,3})\s
 _PACE = _re(r"(?:pel[oa]s?|com base n?[oa]s?|considerando as) (?:vendas?|ritmo(?: de vendas?)?)")
 # O que o próprio nome do assunto já diz da situação: "quanto recebemos" são as contas recebidas.
 _IMPLIED = {
+    "atrasadas": _re(r"atrasad[oa]s?|em atraso"),
     "quitadas": _re(r"recebemos|recebimentos?|recebid[oa]s?|pagamos|pagamentos?|pag[oa]s?"),
     "abertas": _re(r"(?:temos|tenho|falta) (?:a|para|pra) (?:receber|pagar)"),
 }
+_ALL = _re(r"tod[oa]s")
+ALL = "todas"  # a pessoa pediu todas: apaga a situação e o lado da consulta anterior
+_COURTESY = _re(r"por (?:favor|gentileza)")
+# Só não mudam o que se pede onde são o próprio objeto da conta. Nos outros assuntos, viram pergunta.
+_ABOUT_MONEY = heard.listed("total valor soma some somar")
+_ABOUT_PRODUCTS = heard.listed("produto produtos item itens peca pecas")
+_OWN = {
+    **dict.fromkeys(
+        (Topic.RECEIVABLE, Topic.PAYABLE, Topic.PURCHASES, Topic.PENDING, Topic.SUPPLIERS, Topic.COMPARED,
+         Topic.PROPOSALS, Topic.SERVICES),
+        _ABOUT_MONEY,
+    ),
+    **dict.fromkeys((Topic.BUY, Topic.RUNNING_OUT), _ABOUT_PRODUCTS),
+}  # fmt: skip
 _FILLER = heard.listed(
     """
-    a o as os um uma e eu me nos no na nas em de do da dos das ao aos por para pra que qual quais quanto quanta quantos
+    a o as os um uma e eu me nos no na nas em de do da dos das ao aos para pra que qual quais quanto quanta quantos
     quantas como foi foram sao era teve houve tem temos tenho ha estao esta quero queria preciso gostaria pode poderia
     ver veja mostre mostra mostrar diga dizer informe informar liste lista listar traga traz consulte consulta consultar
     saber sabe favor pf pfv obrigado obrigada oi ola bom boa agora entao tambem so somente apenas aqui la nossa nosso
-    nossas nossos minhas meus loja empresa toda todo todos todas geral total valor soma some somar bling
-    produto produtos item itens peca pecas codigo cadastrados cadastradas cadastrado cadastrada cadastro existem
+    nossas nossos minhas meus loja empresa toda todo todos todas geral bling
+    cadastrados cadastradas cadastrado cadastrada cadastro existem
     procure procurar busque buscar ache achar encontre encontrar isso se
     """
 )
@@ -253,6 +274,8 @@ class Reading:
     left: str = ""  # o que sobrou, com o período: quem o lê é heard.py
     unknown: tuple[str, ...] = ()
     several: bool = False  # mais de um assunto, ou mais de uma situação
+    named: bool = False  # a própria mensagem disse o assunto: nenhum critério de antes vale para ela
+    both: str | None = None  # dois critérios que não combinam, como uma pergunta para a pessoa
 
     @property
     def clear(self) -> bool:
@@ -270,7 +293,7 @@ def read(message: str, before: Topic | None = None) -> Reading:
     if found := (_QUOTED.search(text) or _CALLED.search(text)):
         name = found[1].strip()
         text = f"{text[: found.start()]} , {text[found.end() :]}"
-    left = heard.without_everywhere(fold(text))
+    left = _COURTESY.sub(" ", heard.without_everywhere(fold(text)))
     topics: list[Topic] = []
     states: list[str] = []
     for topic, about in ABOUT.items():
@@ -288,31 +311,44 @@ def read(message: str, before: Topic | None = None) -> Reading:
     for state, shape in ABOUT[topic].states.items():
         left, found = _cut(left, shape)
         states += [state] if found and state not in states else []
-    side = dated = horizon = None
+    side = dated = horizon = both = None
     if topic is Topic.INVOICES:
-        for one, shape in _SIDES.items():
-            left, found = _cut(left, shape)
-            side = one if found else side
+        said, hinted = [], []
+        for shapes, into in ((_SIDES, said), (_HINTS, hinted)):
+            for one, shape in shapes.items():
+                left, found = _cut(left, shape)
+                into += [one] if found else []
+        if said == ["saida"] and "entrada" in hinted:
+            both = "Devo consultar as notas de entrada ou as de saída?"
+        sides = said or hinted
+        side = ALL if len(sides) > 1 else sides[0] if sides else None
     if topic in (Topic.RECEIVABLE, Topic.PAYABLE):
+        dates = []
         for one, shape in _FIELDS.items():
             left, found = _cut(left, shape)
-            dated = one if found else dated
+            dates += [one] if found else []
+        dated = dates[0] if dates else None
+        both = "Devo usar a data de emissão ou a de vencimento?" if len(dates) > 1 else None
+    if not states and ABOUT[topic].states and _ALL.search(left):
+        states = [ALL]
+        side = side or (ALL if topic is Topic.INVOICES else None)
     if topic in (Topic.BUY, Topic.RUNNING_OUT):
         left, _ = _cut(left, _PACE)
         left, found = _cut(left, _HORIZON)
         if found:
             horizon = int(found[1]) * (7 if found[2].startswith("semana") else 1)
     words = re.findall(r"\w[\w./-]*", heard.without_time(left))
+    filler = _FILLER | _OWN.get(topic, frozenset())
     if heard.read_when(left).time is heard.Time.DATES:  # aqui só ligam as datas; sem elas, separam outra coisa
         words = [one for one in words if one not in ("entre", "ate")]
-    unknown = tuple(dict.fromkeys(one for one in words if one not in _FILLER))
+    unknown = tuple(dict.fromkeys(one for one in words if one not in filler))
     if name and topic is not Topic.CONTACTS:
         unknown = (*unknown, name)
     if heard.corrected(message):  # não se sabe qual critério foi corrigido
         unknown = ("a correção",)
     return Reading(
         topic, states[0] if states else None, side, dated, name, horizon, left, unknown,
-        len(topics) > 1 or len(states) > 1,
+        len(topics) > 1 or len(states) > 1, bool(topics), both,
     )  # fmt: skip
 
 
@@ -327,7 +363,7 @@ def holds(access: Access, needs: Collection[Permission]) -> bool:
 
 def merged(now: Reading, kept: Mapping[str, str]) -> tuple[Reading, bool]:
     """O que a mensagem não disse e a consulta anterior já sabia. O segundo valor diz se algo foi aproveitado."""
-    if kept.get("assunto") != now.topic:
+    if now.named or kept.get("assunto") != now.topic:
         return now, False
     more = {
         name: kept[key]
@@ -337,6 +373,34 @@ def merged(now: Reading, kept: Mapping[str, str]) -> tuple[Reading, bool]:
     if now.horizon is None and "prazo" in kept:
         more["horizon"] = int(kept["prazo"])
     return replace(now, **more), bool(more)
+
+
+def everything(asked: Reading) -> Reading:
+    """“Todas” já apagou o que veio de antes. Daqui em diante, é o mesmo que não separar."""
+    return replace(
+        asked, state=None if asked.state == ALL else asked.state, side=None if asked.side == ALL else asked.side
+    )
+
+
+def doubt(asked: Reading) -> str | None:
+    """O que perguntar quando os critérios, os de agora com os de antes, não cabem em uma consulta só."""
+    if asked.state == "vencidas" and asked.dated == "emissao":
+        return "As vencidas eu só separo pela data de vencimento. Que período de vencimento devo consultar?"
+    return asked.both
+
+
+def valid(kept: Mapping[str, str]) -> bool:
+    """Se critérios guardados são os desta versão. Em uma conversa temporária, eles voltam da página."""
+    if kept.get("assunto") not in {*Topic}:
+        return False
+    states = {*ABOUT[Topic(kept["assunto"])].states, ALL}
+    prazo = kept.get("prazo", "1")
+    return (
+        kept.get("situacao", ALL) in states
+        and kept.get("tipo", ALL) in {*_SIDES, ALL}
+        and kept.get("data", "emissao") in _FIELDS
+        and prazo.isascii() and prazo.isdigit() and 1 <= len(prazo) <= 4
+    )  # fmt: skip
 
 
 def kept(asked: Reading) -> dict[str, str]:

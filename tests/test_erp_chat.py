@@ -238,7 +238,62 @@ class FinanceTests(ErpChatCase):
         done = await self.ask("Quanto recebemos em dezembro de 2026?")
         self.assertIn("1 conta recebida, somando R$ 50,00", done.whole.body)
         (sent,) = self.sent("/contas/receber")
-        self.assertEqual((sent["tipoFiltroData"], sent["situacoes"]), ("R", [2]))
+        self.assertEqual((sent["tipoFiltroData"], sent["situacoes"]), ("R", [2, 3]))
+
+    async def test_what_came_in_only_in_part_is_said_apart(self) -> None:
+        self.bling.answers["/contas/receber"] = [owed(1, "2026-12-10", 50, 2), owed(2, "2026-12-11", 80, 3)]
+        done = await self.ask("Quanto recebemos em dezembro de 2026?")
+        self.assertIn(
+            "1 conta recebida, somando R$ 50,00. Outras recebidas em parte: 1 conta de R$ 80,00", done.whole.body
+        )
+
+    async def test_without_a_state_what_is_paid_is_not_added_to_what_is_due(self) -> None:
+        self.bling.answers["/contas/pagar"] = [
+            owed(number, "2026-12-10", 100, state) | {"contato": {"id": 5}}
+            for number, state in ((1, 1), (2, 2), (3, 5))
+        ]
+        done = await self.ask(f"Contas a pagar {MONTH}")
+        self.assertTrue(done.whole.body.startswith("3 contas a pagar. "), done.whole.body)
+        self.assertIn("Paga: 1, R$ 100,00", done.whole.body)
+        self.assertNotIn("300", done.whole.body)
+
+    async def test_the_date_that_was_said_is_the_one_that_filters(self) -> None:
+        for message in (
+            "Contas a pagar vencidas emitidas em novembro de 2026", f"Contas a pagar lançadas com vencimento {MONTH}",
+        ):  # fmt: skip
+            with self.subTest(message):
+                self.before = Before()
+                self.assertIs((await self.ask(message)).whole.kind, Kind.CLARIFY)
+        self.assertEqual(self.bling.asked, [])
+        self.before = Before()
+        done = await self.ask(f"Contas pagas com vencimento {MONTH}")
+        self.assertIn("dataVencimentoInicial", self.sent("/contas/pagar")[0])
+        self.assertFalse(any("quitação" in one for one in done.whole.detail.get("avisos", [])))
+
+    async def test_all_of_them_forgets_the_state_of_before(self) -> None:
+        for second in ("e todas?", f"Contas a pagar {MONTH}"):
+            with self.subTest(second):
+                self.before = Before()
+                self.bling.asked.clear()
+                await self.ask(f"Contas a pagar canceladas {MONTH}")
+                await self.ask(second, continua=True)
+                self.assertEqual([one.get("situacao") for one in self.sent("/contas/pagar")], [5, None])
+
+    async def test_the_cancelled_of_the_bills_are_not_the_cancelled_sales(self) -> None:
+        await self.ask(f"Contas a pagar {MONTH}")
+        allowed = tools.offered(await self.use.access(), self.products, self.sold, False, True)
+        names = [one.name for one in tools.narrowed(allowed, "e as canceladas?", self.before)]
+        self.assertIn(ERP, names)
+        self.assertNotIn(tools.ORDERS, names)
+        self.assertIn(
+            tools.ORDERS, [one.name for one in tools.narrowed(allowed, "e os pedidos cancelados?", self.before)]
+        )
+        proposed = {
+            "data_inicial": None, "data_final": None, "periodo": None, "unidade": None, "continua": True,
+            "grupo": "canceladas", "pagina": 1, "limite": 100,
+        }  # fmt: skip
+        asked = tools.Asked(self.use, WHO, "e as canceladas?", self.products, NOW, self.before, erp=True)
+        self.assertIs((await tools.run(tools.ORDERS, proposed, asked)).whole.kind, Kind.CLARIFY)
 
     async def test_overdue_bills_need_no_period(self) -> None:
         self.bling.answers["/contas/pagar"] = lambda sent: [
@@ -250,6 +305,10 @@ class FinanceTests(ErpChatCase):
         self.assertEqual((first["situacao"], second["situacao"]), (1, 3))
         self.assertEqual(first["dataVencimentoFinal"], "2026-12-23")  # ontem
         self.assertEqual(first["dataVencimentoInicial"], "2025-12-24")
+        self.assertTrue(any("desde 24/12/2025" in one for one in done.whole.detail["avisos"]))
+        asked = await self.ask("e as abertas?")  # ninguém disse aquele período: ele não vale para as que vão vencer
+        self.assertIs(asked.whole.kind, Kind.CLARIFY)
+        self.assertEqual(len(self.sent("/contas/pagar")), 2)
 
     async def test_a_follow_up_keeps_the_subject_and_the_period(self) -> None:
         await self.ask(f"Contas a pagar {MONTH}")
@@ -278,11 +337,13 @@ class FinanceTests(ErpChatCase):
         total = AsyncMock()
         total.return_value.completo, total.return_value.quantidade, total.return_value.valor = True, 3, 900
         total.return_value.criterios.situacoes, total.return_value.regra.versao = ["Atendido"], 4
+        total.return_value.regra.substituida, total.return_value.situacoes_desconhecidas = False, 2
         self.replace(erp_answers, "total_of", total)
         self.bling.answers["/contas/receber"] = [owed(1, "2026-12-10", 500, 2), owed(2, "2026-12-11", 80, 3)]
         done = await self.ask(f"Panorama de vendas x recebimentos {MONTH}")
         self.assertIn("Vendas: 3 pedidos, R$ 900,00. Recebidas por inteiro: 1 conta, R$ 500,00.", done.whole.body)
         self.assertIn("1 conta de R$ 80,00 no valor inteiro", done.whole.body)
+        self.assertTrue(any("2 pedidos têm uma situação" in one for one in done.whole.detail["avisos"]))
         self.assertEqual(done.whole.needs, (Permission.VIEW_REVENUE, Permission.VIEW_FINANCE))
         self.assertEqual(done.whole.proof.rules, 4)
 
@@ -302,6 +363,23 @@ class FiscalTests(ErpChatCase):
         done = await self.ask(f"Notas fiscais de saída rejeitadas {MONTH}")
         self.assertIn("1 nota fiscal rejeitada.", done.whole.body)
         self.assertEqual([(one["tipo"], one["situacao"]) for one in self.sent("/nfe")], [("1", 4)])
+
+    async def test_the_side_is_the_one_that_was_said(self) -> None:
+        for message, sides in (
+            (f"Notas fiscais de entrada emitidas {MONTH}", ["0"]),
+            (f"Notas fiscais de entrada e de saída {MONTH}", ["1", "0"]),
+            (f"Notas fiscais emitidas {MONTH}", ["1"]), (f"Notas fiscais recebidas {MONTH}", ["0"]),
+        ):  # fmt: skip
+            with self.subTest(message):
+                self.before = Before()
+                self.bling.asked.clear()
+                await self.ask(message)
+                self.assertEqual([one["tipo"] for one in self.sent("/nfe")], sides)
+
+    async def test_a_note_of_the_other_side_stops_the_reading(self) -> None:
+        self.bling.answers["/nfe"] = [note(1, 5) | {"tipo": 0}]
+        with self.assertRaises(QueryFailed):
+            await self.ask(f"Notas fiscais de saída {MONTH}")
 
     async def test_the_consumer_note_has_its_own_list(self) -> None:
         self.bling.answers["/nfce"] = [note(1, 2)]
@@ -326,6 +404,29 @@ class PurchaseTests(ErpChatCase):
         self.assertTrue(any("Na alfândega" in one for one in done.whole.detail["avisos"]))
         self.assertEqual(done.table["linhas"][0][:2], ["1", "Fornecedor Fictício 8"])
         self.assertEqual(self.sent(TRANSITIONS), [{"idModuloSistema": 99}])
+
+    async def test_late_orders_are_only_the_late_ones(self) -> None:
+        self.bling.answers["/pedidos/compras"] = [bought(1, 8, 100), bought(2, 8, 50, expected="2027-01-05")]
+        done = await self.ask(f"Compras atrasadas {MONTH}")
+        self.assertIn("1 pedido de compra atrasado, somando R$ 100,00.", done.whole.body)
+        self.assertEqual(len(done.table["linhas"]), 1)
+
+    async def test_without_the_contacts_the_orders_still_answer(self) -> None:
+        self.bling.enabled = frozenset({Data.PURCHASES})
+        self.bling.answers["/pedidos/compras"] = [bought(1, 8, 100)]
+        done = await self.ask(f"Pedidos de compra {MONTH}")
+        self.assertIs(done.whole.kind, Kind.LOOKUP, done.whole.body)
+        self.assertEqual(done.table["linhas"][0][1], "Fornecedor 8")
+        self.assertTrue(any("contatos não está ligada" in one for one in done.whole.detail["avisos"]))
+
+    async def test_orders_that_cannot_be_compared_are_not_no_orders(self) -> None:
+        self.bling.answers["/pedidos/compras"] = [bought(1, 0, 100)]
+        done = await self.ask(f"Quais os maiores fornecedores {MONTH}?")
+        self.assertNotIn("Não encontrei compras", done.whole.body)
+        self.bling.answers["/pedidos/compras"] = [bought(1, 8, 100, 77)]
+        self.before = Before()
+        done = await self.ask(f"Quais os maiores fornecedores {MONTH}?")
+        self.assertTrue(any("podem estar cancelados" in one for one in done.whole.detail["avisos"]))
 
     async def test_without_the_names_nothing_is_called_pending(self) -> None:
         self.bling.answers |= {"/pedidos/compras": [bought(1, 8, 100)], "/situacoes/modulos": MODULES[:1]}
@@ -380,9 +481,35 @@ class StockAndSalesTests(ErpChatCase):
         asked = await self.ask(f"O que vende bem e está acabando {MONTH}?")
         self.assertIs(asked.whole.kind, Kind.CLARIFY)
         self.assertIn("Para quantos dias", asked.whole.body)
-        done = await self.ask("para 15 dias")
-        self.assertIs(done.whole.kind, Kind.LOOKUP, done.whole.body)
-        self.assertIn(["Estoque precisa durar", "15 dias"], done.whole.detail["criterios"])
+        waiting = self.before
+        for answer in ("para 15 dias", "15 dias", "15"):
+            with self.subTest(answer):
+                self.before = waiting
+                done = await self.ask(answer)
+                self.assertIs(done.whole.kind, Kind.LOOKUP, done.whole.body)
+                self.assertIn(["Estoque precisa durar", "15 dias"], done.whole.detail["criterios"])
+
+    async def test_a_repeating_decimal_does_not_ask_for_one_more(self) -> None:
+        self.lines = [("1", 50)]
+        for balance, rows in (("50", None), ("0", "50")):
+            with self.subTest(balance):
+                self.before = Before()
+                self.products.put("1", "10", balance)
+                done = await self.ask("O que preciso comprar para 30 dias de 24/11/2026 a 23/12/2026?")
+                self.assertEqual(done.table and done.table["linhas"][0][-1], rows, done.whole.body)
+
+    async def test_days_that_did_not_come_yet_do_not_slow_the_pace(self) -> None:
+        self.lines = [("1", 48)]
+        done = await self.ask("O que preciso comprar para 30 dias em dezembro de 2026?")
+        self.assertEqual(done.table["linhas"][0][2], "2")  # 48 em 24 dias, e não em 31
+        self.assertTrue(any("vai além de hoje" in one for one in done.whole.detail["avisos"]))
+        self.assertIn(["Vendas", "entre 01/12/2026 e 24/12/2026"], done.whole.detail["criterios"])
+
+    async def test_a_slow_product_does_not_sell_zero(self) -> None:
+        self.lines = [("1", "0.1")]
+        self.products.put("1", "10", "0")
+        done = await self.ask(f"O que preciso comprar para 30 dias {MONTH}?")
+        self.assertEqual(done.table["linhas"][0][2], "menos de 0,01")
 
     async def test_an_unknown_balance_is_never_enough(self) -> None:
         message = f"O que preciso comprar para 30 dias {MONTH}?"
@@ -393,7 +520,10 @@ class StockAndSalesTests(ErpChatCase):
         done = await self.ask(message)
         self.assertIn("nenhum dos 1 produtos com saldo conhecido", done.whole.body)
         self.gap, self.before = "Faltou uma página.", Before()
-        self.assertTrue(any("Vendas incompletas" in one for one in (await self.ask(message)).whole.detail["avisos"]))
+        done = await self.ask(message)
+        self.assertTrue(any("Vendas incompletas" in one for one in done.whole.detail["avisos"]))
+        self.assertIn("não dá para dizer que o estoque dura", done.whole.body)
+        self.assertNotIn("nenhum dos", done.whole.body)
 
     async def test_without_a_source_it_says_so(self) -> None:
         self.sold = None
@@ -428,6 +558,12 @@ class OtherModulesTests(ErpChatCase):
         done = await self.ask(f"Propostas aprovadas {MONTH}")
         self.assertIn("1 proposta na situação “Aprovado”, somando R$ 40,00", done.whole.body)
         self.assertEqual(self.sent("/propostas-comerciais")[0]["situacao"], "Aprovado")
+        self.bling.answers["/propostas-comerciais"].append(
+            {"id": 2, "numero": 4, "data": "2026-12-02", "situacao": "Aprovado", "total": None}
+        )
+        self.before = Before()
+        done = await self.ask(f"Propostas aprovadas {MONTH}")
+        self.assertTrue(any("1 proposta veio sem total" in one for one in done.whole.detail["avisos"]))
 
     async def test_a_contact_shows_only_who_it_is(self) -> None:
         self.bling.answers["/contatos"] = [
@@ -439,7 +575,8 @@ class OtherModulesTests(ErpChatCase):
         self.assertNotIn(SECRET, repr(done))
         self.assertEqual(self.sent("/contatos"), [{"criterio": 1, "pesquisa": "Fictício da Silva"}])
         asked = await self.ask("Quais clientes?")
-        self.assertIn("Qual nome", (asked.whole.body if asked.whole.kind is Kind.CLARIFY else "Qual nome"))
+        self.assertIs(asked.whole.kind, Kind.CLARIFY)
+        self.assertEqual(len(self.sent("/contatos")), 1)
 
     async def test_what_only_the_rest_api_has_says_what_is_missing(self) -> None:
         for message in (
@@ -492,12 +629,33 @@ class ClosedWorldTests(ErpChatCase):
             f"Contas a pagar do fornecedor Acme {MONTH}", f"Contas a receber e contas a pagar {MONTH}",
             f"Contas a pagar vencidas e canceladas {MONTH}", f"Notas fiscais acima de 500 reais {MONTH}",
             "Contas a pagar", f"Contas a pagar, digo, a receber {MONTH}",
+            f"Quantas peças compramos {MONTH}?", f"Quais produtos compramos {MONTH}?",
+            f"Pedidos de compra por produto {MONTH}", f"Pedidos de compra por loja {MONTH}",
+            "Quantos produtos temos por categoria?",
         ):  # fmt: skip
             with self.subTest(message):
                 self.before = Before()
                 done = await self.ask(message)
                 self.assertIs(done.whole.kind, Kind.CLARIFY, done.whole.body)
         self.assertEqual(self.bling.asked, [])
+
+    async def test_a_list_without_a_period_does_not_ignore_one(self) -> None:
+        for topic, about in erp.ABOUT.items():
+            if about.span is erp.Span.NONE and topic is not Topic.CONTACTS:
+                with self.subTest(topic):
+                    self.before = Before()
+                    done = await self.ask(f"{about.label} de dezembro de 2026")
+                    self.assertIs(done.whole.kind, Kind.CLARIFY, done.whole.body)
+        self.before = Before()
+        self.assertIs((await self.ask("Procure o cliente “Maria” de ontem")).whole.kind, Kind.CLARIFY)
+        self.assertEqual(self.bling.asked, [])
+        self.assertIsNone(erp.read("Quais as comissões de dezembro de 2026?").topic)
+
+    async def test_a_document_may_answer_what_only_the_rest_api_has(self) -> None:
+        allowed = tools.offered(await self.use.access(), self.products, self.sold, True, True)
+        for message, kept in (("Quais são as formas de pagamento da loja?", True), (f"Contas a pagar {MONTH}", False)):
+            names = [one.name for one in tools.narrowed(allowed, message, Before())]
+            self.assertEqual(tools.LIBRARY in names, kept, message)
 
     async def test_a_period_it_cannot_read_is_asked_again_in_full(self) -> None:
         for when in ("nos últimos 30 dias", "desde 01/12/2026", "até 07/12/2026"):
@@ -522,12 +680,14 @@ class ClosedWorldTests(ErpChatCase):
     async def test_a_unit_is_refused_and_not_ignored(self) -> None:
         done = await self.ask(f"Contas a receber da loja Centro {MONTH}")
         self.assertIn(done.whole.kind, (Kind.REFUSED, Kind.CLARIFY))
+        done = await self.ask(f"Contas a receber {MONTH}", unidade="Centro")
+        self.assertEqual((done.whole.kind, done.whole.body), (Kind.REFUSED, tools.UNIT_NOT_SEPARATED))
         self.assertEqual(self.bling.asked, [])
 
     async def test_only_the_subject_that_was_read_costs_text(self) -> None:
         await self.ask(f"Contas a receber {MONTH}")
         self.assertEqual(self.proposed, ERP)
-        self.assertEqual(self.names, [tools.MISSING, tools.GUIDE, ERP])
+        self.assertEqual(self.names, [tools.GUIDE, ERP])
         allowed = tools.offered(await self.use.access(), self.products, self.sold, False, True)
         (spec,) = [one for one in tools.narrowed(allowed, "Contas a receber", Before()) if one.name == ERP]
         self.assertEqual(spec.parameters["properties"]["assunto"]["enum"], ["contas_a_receber"])
@@ -535,8 +695,13 @@ class ClosedWorldTests(ErpChatCase):
             self.assertNotIn(ERP, [one.name for one in tools.narrowed(allowed, other, Before())], other)
 
     async def test_an_old_lookup_that_was_tampered_with_is_nothing(self) -> None:
-        for wrong in ({"assunto": 1}, {"outro": "x"}, ["assunto"], {"nome": "x" * 61}):
-            self.assertIsNone(recall({"ferramenta": ERP, "bling": wrong}))
+        bills = {"assunto": "contas_a_pagar"}
+        for wrong in (
+            {"assunto": 1}, {"outro": "x"}, ["assunto"], bills | {"nome": "x" * 61}, {}, {"assunto": "xyz"},
+            bills | {"situacao": "xyz"}, bills | {"tipo": "xyz"}, bills | {"data": "xyz"}, bills | {"prazo": "dez"},
+        ):  # fmt: skip
+            self.assertIsNone(recall({"ferramenta": ERP, "bling": wrong}), wrong)
+        self.assertIsNone(recall({"ferramenta": ERP}))
         good = Lookup(ERP, erp=(("assunto", "contatos"), ("nome", PERSON)))
         self.assertEqual(recall(good.stored()), good)
         self.assertNotIn(PERSON, good.summary())

@@ -5,6 +5,7 @@ import unittest
 import uuid
 from datetime import date
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -22,7 +23,7 @@ from app.erp.rest import MOST_BYTES, BlingRest
 from app.integrations.catalog import USES, read_catalog
 from app.integrations.resilience import BlingForbidden, BlingLimited, BlingUnavailable
 from app.mcp_auth import AuthorizationRequired
-from app.products.bling_sold import BlingSold
+from app.products.bling_sold import MOST_ORDERS, BlingSold
 from app.sales_service import QueryFailed
 from app.tool_response import ResourceNotFound, ToolCallFailed, UnexpectedToolResponse, read_amount
 
@@ -70,6 +71,13 @@ class CoverageTests(unittest.TestCase):
     def test_the_published_matrix_is_the_one_of_the_code(self) -> None:
         self.assertEqual(coverage.DOCUMENT.read_text(encoding="utf-8"), coverage.matrix())
 
+    def test_the_operations_said_to_be_in_use_are_the_ones_the_code_calls(self) -> None:
+        sources = "".join(
+            Path("app", name).read_text(encoding="utf-8")
+            for name in ("assistant/erp_answers.py", "products/bling_sold.py")
+        )
+        self.assertEqual({path for path in operations() if f'"{path}"' in sources}, coverage.ANSWERED)
+
     def test_every_operation_is_classified_and_every_tool_exists(self) -> None:
         self.assertEqual(len(operations()), 106)
         self.assertEqual(len(TOOLS), 29)
@@ -99,6 +107,12 @@ class CoverageTests(unittest.TestCase):
         self.assertIs(product.field_needs("data[].precoCusto"), Permission.VIEW_COSTS)
         self.assertIs(order.field_needs("data.itens[].comissao.valor"), Permission.VIEW_COMMISSIONS)
         self.assertIs(order.field_needs("data.contato.nome"), Permission.VIEW_CUSTOMERS)
+        self.assertIs(order.field_needs("data.taxas.custoFrete"), Permission.VIEW_COSTS)
+        self.assertIs(order.field_needs("data.taxas.taxaComissao"), Permission.VIEW_COMMISSIONS)
+        invoice = operations()["/nfe/{idNotaFiscal}"]
+        for name in invoice.readable(Permission):
+            if name.rsplit(".", 1)[-1].startswith("valor"):
+                self.assertIs(invoice.field_needs(name), Permission.VIEW_COSTS, name)
         self.assertIsNone(product.field_needs("data[].nome"))
         self.assertIs(product.field_needs("data[].campoNovo"), False)
         self.assertIs(operations()["/contatos"].field_needs("data[].nome"), Permission.VIEW_CUSTOMERS)
@@ -235,6 +249,9 @@ class ReaderTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(wrong), self.assertRaises(UnexpectedToolResponse):
                 read_amount(wrong, "valor")
         self.assertEqual((read_amount(0.1, "valor"), read_amount(None, "valor")), (Decimal("0.1"), None))
+        self.assertEqual(
+            read_amount(5.551115123125783e-17, "saldo"), Decimal("5.551115123125783E-17")
+        )  # 0,1 + 0,2 − 0,3
 
 
 class RestTests(unittest.IsolatedAsyncioTestCase):
@@ -251,6 +268,9 @@ class RestTests(unittest.IsolatedAsyncioTestCase):
         rest = self.rest(httpx2.Response(200, json={"data": []}))
         await rest.get(WHO, "/caixas", {"idsCategorias": [1, 2], "dataInicial": "2026-12-01"})
         await rest.get(WHO, "/vendedores/{idVendedor}", {"idVendedor": "../usuarios"})
+        for elsewhere in ("", ".", ".."):
+            with self.assertRaises(ValueError):
+                await rest.get(WHO, "/vendedores/{idVendedor}", {"idVendedor": elsewhere})
         first, second = self.requests
         self.assertEqual((first.method, first.url.host, first.url.scheme), ("GET", "api.bling.com.br", "https"))
         self.assertEqual(first.url.params.get_list("idsCategorias[]"), ["1", "2"])
@@ -296,7 +316,18 @@ class SoldTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(page.more)
         self.assertEqual([name for name, _ in self.bling.asked], ["listSalesOrders", "getSalesOrder"])
         self.assertNotIn(PRIVATE, repr(page))
-        self.assertTrue((await self.read(self.order(), None)).more)
+        self.assertFalse((await self.read(self.order(), None)).more)
+
+    async def test_a_period_that_does_not_fit_is_refused_before_any_order_is_opened(self) -> None:
+        day = date(2026, 12, 2)
+        for pages in (
+            {"data": [{"id": number} for number in range(1, MOST_ORDERS + 2)]},
+            {"data": [{"id": 1}], "_meta": {"has_more": True}},
+        ):
+            bling = Mcp(pages)
+            with self.assertRaisesRegex(QueryFailed, "Escolha um período menor"):
+                await BlingSold().sold(bling, day, day, 1)
+            self.assertEqual([name for name, _ in bling.asked], ["listSalesOrders"])
 
     async def test_a_discount_leaves_the_amount_unknown(self) -> None:
         item = self.order()["itens"][0]

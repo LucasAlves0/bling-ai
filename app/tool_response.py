@@ -96,7 +96,8 @@ MOST = Decimal(10) ** 12  # um preço ou saldo acima disto é defeito da respost
 
 
 def read_amount(value: Any, name: str) -> Decimal | None:
-    """Um valor da resposta, exato. None é "não informou". O expoente é conferido antes de qualquer conta com ele."""
+    """Um valor da resposta, exato. None é "não informou". O expoente é conferido antes de qualquer conta com ele: o
+    menor `float` cabe, e “1E-999999” não."""
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, int | float | str):
@@ -106,7 +107,7 @@ def read_amount(value: Any, name: str) -> Decimal | None:
     except InvalidOperation:
         raise UnexpectedToolResponse(f"{name} não é número") from None
     exponent = amount.as_tuple().exponent
-    if not isinstance(exponent, int) or not -20 <= exponent <= 12 or abs(amount) > MOST:
+    if not isinstance(exponent, int) or not -400 <= exponent <= 12 or abs(amount) > MOST:
         raise UnexpectedToolResponse(f"{name} não é número")
     return amount
 

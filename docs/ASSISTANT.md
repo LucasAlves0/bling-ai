@@ -168,6 +168,9 @@ Mais vendidos, comparação de dois períodos, maior alta ou queda, média por d
 
 - **O modelo propõe só o assunto e o período.** Situação, dias de estoque e nome vêm da leitura que a aplicação faz da mensagem, e uma palavra que ela não entendeu vira pergunta, nunca um filtro ignorado.
 - **Vai ao modelo só o assunto lido**, e não os 26: uma pergunta comum não paga por eles.
+- **Uma data dita em uma lista sem período** (categorias, depósitos, vendedores) vira pergunta, assim como dois critérios que não combinam: "vencidas emitidas em novembro".
+- **Sem uma situação, as contas não têm um total único**: cada situação traz a sua soma, para o que já foi pago não parecer devido.
+- "E as canceladas?" depois das contas fala das contas, e não das vendas. "Todas" apaga a situação anterior.
 - **O modelo não recebe a resposta.** A aplicação consulta, soma e escreve. A tabela aparece e não fica guardada; o texto guardado não traz nome de cliente.
 - **As permissões de todas as partes são conferidas antes de cada página lida.** "Vendas x recebimentos" exige ver faturamento e financeiro, e a resposta some para quem perder uma delas.
 

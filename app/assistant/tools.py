@@ -420,10 +420,21 @@ def _group(asked: Asked, found: _Orders, earlier: Lookup | None) -> StatusGroup 
     return before
 
 
+_OF_SALES = re.compile(r"\b(?:pedidos?|vend\w+|fatur\w+|receitas?|ticket)\b")
+
+
+def _of_the_other(message: str, before: Before) -> bool:
+    """“E as canceladas?” depois das contas fala delas, e não das vendas: as duas têm canceladas."""
+    was = before.lookup is not None and before.lookup.tool == ERP
+    return was and not _OF_SALES.search(fold(message))
+
+
 async def _orders(asked: Asked, found: _Orders) -> Outcome:
     if meaning.is_an_analysis(asked.message):
         return clarify(OTHER_QUESTION)
     earlier = asked.earlier(found)
+    if _of_the_other(asked.message, asked.before):
+        return clarify(_ASK["consulta"])
     if not (earlier and earlier.tool in (ORDERS, TOTAL)) and not heard.asks_for_orders(asked.message):
         return clarify(_ASK["consulta"])
     group = _group(asked, found, earlier)
@@ -465,6 +476,8 @@ async def _total(asked: Asked, found: _Total) -> Outcome:
     if meaning.is_an_analysis(asked.message):
         return clarify(OTHER_QUESTION)
     earlier = asked.earlier(found)
+    if _of_the_other(asked.message, asked.before):
+        return clarify(_ASK["consulta"])
     if not (earlier and earlier.tool == TOTAL) and not heard.asks_for_a_total(asked.message):
         return clarify(_ASK["consulta"])
     if heard.read_status(asked.message) not in (Status.NONE, Status.ALL, StatusGroup.COUNTED):
@@ -1048,7 +1061,10 @@ async def _erp(asked: Asked, found: _Erp) -> Outcome:
         return refuse(NOT_ON)
     earlier = asked.earlier(found)
     kept = dict(earlier.erp) if earlier and earlier.tool == ERP else {}
-    read = erp.read(asked.message, Topic(kept["assunto"]) if kept else None)
+    message = asked.message
+    if kept and earlier.waits == Waits.HORIZON:  # “15 dias”, ou só “15”, responde ao que foi perguntado
+        message = meaning.as_horizon(message)
+    read = erp.read(message, Topic(kept["assunto"]) if kept else None)
     if read.topic is None:
         return clarify("O que devo consultar no Bling? Por exemplo: contas a receber, notas fiscais ou compras.")
     if read.several:
@@ -1068,6 +1084,9 @@ async def _erp(asked: Asked, found: _Erp) -> Outcome:
     read, reused = erp.merged(read, kept)
     if reused:
         asked.reused.append("critérios")
+    read = erp.everything(read)
+    if doubt := erp.doubt(read):
+        return clarify(doubt, Lookup(ERP, erp=tuple(erp.kept(replace(read, side=None, dated=None)).items())))
     waiting = Lookup(ERP, erp=tuple(erp.kept(read).items()))
     known = await places(asked.use.database, asked.who, Permission.USE_CHAT)
     if found.unidade or heard.names_a_unit(asked.message, [one.name for one in known]):
@@ -1079,19 +1098,23 @@ async def _erp(asked: Asked, found: _Erp) -> Outcome:
         return refuse(NO_SALES)
     if stocked and asked.products is None:
         return refuse(NO_SOURCE)
-    rules, span = await asked.use.rules(), None
+    if about.span is erp.Span.NONE and heard.read_when(read.left).time is not Time.NONE:
+        return clarify(f"{about.label}: o Teseu não separa esta lista por período. Peça sem a data, ou veja no Bling.")
+    rules, span, recent = await asked.use.rules(), None, False
     today = asked.now.astimezone(erp_answers.LOCAL).date()
     if about.span is erp.Span.ASKED:
         said = replace(asked, message=read.left)
         late = read.state == "vencidas" and heard.read_when(read.left).time is Time.NONE
         if late and found.periodo is None and not (earlier and earlier.start):
-            span = today - _YEAR, today - timedelta(days=1)
+            # Ninguém disse este período: a resposta avisa, e ele não passa para a próxima pergunta.
+            span, recent = (today - _YEAR, today - timedelta(days=1)), True
         else:
             dates = await _dates(said, found, rules)
             if isinstance(dates, Outcome):
                 return _waiting(dates, waiting)
             span = dates
-        waiting = replace(waiting, start=span[0], end=span[1], rules=rules.number)
+        if not recent:
+            waiting = replace(waiting, start=span[0], end=span[1], rules=rules.number)
     if stocked and read.horizon is None:
         return clarify(planning.QUESTIONS[Waits.HORIZON], replace(waiting, waits=Waits.HORIZON))
     if stocked and not 1 <= read.horizon <= meaning.MAX_HORIZON:
@@ -1109,7 +1132,7 @@ async def _erp(asked: Asked, found: _Erp) -> Outcome:
 
     scope = partial(deposit_scope, asked.use.database, asked.who, Permission.VIEW_STOCK, unit=None)
     seen = Witness(asked.use, still)
-    question = erp_answers.Question(read, span, needs, rules, asked.now, asked.products, asked.sold, scope)
+    question = erp_answers.Question(read, span, needs, rules, asked.now, asked.products, asked.sold, scope, recent)
     try:
         done = await erp_answers.answer(question, seen)
     except NotAvailable as exc:  # nada foi pedido ao Bling
@@ -1365,7 +1388,12 @@ def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tu
             spec = _erp_spec([read.topic])
             said_now = erp.read(message)
             if said_now.clear:
-                return (*(one for one in allowed if one.name in (MISSING, GUIDE)), spec)
+                # Sem `pedir_informacao`: o que falta, a própria consulta pergunta, e guarda o assunto. O que só a REST
+                # lê pode estar em um documento da loja.
+                also = (GUIDE, LIBRARY) if erp_answers.only_rest(read.topic) else (GUIDE,)
+                return (*(one for one in allowed if one.name in also), spec)
+            if _of_the_other(message, earlier):
+                allowed = tuple(one for one in allowed if one.name not in (ORDERS, TOTAL))
             allowed = (*allowed, spec)
     if LIBRARY in names:
         was = earlier.lookup is not None and earlier.lookup.tool == LIBRARY

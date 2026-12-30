@@ -70,6 +70,8 @@ A documentação do MCP também oferece ferramentas que **escrevem**: criar e al
 
 `app/products/bling.py` lê produtos, depósitos, saldos, categorias e o código da peça no fornecedor. Segue `ProductSource`, usa a conexão, a permissão e o ritmo que já existem, e **não pode ser chamado**: nenhuma das ferramentas dele está em `READ_TOOLS`, e a instalação não liga nenhum tipo de dado (`BLING_READS` vazio). Testes garantem isso.
 
+`/vendedores` é outro ponto a conferir: o contrato público descreve a resposta como um objeto, embora o caminho seja o de uma lista. O leitor espera uma lista e recusa o resto.
+
 A documentação mostrou três enganos fáceis, que o leitor foi escrito para evitar. Só a conta real confirma:
 
 | Engano | O que faz |

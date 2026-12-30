@@ -38,6 +38,8 @@ class BlingRest:
         if operation is None or operation.left_out or not arguments.keys() <= operation.parameters.keys():
             raise ValueError("Operação não permitida.")
         placed = {name for name, kind in operation.parameters.items() if kind.startswith("/")}
+        if any(str(arguments.get(name, "")).strip(".") == "" for name in placed):  # vazio, “.” ou “..”: outro caminho
+            raise ValueError("Operação não permitida.")
         where = path.format(**{name: quote(str(arguments[name]), safe="") for name in placed})
         query = [
             (f"{name}[]" if isinstance(value, list) else name, str(one).lower() if isinstance(one, bool) else str(one))

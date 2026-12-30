@@ -506,7 +506,7 @@ class BlingConnection:
             logger.error("Conexão MCP falhou na etapa %s: %s", found.stage, found.message)
         else:
             self._local.catalog = (generation, tools)
-            await self.note(Call(generation, None, 0, 1, catalog=read_catalog(tools)))
+            await self.note(Call(generation, None, 0, 1, catalog=read_catalog(tools, self.more)))
             logger.info("Conexão MCP concluída: %d ferramentas listadas.", len(tools))
         finally:
             attempt.watch.cancel()

@@ -227,10 +227,11 @@ class Operation:
         last = inside.removesuffix("[]").rsplit(".", 1)[-1].removesuffix("[]")
         if _ADDRESSED.search(inside):
             return False  # endereço de alguém: nenhuma pergunta da loja precisa dele
+        # Em uma nota de entrada, o valor de cada item é quanto a empresa pagou por ele.
+        if last in _COSTS or (self.path == "/nfe/{idNotaFiscal}" and last.startswith("valor") and last in _OPEN):
+            return P.VIEW_COSTS
         if re.search(r"(?:^|\.)(?:comissao|comissoes|taxas)\b", inside) or last in _COMMISSIONS:
             return P.VIEW_COMMISSIONS
-        if last in _COSTS:
-            return P.VIEW_COSTS
         if last in ("nome", "fantasia") and (_SOMEBODY.search(inside) or self.data is Data.PEOPLE):
             return P.VIEW_CUSTOMERS
         return None if last in _OPEN else False
@@ -315,6 +316,18 @@ _NAMES = {
 }
 
 
+# As operações que alguma resposta do assistente ou a análise de vendidos já usa. As outras o leitor aceita, e ninguém
+# as chama ainda. Um teste compara esta lista com o código.
+ANSWERED = frozenset(
+    {
+        "/canais-venda", "/caixas", "/categorias/produtos", "/contas/pagar", "/contas/receber", "/contatos",
+        "/contratos", "/depositos", "/formas-pagamentos", "/grupos-produtos", "/listas-precos", "/logisticas", "/nfce",
+        "/nfe", "/nfse", "/ordens-producao", "/ordens/servico", "/pedidos/compras", "/pedidos/vendas/{idPedidoVenda}",
+        "/propostas-comerciais", "/situacoes/modulos", "/situacoes/modulos/{idModuloSistema}/transicoes", "/vendedores",
+    }
+)  # fmt: skip
+
+
 def matrix() -> str:
     """docs/BLING_COVERAGE.md. Um teste exige que o arquivo seja igual a isto."""
     found = sorted(operations().values(), key=lambda one: (one.module, one.path))
@@ -330,8 +343,11 @@ def matrix() -> str:
         "**Nenhuma conta foi acessada para montar esta matriz.**",
         "",
         f"- Operações de leitura documentadas: **{len(found)}** na REST, das quais **{len(TOOLS)}** também no MCP.",
-        f"- Implementadas no leitor e testadas com simulador: **{built}** de {len(found)} ({built / len(found):.0%}).",
-        f"- Validadas com dados reais: **{tally[Coverage.REAL]}** ({tally[Coverage.REAL] / len(found):.0%}).",
+        f"- Aceitas pelo leitor e testadas com simulador: **{built}** de {len(found)} ({built / len(found):.0%}).",
+        f"- Usadas hoje por uma resposta: **{len(ANSWERED)}**, com asterisco na tabela. As outras o leitor já lê, e "
+        "nenhuma pergunta chega a elas.",
+        f"- Com a ferramenta validada em dados reais, pelo código anterior a este leitor: **{tally[Coverage.REAL]}** "
+        f"({tally[Coverage.REAL] / len(found):.0%}).",
         f"- Prontas, à espera de ler o contrato do MCP em uma conta real: **{tally[Coverage.READY]}**.",
         f"- Prontas, à espera de um aplicativo REST autorizado: **{tally[Coverage.REST]}**.",
         f"- Fora, por segurança: **{tally[Coverage.OUT]}**.",
@@ -347,7 +363,8 @@ def matrix() -> str:
         said = f"{coverage(one)}: {one.left_out}" if one.left_out else str(coverage(one))
         fields = "—" if one.left_out else f"{len(one.readable(P))} de {len(one.fields)}"
         tool = f"`{one.tool}`" if one.tool else "—"
-        lines.append(f"| {one.module} | `{one.path}` | {tool} | {one.data} | {named} | {fields} | {said} |")
+        used = " \\*" if one.path in ANSWERED else ""
+        lines.append(f"| {one.module} | `{one.path}`{used} | {tool} | {one.data} | {named} | {fields} | {said} |")
     lines += [
         "",
         "Um campo que não é lido traz documento, contato, endereço, observação livre, endereço de arquivo ou um dado "

@@ -1,7 +1,7 @@
 """Os itens vendidos, lidos pedido por pedido no Bling. Preparada, e desligada até a conferência em uma conta real.
 
-A lista de pedidos não traz os itens: cada pedido custa uma consulta. Por isso a página é pequena, e quem analisa um
-período grande recebe uma recusa, e não uma conta pela metade.
+A lista de pedidos não traz os itens: cada pedido custa uma consulta, e o Bling aceita três por segundo da empresa
+inteira. Por isso a lista vem antes: um período que não cabe no prazo da pergunta é recusado sem abrir nenhum pedido.
 """
 
 from datetime import date
@@ -11,10 +11,11 @@ from typing import Any
 from app.bling_mcp import BlingReading
 from app.erp.reader import ErpReader
 from app.products.sold import Line, SoldPage
-from app.sales_service import bling_errors
+from app.sales_service import Failure, QueryFailed, bling_errors
 from app.tool_response import UnexpectedToolResponse, read_amount, read_has_more, read_list
 
-PER_PAGE = 10
+PER_PAGE = 100
+MOST_ORDERS = 40  # cerca de 14 segundos dos 25 que uma pergunta tem
 
 
 class BlingSold:
@@ -28,6 +29,12 @@ class BlingSold:
             }  # fmt: skip
             result = await bling.call_read_tool("listSalesOrders", arguments)
             orders, more = read_list(result), read_has_more(result)
+            if more or len(orders) > MOST_ORDERS:
+                raise QueryFailed(
+                    Failure.INVALID,
+                    f"O período tem mais de {MOST_ORDERS} pedidos, e ler os itens de cada um demoraria demais. "
+                    "Escolha um período menor.",
+                )
             # Sem comissão, custo ou comprador: o leitor não tem nenhuma dessas permissões.
             reader, lines = ErpReader(()), []
             for order in orders:
@@ -35,7 +42,7 @@ class BlingSold:
                 if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
                     raise UnexpectedToolResponse("pedido sem identidade")
                 lines += _lines(await reader.one(bling, "/pedidos/vendas/{idPedidoVenda}", idPedidoVenda=number))
-            return SoldPage(tuple(lines), bool(orders) if more is None else more)
+            return SoldPage(tuple(lines), False)
 
 
 def _lines(order: dict[str, Any]) -> list[Line]:

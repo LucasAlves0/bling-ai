@@ -11,17 +11,20 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from fractions import Fraction
 from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.access.permissions import Permission
 from app.assistant.analysis import MAX_READS, SECONDS
 from app.assistant.erp import ABOUT, Reading, Topic
-from app.assistant.phrases import brl, fold, period
+from app.assistant.phrases import br, brl, fold, period
 from app.assistant.proof import Witness
 from app.bling_mcp import BlingReading
 from app.business_rules.versions import RulesVersion
-from app.erp.reader import ErpReader, Listed, Row
+from app.erp.coverage import operations
+from app.erp.reader import ErpReader, Listed, NotAvailable, Row
+from app.products.analysis import shown
 from app.products.service import Stocked, stock_of
 from app.products.sold import Period, Sold, SoldSource, sold_of
 from app.products.source import ProductSource
@@ -91,6 +94,7 @@ class Question:
     products: ProductSource | None = None
     sold: SoldSource | None = None
     scope: Callable[[], Awaitable[Any]] | None = None
+    recent: bool = False  # o período foi escolhido pela aplicação, e não pela pessoa
 
     @property
     def today(self) -> date:
@@ -206,11 +210,12 @@ def _partial(found: Listed, warnings: list[str]) -> str:
 
 async def _money_list(question: Question, seen: Witness) -> Answer:
     asked, receives = question.asked, question.asked.topic is Topic.RECEIVABLE
-    states = _MONEY.get(asked.state or "", ())
     settled = asked.state == "quitadas"
+    # Com as quitadas vêm as quitadas em parte: também entrou dinheiro nelas, e isso é dito à parte.
+    states = (SETTLED, PARTIAL) if settled else _MONEY.get(asked.state or "", ())
     dated = asked.dated or ("quitacao" if settled else "vencimento")
     start, end = question.span
-    if asked.state == "vencidas":
+    if asked.state == "vencidas":  # com a data de emissão, a pergunta voltou antes de chegar aqui
         dated, end = "vencimento", min(end, question.today - timedelta(days=1))
         if end < start:
             raise QueryFailed(Failure.INVALID, "Nesse período, nada pode ter vencido ainda.")
@@ -238,22 +243,37 @@ async def _money_list(question: Question, seen: Witness) -> Answer:
         said = "recebidas" if receives else "pagas"
     elif asked.state == "parciais" and receives:
         said = "recebidas em parte"
-    alone = len(found.rows) == 1
+    counted = [row for row in found.rows if row.get("situacao") == SETTLED] if settled else found.rows
+    part = [row for row in found.rows if row.get("situacao") == PARTIAL]
+    alone = len(counted) == 1
     if settled:
         what = f"conta {said.removesuffix('s')}" if alone else f"contas {said}"
     else:
         what = f"{'conta' if alone else 'contas'} a {label}{f', {said}' if said else ''}"
-    amount, missing = _sum(found.rows, "valor")
-    text = f"{_partial(found, warnings)}{len(found.rows)} {what}"
-    text += f", somando {brl(amount)}." if found.rows else "."
+    amount, _ = _sum(counted, "valor")
+    _, missing = _sum(found.rows, "valor")
+    text = f"{_partial(found, warnings)}{len(counted)} {what}"
+    text += f", somando {brl(amount)}." if counted and states else "."
+    if settled and part:
+        promised, _ = _sum(part, "valor")
+        text += (
+            f" Outras {said} em parte: {_count(len(part), 'conta', 'contas')} de {brl(promised)} no valor inteiro. O "
+            "Bling não diz quanto já foi pago delas."
+        )
     if missing:
         warnings.append(f"{_count(missing, 'conta veio', 'contas vieram')} sem valor e ficaram fora da soma.")
-    if any(row.get("situacao") == PARTIAL for row in found.rows):
+    if part and not settled:
         warnings.append("Nas contas quitadas em parte, a soma usa o valor inteiro: o Bling não diz quanto falta.")
+    if question.recent and asked.state == "vencidas":
+        warnings.append(f"Procurei só as que venceram desde {br(start)}: pode haver mais antigas.")
     if not states and found.rows:
-        tally = Counter(names.get(row.get("situacao"), "Outra situação") for row in found.rows)
-        text += " " + "; ".join(f"{name}: {number}" for name, number in tally.most_common()) + "."
-    if settled:
+        # Sem um total: ele juntaria o que falta pagar com o que já foi pago ou cancelado.
+        groups: dict[str, list[Row]] = defaultdict(list)
+        for row in found.rows:
+            groups[names.get(row.get("situacao"), "Outra situação")].append(row)
+        each = sorted(groups.items(), key=lambda one: -len(one[1]))
+        text += " " + "; ".join(f"{name}: {len(rows)}, {brl(_sum(rows, 'valor')[0])}" for name, rows in each) + "."
+    if dated == "quitacao":
         warnings.append("O Bling filtra pela data da quitação e não a repete em cada conta.")
     columns = [("Vencimento", _on("vencimento")), ("Situação", _named(names)), ("Valor", _money("valor"))]
     if receives and question.named:
@@ -295,7 +315,14 @@ async def _sales_and_receipts(question: Question, seen: Witness) -> Answer:
     whole = [row for row in found.rows if row.get("situacao") == SETTLED]
     part = [row for row in found.rows if row.get("situacao") == PARTIAL]
     received, missing = _sum(whole, "valor")
-    promised, _ = _sum(part, "valor")
+    promised, unknown = _sum(part, "valor")
+    missing += unknown
+    if total.regra.substituida:
+        warnings.append("A empresa publicou outra regra durante este cálculo. Refaça a pergunta para usá-la.")
+    if total.situacoes_desconhecidas:
+        warnings.append(
+            f"{total.situacoes_desconhecidas} pedidos têm uma situação que a conta não lista e ficaram fora."
+        )
     if missing:
         warnings.append(f"{_count(missing, 'conta recebida veio', 'contas recebidas vieram')} sem valor.")
     text = (
@@ -436,6 +463,7 @@ class _Bought:
     orders: Listed
     states: dict[int, str]
     names: dict[int, str]
+    nameless: bool = False  # a leitura de contatos não está ligada
 
     def state(self, row: Row) -> str | None:
         return self.states.get(_of(row, "situacao.id"))
@@ -444,7 +472,12 @@ class _Bought:
         return fold(self.state(row) or "").strip() in kinds
 
     def supplier(self, row: Row) -> str | None:
-        return self.names.get(_of(row, "fornecedor.id"))
+        one = _of(row, "fornecedor.id")
+        return self.names.get(one) or (f"Fornecedor {one}" if one else None)
+
+    def warn(self, warnings: list[str]) -> None:
+        if self.nameless:
+            warnings.append("A leitura de contatos não está ligada: a tabela traz só o número de cada fornecedor.")
 
 
 async def _bought(question: Question, seen: Witness) -> _Bought:
@@ -452,21 +485,29 @@ async def _bought(question: Question, seen: Witness) -> _Bought:
 
     async def read(bling: BlingReading, reader: ErpReader) -> _Bought:
         orders = await reader.every(bling, "/pedidos/compras", dataInicial=start, dataFinal=end)
-        states = await _purchase_states(bling, reader) if orders.rows else {}
+        try:
+            states = await _purchase_states(bling, reader) if orders.rows else {}
+        except NotAvailable:
+            states = {}
         names: dict[int, str] = {}
+        nameless = False
         ids = sorted({one for row in orders.rows if isinstance(one := _of(row, "fornecedor.id"), int) and one})
         for first in range(0, len(ids) if question.named else 0, 100):
             some = ids[first : first + 100]
-            people = await reader.every(bling, "/contatos", criterio=1, idsContatos=some)
+            try:
+                people = await reader.every(bling, "/contatos", criterio=1, idsContatos=some)
+            except NotAvailable:  # os pedidos já foram lidos, e respondem sem os nomes
+                nameless = True
+                break
             if {row.get("id") for row in people.rows} - set(some):
                 raise UnexpectedToolResponse("contato que não foi pedido")
             names |= {row["id"]: row["nome"] for row in people.rows if row.get("nome")}
-        return _Bought(orders, states, names)
+        return _Bought(orders, states, names, nameless)
 
     return await _read(question, seen, read)
 
 
-_NO_STATES = "Não reconheci as situações de compra desta conta do Bling"
+_NO_STATES = "Não consegui reconhecer as situações de compra desta conta do Bling"
 
 
 def _purchase_columns(question: Question, bought: _Bought) -> list:
@@ -482,6 +523,7 @@ def _purchase_columns(question: Question, bought: _Bought) -> list:
 async def _purchases(question: Question, seen: Witness) -> Answer:
     bought = await _bought(question, seen)
     rows, warnings = bought.orders.rows, []
+    bought.warn(warnings)
     amount, missing = _sum(rows, "total")
     text = f"{_partial(bought.orders, warnings)}{_count(len(rows), 'pedido de compra', 'pedidos de compra')}"
     text += f", somando {brl(amount)}." if rows else "."
@@ -509,22 +551,28 @@ async def _pending(question: Question, seen: Witness) -> Answer:
     }
     today = question.today.isoformat()
     late = [row for row in rows if (day := str(row.get("dataPrevista") or "")[:10]) and day < today]
+    undated = sum(not row.get("dataPrevista") for row in rows)
+    only_late = question.asked.state == "atrasadas"
+    rows = late if only_late else rows
+    bought.warn(warnings)
     amount, missing = _sum(rows, "total")
     text = f"{_partial(bought.orders, warnings)}{_count(len(rows), 'pedido', 'pedidos')} de compra "
-    text += f"{'pendente' if len(rows) == 1 else 'pendentes'}"
+    word = "atrasado" if only_late else "pendente"
+    text += f"{word if len(rows) == 1 else f'{word}s'}"
     text += f", somando {brl(amount)}." if rows else "."
-    if late:
+    if late and not only_late:
         text += f" {_count(len(late), 'passou', 'passaram')} da data prevista."
     if missing:
         warnings.append(f"{_count(missing, 'pedido veio', 'pedidos vieram')} sem total.")
     if odd:
         warnings.append(f"Não sei se estas situações contam como pendentes e deixei de fora: {', '.join(sorted(odd))}.")
-    if undated := sum(not row.get("dataPrevista") for row in rows):
-        warnings.append(f"{_count(undated, 'pedido não tem', 'pedidos não têm')} data prevista.")
+    if undated:
+        warnings.append(f"{_count(undated, 'pedido pendente não tem', 'pedidos pendentes não têm')} data prevista.")
     warnings.append("Só entram os pedidos feitos no período.")
     criteria = [("Período", period(*question.span)), ("Data", "Data do pedido"), _WHOLE]
     rows.sort(key=lambda row: str(row.get("dataPrevista") or "9999"))
-    return Answer(text, criteria, _table("Compras pendentes", _purchase_columns(question, bought), rows), warnings)
+    title = "Compras atrasadas" if only_late else "Compras pendentes"
+    return Answer(text, criteria, _table(title, _purchase_columns(question, bought), rows), warnings)
 
 
 async def _suppliers(question: Question, seen: Witness) -> Answer:
@@ -533,6 +581,11 @@ async def _suppliers(question: Question, seen: Witness) -> Answer:
     counted = [row for row in bought.orders.rows if not bought.of(row, _UNDONE)]
     if counted and not bought.states:
         warnings.append(f"{_NO_STATES}: a conta pode incluir pedidos cancelados.")
+    elif strange := sum(bought.state(row) is None for row in counted):
+        warnings.append(
+            f"{_count(strange, 'pedido tem', 'pedidos têm')} uma situação que não reconheci e podem estar cancelados."
+        )
+    bought.warn(warnings)
     groups: dict[int, list[Row]] = defaultdict(list)
     for row in counted:
         if isinstance(one := _of(row, "fornecedor.id"), int) and one:
@@ -551,8 +604,13 @@ async def _suppliers(question: Question, seen: Witness) -> Answer:
         for place, one in enumerate(order, 1)
     ]  # fmt: skip
     _partial(bought.orders, warnings)
-    if not ranked:
+    if not bought.orders.rows:
         text = "Não encontrei compras nesse período."
+        if bought.orders.gap:
+            text = "Não consegui ler as compras do período por inteiro, e nenhuma veio."
+    elif not ranked:
+        text = f"Li {_count(len(bought.orders.rows), 'pedido', 'pedidos')} de compra, e nenhum serve para comparar "
+        text += "fornecedores."
     else:
         whole = sum((amount for amount, _ in totals.values()), Decimal(0))
         first = totals[order[0]][0]
@@ -585,8 +643,12 @@ async def _suppliers(question: Question, seen: Witness) -> Answer:
 class _Need:
     product: Sold
     available: Decimal | None
-    daily: Decimal
+    days: int
     horizon: int
+
+    @property
+    def daily(self) -> Decimal:
+        return self.product.quantity / self.days
 
     @property
     def lasts(self) -> Decimal | None:
@@ -598,10 +660,14 @@ class _Need:
     def missing(self) -> int | None:
         if self.available is None:
             return None
-        return max(0, math.ceil(self.daily * self.horizon - self.available))
+        # Uma só divisão, exata: a dízima do ritmo pediria uma peça a mais.
+        short = Fraction(self.product.quantity * self.horizon - self.available * self.days) / self.days
+        return max(0, math.ceil(short))
 
 
-async def _needs(question: Question, seen: Witness, most: int) -> tuple[Period, list[_Need], Stocked | None, bool]:
+async def _needs(
+    question: Question, span: tuple[date, date], seen: Witness, most: int
+) -> tuple[Period, list[_Need], Stocked | None, bool]:
     left = MAX_READS
 
     async def spend() -> None:
@@ -610,8 +676,9 @@ async def _needs(question: Question, seen: Witness, most: int) -> tuple[Period, 
         if left < 0:
             raise QueryFailed(Failure.UNAVAILABLE, "A conta leria páginas demais. Escolha um período menor.")
 
-    (sales,), _ = await sold_of(seen, question.sold, (question.span,), spend, question.rules)
-    best = sorted(sales.products.values(), key=lambda one: (-one.quantity, one.product_id))
+    (sales,), _ = await sold_of(seen, question.sold, (span,), spend, question.rules)
+    sold = [one for one in sales.products.values() if one.quantity > 0]
+    best = sorted(sold, key=lambda one: (-one.quantity, one.product_id))
     chosen = best[:most]
     if not chosen:
         return sales, [], None, False
@@ -620,20 +687,23 @@ async def _needs(question: Question, seen: Witness, most: int) -> tuple[Period, 
         return await stock_of(bling, question.products, question.scope, tuple(one.product_id for one in chosen), None)
 
     stock = await seen.run(P.VIEW_STOCK, read)
-    found = [
-        _Need(one, stock.stock[one.product_id].disponivel, one.quantity / sales.days, question.asked.horizon)
-        for one in chosen
-    ]
+    found = [_Need(one, stock.stock[one.product_id].disponivel, sales.days, question.asked.horizon) for one in chosen]
     return sales, found, stock, len(best) > most
 
 
 def _number(value: Decimal | int | None) -> str | None:
-    return None if value is None else f"{Decimal(value).quantize(Decimal('0.1')).normalize():f}".replace(".", ",")
+    if value is None:
+        return None
+    return "menos de 0,01" if 0 < value < Decimal("0.01") else shown(Decimal(value))
 
 
 async def _to_buy(question: Question, seen: Witness) -> Answer:
     buying = question.asked.topic is Topic.BUY
-    sales, found, stock, cut = await _needs(question, seen, MOST_PRODUCTS if buying else BEST)
+    # Os dias que ainda não chegaram não venderam nada: entrar na conta só faria o ritmo parecer menor.
+    start, end = question.span[0], min(question.span[1], question.today)
+    if end < start:
+        raise QueryFailed(Failure.INVALID, "Esse período ainda não começou. Diga um que já tenha vendas.")
+    sales, found, stock, cut = await _needs(question, (start, end), seen, MOST_PRODUCTS if buying else BEST)
     horizon, warnings = question.asked.horizon, []
     if sales.gap:
         warnings.append(f"Vendas incompletas: {sales.gap} O que falta comprar pode ser mais do que isto.")
@@ -648,18 +718,26 @@ async def _to_buy(question: Question, seen: Witness) -> Answer:
     warnings.append("É uma conta simples pelo ritmo do período: não considera época do ano, prazo de entrega ou lote.")
     if stock and stock.stale:
         warnings.append("Os saldos têm mais de 15 minutos.")
-    when = period(*question.span)
-    if not found:
+    if end < question.span[1]:
+        warnings.append(f"O período vai além de hoje: usei as vendas até {br(end)}.")
+    when = period(start, end)
+    if not found and sales.gap:
+        text = f"Não consegui ler por inteiro as vendas {when}, e nenhum item veio."
+    elif not found:
         text = f"Não encontrei itens vendidos {when}."
     elif unknown == len(found):
         text = "Não consegui o saldo de nenhum dos produtos vendidos, então não sei dizer o que falta."
+    elif not short and sales.gap:
+        text = "As vendas não vieram inteiras, então não dá para dizer que o estoque dura."
     elif not short:
         text = f"Pelo ritmo {when}, nenhum dos {len(found) - unknown} produtos com saldo conhecido dura menos de "
         text += f"{horizon} dias."
     else:
-        text = f"Pelo ritmo {when}, {_count(len(short), 'produto dura', 'produtos duram')} menos de {horizon} dias."
+        least = "ao menos " if sales.gap else ""
+        text = f"Pelo ritmo {when}, {least}{_count(len(short), 'produto dura', 'produtos duram')} menos de "
+        text += f"{horizon} dias."
         first = [f"{one.product.description}, {_number(one.lasts)} dias" for one in short[:3]]
-        text += f" Os que acabam antes: {'; '.join(first)}."
+        text += f" {'No máximo' if sales.gap else 'Os que acabam antes'}: {'; '.join(first)}."
     rows = [
         {
             "codigo": one.product.code, "nome": one.product.description, "dia": _number(one.daily),
@@ -668,11 +746,12 @@ async def _to_buy(question: Question, seen: Witness) -> Answer:
         for one in short
     ]  # fmt: skip
     columns = [
-        ("Código", _at("codigo")), ("Produto", _at("nome")), ("Vende por dia", _at("dia")),
-        ("Disponível", _at("tem")), ("Dura (dias)", _at("dura")),
+        ("Código", _at("codigo")), ("Produto", _at("nome")),
+        ("Vende por dia, ao menos" if sales.gap else "Vende por dia", _at("dia")), ("Disponível", _at("tem")),
+        ("Dura no máximo (dias)" if sales.gap else "Dura (dias)", _at("dura")),
     ]  # fmt: skip
     if buying:
-        columns.append((f"Falta para {horizon} dias", _at("falta")))
+        columns.append((f"Falta{', ao menos,' if sales.gap else ''} para {horizon} dias", _at("falta")))
     criteria = [
         ("Vendas", when),
         ("Ritmo", "Quantidade vendida dividida por todos os dias do período"),
@@ -758,6 +837,11 @@ _PLAIN = {
 }  # fmt: skip
 
 
+def only_rest(topic: Topic) -> bool:
+    """O assunto depende de um caminho que o MCP não tem: sem um aplicativo do Bling, a consulta é recusada."""
+    return topic in _PLAIN and operations()[_PLAIN[topic].path].tool is None
+
+
 async def _plain(question: Question, seen: Witness) -> Answer:
     about = _PLAIN[question.asked.topic]
     filters = dict(zip(about.dates, question.span, strict=True)) if about.dates else {}
@@ -787,7 +871,9 @@ async def _proposals(question: Question, seen: Witness) -> Answer:
 
     found = await _read(question, seen, read)
     warnings: list[str] = []
-    amount, _ = _sum(found.rows, "total")
+    amount, missing = _sum(found.rows, "total")
+    if missing:
+        warnings.append(f"{_count(missing, 'proposta veio', 'propostas vieram')} sem total.")
     text = f"{_partial(found, warnings)}{_count(len(found.rows), 'proposta', 'propostas')}"
     text += f" na situação “{state}”" if state else ""
     text += f", somando {brl(amount)}." if found.rows else "."

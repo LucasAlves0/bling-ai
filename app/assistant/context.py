@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from app.access.context import Identity, company_transaction
 from app.access.permissions import Permission, Reach
 from app.assistant.conversations import State, Turn
+from app.assistant.erp import ERP, valid
 from app.assistant.heard import another_unit
 from app.assistant.meaning import MAX_HORIZON, MAX_TOP, Operation
 from app.assistant.phrases import fold
@@ -161,6 +162,8 @@ def _analysis(kept: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(erp, dict) or not erp.keys() <= ERP_FIELDS:
         raise ValueError
     if any(not isinstance(one, str) or not 1 <= len(one) <= 60 for one in (*technical.values(), *erp.values())):
+        raise ValueError
+    if (kept.get("ferramenta") == ERP or erp) and not valid(erp):
         raise ValueError
     start, end = kept.get("base", (None, None))
     return {

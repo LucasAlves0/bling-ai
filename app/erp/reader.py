@@ -190,6 +190,14 @@ def _honours(operation: Operation, arguments: Mapping[str, Any], row: Mapping[st
             continue
         if not arguments.get(f"{stem}Inicial", day) <= day <= arguments.get(f"{stem}Final", day):
             raise UnexpectedToolResponse("um registro fora do período pedido")
+    kind = row.get("tipo")  # entrada ou saída: o contrato não diz se vem como número ou texto
+    if (
+        operation.path == "/nfe"
+        and "tipo" in arguments
+        and isinstance(kind, int | str)
+        and str(kind) != str(arguments["tipo"])
+    ):
+        raise UnexpectedToolResponse("um registro de outro tipo")
     for name, place in _STATUS.items():
         if name not in arguments:
             continue
