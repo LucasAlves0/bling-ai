@@ -40,10 +40,11 @@ class PassageTests(unittest.TestCase):
     def test_a_page_keeps_its_number_and_the_section_goes_on(self):
         texts = "1. Instalação\nNivele o aparelho.", "Ligue na tensão.", "2. Limpeza\nLave o filtro.", "Seque bem."
         pages = [f"Manual fictício LX\n{text}\nPágina {n} de 4" for n, text in enumerate(texts, 1)]
-        found = split(pages, numbered=True)
+        first, *found = split(pages, numbered=True)
+        self.assertEqual((first.page, first.body), (1, "Manual fictício LX"))  # o cabeçalho repetido fica uma vez só
         self.assertEqual([one.page for one in found], [1, 2, 3, 4])
         self.assertEqual([one.section for one in found], ["1. Instalação"] * 2 + ["2. Limpeza"] * 2)
-        self.assertNotIn("Manual fictício", " ".join(one.body for one in found))  # cabeçalho repetido
+        self.assertNotIn("Manual fictício", " ".join(one.body for one in found))
         self.assertNotIn("de 4", " ".join(one.body for one in found))
 
     def test_nothing_is_lost_and_no_passage_is_too_long(self):
@@ -52,6 +53,13 @@ class PassageTests(unittest.TestCase):
         self.assertTrue(all(len(one.body) <= 1200 for one in found))
         self.assertEqual(" ".join(one.body for one in found).split(), text.split())
         self.assertEqual("".join(one.body for one in split(["x" * 5000], numbered=False)), "x" * 5000)
+
+    def test_what_changes_from_page_to_page_is_not_a_border(self):
+        pages = [f"Peça {n}\nCódigo: 32601234{n}\nTexto {'abcd'[n]}.\nDESLIGUE DA TOMADA\n{n + 1}/4" for n in range(4)]
+        found = split(pages, numbered=True)
+        self.assertEqual({code for one in found for code in one.codes}, {f"32601234{n}" for n in range(4)})
+        text = "\n".join(one.body for one in found)
+        self.assertEqual((text.count("DESLIGUE"), text.count("/4"), text.count("Peça")), (1, 0, 4))
 
     def test_every_line_stays_in_the_text_or_in_the_title(self):
         texts = (

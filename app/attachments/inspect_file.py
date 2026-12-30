@@ -125,7 +125,7 @@ def _texts(reader) -> tuple[list[str], str | None]:
     texts, room, missing = [], MAX_TEXT, None
     for page in reader.pages:
         try:
-            text = page.extract_text()
+            text = "" if missing == "longo" else page.extract_text()
         except Exception:  # noqa: BLE001 (o documento já foi aprovado; só não dá para ler esta página)
             text, missing = "", "ilegivel"
         if len(text) > room:

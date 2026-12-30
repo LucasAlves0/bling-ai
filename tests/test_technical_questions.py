@@ -96,6 +96,16 @@ class SaidTests(unittest.TestCase):
         for message in ("O que uso no lugar da 0012345678?", "Tem equivalente da 0012345678?"):
             self.assertIsNone(read(message, Proposed(About.SAME, "0012345678")).asked.other, message)
 
+    def test_the_part_of_the_conversation_by_its_pronoun(self):
+        before = Lookup(TECHNICAL, technical=kept(Asked(About.SAME, part="AFT-900", other="0012345678")))
+        found = read("E dá para trocar a AFT-900 por ela?", Proposed(About.SAME, "AFT-900"), before).asked
+        self.assertEqual((found.part, found.other, found.mutual), ("0012345678", "AFT-900", None))
+
+    def test_an_error_after_a_change_is_still_an_error(self):
+        message = "Troquei a 0012345678 da LAV-0012 por outra e dá erro E21"
+        found = read(message, Proposed(About.ERROR, "0012345678", model="LAV-0012", error="E21"))
+        self.assertIs(found.asked.about, About.ERROR)
+
     def test_the_brand_that_was_missing_does_not_change_the_direction(self):
         for mutual in (None, "sim"):
             asked = Asked(About.SAME, part="AFT-900", other="0012345678", mutual=mutual)

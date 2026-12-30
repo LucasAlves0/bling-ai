@@ -20,6 +20,9 @@ _LONGEST = 1200
 _SHOWN = 480
 _TITLE = 120  # letras do nome de uma seção
 _TEXT = object()
+_PAGE_NUMBER = re.compile(
+    r"\bp[áa]g(?:ina|\.)?\s*\d{1,3}(?:\s*(?:de|/)\s*\d{1,3})?|^\W*\d{1,3}(?:\s*(?:de|/)\s*\d{1,3})?\W*$", re.IGNORECASE
+)
 
 # O que some do texto guardado: um caractere invisível mudaria como o trecho é lido, ou esconderia algo de quem importa.
 _INVISIBLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]")
@@ -167,12 +170,28 @@ def _without_borders(pages: Sequence[str]) -> list[str]:
     if len(pages) < 4:
         return list(pages)
 
-    def shape(line: str) -> str:
-        return re.sub(r"\d+", "0", " ".join(line.split()))
+    def shape(line: str) -> str:  # só o número da página muda: em “Código: 326077439”, o número é o assunto
+        return _PAGE_NUMBER.sub("#", " ".join(line.split()))
 
-    seen = Counter(one for page in pages for one in {shape(line) for line in page.split("\n") if line.strip()})
+    texts = [page.split("\n") for page in pages]
+    borders = []
+    for lines in texts:
+        written = [place for place, line in enumerate(lines) if line.strip()]
+        borders.append({*written[:3], *written[-3:]})
+    seen = Counter(one for lines, edge in zip(texts, borders, strict=True) for one in {shape(lines[at]) for at in edge})
     repeated = {line for line, times in seen.items() if times > len(pages) * 0.6 and len(line) < 120}
-    return ["\n".join(line for line in page.split("\n") if shape(line) not in repeated) for page in pages]
+    kept, told = [], set()
+    for lines, edge in zip(texts, borders, strict=True):
+        left = []
+        for place, line in enumerate(lines):
+            same = shape(line)
+            if place in edge and same in repeated and ("#" in same or same in told):
+                continue
+            if same in repeated:
+                told.add(same)  # a primeira vez fica: um aviso repetido em toda página ainda é um aviso
+            left.append(line)
+        kept.append("\n".join(left))
+    return kept
 
 
 def split(pages: Sequence[str], *, numbered: bool) -> list[Passage]:
