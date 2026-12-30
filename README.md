@@ -209,7 +209,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 
 - [Roadmap](docs/ROADMAP.md): as 17 entregas e o progresso
 - [Arquitetura](docs/ARCHITECTURE.md)
-- [Conexão com o Bling](docs/BLING.md)
+- [Conexão com o Bling](docs/BLING.md) e [módulos do Bling](docs/BLING_MODULES.md): o que está ligado, o que falta e a ordem
 - [Vínculos com o Bling e computadores](docs/LINKS.md)
 - [Situação das integrações, falhas e ritmo](docs/INTEGRATIONS.md)
 - [Acesso, convites, perfis, isolamento e auditoria](docs/ACCESS.md)

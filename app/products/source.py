@@ -2,7 +2,7 @@
 
 Hoje nenhuma prova: os contratos das ferramentas de produto e estoque do MCP não foram lidos em uma conta real, e nome,
 filtros e significado de cada saldo não podem ser supostos. Sem fonte, a consulta responde que não está disponível.
-Para ligar uma, escreva-a sobre `bling.call_read_tool`, inclua as ferramentas em READ_TOOLS e passe-a a `create_app`.
+A do Bling está escrita em `bling.py`, desligada. Como conferir e ligar está em docs/BLING_MODULES.md.
 """
 
 from collections.abc import Sequence

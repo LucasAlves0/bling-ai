@@ -446,12 +446,28 @@ def _takes_the_place(row: dict[str, Any]) -> tuple[str, str]:
     return pair[::-1] if row["relation_type"] == "superseded_by" else pair
 
 
+def _other_volts(asked: Asked, *parts: Record) -> Answer | None:
+    """A tensão que a pessoa disse precisa ser a das peças: a troca certa na tensão errada queima o aparelho."""
+    for part in parts if asked.voltage else ():
+        volts = part.body["voltage"]
+        if volts not in (asked.voltage, "bivolt", "not_applicable"):
+            return Answer(
+                State.UNPROVEN,
+                f"Não confirmo esta troca em {_voltage(asked.voltage)}: a tensão de {part_name(part)} na base é "
+                f"{_voltage(volts)}. Confira a etiqueta da peça e pergunte pelo código da tensão certa.",
+                evidence=tuple(sources("tensão da peça", part)), records=(part.id,),
+            )  # fmt: skip
+    return None
+
+
 async def same_as(shelf: Shelf, asked: Asked) -> Answer:
     if asked.part is None:
         return _missing(Waits.PART, "De qual peça? Diga o código dela.")
     part = await _the_part(shelf, asked)
     if isinstance(part, Answer):
         return part
+    if wrong := _other_volts(asked, part):
+        return wrong
     rows = await shelf.about([part.id], ("equivalence",))
     if asked.other:
         return await _one_for_the_other(shelf, asked, part, rows)
@@ -475,6 +491,10 @@ async def same_as(shelf: Shelf, asked: Asked) -> Answer:
             f"A base não registra uma substituta para {part_name(part)}.{one_way} Um nome ou um código parecido não "
             "prova que uma peça substitua a outra.",
         )
+    wrong = _other_volts(asked, listed[0][0])
+    listed = [one for one in listed if not _other_volts(asked, one[0])]
+    if wrong and not listed:
+        return wrong
     lines, evidence, conditional = [], [], False
     for other, row in listed[:SHOWN]:
         condition = said(row.body["condition_details"]) if row.body["is_conditional"] else ""
@@ -510,6 +530,8 @@ async def _one_for_the_other(shelf: Shelf, asked: Asked, part: Record, rows: lis
     other = await _the_part(shelf, Asked(About.SAME, part=asked.other, part_brand=asked.other_brand))
     if isinstance(other, Answer):
         return replace(other, waits=None, state=State.UNPROVEN) if other.waits else other
+    if wrong := _other_volts(asked, other):
+        return wrong
     pair = f"{part_name(part)} e {part_name(other)}"
     found = [one for one in rows if set(_takes_the_place(one.body)) == {str(part.id), str(other.id)}]
     if not found:
@@ -541,7 +563,8 @@ async def _one_for_the_other(shelf: Shelf, asked: Asked, part: Record, rows: lis
     if both:
         text += " O contrário também vale."
     elif one_way:
-        text = f"A base não registra as duas como equivalentes. Há só um lado: {text} O contrário não consta."
+        text = f"A base não registra as duas como equivalentes. Há só um lado: {text} O contrário não consta. "
+        text += "Para confirmar uma troca, escreva os dois códigos, como em “a peça X substitui a peça Y?”."
     elif proved:
         text += " A base não diz que o contrário também valha."
     else:
