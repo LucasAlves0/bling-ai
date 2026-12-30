@@ -209,9 +209,11 @@ class ServiceTests(RemoteTestCase):
 @unittest.skipUnless(sys.platform == "linux", "o serviço só existe no Linux")
 class WallTests(unittest.TestCase):
     def test_outside_the_container_it_does_not_start(self):
-        with self.assertRaises(SystemExit) as refused:
+        # A barreira dos testes não deixa procurar um caminho para fora: aqui, há um.
+        with patch.object(remote, "_reachable", return_value=True), self.assertRaises(SystemExit) as refused:
             remote.main()
-        self.assertIn("disco só de leitura", str(refused.exception))
+        for wall in ("disco só de leitura", "sem rede"):
+            self.assertIn(wall, str(refused.exception))
 
 
 if __name__ == "__main__":
