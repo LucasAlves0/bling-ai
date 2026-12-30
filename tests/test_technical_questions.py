@@ -1,21 +1,26 @@
 """O que uma mensagem pergunta à base técnica: nada do que o modelo propõe vale sem estar nela."""
 
 import unittest
-from dataclasses import fields
+from dataclasses import fields, replace
 
 from app.assistant.context import Lookup
 from app.assistant.context import read as reread
-from app.assistant.technical import TECHNICAL, Proposed, asks, criteria, kept, may_ask, understood
+from app.assistant.technical import TECHNICAL, WHICH_OTHER, Proposed, asks, criteria, kept, may_ask, understood
 from app.knowledge.answers import About, Asked, State, Waits, answer
 from app.products.source import SearchBy
 from tests.knowledge_shelf import MemoryShelf, published
 
 BRANDS = ("syn-alfa", "syn-beta", "syn-reposicao")
 FITS = About.FITS
+A, B = "0012345678", "AFT-900"  # a B entra no lugar da A
 
 
 def read(message, proposed, earlier=None, confirmed=()):
     return understood(message, proposed, earlier, BRANDS, confirmed)
+
+
+def asked_before(asked):
+    return Lookup(TECHNICAL, technical=kept(asked))
 
 
 class SaidTests(unittest.TestCase):
@@ -31,6 +36,26 @@ class SaidTests(unittest.TestCase):
         ):
             with self.subTest(wrong):
                 self.assertIsNone(read(message, wrong).asked)
+
+    def test_after_an_open_question_or_a_photo_the_other_part_must_be_written(self):
+        opened = asked_before(Asked(About.SAME, A, part_brand="syn-alfa"))
+        for says in ("E dá pra inverter?", "E se eu colocar a outra no lugar?", "E a outra?"):
+            with self.subTest(says):
+                found = read(says, Proposed(About.SAME), opened)
+                self.assertEqual((found.asked, found.ask), (None, WHICH_OTHER))
+        for says in ("Essa substitui a outra?", "Essa peça substitui qual?"):
+            with self.subTest(says):
+                found = read(says, Proposed(About.SAME, A, B), None, (A, B))
+                self.assertEqual((found.asked, found.ask), (None, WHICH_OTHER))
+
+    def test_only_the_missing_brand_keeps_the_direction(self):
+        pair = Asked(About.SAME, B, A)
+        found = read(f"a {A} da Syn Alfa", Proposed(About.SAME, A), asked_before(pair)).asked
+        self.assertEqual((found.part, found.other, found.other_brand, found.mutual), (B, A, "syn-alfa", None))
+        whole = asked_before(replace(pair, other_brand="syn-alfa"))
+        for says in (f"E a {A} da Syn Alfa?", f"E a {A}?"):
+            with self.subTest(says):
+                self.assertEqual(read(says, Proposed(About.SAME, A), whole).asked.mutual, "sim")
 
     def test_a_value_confirmed_in_a_photo_counts_as_said(self):
         found = read(
