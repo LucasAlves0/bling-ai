@@ -279,6 +279,9 @@ class FileTests(LibraryTestCase):
         for person in (self.ana, await self.page(FABIO)):
             self.assertEqual((await self.got(person, f"/biblioteca/{made['id']}"))["paginas_sem_texto"], [2, 4])
             self.assertEqual((await self.got(person, f"/biblioteca/{whole['id']}"))["paginas_sem_texto"], [])
+        with self.allowed():  # a nova ainda em análise: o aviso é da que está em uso
+            await self.put(self.ana, manual("Outro texto."), of=made["id"], vista=1)
+        self.assertEqual((await self.got(self.ana, f"/biblioteca/{made['id']}"))["paginas_sem_texto"], [2, 4])
         written = await self.put(self.ana, titulo="Escrito")  # um texto não tem páginas
         self.assertEqual((await self.got(self.ana, f"/biblioteca/{written['id']}"))["paginas_sem_texto"], [])
 

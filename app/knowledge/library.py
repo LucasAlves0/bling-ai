@@ -358,7 +358,12 @@ async def opened(database: Database, who: Identity, document: uuid.UUID, page: i
         now = next((one for one, _ in versions if one.number == row.current), None)
         unit = await session.scalar(select(Unit.name).where(Unit.id == last.unit_id)) if last.unit_id else None
         read = select(LibraryPassage.page).where(LibraryPassage.document_id == document).distinct()
-        silent = set(range(1, now.pages + 1)) - set(await session.scalars(read)) if now and now.pages else ()
+        pages = await session.scalar(  # a versão em uso pode estar além das que a lista mostra
+            select(LibraryVersion.pages).where(
+                LibraryVersion.document_id == document, LibraryVersion.number == row.current
+            )
+        )
+        silent = set(range(1, pages + 1)) - set(await session.scalars(read)) if pages else ()
     return Opened(
         Shelved(row, last, now, unit), tuple(tuple(one) for one in versions), tuple(passages[:PAGE]),
         len(passages) > PAGE, tuple(sorted(silent)),

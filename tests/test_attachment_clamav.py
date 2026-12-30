@@ -21,7 +21,8 @@ class Pretend:
 
     def __init__(self, answer: bytes | None = b"stream: OK\0", about: bytes | None = None) -> None:
         self.answer, self.about = answer, version() if about is None else about
-        self.received, self.pieces, self.left = b"", 0, asyncio.Event()
+        self.received, self.pieces = b"", 0
+        self.asked, self.left = asyncio.Event(), asyncio.Event()
 
     async def _serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         try:
@@ -31,6 +32,7 @@ class Pretend:
             while size := int.from_bytes(await reader.readexactly(4)):
                 self.received += await reader.readexactly(size)
                 self.pieces += 1
+            self.asked.set()
             if self.answer is None:
                 await reader.read()  # só termina quando o outro lado desiste
                 self.left.set()
@@ -86,9 +88,11 @@ class ScanTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_giving_up_closes_the_conversation(self):
         async with (pretend := Pretend(None)) as scanner:
-            with self.assertRaises(TimeoutError):
-                async with asyncio.timeout(0.5):
-                    await scanner.scan(b"arquivo")
+            scanning = asyncio.create_task(scanner.scan(b"arquivo"))
+            await asyncio.wait_for(pretend.asked.wait(), 10)
+            scanning.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await scanning
             await asyncio.wait_for(pretend.left.wait(), 10)
 
 

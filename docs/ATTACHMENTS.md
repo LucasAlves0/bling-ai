@@ -93,7 +93,8 @@ A recomendação é o [ClamAV](https://docs.clamav.net/): gratuito (GPLv2, como 
 | Reconheceu uma ameaça | Recusado, e os bytes são apagados |
 | Desligado, lento, erro, resposta cortada ou desconhecida | Continua em quarentena |
 | Lista de ameaças ausente ou com mais de 7 dias | Continua em quarentena |
-| Arquivo maior que o limite dele | Continua em quarentena |
+| Arquivo maior que `StreamMaxLength` | Continua em quarentena |
+| Só conseguiu ler uma parte, com `AlertExceedsMax` | Recusado como ameaça. Antes de ligar, esse caso precisa de um motivo próprio na tela |
 
 O que a instalação precisa ter:
 
