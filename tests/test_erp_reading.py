@@ -82,6 +82,7 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(len(operations()), 106)
         self.assertEqual(len(TOOLS), 29)
         self.assertLessEqual({*TOOLS.values(), *LEFT_OUT}, operations().keys())
+        self.assertEqual(LEFT_OUT.keys(), coverage.WHY_OUT.keys())  # nenhuma fica fora sem a decisão por extenso
         self.assertEqual(PROVEN, READ_TOOLS)
         self.assertTrue(all(one.startswith(("get", "list")) for one in TOOLS))
         with self.assertRaisesRegex(RuntimeError, "sem tipo de dado"):

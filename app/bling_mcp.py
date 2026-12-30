@@ -133,6 +133,11 @@ _ACCEPTED = {
 }
 
 
+def accepted_scopes(asked: str) -> frozenset[str]:
+    """O que uma conexão pode ter com este `BLING_SCOPE`."""
+    return _ACCEPTED[asked]
+
+
 class _Bearer(httpx2.Auth):
     """Leva o acesso guardado em cada requisição de uma consulta e, se ele for recusado, renova uma vez.
 
