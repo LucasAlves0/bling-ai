@@ -125,6 +125,20 @@ Implementar não é ligar. Uma consulta só sai se o tipo de dado estiver em `BL
 
 Um campo que não é lido traz documento, contato, endereço, observação livre, endereço de arquivo ou um dado fiscal que ninguém pediu. Custos, comissões e nomes de pessoas só saem com a permissão de cada um.
 
+## As 7 operações fora, uma a uma
+
+A intenção é ler todos os módulos. Estas são operações, e não domínios: contas, notas e logística continuam lidas pelas outras operações delas.
+
+| Operação | O que entrega | O que se perde | O que permitiria incluí-la |
+| --- | --- | --- | --- |
+| `/contas/pagar/{idContaPagar}/anexos` | Nome, tamanho e **endereço para baixar** boletos e comprovantes, com dados bancários e de terceiros | Saber se a conta tem um anexo. A conta em si é lida por `/contas/pagar` | Decidir quem abre arquivos financeiros, e abri-los só no leitor isolado (DT-52) |
+| `/contas/receber/{idContaReceber}/anexos` | Nome, tamanho e **endereço para baixar** documentos ligados a um cliente | Saber se a conta tem um anexo. A conta em si é lida por `/contas/receber` | O mesmo da anterior, mais a base legal para dados de cliente |
+| `/documentos-compartilhados/{token}` | Um documento qualquer, a quem tiver o código de compartilhamento. O contrato não diz o que volta | Nada que se procure: o código só existe no endereço que alguém enviou | O Bling documentar a resposta. O código vale como senha, e não deve passar pelo chat |
+| `/homologacao/produtos` | Um produto de exemplo, igual para todos, do teste de homologação de aplicativos | Nada: não é dado da loja, e uma resposta com ele enganaria | Nenhum caso previsto |
+| `/logisticas/etiquetas` | O **endereço para baixar** a etiqueta, com nome, endereço e telefone do cliente | Imprimir pelo Teseu. O envio e o rastreio são lidos pelas outras operações de logística | Uma necessidade do balcão, a permissão de ver clientes e um arquivo que não fique guardado |
+| `/nfe/documento/{chaveAcesso}` | O **arquivo inteiro** da nota (XML ou PDF), com documento, endereço e itens do comprador | Baixar a nota pelo Teseu. Número, situação, data e valor são lidos por `/nfe` | Uma decisão fiscal e de privacidade, com permissão e trilha próprias para arquivos |
+| `/usuarios/verificar-hash` | Se um código identifica um usuário do Bling: **confere uma credencial**, e não consulta nada | Nada: o Teseu tem o próprio login | Só se um dia o Bling abrir telas do Teseu dentro dele |
+
 ## O que o Bling não oferece
 
 | Pergunta | Por quê |
