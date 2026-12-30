@@ -290,7 +290,7 @@ erDiagram
     }
 ```
 
-As sete tabelas da base técnica têm o motivo de cada regra na migração `0064_base_de_conhecimento.py` e em [KNOWLEDGE_BASE.md](KNOWLEDGE_BASE.md).
+As sete tabelas da base técnica têm o motivo de cada regra na migração `0064_base_de_conhecimento.py` e em [KNOWLEDGE_BASE.md](KNOWLEDGE_BASE.md). As quatro da biblioteca, na `0065_biblioteca_tecnica.py`.
 
 `companies`, `units`, `users`, `user_credentials` e os dois vínculos têm também `created_at` e `updated_at`; `invitations`, só `created_at`. As tabelas da fila ficam no esquema `fila` e pertencem ao Procrastinate ([WORKER.md](WORKER.md)).
 

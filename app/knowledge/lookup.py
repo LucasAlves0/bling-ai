@@ -1,8 +1,8 @@
 """As consultas ao conhecimento em vigor. Primeiro o código exato; a semelhança só ajuda a achar, e nunca prova nada.
 
-Tudo é PostgreSQL: um código é uma linha de um índice comum, e um texto, uma busca por palavras. Uma busca por
-significado (embeddings) entraria aqui, como outra forma de achar registros em `Shelf.by_words`, e continuaria sem
-decidir se uma peça serve: quem decide é app/knowledge/answers.py, sobre o registro inteiro.
+Tudo é PostgreSQL: um código é uma linha de um índice comum, e um texto, uma busca por palavras. A busca
+por significado é só da biblioteca da loja (app/knowledge/library.py). Quem decide se uma peça serve é
+app/knowledge/answers.py, sobre o registro inteiro.
 """
 
 from collections import OrderedDict

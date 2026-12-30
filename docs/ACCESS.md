@@ -381,6 +381,8 @@ Cada regra está em um lugar só:
 | [Regras de sugestão](OFFERS.md): ver, escrever, simular, publicar e pausar | `CURATE` | Empresa toda, em qualquer perfil que a recebeu |
 | [Recomendações aprendidas](LEARNING.md): pedir análises, decidir, publicar e reverter | `CURATE` | Empresa toda, em qualquer perfil que a recebeu |
 | [Base técnica](KNOWLEDGE_BASE.md): situação, busca, consulta e as próprias contribuições | `USE_CHAT` | A base é a mesma para todas as empresas; a contribuição, só da pessoa |
+| [Biblioteca da loja](KNOWLEDGE_BASE.md#a-biblioteca-da-loja): procurar e abrir | `USE_CHAT` | Os documentos que valem, são para a equipe e são da unidade da pessoa |
+| [Biblioteca da loja](KNOWLEDGE_BASE.md#a-biblioteca-da-loja): enviar, trocar e retirar | `CURATE` | Empresa toda |
 | [Base técnica](KNOWLEDGE_BASE.md): decidir e exportar contribuições, ver candidatos | `CURATE` | Empresa toda, em qualquer perfil que a recebeu |
 | Assistente: escolher um modelo aprovado; aprovar, limitar, ligar, desligar e ver o uso | `USE_CHAT`; `MANAGE_ASSISTANT`, só do proprietário | Empresa toda |
 | Avaliação das vendas: ver se está ligada; ver os números; ligar e desligar | `RECEIVE_RECOMMENDATIONS`; `VIEW_AUDIT`; `MANAGE_RULES`, só do proprietário | Empresa toda |

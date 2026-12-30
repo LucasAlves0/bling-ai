@@ -20,7 +20,7 @@ Atualizado em 29/12/2026. "Adiantado" indica código que já existe, mas ainda n
 | 10 | Implementada, **em revisão** | [Conversas privadas, transmissão, consultas, contexto e memória](ASSISTANT.md), com modelo e Bling simulados. O chat de uma pergunta por vez continua |
 | 11 | Implementada, **em revisão** | [Provedores, modelos e orçamento](ASSISTANT.md#provedores-de-modelo) e [avaliação](EVALUATION.md). Nenhum modelo real foi chamado |
 | 12 | Implementada, **em revisão** | [Anexos](ATTACHMENTS.md), com arquivos inventados. Desligados fora da demonstração, por falta de um analisador de ameaças |
-| 13 | Implementada em parte, **em revisão** e desligada | [Base técnica, busca, respostas com fonte e contribuições](KNOWLEDGE_BASE.md), com publicações fictícias. Não há conhecimento verificado para publicar |
+| 13 | Implementada em parte, **em revisão** e desligada | [Base técnica, biblioteca da loja, busca, respostas com fonte e contribuições](KNOWLEDGE_BASE.md), com dados fictícios. Não há conhecimento verificado para publicar |
 | 14 | Implementada, **em revisão** | [Painel, alertas e controles](PANEL.md), com dados fictícios |
 | 15 | 15.1 a 15.4 implementadas, **em revisão** | [Recomendações aprendidas](LEARNING.md), com vendas inventadas e desligadas. Faltam uma fonte real e as decisões da loja |
 | 16 | 16.1 e 16.4 com preparação local, **em revisão** | [Homologação local](HOMOLOGATION.md) e [prontidão](READINESS.md), só com dados fictícios. Nada foi hospedado nem contratado |
@@ -336,11 +336,11 @@ As quatro etapas foram autorizadas juntas em 24/12/2026, implementadas em PRs em
 
 | Parte | Situação |
 | --- | --- |
-| 13.1 | A curadoria das contribuições funciona, com dados fictícios. Falta a biblioteca de manuais, procedimentos e perguntas frequentes da loja |
+| 13.1 | A curadoria das contribuições e a [biblioteca da loja](KNOWLEDGE_BASE.md#a-biblioteca-da-loja) funcionam, com dados fictícios. PDF só depois de escolher um analisador de ameaças (DT-52) |
 | 13.2 | O contrato, a busca e a decisão funcionam, com publicações fictícias. **Nenhuma compatibilidade real existe ainda** |
-| 13.3 | Código exato e palavras funcionam, e o índice é refeito a cada publicação. A busca por significado não foi feita ([por quê](KNOWLEDGE_BASE.md#busca-por-significado)) |
-| 13.4 | Cada afirmação traz a fonte. O cruzamento com preço e estoque é outra pergunta, ou o botão "Ver no estoque" |
-| 13.5 | [Medida](KNOWLEDGE_BASE.md#medidas) com perguntas inventadas e sem modelo real |
+| 13.3 | Código exato e palavras funcionam. A [busca por significado](KNOWLEDGE_BASE.md#busca-por-significado) está pronta e desligada: nenhum modelo local foi escolhido nem medido |
+| 13.4 | Cada afirmação traz a fonte, com o documento, a versão e a página ou seção. O estoque pode vir na mesma resposta, como outra consulta; o preço, não |
+| 13.5 | [Medida](EVALUATION.md#base-técnica-e-biblioteca) com perguntas inventadas e modelos simulados. Falta um modelo real, com autorização |
 
 **Registro de aceite** — Data ___ · Versão ___ · Evidência ___ · Pendências ___
 
