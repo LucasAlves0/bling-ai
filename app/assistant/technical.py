@@ -38,15 +38,18 @@ _FITS = re.compile(
     r"(?:da (?:para|pra)|posso|pode) (?:usar|por|colocar|instalar|montar)(?= .*\d))\b"
 )
 _SAME = re.compile(
-    r"\b(?:equivalentes?|equivalencia|substitu\w+|no lugar d(?:[aeo]s?|ess[ae]|est[ae])|"
+    r"\b(?:equivalentes?|equivalencia|substitu\w+|no lugar d(?:[aeo]s?|ess[ae]|est[ae]|el[ae])|"
     r"alternativas? (?:para|a|d[aeo])|paralel[ao]s?|(?:em vez|ao inves) d(?:[aeo]s?|ess[ae]|est[ae])(?= .*\d))\b"
 )
-# O sentido de uma troca só vem de uma destas construções inteiras. Os códigos já viraram <1> e <2>, na ordem da frase,
-# e as marcas saíram. O que não couber aqui fica sem sentido, e a resposta só confirma o que valer nos dois: procurar
-# palavras soltas já confirmou a troca contrária em “substituir por completo a X” e em “no lugar dá para pôr a X”.
-_NOUN = (  # “bomba”, “peça de código”, “placa de potência”: o nome da peça, entre o artigo e o código
-    r"(?:(?!(?:as?|os?|uma?|para|pra|por|pel[ao]s?|que|quem|qua(?:l|is)|outr\w+|n[ao]|em|com|ou|e|eu|d[aeo]s?|j[ae]|nao|"
-    r"se|el[ae]|isso)\b)[a-z]+ (?:(?:de|do|da) [a-z]+ )?)?"
+# O sentido de uma troca só vem de uma destas construções, e só se o resto da frase não disser mais nada: as palavras
+# que sobram precisam estar em `_PLAIN`. Os códigos já viraram <1> e <2>, e as marcas saíram. O que não couber fica sem
+# sentido, e a resposta só confirma o que valer nos dois. Três revisões acharam frases que uma lista de exceções deixava
+# passar para a troca contrária: aqui, a frase desconhecida é a que não confirma.
+_NOUN = (  # o nome da peça, entre o artigo e o código. Uma palavra qualquer não serve: “no lugar dessa uso <2>”
+    r"(?:(?:pecas?|codigos?|referencia|ref|modelo|bombas?|eletrobombas?|placas?|modulos?|borrachas?|gaxetas?|resistencias?|"
+    r"termostatos?|sensor(?:es)?|correias?|mangueiras?|filtros?|motor(?:es)?|compressor(?:es)?|capacitor(?:es)?|valvulas?|"
+    r"atuador(?:es)?|tampas?|reles?|interruptor(?:es)?|pressostatos?|rolamentos?|timer|original|paralela|nova|velha|"
+    r"antiga)(?: d[aeo] [a-z]+)? )*"
 )
 _THE = rf"(?:(?:as?|os?|uma?|ess[ae]|est[ae]|minha|meu|sua|seu) )?{_NOUN}"
 _INSTEAD_OF = rf"\b(?:no lugar|em vez|ao inves) d(?:[aeo]s?|ess[ae]|est[ae]) {_NOUN}"
@@ -56,15 +59,15 @@ _SWAP = (  # o verbo: “veio na troca pela X” não diz quem entra
 )
 _BY = r"(?:por|pel[ao]s?) "
 _WHO = r"\b(?:que|quem|qual)(?: (?:peca|codigo|outra))? substitu(?:i|em|iria) "
-_IS = r"(?:e|seria|sera|pode ser) "
+_IS = r"(?:eh|seria|sera|pode ser) "  # `_marked` escreve “é” como “eh”: “substitui a X e a Y” pede as duas
+_SUBSTITUTES = r"(?:substitu(?:i|em|iria)|(?:pode|poderia|consegue) substituir)(?: (?:bem|mesmo|sim))?"
 _FIRST_ENTERS = tuple(
     map(
         re.compile,
         (
             rf"{_INSTEAD_OF}<2>",
-            rf"<1>(?:,|[^.!?;<]*\bel[ae])? (?:(?:nao|tambem|ja|bem) )?(?:substitu(?:i|em|iria)|"
-            rf"(?:pode|poderia|consegue) substituir)(?: (?:bem|mesmo|sim))? {_THE}<2>(?! {_BY})",
-            rf"<1>,? (?:{_IS}|serve (?:como|de) )(?:(?:a|uma|boa) )*substitut[ao] d[aeo]s? {_NOUN}<2>",
+            rf"<1>(?: el[ae])? (?:(?:eh )?que )?(?:(?:nao|tambem|ja|bem) )?{_SUBSTITUTES} {_THE}<2>(?! {_BY})",
+            rf"<1>,? (?:(?:{_IS}|e )|(?:serve )?(?:como|de) )(?:(?:a|uma|boa) )*substitut[ao] d[aeo]s? {_NOUN}<2>",
         ),
     )
 )
@@ -75,29 +78,59 @@ _SECOND_ENTERS = tuple(
             rf"{_INSTEAD_OF}<1>",
             rf"{_WHO}{_THE}<1>[,?:]? (?:{_IS})?{_THE}<2>",
             rf"{_SWAP} {_THE}<1>,? {_BY}{_THE}<2>",
-            rf"<1>[^.!?;<]* {_SWAP} {_BY}{_THE}<2>",
+            rf"<1>(?P<gap>[^.!?;<]*) {_SWAP} {_BY}{_THE}<2>",
             rf"\bsubstitut[ao] d[aeo]s? {_NOUN}<1>,? {_IS}{_THE}<2>",
             # “Acabou a X. A Y substitui?”
-            rf"<1>[^.!?;,<]*[.!?;,] (?:(?:e|sera que) )*{_THE}<2>,? "
+            rf"<1>[.!?;,] (?:(?:e|sera que) )*{_THE}<2>,? "
             r"substitu(?:i|iria)(?: (?:el[ae]|ess[ae]|bem|mesmo))?\W*$",
         ),
     )
 )
-_THE_OTHER_WAY = re.compile(r"\b(?:contrario|vice[ -]versa|invers[ao])\b")
 # Com uma peça só na frase: ela entra, ela sai, ou a pessoa quer saber qual é a outra.
-_IT_ENTERS = re.compile(
-    rf"{_SWAP}(?: (?:el[ae]|ess[ae]|est[ae]))? {_BY}{_THE}<1>|"
-    rf"^\W*(?:(?:e|entao|sera que) )*{_THE}<1>,? substitu(?:i|iria)(?: (?:el[ae]|ess[ae]|bem|mesmo))*\W*$"
+_IT_ENTERS = (
+    re.compile(rf"{_SWAP}(?: (?:el[ae]|ess[ae]|est[ae]))? {_BY}{_THE}<1>"),
+    re.compile(rf"^\W*(?:(?:e|entao|sera que) )*{_THE}<1>,? substitu(?:i|iria)(?: (?:el[ae]|ess[ae]|bem|mesmo))*\W*$"),
+    re.compile(rf"\bno lugar (?:del[ae]|(?:dess[ae]|dest[ae])\b(?! {_NOUN}<1>))"),
 )
-_IT_LEAVES = re.compile(rf"{_INSTEAD_OF}<1>|{_SWAP} {_THE}<1> {_BY}(?:el[ae]|ess[ae]|est[ae])\b")
+_IT_LEAVES = (
+    re.compile(rf"{_INSTEAD_OF}<1>"),
+    re.compile(rf"{_SWAP} {_THE}<1> {_BY}(?:el[ae]|ess[ae]|est[ae])\b"),
+    re.compile(rf"\bel[ae] (?:(?:nao|tambem|ja|bem) )?{_SUBSTITUTES} {_THE}<1>(?! {_BY})"),
+)
 _ALIKE = r"(?:equivalentes?|equivalencia|substitut[ao]s?|alternativas?|paralel[ao]s?|similar(?:es)?)"
 _WHICH = re.compile(
     rf"{_WHO}{_THE}<1>|\b(?:que|quem|quais|qual)(?: [a-z]+){{0,4}} {_INSTEAD_OF}<1>|"
-    rf"\b{_ALIKE} (?:d[aeo]s?|para) {_THE}<1>|\b(?:qual|quais|tem|existem?|ha)\b[^.!?;<]{{0,20}} {_ALIKE} a {_NOUN}<1>|"
+    rf"\b{_ALIKE} (?:d[aeo]s?|para) {_THE}<1>|"
+    rf"\b(?:qual|quais|tem|existem?|ha)\b(?:(?! como\b)[^.!?;<]){{0,20}} {_ALIKE} a {_NOUN}<1>|"
     rf"^\W*{_ALIKE} {_THE}<1>\W*$|<1>,? (?:tem|existem?|ha|possui)(?: [a-z]+){{0,2}} {_ALIKE}\b|"
     rf"\b(?:trocar|troco|substituir|substituo) {_THE}<1>(?! {_BY})"
 )
 _ABOUT_IT = re.compile(r"\b(?:d?el[ae]|isso|(?:ess|est)[ae](?!(?: [a-z]+){0,2} <1>))\b")  # a peça de que se falava
+# Palavras que não mudam quem entra e quem sai. Uma negação, um “ou”, outro verbo ou outro código não estão aqui.
+_PLAIN = heard.listed(
+    """
+    a as o os um uma uns umas de do da dos das e eh em no na para pra pro que se eu a gente nos voce voces me ele ela
+    essa esse esta este minha meu sua seu oi ola bom boa dia tarde noite por favor gentileza saber queria quero preciso
+    precisa precisava gostaria sera acho entao ai aqui la agora hoje ja so tambem bem mesmo sim certo ne ta ok beleza
+    amigo moca moco pessoal alguem sabe diz diga posso pode podem podemos poderia vou vai vamos da daria deu rola tem
+    como problema risco usar uso usa use por ponho poe colocar coloco coloca instalar instalo montar monto vender vendo
+    pega entra entrar serve servir serviria resolve funciona funcionaria encaixa encaixar equivalente compativel igual
+    seria ser foi loja balcao cliente compra comprar peca pecas codigo bomba placa original paralela volts lavadora
+    maquina geladeira secadora fogao aparelho
+    """
+)
+_PLACE = re.compile(r"<\d>")
+_COMPLETES = heard.listed("a o da do de e eh marca peca codigo essa esse esta sim bomba placa")
+_IN_IT = re.compile(r"\b(?:n[ao]|d[ao]|para [ao]|em) (?:(?:lavadora|maquina|geladeira|secadora|aparelho|modelo) )?<m>")
+_RATED = re.compile(r"\b\d{2,3} ?(?:v|volts|hz)\b")
+_ASIDE = re.compile(r"\b(?:em vez|ao inves) de comprar (?:uma? )?(?:outr[ao]|nov[ao])\b")
+# A peça que falta é a que sai: “acabou a X, substitui a Y?” não pergunta se a X entra.
+_GONE = re.compile(
+    rf"\b(?:acab(?:ou|aram)|(?:na |em )?falt(?:a|ou|ando)(?: d[aeo])?|queimou|quebrou|(?:estou |to )?sem|"
+    rf"nao (?:tenho|temos|tem|achei|acho|tinha)(?: mais)?) {_THE}(?=<(?P<before>\d)>)|"
+    r"<(?P<after>\d)> (?:que )?(?:queimou|quebrou|acabou|faltou|parou|(?:esta|ta) em falta)\b"
+)
+_THE_OTHER_WAY = re.compile(r"\b(?:contrario|vice[ -]?versa|invers[ao])\b")
 _ERROR = re.compile(r"\b(?:codigo de erro|codigo de falha|erro|falha|no (?:painel|visor|display))\b")
 _TECHNICAL = re.compile(r"\b(?:pnc|base tecnica|etiqueta|modelo|versao|revisao|pecas? (?:d[aeo]|para)|usa qual)\b")
 _NOT_TECHNICAL = re.compile(r"\b(?:estoques?|saldos?|precos?|custam?|vendas?|vendemos|vendid[ao]s?|pedidos?|total)\b")
@@ -216,8 +249,8 @@ def _before(lookup: Lookup | None) -> Asked | None:
 
 
 def _spelled(code: str) -> str:
-    """O código com qualquer espaço ou hífen no meio: uma etiqueta é copiada em grupos."""
-    return rf"(?<![\w]){r'[\s./-]*'.join(map(re.escape, normalize(code).lower()))}(?!\w)"
+    """O código com qualquer espaço ou hífen no meio: uma etiqueta é copiada em grupos. “AFT-900/2” não é a AFT-900."""
+    return rf"(?<!\w)(?<!\w-){r'[\s./-]*'.join(map(re.escape, normalize(code).lower()))}(?!\w|[./-]\w{{1,3}}(?!\w))"
 
 
 def _was_said(code: str, message: str, confirmed: Collection[str]) -> bool:
@@ -271,15 +304,17 @@ def understood(
         before = replace(
             before, part=before.other, other=before.part, part_brand=before.other_brand, other_brand=before.part_brand
         )
-    if about is About.SAME and (said := _written(text, proposed.code, proposed.other)):
-        found = (
-            _two(text, spoken.brands, *said)
-            if len(said) == 2
-            else _one(text, spoken.brands, said[0], part_brand, before)
-        )
+    said = _written(text, proposed.code, proposed.other)
+    if not said and before and before.about is About.SAME:  # escrita, mesmo que o modelo não a tenha apontado
+        said = _written(text, before.part, before.other)
+    if about is About.SAME and said:
+        phrase = _Phrase(message, spoken.brands, proposed.model)
+        found = phrase.two(*said) if len(said) == 2 else phrase.one(said[0], part_brand, before)
         if found is None:
             return Read(None, ask=WHICH_OTHER)
         pair, brand = found, None
+    elif about is About.SAME and before and before.about is About.SAME and before.part:
+        pair = _Pair(None, part_brand=part_brand)  # o par da conversa, inteiro: o modelo não troca nem tira uma peça
     now = Asked(
         about, pair.part, pair.other, proposed.model, brand, pair.part_brand,
         _label(text, proposed), _revision(message, text, waits),
@@ -343,55 +378,95 @@ class _Pair:
     mutual: str | None = None
 
 
-def _marked(text: str, brands: Collection[str], *codes: str) -> str:
-    """A frase com <1> e <2> no lugar dos códigos, sem as marcas e com um espaço só entre as palavras."""
-    for place, code in enumerate(codes, 1):
-        text = re.sub(_spelled(code), f" <{place}> ", text)
-    for brand in brands:
-        text = re.sub(rf"\b(?:d[aeo] )?{'[ -]'.join(map(re.escape, brand.split('-')))}\b", " ", text)
-    return re.sub(r" (?=[,.!?;:])", "", " ".join(text.split()))
+class _Phrase:
+    """Uma frase sobre troca. Quem diz qual peça entra no lugar de qual é ela, e nunca o modelo."""
+
+    def __init__(self, message: str, brands: Collection[str], model: str | None) -> None:
+        self.text = fold(message)
+        self._said = fold(re.sub(r"\b[éÉ]\b", " eh ", message))
+        self._brands, self._model = brands, model
+
+    def _marked(self, *codes: str) -> tuple[str, set[str]]:
+        """A frase com <1> e <2> no lugar dos códigos, <m> no do aparelho e sem as marcas; e as peças em falta."""
+        text = self._said
+        for place, code in enumerate(codes, 1):
+            text = re.sub(_spelled(code), f" <{place}> ", text)
+        if self._model:
+            text = re.sub(_spelled(self._model), " <m> ", text)
+        text = " ".join(re.sub(r"[\"'“”‘’()*]", " ", text).split())
+        for brand in self._brands:
+            name = "[ -]".join(map(re.escape, brand.split("-")))
+            text = re.sub(rf"\b{name} (?=<)", "", text)  # “no lugar da Syn Alfa <2>”
+            text = re.sub(rf"\b(?:d[aeo] )?{name}\b", " ", text)
+        gone = {found["before"] or found["after"] for found in _GONE.finditer(text)}
+        text = _GONE.sub(lambda one: f"<{one['after']}>" if one["after"] else "", text)
+        return re.sub(r" (?=[,.!?;:])", "", " ".join(text.split())), gone
+
+    @staticmethod
+    def _reads(marked: str, shapes: Collection[re.Pattern[str]]) -> bool:
+        for shape in shapes:
+            if found := shape.search(marked):
+                rest = f"{marked[: found.start()]} {found.groupdict().get('gap') or ''} {marked[found.end() :]}"
+                if _is_plain(rest, _PLAIN):
+                    return True
+        return False
+
+    def two(self, first: str, second: str) -> "_Pair":
+        """As duas peças escritas, na ordem em que aparecem."""
+        begin, start = _place(first, self.text), _place(second, self.text)
+        plain = re.sub(r"[^a-z0-9]", " ", self.text)
+        said: tuple[set[str], set[str]] = set(), set()
+        for brand in self._brands:
+            for found in re.finditer(rf"\b{re.escape(brand.replace('-', ' '))}\b", plain):
+                if found.end() + 1 == start:  # “no lugar da Syn Alfa 001”: escrita antes do código, é dele
+                    said[1].add(brand)
+                elif found.start() > begin or found.end() + 1 == begin:
+                    said[found.start() > start].add(brand)
+        one, other = (
+            (code, own.pop() if len(own) == 1 else None) for code, own in zip((first, second), said, strict=True)
+        )
+        marked, gone = self._marked(first, second)
+        once = marked.count("<1>") == marked.count("<2>") == 1
+        enters = once and "1" not in gone and self._reads(marked, _FIRST_ENTERS)
+        leaves = once and "2" not in gone and self._reads(marked, _SECOND_ENTERS)
+        if leaves and not enters:
+            one, other = other, one
+        return _Pair(one[0], other[0], one[1], other[1], None if enters is not leaves else "sim")
+
+    def one(self, code: str, brand: str | None, before: Asked | None) -> "_Pair | None":
+        """Uma peça só na frase. A outra é a da conversa, ou é o que a pessoa quer saber. None: falta dizer qual é."""
+        marked, gone = self._marked(code)
+        if before and before.about is About.SAME and before.other and _is_plain(marked, _COMPLETES):
+            pair = {normalize(before.part or ""), normalize(before.other)}
+            if normalize(code) in pair:  # só completa a pergunta, com a marca de uma das duas
+                mine = normalize(code) == normalize(before.part or "")
+                return _Pair(
+                    before.part, before.other, brand if mine and brand else before.part_brand,
+                    before.other_brand if mine or not brand else brand, before.mutual,
+                )  # fmt: skip
+        known = [(before.other, before.other_brand), (before.part, before.part_brand)] if before else []
+        brand = brand or next((own for one, own in known if one and normalize(one) == normalize(code)), None)
+        once = marked.count("<1>") == 1
+        enters = once and not gone and self._reads(marked, _IT_ENTERS)
+        leaves = once and self._reads(marked, _IT_LEAVES)
+        if leaves:  # “e no lugar da Z?” fala da peça que entraria
+            known.reverse()
+        partner = next(((one, own) for one, own in known if one and normalize(one) != normalize(code)), None)
+        alone = _Pair(code, part_brand=brand)
+        if _WHICH.search(marked) and not (enters or leaves or partner and _ABOUT_IT.search(marked)):
+            return alone
+        if partner is None:
+            return alone if any(one.search(marked) for one in _IT_LEAVES) and not enters else None
+        if leaves and not enters:
+            return _Pair(partner[0], code, partner[1], brand)
+        return _Pair(code, partner[0], brand, partner[1], None if enters and not leaves else "sim")
 
 
-def _two(text: str, brands: Collection[str], first: str, second: str) -> _Pair:
-    """As duas peças escritas, na ordem em que aparecem. Quem diz qual substitui qual é a frase, e nunca o modelo."""
-    begin, start = _place(first, text), _place(second, text)
-    plain = re.sub(r"[^a-z0-9]", " ", text)
-    said: tuple[set[str], set[str]] = set(), set()
-    for brand in brands:
-        for found in re.finditer(rf"\b{re.escape(brand.replace('-', ' '))}\b", plain):
-            if found.start() > begin:
-                said[found.start() > start].add(brand)
-    one, other = ((code, own.pop() if len(own) == 1 else None) for code, own in zip((first, second), said, strict=True))
-    marked = _marked(text, brands, first, second)
-    enters, leaves = (any(shape.search(marked) for shape in shapes) for shapes in (_FIRST_ENTERS, _SECOND_ENTERS))
-    clear = enters is not leaves and not _THE_OTHER_WAY.search(text)
-    if clear and leaves:
-        one, other = other, one
-    return _Pair(one[0], other[0], one[1], other[1], None if clear else "sim")
-
-
-def _one(text: str, brands: Collection[str], code: str, brand: str | None, before: Asked | None) -> _Pair | None:
-    """Uma peça só na frase. A outra é a da conversa, ou é o que a pessoa quer saber. None: falta dizer qual é."""
-    marked = _marked(text, brands, code)
-    enters, leaves = _IT_ENTERS.search(marked) is not None, _IT_LEAVES.search(marked) is not None
-    if before and before.about is About.SAME and before.other and not (_SAME.search(text) or enters or leaves):
-        pair = {normalize(before.part or ""), normalize(before.other)}
-        if normalize(code) in pair:  # só completa a pergunta, com a marca de uma das duas
-            mine = normalize(code) == normalize(before.part or "")
-            return _Pair(
-                before.part, before.other, brand if mine and brand else before.part_brand,
-                before.other_brand if mine or not brand else brand, before.mutual,
-            )  # fmt: skip
-    known = ((before.other, before.other_brand), (before.part, before.part_brand)) if before else ()
-    partner = next(((one, own) for one, own in known if one and normalize(one) != normalize(code)), None)
-    alone = _Pair(code, part_brand=brand)
-    if _WHICH.search(marked) and not (enters or partner and _ABOUT_IT.search(marked)):
-        return alone
-    if partner is None:
-        return alone if leaves and not enters else None
-    if leaves and not enters:
-        return _Pair(partner[0], code, partner[1], brand)
-    return _Pair(code, partner[0], brand, partner[1], None if enters and not leaves else "sim")
+def _is_plain(text: str, words: Collection[str]) -> bool:
+    """Se o que sobrou da frase não diz mais nada sobre a troca."""
+    for noise in (_ASIDE, _IN_IT, _RATED, _PLACE):
+        text = noise.sub(" ", text)
+    return "<" not in text and {*re.findall(r"[\w-]+", text)} <= {*words}
 
 
 async def settled(message: str, shelf: Shelf, proposed: Proposed) -> Proposed:
@@ -461,6 +536,8 @@ def _joined(text: str, now: Asked, before: Asked) -> Read:
         skipped |= {"other_brand"}
     if now.about is not before.about:
         skipped |= {"other", "other_brand", "mutual", "error", "words"}
+    if now.about is About.SAME and before.about is not About.SAME:
+        skipped |= {"brand"}  # era a do aparelho, e não a da peça
     if now.about is About.SAME and now.part:  # o par já foi lido inteiro, com a pergunta anterior
         skipped |= {"other", "other_brand", "mutual", "part_brand"}
     values, reused = {}, []

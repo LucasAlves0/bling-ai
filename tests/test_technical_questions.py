@@ -116,6 +116,26 @@ class SaidTests(unittest.TestCase):
                 found = read(message, proposed, before).asked
                 self.assertEqual((found.part, found.other, found.mutual), ("AFT-900", "0012345678", mutual))
 
+    def test_the_model_cannot_drop_or_turn_the_pair_of_the_conversation(self):
+        for mutual in (None, "sim"):
+            asked = Asked(About.SAME, part="0012345678", other="AFT-900", mutual=mutual)
+            before = Lookup(TECHNICAL, waits=Waits.PART_BRAND, technical=kept(asked))
+            for pair in ((), ("0012345678",), ("AFT-900",), ("0012345678", "AFT-900"), ("AFT-900", "0012345678")):
+                with self.subTest(mutual=mutual, pair=pair):
+                    found = read("Syn Alfa", Proposed(About.SAME, *pair), before).asked
+                    self.assertEqual((found.part, found.other, found.mutual), ("0012345678", "AFT-900", mutual))
+                    found = read("E o contrário?", Proposed(About.SAME, *pair), before).asked
+                    self.assertEqual((found.part, found.other, found.mutual), ("AFT-900", "0012345678", mutual))
+
+    def test_a_code_with_a_suffix_is_another_code(self):
+        for written in ("AFT-900/2", "AFT-900-B", "AFT-900.1", "B-AFT-900"):
+            for message in (f"A {written} serve na LAV-0012?", f"A {written} substitui a 0012345678?"):
+                with self.subTest(message):
+                    found = read(message, Proposed(FITS, "AFT-900", model="LAV-0012", other="0012345678")).asked
+                    self.assertIsNone(found)
+        for message in ("AFT-900, serve na LAV-0012?", "Serve na LAV-0012 a AFT-900.", "AFT 900 serve na LAV-0012"):
+            self.assertEqual(read(message, Proposed(FITS, "AFT-900", model="LAV-0012")).asked.part, "AFT-900", message)
+
     def test_a_new_code_is_not_answered_with_the_old_part(self):
         before = Lookup(TECHNICAL, technical=kept(Asked(FITS, part="0012345678", model="LAV-0012", voltage="127V")))
         found = read("Qual manual confirma que a 0099887766 serve?", Proposed(FITS), before)
