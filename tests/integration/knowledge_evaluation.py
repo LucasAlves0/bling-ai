@@ -1,6 +1,7 @@
 """Faz as perguntas de `ops/evaluation/knowledge.json` a um Teseu inteiro: rota, sessão, banco, worker e publicação.
 
     .\\.venv\\Scripts\\python.exe tests\\integration\\knowledge_evaluation.py
+    .\\.venv\\Scripts\\python.exe tests\\integration\\knowledge_evaluation.py --conjunto independente
     .\\.venv\\Scripts\\python.exe tests\\integration\\knowledge_evaluation.py --volume 4000
     .\\.venv\\Scripts\\python.exe tests\\integration\\knowledge_evaluation.py --codigos C:\\fora-do-git\\codigos.json
 
@@ -38,14 +39,30 @@ from app.assistant.engine import ChatAssistant
 from app.knowledge.embeddings import packed
 from app.knowledge.library import find
 from app.knowledge.passages import wanted
-from ops.evaluation.knowledge import MODELS, Judged, Questions, Seen, Watched, as_json, judge, load, outcome
+from ops.evaluation.knowledge import (
+    INDEPENDENT,
+    MODELS,
+    SET,
+    Judged,
+    Questions,
+    Seen,
+    Watched,
+    as_json,
+    judge,
+    load,
+    missed,
+    outcome,
+)
 
 
 class Evaluated(LibraryTestCase):
     """O cenário. Não tem testes próprios: quem confere é `test_knowledge_evaluation.py`."""
 
     async def shelve(self, questions: Questions) -> None:
-        """A biblioteca do conjunto, posta pela API. Quem pergunta é o Fábio, vendedor, só na unidade Depósito."""
+        """A publicação e a biblioteca do conjunto. Quem pergunta é o Fábio, vendedor, só na unidade Depósito."""
+        await self.published(minutes_ago=20)
+        if questions.publicacao != "first":  # a que estava em vigor sai: é assim que um registro é revogado
+            await self.published(questions.publicacao)
         self.query("DELETE FROM unit_memberships WHERE user_id = %s AND unit_id = %s", FABIO, NORTE)
         ana, davi = await self.page(ANA), await self.page(DAVI, B)
         for one in questions.documentos:
@@ -80,11 +97,14 @@ class Evaluated(LibraryTestCase):
         return Seen(answer["tipo"], answer["texto"] or "", detail, rows, spent, tuple(watched.prompts))
 
     async def round(self, questions: Questions, model: str = "regras") -> list[Judged]:
-        watched = Watched(MODELS[model]())
+        provider = MODELS[model]()
+        watched = Watched(provider)
         app.state.assistant = ChatAssistant([watched], self.products, knowledge=True)
         tab = await self.page(FABIO)
         found = []
         for one in questions.perguntas:
+            if model == "ideal":
+                provider.now = one.proposta
             found.append(judge(one, await self.asked(tab, watched, *one.diz), questions))
         return found
 
@@ -151,9 +171,9 @@ class Program(Evaluated):
     report: dict[str, Any]
 
     async def runTest(self) -> None:
-        questions = load()
-        await self.published()
+        questions = load(INDEPENDENT if self.options.conjunto == "independente" else SET)
         if self.options.volume:
+            await self.published()
             Program.report = await self.at_volume(self.options.volume)
             return
         await self.shelve(questions)
@@ -162,12 +182,19 @@ class Program(Evaluated):
             Program.report = {"respostas": dict(await self.with_real_codes(codes))}
             return
         models = [self.options.modelo] if self.options.modelo else list(MODELS)
-        Program.report = {"modelos": [as_json(one, await self.round(questions, one)) for one in models]}
+        if self.options.conjunto != "independente":  # só ele diz qual seria a chamada certa
+            models = [one for one in models if one != "ideal"]
+        Program.report = {"conjunto": self.options.conjunto, "versao": questions.versao, "modelos": []}
+        for one in models:
+            results = await self.round(questions, one)
+            goals = {"metas não alcançadas": missed(results, questions)} if one == "ideal" else {}
+            Program.report["modelos"].append(as_json(one, results) | goals)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--modelo", choices=MODELS, help="um dos simulados; sem isso, todos")
+    parser.add_argument("--conjunto", choices=("principal", "independente"), default="principal")
     parser.add_argument("--volume", type=int, choices=range(1, 20_001), metavar="1-20000", help="só tempo e memória")
     parser.add_argument("--codigos", type=Path, help='{"pecas": [...], "modelos": [...]}, fora do repositório')
     Program.options = parser.parse_args()

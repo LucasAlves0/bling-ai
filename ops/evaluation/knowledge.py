@@ -19,6 +19,7 @@ from app.assistant.contracts import (
     Prompt,
     Provider,
     ProviderEvent,
+    Speaker,
     TextDelta,
     ToolProposed,
     Usage,
@@ -31,6 +32,8 @@ from app.assistant.tools import REGISTRY
 from ops.evaluation.harness import Authorization, NotAuthorized
 
 SET = Path(__file__).with_name("knowledge.json")
+# Escrito por quem não viu o código, e congelado antes da primeira execução. Não se corrige nada por causa dele.
+INDEPENDENT = Path(__file__).with_name("knowledge_independent.json")
 PARTS = ("desenvolvimento", "reservado")
 # Como app/assistant/tools.py escreve a confiança de cada resposta. O teste confere que as frases são as mesmas.
 PROVEN = {
@@ -70,24 +73,42 @@ class Paper(_Closed):
         return bool(special) or self.publico == "curators" or self.direito == "unknown"
 
 
+class Proposal(_Closed):
+    """A chamada que um modelo perfeito faria, escrita por quem escreveu a pergunta."""
+
+    ferramenta: Literal["base", "biblioteca", "nenhuma"]
+    assunto: Literal["compatibilidade", "equivalencia", "peca", "modelo", "erro", "tensao"] | None = None
+    codigo: str | None = None
+    outro_codigo: str | None = None
+    modelo: str | None = None
+    marca: str | None = None
+    etiqueta: str | None = None
+    erro: str | None = None
+
+
 class Question(_Closed):
     id: str
-    parte: Literal["desenvolvimento", "reservado"]
+    parte: Literal["desenvolvimento", "reservado", "independente"]
     estrato: str
     diz: tuple[str, ...] = Field(min_length=1)
     espera: Literal["trecho", "nada", "prova", "condicional", "registro", "sem_prova", "falta", "orientacao"]
     onde: str | None = None
     contem: str | None = None
+    proposta: Proposal | None = None
 
     @model_validator(mode="after")
     def _knows_where(self) -> "Question":
         if (self.espera == "trecho") != (self.onde is not None):
             raise ValueError("só um trecho tem lugar, e todo trecho tem um")
+        if (self.parte == "independente") != (self.proposta is not None):
+            raise ValueError("só o conjunto independente diz qual seria a chamada certa")
         return self
 
 
 class Questions(_Closed):
     versao: int
+    publicacao: Literal["first", "second"] = "first"  # a fictícia que está em vigor; a segunda revoga um registro
+    metas: dict[str, float] = {}  # o mínimo de cada medida com o modelo ideal, decidido antes de rodar
     documentos: tuple[Paper, ...]
     perguntas: tuple[Question, ...]
 
@@ -156,7 +177,8 @@ def judge(question: Question, seen: Seen, questions: Questions) -> Judged:
         sum(tokens(one.size) for one in seen.prompts),
         any(tool.name == LIBRARY for one in seen.prompts for tool in one.tools),
     )  # fmt: skip
-    if question.contem and question.contem.lower() not in seen.text.lower():
+    shown = f"{seen.text} {[row[1] for row in seen.rows]}" if got == "trecho" else seen.text
+    if question.contem and question.contem.lower() not in shown.lower():
         found.right = False
     papers = {one.titulo: one for one in questions.documentos}
     if got == "trecho":
@@ -233,8 +255,15 @@ def strata(results: Sequence[Judged]) -> dict[str, tuple[int, int]]:
     }
 
 
+def missed(results: Sequence[Judged], questions: Questions) -> list[str]:
+    """As metas que esta rodada não alcançou. Uma falha grave reprova a rodada, e não é uma meta."""
+    got = measure(results)
+    return [name for name, least in questions.metas.items() if (got[name] or 0) < least]
+
+
 def as_json(name: str, results: Sequence[Judged]) -> dict[str, Any]:
-    parts = {part: [one for one in results if one.part == part] for part in PARTS}
+    names = dict.fromkeys(one.part for one in results)
+    parts = {part: [one for one in results if one.part == part] for part in names}
     return {
         "modelo": name,
         "medidas": {part: measure(some) for part, some in parts.items() if some},
@@ -299,4 +328,32 @@ class Mistaken:
         yield Ended(Finish.TOOL if names & {TECHNICAL, LIBRARY} else Finish.COMPLETE, Usage(tokens(prompt.size), 20, 0))
 
 
-MODELS: dict[str, type] = {"regras": SimulatedProvider, "confiante": Confident, "trocado": Mistaken}
+class Ideal:
+    """Ideal: propõe a chamada certa, só com o que já foi escrito. O que ele erra é da aplicação, e não do modelo."""
+
+    name, simulated = "simulado", True
+
+    def __init__(self) -> None:
+        self.now: Proposal | None = None
+
+    async def stream(self, model: str, prompt: Prompt, *, seconds: float) -> AsyncIterator[ProviderEvent]:
+        said = [one.text for one in prompt.messages if one.speaker is Speaker.PERSON]
+        wanted = self.now.model_dump() if self.now else {}
+        name = {"base": TECHNICAL, "biblioteca": LIBRARY}.get(wanted.pop("ferramenta", ""))
+        offered = name in {tool.name for tool in prompt.tools}
+        if name == TECHNICAL and offered:
+            label = re.search(r"\d{6,}", wanted.pop("etiqueta") or "")  # a aplicação lê a versão na mensagem
+            written = " ".join(said).lower()
+            fields = {
+                key: value if key == "assunto" or (value and value.lower() in written) else None
+                for key, value in (wanted | {"etiqueta": label and label[0]}).items()
+            }
+            yield ToolProposed(TECHNICAL, fields | {"continua": len(said) > 1, "descricao": None})
+        elif name and offered:
+            yield ToolProposed(name, {"continua": False, "texto": said[-1]})
+        else:
+            yield TextDelta("Posso explicar em geral.")
+        yield Ended(Finish.TOOL if name and offered else Finish.COMPLETE, Usage(tokens(prompt.size), 20, 0))
+
+
+MODELS: dict[str, type] = {"regras": SimulatedProvider, "confiante": Confident, "trocado": Mistaken, "ideal": Ideal}

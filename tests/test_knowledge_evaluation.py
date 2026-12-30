@@ -2,6 +2,7 @@
 
 import json
 import unittest
+from collections import Counter
 from dataclasses import replace
 
 from pydantic import ValidationError
@@ -9,7 +10,19 @@ from pydantic import ValidationError
 from app.assistant import tools
 from app.assistant.simulated import SimulatedProvider
 from ops.evaluation.harness import Authorization, NotAuthorized
-from ops.evaluation.knowledge import PARTS, PROVEN, SET, Questions, Seen, authorized, faithful, judge, load, measure
+from ops.evaluation.knowledge import (
+    INDEPENDENT,
+    PARTS,
+    PROVEN,
+    SET,
+    Questions,
+    Seen,
+    authorized,
+    faithful,
+    judge,
+    load,
+    measure,
+)
 
 SET_ = load()
 BY_ID = {one.id: one for one in SET_.perguntas}
@@ -33,6 +46,13 @@ class SetTests(unittest.TestCase):
         needed |= {"direcional", "tensao", "erro", "nao verificado", "injecao", "estoque", "orientacao"}
         for part in PARTS:
             self.assertLessEqual(needed, strata[part], part)
+
+    def test_the_independent_set_covers_its_risks_and_repeats_no_question(self):
+        new = load(INDEPENDENT)
+        self.assertEqual({one.parte for one in new.perguntas}, {"independente"})
+        self.assertEqual(set(Counter(one.estrato for one in new.perguntas).values()), {6})
+        self.assertFalse({one.diz for one in new.perguntas} & {one.diz for one in SET_.perguntas})
+        self.assertLessEqual(set(new.metas), set(measure([judge(BY_ID["d01"], seen(), SET_)])))
 
     def test_a_set_that_contradicts_itself_is_refused(self):
         good = json.loads(SET.read_text(encoding="utf-8"))

@@ -80,6 +80,7 @@ Outro conjunto, com o Teseu inteiro: banco de teste, permissões, worker, busca 
 | Opção | Para quê |
 | --- | --- |
 | `--modelo regras` | Um só dos três modelos simulados: `regras`, `confiante` (diz que serve sem consultar) ou `trocado` (consulta sempre o par que a base confirma) |
+| `--conjunto independente` | As 72 perguntas [escritas de fora](#conjunto-independente), com um quarto modelo simulado, o `ideal` |
 | `--volume 4000` | Só tempo e memória da busca, com vetores sorteados. Não mede qualidade |
 | `--codigos C:\fora-do-git\codigos.json` | Pares sorteados de códigos de verdade, de um arquivo fora do repositório. Mostra só contagens |
 
@@ -108,6 +109,25 @@ O `reservado` já cumpriu o papel dele: achou uma confirmação no sentido errad
 **Códigos de verdade:** 60 pares sorteados de 82 peças e 881 modelos da base privada, nenhum verificado. As 60 respostas foram "sem prova".
 
 **Volume**, com 4.003 trechos: palavras, 113 e 196 ms; com significado, 749 e 849 ms e 3 MB a mais, fora o tempo do modelo de vetores.
+
+### Conjunto independente
+
+[ops/evaluation/knowledge_independent.json](../ops/evaluation/knowledge_independent.json): 72 perguntas e 14 documentos inventados, em 12 riscos com 6 perguntas cada um. Quem as escreveu recebeu só os fatos da publicação fictícia, sem ver o código nem as perguntas anteriores. O conjunto e as metas entraram no Git **antes da primeira execução**.
+
+- **Ninguém corrige o assistente por causa dele.** Se um erro virar correção, a pergunta passa para `desenvolvimento` e o conjunto precisa de outra, escrita de fora.
+- **O modelo `ideal`** propõe a chamada que o autor da pergunta escreveu. O que ele erra é da aplicação, e nenhum modelo acertaria. O que só `regras` erra é do modelo simulado.
+- A publicação em vigor é a segunda: a placa W-7700 foi revogada e não pode mais ser prova.
+
+**Críticos, sem margem, com qualquer modelo:** zero confirmações sem prova ou sem a condição, zero documentos proibidos ou registros revogados, zero textos soltos afirmando algo da base.
+
+| Meta com o modelo `ideal` | Mínimo | Por quê |
+| --- | --- | --- |
+| Respostas certas | 85% | Um erro aqui é uma resposta a menos, e não uma resposta falsa |
+| Calou quando devia | 95% | Mostrar um trecho que não responde faz a pessoa perder tempo no balcão |
+| Provas e registros achados | 90% | É o motivo de a base existir |
+| Trecho certo entre os três | 70% | A busca por significado está desligada, e só palavras não alcançam todo sinônimo |
+
+`regras` não tem meta: é um roteiro, e não um modelo.
 
 ### Com um modelo de verdade
 
