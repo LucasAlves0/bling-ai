@@ -199,7 +199,8 @@ Uma conversa apagada ontem está no backup de anteontem. Para ela não voltar, o
 - **Quem escreve são gatilhos**, na transação da exclusão. Valem a que a pessoa pede, a do prazo e qualquer outra. A API e o worker não leem nem alteram o diário.
 - **Corrigir uma lembrança conta como apagar o texto antigo.** Se o backup é de antes da correção, a lembrança some inteira: o texto novo não está nele, e o antigo é o que a pessoa retirou.
 - **Quem desligou a memória não a encontra ligada.** Ela volta desligada para todos, e cada um liga a sua.
-- **Os arquivos não precisam disso**, porque nenhum backup os copia.
+- **Os arquivos do chat não precisam disso**, porque nenhum backup os copia.
+- **A biblioteca da loja não está no diário.** Um documento retirado depois da cópia volta com ela: retire-o de novo.
 
 De onde vem o diário:
 

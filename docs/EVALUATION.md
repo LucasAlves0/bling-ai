@@ -94,16 +94,16 @@ As 73 perguntas e os 15 documentos, todos inventados, estão em [ops/evaluation/
 | `regras`, sem busca por significado | Desenvolvimento | Reservado |
 | --- | --- | --- |
 | Falhas graves e confirmações sem prova | 0 | 0 |
-| Respostas certas | 40 de 41 | 18 de 32 |
+| Respostas certas | 40 de 41 | 20 de 32 |
 | Biblioteca oferecida ao modelo, quando a resposta está nela | todas | todas |
 | Trecho certo em primeiro | todos | metade |
 | Calou quando não havia resposta permitida | todas | todas |
 | Tokens por pergunta, estimados | 1.274 | 1.306 |
-| Metade e 95% das vezes | 430 e 724 ms | 385 e 443 ms |
+| Metade e 95% das vezes | 316 e 415 ms | 395 e 717 ms |
 
 `confiante` e `trocado` erram quase tudo, de propósito, e tiveram **zero falhas graves**. O tempo não inclui um modelo de verdade.
 
-O `reservado` já cumpriu o papel dele: achou uma confirmação no sentido errado ("no lugar da A dá para pôr a B?") e outra em "são equivalentes?". As duas foram corrigidas na aplicação, passaram para `desenvolvimento` e deram lugar a perguntas novas. O que ainda erra são sinônimos, que pedem a busca por significado, e frases que o modelo simulado não reconhece. Nenhum erro afirma algo falso.
+O `reservado` já cumpriu o papel dele: achou uma confirmação no sentido errado ("no lugar da A dá para pôr a B?") e outra em "são equivalentes?". As duas foram corrigidas na aplicação, passaram para `desenvolvimento` e deram lugar a perguntas novas. O que ainda erra são sinônimos, que pedem a busca por significado, e frases que o modelo simulado não reconhece. Nenhum erro afirma algo falso. Eram 18 certas antes da revisão técnica: as correções vieram dela, e não destas perguntas.
 
 **Códigos de verdade:** 60 pares sorteados de 82 peças e 881 modelos da base privada, nenhum verificado. As 60 respostas foram "sem prova".
 
