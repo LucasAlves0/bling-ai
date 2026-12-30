@@ -106,6 +106,28 @@ Precisa da autorização de Lucas, com data, conta e pessoas. É a DT-49. Só le
 
 4. Só então ligar `BLING_READS=cadastro,estoque` na instalação, o que dá à tela Produtos a fonte real, e fechar a DT-49.
 
+### O primeiro contato: o contrato e 30 produtos
+
+A conexão que já existe basta: as ferramentas são do mesmo conector. **Nada disto foi executado em uma conta real.** São duas autorizações, nesta ordem:
+
+| Passo | O que acontece | O que é lido da loja |
+| --- | --- | --- |
+| 1. Contrato | O proprietário conecta de novo na tela e abre `/auth/bling/tools?search=product`. A página mostra os argumentos e o formato de `listProducts`, `getProduct` e `listProductCategories` | Nada: só a descrição das ferramentas |
+| 2. Lote | `python -m ops.catalog_lot`, com até 30 códigos escolhidos pela loja, de uma unidade | Esses produtos e os nomes das categorias. No máximo 54 consultas, sem contar as repetições depois de uma falha |
+
+O passo 2 só vale se o contrato do passo 1 for o esperado. Se ele deixar escolher os campos, o preço nem chega a ser enviado; ajusta-se o pedido antes.
+
+```powershell
+$env:BLING_READS = "cadastro"   # só nesta janela: a API e o worker continuam como estão
+python -m ops.catalog_lot --company <ID da empresa> --codes C:\teseu-catalogo\codigos.txt --labels empresa loja1 --to C:\teseu-catalogo\catalogo.json
+Remove-Item Env:BLING_READS
+```
+
+- **O que fica no arquivo:** ID, código da loja, nome, marca, categoria, GTIN, NCM e se está ativo. É o formato que a base de conhecimento importa, e a [curadoria](KNOWLEDGE_BASE.md) de sempre vem depois.
+- **O que chega e é descartado na memória:** preço, custo, estoque, observações e fornecedor, porque `getProduct` responde com o cadastro inteiro. Nenhum cliente é consultado.
+- **O código do fabricante não vem.** O contrato público só tem o do fornecedor, que é outro. Quem conhece a peça o preenche na prévia da base.
+- Se o Bling devolver um produto que não foi pedido, ou uma lista incompleta, nada é gravado.
+
 ## O leitor dos outros módulos
 
 `app/erp/` lê qualquer uma das operações de leitura documentadas, menos as sete deixadas de fora por segurança. Ele não executa o que o modelo pedir: cada resposta do chat é uma função escrita no Teseu, com as operações e os filtros fixos.
