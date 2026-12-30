@@ -342,11 +342,12 @@ class Ideal:
         name = {"base": TECHNICAL, "biblioteca": LIBRARY}.get(wanted.pop("ferramenta", ""))
         offered = name in {tool.name for tool in prompt.tools}
         if name == TECHNICAL and offered:
-            label = re.search(r"\d{6,}", wanted.pop("etiqueta") or "")  # a aplicação lê a versão na mensagem
+            label = wanted.pop("etiqueta")  # um PNC vem com a versão, que a aplicação lê na mensagem; um SKU, sozinho
+            label = found[0] if (found := re.search(r"\d{6,}", label or "")) else label
             written = " ".join(said).lower()
             fields = {
                 key: value if key == "assunto" or (value and value.lower() in written) else None
-                for key, value in (wanted | {"etiqueta": label and label[0]}).items()
+                for key, value in (wanted | {"etiqueta": label}).items()
             }
             yield ToolProposed(TECHNICAL, fields | {"continua": len(said) > 1, "descricao": None})
         elif name and offered:
