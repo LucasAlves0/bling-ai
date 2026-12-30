@@ -1,0 +1,115 @@
+# Módulos do Bling: o que existe, o que o Teseu usa e a ordem do resto
+
+Levantamento de 30/12/2026, só com a documentação pública do Bling. **Nenhuma conta foi acessada.** Onde a documentação não basta, está escrito "a conferir".
+
+## O que está ligado hoje
+
+Confirmado no código: `READ_TOOLS`, em `app/bling_mcp.py`, tem **quatro** ferramentas, todas de leitura: `listSalesOrders`, `getSalesOrder`, `listStatusModules` e `listStatusModuleTransitions`. Qualquer outro nome é recusado antes de sair deste computador, e o modelo de IA não escolhe ferramentas do Bling: ele preenche consultas do Teseu.
+
+| Palavra | Quer dizer |
+| --- | --- |
+| Implementado | Funciona no código, com o contrato lido em uma conta real |
+| Simulado | A tela e as regras funcionam, com uma fonte inventada |
+| Preparado | O leitor existe e tem testes, mas está desligado |
+| Parcial | Só uma parte do módulo |
+| Ausente | Nada no Teseu |
+
+## Os dois caminhos
+
+| | MCP | REST v3 |
+| --- | --- | --- |
+| Endereço | `https://mcp.bling.com.br/mcp` | `https://api.bling.com.br/Api/v3` |
+| Tamanho | 49 ferramentas documentadas em 6 grupos | 173 caminhos em 50 módulos |
+| Permissão | `bling:read` e `bling:write`, para tudo | Escolhida por módulo no cadastro do aplicativo |
+| Contrato | Só aparece depois de autorizar: sem acesso, a lista responde 401 | OpenAPI público |
+| Limite | O mesmo da conta: 3 por segundo e 120 mil por dia | O mesmo |
+
+- **`bling:read` abre a leitura de tudo**, com financeiro e contatos. O que restringe o Teseu é `READ_TOOLS`, e não o Bling.
+- Um filtro de período com mais de um ano é recusado. Insistir depois de erros bloqueia o endereço da loja por um tempo.
+- `getCompanyBasicData` é a primeira ferramenta conhecida que pode dizer **de que conta** é a conexão, o que falta à [decisão 0001](decisions/0001-conectores-do-bling.md). Depende de ler a resposta em uma conta real.
+
+## Matriz de cobertura
+
+"L/E" são as operações de leitura e de escrita da REST. "Alcance" repete as regras de [ACCESS.md](ACCESS.md): **E** é a empresa toda, **U** só as próprias unidades. P é proprietário, A administrador, G gerente e V vendedor. Nenhuma escrita está prevista.
+
+| Módulo | Ferramentas MCP de leitura | REST (L/E) | No Teseu | Conta real | Quem veria | Dados sensíveis | Valor | Esforço | Ordem |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Pedidos de venda | `listSalesOrders`, `getSalesOrder` | 2/13 | **Implementado** | Sim | P, A: E | Cliente: descartado na leitura | Alto | Feito | — |
+| Situações | `listStatusModules`, `listStatusModuleTransitions`, `listStatusModuleActions` | 6/6 | **Implementado**, menos as ações | Sim | P, A: E | Não | Alto | Feito | — |
+| Produtos e códigos | `listProducts`, `getProduct`, `listProductVariations` | 3/9 | **Simulado e preparado** | Não (DT-49) | P, A: E; G, V: U | Preço de custo: não lido | Alto | Baixo | **1** |
+| Depósitos | `listWarehouses` | 2/2 | **Simulado e preparado** | Não | P, A: E; G, V: U | Não | Alto | Baixo | **1** |
+| Estoque | `getStockBalance` | 2/2 | **Simulado e preparado** | Não | P, A: E; G, V: U | Não | Alto | Médio: o sentido de cada saldo | **1** |
+| Dados da empresa | `getCompanyBasicData` | 1/0 | Ausente | Não | P, A: E | CNPJ e contato da empresa | Alto: prova a conta | Baixo | **1** |
+| Categorias de produtos | `listProductCategories` | 2/3 | **Preparado** | Não | P, A: E | Não | Médio: liga à base técnica | Baixo | **2** |
+| Fornecedores do produto | `listProductSuppliers` | 2/4 | **Preparado**, só o código | Não | P, A: E | Custo e compra: não lidos | Médio: o código do fabricante | Baixo | **2** |
+| Grupos de produtos | `listProductGroups` | 2/4 | Ausente | Não | P, A: E | Não | Baixo | Baixo | 5 |
+| Kits e composições | Nenhuma documentada | 1/5 | Ausente | Não | P, A: E; G, V: U | Não | Médio | Médio | 3 |
+| Lotes | `listProductBatches` | 9/7 | Ausente | Não | P, A: E; G, V: U | Não | Baixo para peças | Médio | 6 |
+| Listas de preços | Nenhuma documentada | 4/0 | Ausente | Não | P, A: E | Regra comercial | Médio | Médio | 3 |
+| Produtos e categorias por loja virtual | Nenhuma documentada | 4/6 | Ausente | Não | P, A: E | Não | Baixo | Médio | 6 |
+| Vendedores | Nenhuma documentada | 2/0 | Parcial: vínculo escrito à mão | Não | P, A: E | Pessoa e comissão | Médio | Baixo | 3 |
+| Canais de venda | Nenhuma documentada | 3/0 | Parcial: vínculo escrito à mão | Não | P, A: E | Não | Médio | Baixo | 3 |
+| Avisos de venda (webhook) | Não oferece | 2/1 | Parcial: recebe, e a leitura REST é de teste | Só no experimento | G: U; V: as próprias | Identidade da venda | Alto | Médio | 2 |
+| Compras | `listPurchaseOrders`, `getPurchaseOrder` | 2/8 | Ausente | Não | P, A: E | Custo e fornecedor | Médio: o que vai chegar | Médio | 4 |
+| Contatos e clientes | `listContacts`, `getContact` | 5/7 | Ausente, de propósito | Não | A decidir | **Alta:** CPF, telefone, endereço | Médio | Alto: LGPD | 7 |
+| Propostas | `listProposals`, `getProposal` | 2/5 | Ausente | Não | P, A: E; G: U | Cliente e desconto | Médio | Médio | 5 |
+| Ordens de serviço | Nenhuma documentada | 2/4 | Ausente | Não | P, A: E; G: U | Cliente e aparelho | Médio, se a loja usar | Médio | 5 |
+| Logística e etiquetas | `listLogistics` | 8/12 | Ausente | Não | P, A: E | Endereço do cliente | Baixo no balcão | Médio | 6 |
+| Produção | Nenhuma documentada | 2/5 | Ausente | Não | P, A: E | Não | Nenhum para a loja | Médio | Não fazer |
+| Anúncios | Nenhuma documentada | 4/5 | Ausente | Não | P, A: E | Não | Baixo | Alto | Não fazer agora |
+| Notas fiscais | `listNfes`, `getNfe`, `listNfces` | 8/22 | Ausente, de propósito | Não | Só P | **Alta:** fiscal e cliente | Baixo no balcão | Alto | 8, com decisão |
+| Contas, caixas e borderôs | `listAccountPayables`, `listAccountReceivables`, `getAccountReceivableBoletos`, `getBordero` | 14/21 | Ausente, de propósito | Não | Só P | **Alta:** financeiro | Médio para o proprietário | Alto | 8, com decisão |
+| Contratos | Nenhuma documentada | 2/3 | Ausente | Não | Só P | Cliente e valores | Nenhum para a loja | Médio | Não fazer |
+| Cadastros de apoio: formas de pagamento, naturezas, campos próprios, usuários, documentos | Nenhuma documentada | 9/12 | Ausente | Não | P, A: E | Usuários: dado pessoal | Baixo | Baixo | 6 |
+
+A documentação do MCP também oferece ferramentas que **escrevem**: criar e alterar produto, contato, proposta, pedido, estoque e compra, e gerar ou autorizar nota. Nenhuma entra em `READ_TOOLS`, e um teste exige que ela seja igual à lista dos contratos conferidos (`USES`).
+
+## O que foi preparado
+
+`app/products/bling.py` lê produtos, depósitos, saldos, categorias e o código da peça no fornecedor. Segue `ProductSource`, usa a conexão, a permissão e o ritmo que já existem, e **não pode ser chamado**: nenhuma das ferramentas dele está em `READ_TOOLS`, e `create_app` não o recebe. Dois testes garantem isso.
+
+A documentação mostrou três enganos fáceis, que o leitor já evita:
+
+| Engano | O que faz |
+| --- | --- |
+| Listar sem `criterio` | O Bling devolve só os últimos incluídos. O leitor pede todos e descarta os excluídos |
+| Ler `saldoFisicoTotal` como disponível | O disponível é o `saldoVirtualTotal`, que já desconta o reservado |
+| Repassar a resposta inteira | O custo vem ao lado do preço. Ele nunca é lido |
+
+**Por que MCP e não REST:** a decisão 0001 continua valendo, e o MCP documenta todas estas leituras. A REST é a alternativa se uma delas não existir ou responder diferente. As respostas têm o mesmo formato documentado, e por isso a conversão serve aos dois caminhos. Kits, listas de preços, vendedores e canais só existem na REST, que pede um aplicativo e outra autorização.
+
+## Para ligar: a conferência em uma conta real
+
+Precisa da autorização de Lucas, com data, conta e pessoas. É a DT-49. Só leitura, e nenhum valor é copiado para o GitHub.
+
+1. Conferir no catálogo os contratos de `listProducts`, `listWarehouses`, `getStockBalance`, `listProductCategories` e `listProductSuppliers`: nomes dos argumentos, se se declaram de leitura e o formato da resposta. O leitor supõe os nomes da REST.
+2. Escolher cinco produtos: um comum, um inativo, um com variação, um com código começado em zero e um com saldo reservado.
+3. Comparar com a tela do Bling, na mesma hora:
+
+| Conferir | Passa quando |
+| --- | --- |
+| Código | Igual, com os zeros |
+| Busca por código | Traz só o pedido. Se o filtro for ignorado, a ferramenta não serve |
+| Produto antigo e inativo | Aparecem |
+| Disponível e físico | Cada um igual ao da tela, no depósito certo |
+| Produto com saldo zero | Vem com zero. Se não vier, a tela diz "não informado", e é preciso pedir com `filtroSaldoEstoque` |
+| Depósito marcado para não contar no saldo | Lucas decide se ele entra |
+| Mais de 100 itens | A última página termina a lista |
+
+4. Só então passar cada entrada de `PROPOSED` a `USES`, acrescentar o nome a `READ_TOOLS`, ligar a fonte em `app/main.py` e fechar a DT-49.
+
+## A ordem
+
+1. **Produtos, depósitos, saldos e a prova da conta.** É o que falta para a tela Produtos, para as recomendações e para o assistente dizer se há a peça.
+2. **Categorias e código do fornecedor**, que ligam o cadastro à base técnica, e a leitura REST da venda avisada.
+3. **Vendedores, canais, listas de preços e kits.** Pedem o aplicativo REST.
+4. **Compras**, para responder "quando chega".
+5. **Propostas, ordens de serviço e grupos**, se a loja usar.
+6. **Lotes, logística e cadastros de apoio.**
+7. **Contatos.** Antes, uma decisão de privacidade: para quê, quem vê e por quanto tempo.
+8. **Fiscal e financeiro.** Só com uma decisão própria, só leitura e só para o proprietário. Nada foi implementado.
+
+## Fontes
+
+- MCP: `https://developer.bling.com.br/mcp`, lida em 30/12/2026.
+- REST: OpenAPI v3.0 publicado em `https://developer.bling.com.br`, com SHA-256 `6b665a82ea1e21f80f1ffd308decfb4635191c6c7e3dbfba9e93b5c0ab5b3af3`.

@@ -6,10 +6,10 @@ O que a tela **Produtos** mostra e o que falta para ela funcionar com o Bling. E
 
 **Nada consulta produtos ou estoque no Bling.** Os contratos dessas ferramentas do MCP nunca foram lidos em uma conta real. Nome, filtros e o significado de cada saldo não podem ser supostos: "disponível" e "físico" trocados fariam alguém vender o que não existe. Enquanto isso, a tela diz que a consulta não está disponível.
 
-O resto está pronto: a regra de quem vê o quê, os vínculos dos depósitos, o cálculo, a tela e os testes. Falta uma classe que siga `ProductSource`, em `app/products/source.py`:
+O resto está pronto: a regra de quem vê o quê, os vínculos dos depósitos, o cálculo, a tela e os testes. A leitura do Bling também foi escrita, em `app/products/bling.py`, a partir da documentação pública, e **está desligada** ([o que foi preparado](BLING_MODULES.md#o-que-foi-preparado)). Falta:
 
 1. Leia os contratos no catálogo real, com autorização do proprietário ([DT-49](TECHNICAL_DEBT.md)).
-2. Escreva a fonte sobre `bling.call_read_tool` e inclua as ferramentas em `READ_TOOLS`, se forem só de leitura.
+2. Siga a [conferência](BLING_MODULES.md#para-ligar-a-conferência-em-uma-conta-real), corrija o leitor no que for diferente e inclua as ferramentas em `READ_TOOLS`, se forem só de leitura.
 3. Passe-a a `create_app`, em `app/main.py`.
 
 Uma fonte marcada como simulada impede o início em produção, e a tela avisa que os dados são simulados.
