@@ -247,10 +247,13 @@ _IMPLIED = {
 }
 _ALL = _re(r"tod[oa]s")
 ALL = "todas"  # a pessoa pediu todas: apaga a situação e o lado da consulta anterior
-# “Quantos pedidos recebemos hoje?” fala das vendas, e não do dinheiro que entrou.
+# “Quantos pedidos recebemos hoje?” fala das vendas, e não do dinheiro que entrou. Quem diz qual dos dois é a palavra
+# colada: “recebemos este mês das vendas” é dinheiro, e “quanto recebemos” também.
 _ORDERS_CAME = _re(
-    r"(?<!dos )(?<!pelos )(?<!das )(?<!pelas )(?:pedidos?(?! de compras?)|vendas?)(?: \w+){0,3} recebemos|"
-    r"recebemos (?!(?:\w+ )?(?:d|pel)[eoa]s? )(?:\w+ ){0,3}(?:pedidos?(?! de compras?)|vendas?)"
+    r"(?<!dos )(?<!pelos )(?<!das )(?<!pelas )(?:pedidos?(?! de compras?)|vendas?)"
+    r"(?: (?!quanto )\w+){0,3} (?<!quanto )recebemos|"
+    r"(?<!quanto )recebemos (?:(?!(?:d[eoa]s?|pel[oa]s?|em|com) (?:pedidos?|vendas?)\b)\w+ ){0,3}"
+    r"(?:pedidos?(?! de compras?)|vendas?)"
 )
 _COURTESY = _re(r"por (?:favor|gentileza)")
 # Só não mudam o que se pede onde são o próprio objeto da conta. Nos outros assuntos, viram pergunta.
