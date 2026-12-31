@@ -72,6 +72,7 @@ RIGHTS = {
 }
 REFUSALS = {
     "ameaca": "A análise encontrou uma ameaça.",
+    "nao_conferido": "A análise não conseguiu ler o arquivo inteiro. Divida-o ou exporte-o de novo.",
     "protegido": "O PDF tem senha.",
     "conteudo_ativo": "O PDF tem partes que executam algo. Exporte-o de novo, só com o texto.",
     "paginas": "O PDF tem mais de 50 páginas. Divida-o.",
@@ -322,6 +323,7 @@ class Opened:
     versions: tuple[tuple[LibraryVersion, str | None], ...]  # da mais nova para a mais antiga, com quem a pôs
     passages: tuple[LibraryPassage, ...]
     more: bool
+    silent: tuple[int, ...] = ()  # as páginas do PDF em uso de onde não saiu nenhum texto
 
 
 async def opened(database: Database, who: Identity, document: uuid.UUID, page: int = 1) -> Opened | None:
@@ -356,9 +358,16 @@ async def opened(database: Database, who: Identity, document: uuid.UUID, page: i
         last = versions[0][0]
         now = next((one for one, _ in versions if one.number == row.current), None)
         unit = await session.scalar(select(Unit.name).where(Unit.id == last.unit_id)) if last.unit_id else None
+        read = select(LibraryPassage.page).where(LibraryPassage.document_id == document).distinct()
+        pages = await session.scalar(  # a versão em uso pode estar além das que a lista mostra
+            select(LibraryVersion.pages).where(
+                LibraryVersion.document_id == document, LibraryVersion.number == row.current
+            )
+        )
+        silent = set(range(1, pages + 1)) - set(await session.scalars(read)) if pages else ()
     return Opened(
         Shelved(row, last, now, unit), tuple(tuple(one) for one in versions), tuple(passages[:PAGE]),
-        len(passages) > PAGE,
+        len(passages) > PAGE, tuple(sorted(silent)),
     )  # fmt: skip
 
 

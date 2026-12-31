@@ -4,6 +4,7 @@ A reserva é pelo pior caso, e quem a concede é o banco, com as outras chamadas
 é uma **estimativa** pela tabela de preços do catálogo. A cobrança de verdade só o painel do provedor mostra.
 """
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -132,7 +133,13 @@ async def spending(
     try:
         yield current
     finally:
-        await _settle(database, who, reservation, current)
+        # Quem cancela a resposta não cancela o acerto: o que o provedor cobrou já é sabido, e só falta gravar.
+        settling = asyncio.ensure_future(_settle(database, who, reservation, current))
+        try:
+            await asyncio.shield(settling)
+        except asyncio.CancelledError:
+            await settling
+            raise
 
 
 async def _settle(database: Database, who: Identity, reservation: UUID, spent: Spending) -> None:

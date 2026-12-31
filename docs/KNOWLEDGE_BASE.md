@@ -92,7 +92,7 @@ Manuais, procedimentos e documentos de referência que a loja pode usar, procura
 | "Não sei se pode usar" | A equipe o lê na tela, e o assistente não o usa |
 | De uma unidade | Só quem alcança a unidade o vê, e o banco impõe a mesma regra. Quem a perde também deixa de ver a referência nas conversas antigas. Passar para todas exige dizer isso, mesmo que a unidade tenha sido desativada |
 
-Cada documento exige título, origem e **com que direito a loja o usa**. O limite é de 500 documentos por empresa e 10 MB cada um, com 400 mil letras em um texto e 100 mil em um PDF. O arquivo do PDF é apagado depois da análise. Uma página só com um desenho entra sem texto, e isso não é avisado.
+Cada documento exige título, origem e **com que direito a loja o usa**. O limite é de 500 documentos por empresa e 10 MB cada um, com 400 mil letras em um texto e 100 mil em um PDF. O arquivo do PDF é apagado depois da análise. Um PDF com algumas páginas só de imagem entra, e quem o abre vê quais ficaram sem texto. Uma imagem em uma página que também tem texto não é percebida.
 
 ### Como a busca funciona
 

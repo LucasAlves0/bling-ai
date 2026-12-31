@@ -7,6 +7,7 @@ anexo.
 Entrada: o arquivo. Saída: uma linha JSON e, se aprovado, a cópia limpa.
 """
 
+import codecs
 import io
 import json
 import sys
@@ -18,6 +19,14 @@ MAX_PAGES = 50
 MAX_OBJECTS = 50_000
 MAX_RESULT = 10 * 1024 * 1024
 MAX_TEXT = 100_000  # caracteres, somando as páginas
+
+# As escritas que um PDF pode usar. O Python só carrega cada uma quando aparece, e aí o disco já está fechado.
+_WRITINGS = (
+    "ascii", "latin-1", "utf-8", "utf-16", "utf-16-le", "utf-16-be", "charmap", "mac_roman", "cp1250", "cp1252",
+    "cp1254", "cp1257", "iso8859_15", "gb2312", "gbk", "gb18030", "big5", "cp950", "cp932", "shift_jis", "euc_jp",
+    "euc_kr", "cp949",
+)  # fmt: skip
+_asked: list[str] = []  # o que se tentou depois de fechar as portas
 
 # O que faz um PDF agir ao ser aberto ou carregar outra coisa consigo.
 _ACTIONS = {
@@ -152,9 +161,12 @@ def _rehearse(kind: str) -> None:
     """Trata um arquivo feito aqui mesmo, para carregar tudo o que o leitor importa só quando precisa."""
     out = io.BytesIO()
     if kind == "pdf":
+        import pypdf.generic._image_inline  # noqa: F401 (a imagem escrita no meio do texto)
         from pypdf import PdfWriter
         from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
+        for name in _WRITINGS:
+            codecs.lookup(name)
         font = {"/Type": "/Font", "/Subtype": "/Type1", "/BaseFont": "/Helvetica", "/Encoding": "/WinAnsiEncoding"}
         fonts = DictionaryObject({NameObject("/F1"): DictionaryObject(_named(font))})
         words = DecodedStreamObject()
@@ -226,10 +238,13 @@ def _ask_the_kernel() -> None:
 def _close_the_doors() -> None:
     """Depois daqui, este processo só calcula. Primeiro o sistema, que segura até código nativo; depois, o Python."""
     _ask_the_kernel()
-    forbidden = ("open", "socket.", "subprocess.", "os.", "ctypes.", "winreg.", "_winapi.", "shutil.", "tempfile.")
+    forbidden = (
+        "import", "open", "socket.", "subprocess.", "os.", "ctypes.", "winreg.", "_winapi.", "shutil.", "tempfile."
+    )  # fmt: skip
 
     def refuse(event: str, _arguments: object) -> None:
         if event.startswith(forbidden):
+            _asked.append(event)
             raise PermissionError(event)
 
     sys.addaudithook(refuse)
@@ -259,6 +274,9 @@ def main(kind: str, libraries: str, seconds: str, memory: str) -> None:
     content = sys.stdin.buffer.read()
     try:
         found, clean = inspect(kind, content)
+        # Uma biblioteca engole a recusa e segue com o que tem: um PDF com senha chegou a passar por um sem senha.
+        if _asked:
+            raise Rejected("invalido")
         answer = {"ok": True, **found}
     except Rejected as exc:
         answer, clean = {"ok": False, "reason": str(exc)}, b""

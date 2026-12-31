@@ -118,8 +118,12 @@ O comando confere os dois arquivos de dependências e falha se algum pacote fixa
 | `integration/test_question_cost.py` | O limite de uma pergunta soma todas as tentativas, e uma contagem estranha mantém a reserva |
 | `integration/test_list_limits.py` | Os limites de conversas e de fixadas com várias abas e processos |
 | `test_default_installation.py` | O que uma instalação sem configuração deixa ligado: nada. E o que impede a produção de iniciar |
-| `integration/test_reader_container.py` | O leitor de anexos em um contêiner Linux sem rede, sem senhas e com limites. Protótipo da DT-52, fora da aplicação. Precisa do Docker |
+| `integration/test_reader_container.py` | O leitor de anexos em um contêiner Linux sem rede, sem senhas e com limites. Fora da aplicação (DT-52). Precisa do Docker |
+| `integration/test_reader_service.py` | O mesmo leitor como serviço, com `compose.reader.yaml`: a conversa com o worker, cada parede tirada de uma vez e a memória do serviço. Precisa do Docker |
+| `test_attachment_remote.py` | A conversa entre o worker e o leitor: resposta mentirosa, leitor cheio, mudo ou ausente, desistência |
 | `test_attachment_isolation.py` | O que um código nativo conseguiria fazer no processo que abre os anexos, no Windows e no Linux |
+| `integration/test_scanner_service.py` | O ClamAV de verdade e o caminho inteiro de um anexo, com o worker e o leitor em contêineres. A parte que usa a lista de ameaças só roda com `TESEU_CLAMAV` ([como](ATTACHMENTS.md#o-caminho-inteiro-medido)). Precisa do Docker |
+| `test_attachment_clamav.py` | A conversa com o ClamAV, contra um serviço de mentira: só uma resposta conhecida aprova, e nada na aplicação o liga |
 | `integration/test_controls.py` | Desligar cancela o que esperava, e ligar de novo não o traz de volta |
 | `integration/test_alerts.py` | Quando um alerta nasce, quem o vê e tudo o que o faz deixar de valer |
 | `test_usage_panel.py`, `integration/test_spending.py` | O uso de IA, o que resta dos limites e a diferença entre desconhecido e zero |

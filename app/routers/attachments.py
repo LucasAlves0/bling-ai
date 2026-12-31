@@ -39,6 +39,7 @@ REASONS = {
     "animada": "Imagens animadas não são aceitas.",
     "invalido": "O arquivo está incompleto ou danificado.",
     "ameaca": "A análise encontrou algo perigoso neste arquivo.",
+    "nao_conferido": "A análise não conseguiu ler este arquivo inteiro. Envie um arquivo menor ou mais simples.",
 }
 SLOW = "O envio demorou demais. Confira a conexão e tente de novo."
 REJECTED = "Não foi possível analisar este arquivo com segurança."

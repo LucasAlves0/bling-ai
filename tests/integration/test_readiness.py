@@ -215,6 +215,7 @@ class ReadinessTests(test_whole_teseu.WholeTests):
             self.scanner.go.set()
             events = await self.reading.rest()
         await self.analysing
+        await streaming.settled()  # o "fim" sai antes de o gasto ser acertado, ao fundo
         self.assertEqual([kind for kind, _ in events], ["inicio", "fim"])
         end = events[-1][1]["situacao"]
         self.assertEqual((end["estado"], end["texto"], end["detalhes"]), ("falhou", None, None))

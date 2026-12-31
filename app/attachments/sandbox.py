@@ -25,6 +25,7 @@ from app.attachments.files import MAX_BYTES, FileKind, kind_of
 SECONDS = 20
 MEMORY = 768 * 1024 * 1024
 _HEADER = 1024 * 1024  # cabe o texto das páginas, que vem junto da resposta
+MAX_ANSWER = _HEADER + MAX_BYTES
 _PROGRAM = Path(__file__).with_name("inspect_file.py")
 REASONS = frozenset({"protegido", "conteudo_ativo", "paginas", "dimensoes", "animada", "invalido"})
 MISSING = (None, "ilegivel", "longo")
@@ -32,6 +33,10 @@ MISSING = (None, "ilegivel", "longo")
 
 class Broken(Exception):
     """O processo não respondeu direito: caiu, passou do prazo ou da memória. Pode ter sido o arquivo ou a máquina."""
+
+
+class ReaderUnavailable(Exception):
+    """Ninguém chegou a abrir o arquivo. Ele volta para a quarentena, e a tentativa não conta contra ele."""
 
 
 @dataclass(frozen=True)
@@ -101,8 +106,8 @@ def run(
             with _confined(process, seconds, memory):
                 giving = threading.Thread(target=_give, args=(process, content), daemon=True)
                 giving.start()
-                answer = process.stdout.read(_HEADER + MAX_BYTES + 1)
-                if len(answer) > _HEADER + MAX_BYTES:
+                answer = process.stdout.read(MAX_ANSWER + 1)
+                if len(answer) > MAX_ANSWER:
                     raise Broken
                 if process.wait() != 0:
                     raise Broken
@@ -113,16 +118,20 @@ def run(
             process.stdout.close()
             with suppress(OSError):
                 process.stdin.close()
-    found = _read(answer)
-    if found.reason is None and kind_of(found.content) is not kind:  # seria servido com o tipo do original
-        raise Broken
-    return found
+    return accepted(kind, answer)
 
 
 def _give(process: subprocess.Popen, given: bytes) -> None:
     with suppress(OSError, ValueError):  # o processo pode acabar antes de ler tudo
         process.stdin.write(given)
         process.stdin.close()
+
+
+def accepted(kind: FileKind, answer: bytes) -> Inspected:
+    found = _read(answer)
+    if found.reason is None and kind_of(found.content) is not kind:  # seria servido com o tipo do original
+        raise Broken
+    return found
 
 
 def _read(answer: bytes) -> Inspected:

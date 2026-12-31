@@ -1,15 +1,14 @@
 """O leitor de anexos em um contêiner só dele, como a hospedagem deveria fazer (DT-52).
 
 Os arquivos são inofensivos e nossos. O que se mede é a parede de fora: ela vale mesmo que um defeito no leitor passe
-pelo filtro do kernel, que `test_attachment_isolation.py` já prova. A aplicação ainda não usa este contêiner.
+pelo filtro do kernel, que `test_attachment_isolation.py` já prova. A imagem é a do serviço, que
+`test_reader_service.py` mede com as paredes de `compose.reader.yaml`. A aplicação ainda não o usa.
 """
 
 import io
 import json
-import re
 import shutil
 import subprocess
-import tempfile
 import time
 import unittest
 import uuid
@@ -27,6 +26,7 @@ from app.attachments.sandbox import Broken, Inspected
 ROOT = Path(__file__).parents[2]
 DOCKER = shutil.which("docker")
 IMAGE = "bling-ai-test-leitor"
+READER = "/leitor/app/attachments/inspect_file.py"
 WALLS = (
     *("--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges"),
     *("--pids-limit", "8", "--memory", "1g", "--memory-swap", "1g", "--cpus", "1", "--log-driver", "none"),
@@ -93,22 +93,17 @@ sys.stdout.buffer.write(b'{{"ok": true, "pages": 1, "texts": ["x"]}}\\n%PDF-fict
 class ReaderContainerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        pins = re.findall(r"(?mi)^(?:pillow|pypdf)==\S+", (ROOT / "requirements.txt").read_text("utf-8-sig"))
-        with tempfile.TemporaryDirectory() as folder:
-            for one in (ROOT / "app/attachments/inspect_file.py", Path(__file__).with_name("reader.Dockerfile")):
-                shutil.copy(one, folder)
-            subprocess.run(  # noqa: S603
-                [DOCKER, "build", "-q", "-t", IMAGE, "-f", str(Path(folder) / "reader.Dockerfile")]
-                + ["--build-arg", f"LIBRARIES={' '.join(pins)}", folder],
-                check=True,
-                capture_output=True,
-                timeout=300,
-            )
+        subprocess.run(  # noqa: S603
+            [DOCKER, "build", "-q", "-t", IMAGE, "-f", str(ROOT / "reader.Dockerfile"), str(ROOT)],
+            check=True,
+            capture_output=True,
+            timeout=300,
+        )
 
     def contained(self, kind: FileKind, content: bytes, *program: str, seconds: float = 60) -> Inspected:
         """O mesmo `sandbox.run`, com o programa dentro das paredes. Só o comando muda."""
         self.name = f"teseu-leitor-{uuid.uuid4().hex[:8]}"
-        inside = program or ("/leitor/inspect_file.py", str(kind), "/bibliotecas", "20", str(sandbox.MEMORY))
+        inside = program or (READER, str(kind), "/bibliotecas", "20", str(sandbox.MEMORY))
         # O prazo também vale dentro: encerrar o `docker run` deste lado não encerra o contêiner.
         command = [DOCKER, "run", "--rm", "-i", "--name", self.name, *WALLS, IMAGE]
         command += ["timeout", "-s", "KILL", str(int(seconds)), "python", "-I", "-S", "-B", *inside]
