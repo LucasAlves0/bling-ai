@@ -248,7 +248,10 @@ _IMPLIED = {
 _ALL = _re(r"tod[oa]s")
 ALL = "todas"  # a pessoa pediu todas: apaga a situação e o lado da consulta anterior
 # “Quantos pedidos recebemos hoje?” fala das vendas, e não do dinheiro que entrou.
-_ORDERS_CAME = _re(r"pedidos?(?! de compras?)(?: \w+){0,3} recebemos|recebemos(?: \w+){0,3} pedidos?(?! de compras?)")
+_ORDERS_CAME = _re(
+    r"(?<!dos )(?<!pelos )(?<!das )(?<!pelas )(?:pedidos?(?! de compras?)|vendas?)(?: \w+){0,3} recebemos|"
+    r"recebemos (?!(?:\w+ )?(?:d|pel)[eoa]s? )(?:\w+ ){0,3}(?:pedidos?(?! de compras?)|vendas?)"
+)
 _COURTESY = _re(r"por (?:favor|gentileza)")
 # Só não mudam o que se pede onde são o próprio objeto da conta. Nos outros assuntos, viram pergunta.
 _ABOUT_MONEY = heard.listed("total valor soma some somar")
@@ -301,7 +304,7 @@ def _cut(text: str, shape: re.Pattern) -> tuple[str, re.Match | None]:
 
 def _goes_on(name: str) -> bool:
     """Sem aspas, não se sabe onde o nome termina: “chamados Silva temos”, “chamado Maria de ontem”."""
-    ended = name.split()[-1] in _FILLER or _AFTER_NAME.search(name) is not None
+    ended = not name.strip() or name.split()[-1] in _FILLER or _AFTER_NAME.search(name) is not None
     return ended or heard.read_when(name).time is not heard.Time.NONE
 
 
