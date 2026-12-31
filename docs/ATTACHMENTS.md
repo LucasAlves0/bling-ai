@@ -133,6 +133,17 @@ Quem abre o arquivo é outra peça, para que o worker não precise do controle d
 
 O worker e o leitor precisam de Linux e do mesmo número de usuário. No Windows, o Docker roda o leitor, mas o worker de fora não alcança o *socket*.
 
+#### O contrato do leitor
+
+A base de conhecimento, que é outro repositório, usa só a imagem, por este contrato. A imagem diz a versão dele no rótulo `teseu.reader.contract`, hoje `1`. Mudar qualquer linha abaixo pede outro número.
+
+| | Versão 1 |
+| --- | --- |
+| Comando | `python -m app.attachments.inspect_file pdf /bibliotecas <segundos> <bytes de memória>` |
+| Entrada | O arquivo inteiro, pela entrada padrão |
+| Resposta | Uma linha de JSON: `ok`, e então `pages`, `texts` e `missing`, ou o `reason` da recusa. Depois da linha vem a cópia limpa |
+| Motivos | `protegido`, `conteudo_ativo`, `paginas`, `dimensoes`, `invalido` |
+
 ### O caminho inteiro, medido
 
 `tests/integration/test_scanner_service.py`, em 30/12/2026, em contêineres Linux x86-64 (Docker Desktop): envio pela API, quarentena no PostgreSQL, worker, ClamAV com a lista do dia (28226), leitor isolado e gravação.

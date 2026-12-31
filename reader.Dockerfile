@@ -14,5 +14,7 @@ WORKDIR /leitor
 COPY app/__init__.py app/
 COPY app/attachments/__init__.py app/attachments/files.py app/attachments/inspect_file.py app/attachments/remote.py \
      app/attachments/sandbox.py app/attachments/
+# Quem usa a imagem de fora do Teseu confere este número: docs/ATTACHMENTS.md, "O contrato do leitor".
+LABEL teseu.reader.contract="1"
 USER 10001:10001
 CMD ["python", "-m", "app.attachments.remote", "/canal/leitor.sock"]

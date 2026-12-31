@@ -119,6 +119,24 @@ class ReaderServiceTests(unittest.TestCase):
         self.assertIn("Leitor de arquivos pronto.", logs)
         self.assertNotIn("0012", logs)
 
+    def test_the_contract_that_another_repository_uses(self):
+        """docs/ATTACHMENTS.md, "O contrato do leitor". Mudar algo daqui pede outro número."""
+        label = docker("image", "inspect", "--format", '{{index .Config.Labels "teseu.reader.contract"}}', self.image)
+        self.assertEqual(label.stdout.strip(), "1")
+        asked = ("python", "-m", "app.attachments.inspect_file", "pdf", "/bibliotecas", "20", str(768 * 1024 * 1024))
+        for content, expected in (
+            (manual("Código: 0012-A"), {"ok": True, "pages": 1, "missing": None}),
+            (b"%PDF-1.7 cortado", {"ok": False, "reason": "invalido"}),
+        ):
+            ran = subprocess.run(  # noqa: S603
+                [DOCKER, "run", "--rm", "-i", "--network", "none", self.image, *asked],
+                input=content, capture_output=True, check=True, timeout=120,
+            )  # fmt: skip
+            said, _, copy = ran.stdout.partition(b"\n")
+            said = json.loads(said)
+            self.assertEqual({one: said[one] for one in expected}, expected)
+            self.assertEqual((copy.startswith(b"%PDF-"), "0012-A" in str(said.get("texts"))), (said["ok"],) * 2)
+
     def test_2_stopped_it_is_unavailable_and_comes_back_by_itself(self):
         one = (FileKind.PDF, manual("Texto"))
         self.compose("stop")
