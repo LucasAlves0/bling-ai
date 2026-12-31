@@ -129,7 +129,7 @@ Quem abre o arquivo é outra peça, para que o worker não precise do controle d
 - Dois arquivos por vez. Leitor cheio, desligado ou mudo devolve o arquivo à quarentena, **sem gastar uma das três tentativas dele**. Se a leitura começou e quebrou, a tentativa conta.
 - Desistir encerra a leitura do outro lado.
 
-**O que ainda pode acontecer.** O processo que abre o arquivo tem o mesmo usuário do serviço que o chama. Quem explorasse uma falha na biblioteca **e** escapasse do filtro do kernel não leria a memória do serviço, mas poderia pará-lo ou responder no lugar dele, dizendo que um arquivo ruim é bom. Sem rede e sem segredos, ele não levaria nada para fora. Antes de receber arquivos de fora da equipe, vale um contêiner descartável por arquivo, ou outro usuário para cada processo.
+**O que ainda pode acontecer.** O processo que abre o arquivo tem o mesmo usuário do serviço que o chama. Quem explorasse uma falha na biblioteca **e** escapasse do filtro do kernel não leria a memória do serviço, mas poderia pará-lo ou responder no lugar dele, dizendo que um arquivo ruim é bom. Poderia também tomar o *socket*, receber os próximos arquivos, **de qualquer empresa**, e devolver o conteúdo deles nas respostas. Ele não tem rede nem segredos, mas as respostas são um caminho de saída. Por isso, antes de ativar em produção e antes de uma segunda empresa, é preciso um contêiner descartável por arquivo, ou outro usuário para cada processo.
 
 O worker e o leitor precisam de Linux e do mesmo número de usuário. No Windows, o Docker roda o leitor, mas o worker de fora não alcança o *socket*.
 
