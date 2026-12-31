@@ -29,12 +29,14 @@ class BlingSold:
             orders = await reader.every(bling, "/pedidos/vendas", most=3, dataInicial=start, dataFinal=end)
             if orders.gap == CHANGED:
                 raise QueryFailed(Failure.UNAVAILABLE, "Os pedidos mudaram durante a leitura. Refaça a pergunta.")
-            if orders.gap or len(orders.rows) > MOST_ORDERS:
+            if len(orders.rows) > MOST_ORDERS:
                 raise QueryFailed(
                     Failure.INVALID,
                     f"O período tem mais de {MOST_ORDERS} pedidos, e ler os itens de cada um demoraria demais. "
                     "Escolha um período menor.",
                 )
+            if orders.gap:
+                raise QueryFailed(Failure.INVALID, "A lista de pedidos não veio inteira. Escolha um período menor.")
             for order in orders.rows:
                 number = order.get("id")
                 if isinstance(number, bool) or not isinstance(number, int) or number <= 0:

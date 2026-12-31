@@ -192,36 +192,43 @@ class ReaderTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(found.rows, (shown,))
 
     async def test_only_an_empty_page_or_the_notice_ends_a_list(self) -> None:
-        bling = Mcp({"data": [{"id": 1}]}, {"data": [{"id": 2}]}, {"data": []}, {"data": [{"id": 2}]})
+        one, two = {"data": [{"id": 1}]}, {"data": [{"id": 2}]}
+        bling = Mcp(one, two, one, {"data": []}, two)
         found = await ErpReader(()).every(bling, "/depositos")
         self.assertEqual(([row["id"] for row in found.rows], found.gap), ([1, 2], None))
-        self.assertEqual([one["pagina"] for _, one in bling.asked], [1, 2, 3, 2])  # e a anterior de novo
+        self.assertEqual([one["pagina"] for _, one in bling.asked], [1, 2, 1, 3, 2])  # e a anterior de novo
         for pages, why in (
-            ([{"data": [{"id": 1}]}, {"data": [{"id": 1}]}], "mudou"),
+            ([one, one, one], "mudou"),
+            ([one, two, two], "mudou"),
             ([{"data": [], "_meta": {"has_more": True}}], "veio vazia"),
-            ([{"data": [{"id": number}]} for number in range(1, 9)], "Há mais"),
+            ([{"data": [{"id": number}]} for number in (1, 2, 1, 3, 2)], "Há mais"),
         ):
             with self.subTest(why):
                 self.assertIn(why, (await ErpReader(()).every(Mcp(*pages), "/depositos", 3)).gap)
 
     async def test_a_list_that_shrinks_while_it_is_read_is_not_whole(self) -> None:
         """A conta 5 é paga entre as páginas: a 101 passa para a primeira, e ninguém a vê."""
-        kept = list(range(1, 151))
+        kept: list[int] = []
 
         class Shrinks(Mcp):
             async def call_read_tool(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
                 start = (arguments["pagina"] - 1) * 100
                 rows = [{"id": one} for one in kept[start : start + 100]]
-                body = {"data": rows, "_meta": {"has_more": len(kept) > start + 100}}
+                body = {"data": rows} | ({"_meta": {"has_more": len(kept) > start + 100}} if self.tells else {})
                 if self.leaves and 5 in kept:
                     kept.remove(5)
                 return CallToolResult(content=[], structured_content=body)
 
-        for leaves, seen, gap in ((False, 150, None), (True, 149, reader.CHANGED)):
-            bling = Shrinks()
-            bling.leaves = leaves
-            found = await ErpReader(()).every(bling, "/depositos")
-            self.assertEqual((len(found.rows), found.gap), (seen, gap))
+        for tells in (True, False):
+            for many in (150, 250, 420):
+                for leaves in (False, True):
+                    kept[:] = range(1, many + 1)
+                    bling = Shrinks()
+                    bling.leaves, bling.tells = leaves, tells
+                    found = await ErpReader(()).every(bling, "/depositos")
+                    with self.subTest(many, tells=tells, leaves=leaves):
+                        self.assertEqual(found.gap, reader.CHANGED if leaves else None)
+                        self.assertTrue(leaves or len(found.rows) == many)
 
     async def test_a_state_that_does_not_come_or_comes_otherwise_is_refused(self) -> None:
         """Quem separa por situação perderia estes registros e diria “0 contas recebidas”."""
@@ -380,16 +387,19 @@ class SoldTests(unittest.IsolatedAsyncioTestCase):
         day, orders = date(2026, 12, 2), [{"id": number} for number in range(1, 36)]
         first, second, end = ({"data": orders[:30]}, {"data": orders[30:]}, {"data": []})
         opened = [{"data": self.order(id=number)} for number in range(1, 36)]
-        page = await BlingSold().sold(Mcp(first, second, end, second, *opened), day, day, 1)
+        page = await BlingSold().sold(Mcp(first, second, first, end, second, *opened), day, day, 1)
         self.assertEqual(len({line.order_id for line in page.lines}), 35)
         with self.assertRaisesRegex(QueryFailed, "mudaram durante a leitura"):
-            await BlingSold().sold(Mcp(first, second, end, first), day, day, 1)
+            await BlingSold().sold(Mcp(first, second, end), day, day, 1)
+        short = [{"data": orders[start : start + 10]} for start in (0, 10, 20)]
+        with self.assertRaisesRegex(QueryFailed, "não veio inteira"):  # 30 pedidos: ninguém contou mais de 40
+            await BlingSold().sold(Mcp(short[0], short[1], short[0], short[2], short[1]), day, day, 1)
 
     async def test_a_period_that_does_not_fit_is_refused_before_any_order_is_opened(self) -> None:
         day = date(2026, 12, 2)
         for pages in (
             [{"data": [{"id": number} for number in range(1, MOST_ORDERS + 2)], "_meta": {"has_more": False}}],
-            [{"data": [{"id": number}], "_meta": {"has_more": True}} for number in (1, 2, 3)],
+            [{"data": [{"id": number}], "_meta": {"has_more": True}} for number in (1, 2, 1, 3, 2)],
         ):
             bling = Mcp(*pages)
             with self.assertRaisesRegex(QueryFailed, "Escolha um período menor"):

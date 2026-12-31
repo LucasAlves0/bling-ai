@@ -80,12 +80,20 @@ class ErpReader:
         sizes = {"limite": PER_PAGE} if "limite" in operation.parameters else {}
         rows: list[Row] = []
         seen: set[Any] = set()
-        proven, before = True, []
+        proven = True
+        before: list[Any] = []
         for page in range(1, most + 1):
             paging = {"pagina": page, **sizes} if operation.paged else {}
             arguments = checked(operation, given | paging)
             document = await _ask(bling, operation, arguments)
             found = _rows(document)
+            # Um registro que saiu de uma página já lida puxa os seguintes, e um deles não é visto em nenhuma. A página
+            # anterior, lida de novo depois desta, mostra isso.
+            if page > 1:
+                again = _rows(await _ask(bling, operation, arguments | {"pagina": page - 1}))
+                if [one.get("id") for one in again] != before:
+                    return Listed(tuple(rows), CHANGED, not proven)
+            before = [one.get("id") for one in found]
             for one in found:
                 proven &= _honours(operation, arguments, one)
                 identity = one.get("id")
@@ -97,13 +105,7 @@ class ErpReader:
             more = _has_more(document)
             if not operation.paged or more is False or not found:
                 gap = "O Bling indicou que há mais, e a página veio vazia." if more else None
-                # Um registro que saiu de uma página já lida puxa os seguintes, e um deles não é visto em nenhuma. A
-                # página anterior, lida de novo, mostra isso.
-                if page > 1 and gap is None:
-                    again = _rows(await _ask(bling, operation, arguments | {"pagina": page - 1}))
-                    gap = CHANGED if [one.get("id") for one in again] != before else None
                 return Listed(tuple(rows), gap, not proven)
-            before = [one.get("id") for one in found]
         return Listed(tuple(rows), f"Há mais do que {most} páginas.", not proven)
 
     def _cleaned(self, operation: Operation, row: Mapping[str, Any]) -> Row:

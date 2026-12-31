@@ -108,10 +108,16 @@ class LotTests(unittest.IsolatedAsyncioTestCase):
         many = ({"data": [{"id": page, "descricao": "x"}], "_meta": {"has_more": True}} for page in range(100, 119))
         last = {"data": [{"id": 7, "descricao": "Bombas"}], "_meta": {"has_more": False}}
         details = [product(number, code) for number, code in enumerate(codes, 1)]
-        many = list(many)
-        bling = Mcp(listed(*codes), *many, last, many[-1], *details)
+        many = [*many, last]
+        pages = [many[0], *(page for now in range(1, 20) for page in (many[now], many[now - 1]))]
+        # 3 consultas de produtos, 20 páginas de categorias com 19 relidas, e 30 detalhes.
+        some = listed(*codes)
+        del some["_meta"]  # sem o aviso, a lista de produtos custa mais duas
+        bling = Mcp(some, {"data": []}, some, *pages, *details)
         lot, _ = await catalog_lot.take(bling, codes)
-        self.assertEqual((len(lot), len(bling.asked)), (30, 52))  # a página anterior das categorias é relida
+        self.assertEqual(
+            (len(lot), len(bling.asked)), (30, 72)
+        )  # 3 de produtos, 20 páginas de categorias com 19 relidas e 30 detalhes
 
     async def test_nothing_is_asked_while_the_catalogue_is_off(self):
         bling = Mcp()
