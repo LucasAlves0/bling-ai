@@ -373,14 +373,19 @@ class FinanceTests(ErpChatCase):
         for message, topic in (
             ("Quantos pedidos recebemos em 28/12/2026?", None), ("Quantos pedidos nós já recebemos hoje?", None),
             ("Recebemos quantos pedidos ontem?", None), ("Pedidos que recebemos ontem", None),
+            ("Quantas vendas recebemos hoje?", None), ("Recebemos muitos pedidos ontem?", None),
             ("Quanto recebemos em dezembro de 2026?", Topic.RECEIVABLE),
+            ("Quanto recebemos dos pedidos de novembro de 2026?", Topic.RECEIVABLE),
+            ("Quanto recebemos pelas vendas de novembro de 2026?", Topic.RECEIVABLE),
+            ("Dos pedidos de ontem, quanto recebemos?", Topic.RECEIVABLE),
             ("Recebemos o pedido de compra de ontem?", Topic.RECEIVABLE),
             ("Contas a receber dos pedidos que recebemos", Topic.RECEIVABLE),
         ):  # fmt: skip
             with self.subTest(message):
                 self.assertEqual(erp.read(message).topic, topic)
                 self.assertEqual(tools._not_of_sales(message, Before()), topic is not None)
-        self.assertIsNone(erp.read("Total de vendas do cliente chamado     ?").text)
+        for nameless in ("     ?", "´´´"):
+            self.assertIsNone(erp.read(f"Total de vendas do cliente chamado {nameless}").text)
 
     async def test_all_of_them_forgets_the_state_of_before(self) -> None:
         for second in ("e todas?", f"Contas a pagar {MONTH}"):
