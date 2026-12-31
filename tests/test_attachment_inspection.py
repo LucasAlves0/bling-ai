@@ -1,5 +1,6 @@
 """Abrir um arquivo desconhecido: o que é recusado, o que some da cópia limpa e os limites do processo isolado."""
 
+import base64
 import io
 import json
 import os
@@ -44,6 +45,33 @@ for attempt in (
         print("recusado", exc)
     else:
         print("PASSOU")
+"""
+
+# Muitos arquivos com senha, um depois do outro, com as portas já fechadas: cada um pede outra escrita dos textos.
+LOCKED = """
+import base64, collections, runpy, sys
+sys.path.append(sys.argv[2])
+module = runpy.run_path(sys.argv[1], run_name="isolado")
+module["_rehearse"]("pdf"); module["_close_the_doors"]()
+found = set()
+for line in sys.stdin:
+    try:
+        module["inspect"]("pdf", base64.b64decode(line)); found.add("aceito")
+    except Exception as exc:
+        found.add(str(exc))
+print(sorted(found), module["_asked"])
+"""
+# Uma biblioteca que engole a recusa e responde assim mesmo.
+SWALLOWED = """
+import runpy, sys
+module = runpy.run_path(sys.argv[1], run_name="isolado")
+def inspect(kind, content):
+    if content:
+        try: import wave
+        except Exception: pass
+    return {"pages": 1}, b"%PDF"
+module["main"].__globals__.update(inspect=inspect, _rehearse=lambda kind: None)
+module["main"]("pdf", sys.argv[2], "20", str(768 * 1024 * 1024))
 """
 
 
@@ -173,6 +201,21 @@ class SandboxTests(unittest.TestCase):
             with patch.object(sandbox, "_PROGRAM", stuck), self.assertRaises(Broken):
                 sandbox.run(FileKind.PNG, png(), seconds=0.5)
             self.assertLess(time.monotonic() - started, 10)
+
+    def test_a_password_is_seen_in_every_file(self):
+        """Cerca de 1 em 140 passava por um arquivo sem senha: faltava uma escrita, e o leitor de PDF engolia o erro."""
+        files = b"\n".join(base64.b64encode(pdf(password="ficticia")) for _ in range(1500))
+        self.assertEqual(self.isolated(LOCKED, files), b"['protegido'] []")
+
+    def test_what_was_missing_in_the_middle_refuses_the_file(self):
+        self.assertEqual(self.isolated(SWALLOWED, b""), b'{"ok": true, "pages": 1}\n%PDF')
+        self.assertEqual(self.isolated(SWALLOWED, b"x"), b'{"ok": false, "reason": "invalido"}')
+
+    def isolated(self, code: str, given: bytes) -> bytes:
+        program = [sys.executable, "-I", "-S", "-c", code, str(sandbox._PROGRAM), sandbox._libraries()]
+        ran = subprocess.run(program, input=given, capture_output=True, timeout=60, check=False)  # noqa: S603
+        self.assertEqual(ran.returncode, 0, ran.stderr[-600:])
+        return ran.stdout.strip()
 
     def test_it_can_only_compute(self):
         python = getattr(sys, "_base_executable", None) or sys.executable

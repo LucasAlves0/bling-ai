@@ -119,6 +119,10 @@ def _written(found: Inspected) -> bytes:
     return json.dumps({"ok": True} | {one: getattr(found, one) for one in names}).encode() + b"\n" + found.content
 
 
+# O maior limite que ainda é uma parede: 2 GB, 64 processos e 2 processadores.
+_MOST = {"memory.max": 2 * 1024**3, "pids.max": 64, "cpu.max": 2}
+
+
 def missing_walls() -> list[str]:
     """O que falta em volta deste processo. Um contêiner criado sem uma das paredes não pode abrir nada."""
     with open("/proc/self/status", encoding="ascii", errors="replace") as status:
@@ -139,12 +143,16 @@ def missing_walls() -> list[str]:
 
 
 def _limited(name: str) -> bool:
-    """Sem um limite, o kernel escreve "max". Sem o arquivo, não há como saber, e vale como se não houvesse limite."""
+    """Sem um limite, o kernel escreve "max". Sem o arquivo, não há como saber, e vale como se não houvesse limite.
+
+    Um número não basta: onde o systemd cuida dos contêineres, ele põe sozinho um limite de milhares de processos.
+    """
     try:
         with open(f"/sys/fs/cgroup/{name}", encoding="ascii") as limit:
-            return limit.read().split()[0].isdecimal()
-    except (OSError, IndexError):
+            most, *period = (int(one) for one in limit.read().split())
+    except (OSError, ValueError):
         return False
+    return 0 < most <= _MOST[name] * (period[0] if period else 1)
 
 
 def _unseen() -> None:
