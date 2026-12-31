@@ -115,6 +115,6 @@ jobs:
       - name: Python
         run: |
           python -m pip install pip-audit==2.10.1
-          pip-audit -r requirements-dev.txt --no-deps --disable-pip
+          python -m tools.audit
       - name: npm
         run: npm audit --package-lock-only

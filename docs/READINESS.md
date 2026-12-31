@@ -167,5 +167,5 @@ Os quatro jobs da CI e as suítes completas da versão final estão registrados 
 - **O maior é o que nunca foi medido:** o Bling real. Contratos de produto, filtro de loja, ritmo de consultas e atraso dos avisos podem mudar o desenho, e não só os números.
 - **A migração `0063` só volta antes do primeiro uso.** Depois que alguém pede uma análise, desfazer é restaurar um [backup](BACKUP.md).
 - **Os anexos não podem ser ligados** por uma configuração esquecida: não existe uma. É preciso mudar o código, e isso passa por um PR.
-- **A biblioteca de imagens tem um aviso de segurança sem correção publicada** (GHSA-rr9w-vmjp-9cg9, no Pillow, em `ImageMath`). O Teseu não usa essa parte. Atualize quando a correção sair.
+- **A biblioteca de imagens tem um aviso de segurança sem correção publicada** (GHSA-rr9w-vmjp-9cg9, no Pillow, em `ImageMath`). O Teseu não usa essa parte. É a única exceção de `tools/audit.py`: quando a correção sair, a CI falha até o pacote ser atualizado.
 - Quem opera o servidor lê o banco. Nenhuma regra deste projeto muda isso.
