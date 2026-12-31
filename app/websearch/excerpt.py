@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Collection, Sequence
+from dataclasses import dataclass
 from html import unescape
 from itertools import islice
 from unicodedata import normalize
@@ -189,19 +190,61 @@ def _said(found: Collection[str]) -> set[str]:
 # As marcas que uma página pode citar no lugar da pedida, mesmo sem serem vendidas aqui.
 _MAKERS = BRANDS | listed("ariston hotpoint indesit haier hisense tcl beko miele siemens aeg zanussi komeco daikin")
 _NEVER_STOPS = re.compile(r"\bnao para de \w+")
+_DENIED = re.compile(r"\b(?:nao|sem|parou de) (\w+)")
+_DENIES = re.compile(r"\b(?:nao|sem|nunca|nem|parou|deixou|falta|(?:para|deixa) de)\b")
+_ENDING = r"(?:ando|endo|indo|ar|er|ir|am|em|ou|a|e)"  # “gela”, “gelar”, “gelando”
 
 
-def _written(code: str, block: str) -> bool:
-    return any(not one.islower() for one in re.findall(rf"(?<!\w){re.escape(code)}(?!\w)", block, re.IGNORECASE))
+def _forms(word: str) -> re.Pattern[str]:
+    return re.compile(rf"\b{re.escape(re.sub(_ENDING + '$', '', word))}{_ENDING}\b")
+
+
+def _written(code: str, text: str) -> bool:
+    """“OE” ou “dE”, como um visor mostra. O “De” que abre uma frase não é um código."""
+    for one in re.finditer(rf"(?<!\w){re.escape(code)}(?!\w)(?:\W+(\w{{3,}}))?", text, re.IGNORECASE):
+        shouting = one[1] is not None and one[1].isupper() and one[1].isalpha()  # “CÓDIGO DE ERRO 4E”
+        if one[0][len(code) - 1].isupper() and not (shouting and code in ("de", "se", "te")):
+            return True
+    return False
+
+
+@dataclass(frozen=True)
+class _Wanted:
+    """O que o trecho mostrado precisa ter, e não só o bloco de onde ele vem."""
+
+    codes: frozenset[str]
+    letters: frozenset[str]
+    brands: frozenset[str]
+    never: str | None  # “nao para de gelar”
+    denied: tuple[re.Pattern[str], ...]  # “nao gela”
+
+    def fits(self, text: str) -> bool:
+        has, said = _said(words(text)), " ".join(words(text))
+        if not self.codes <= has or not all(_written(one, text) for one in self.letters):
+            return False
+        if self.brands and self.brands.isdisjoint(has) and not _MAKERS.isdisjoint(has):  # o mesmo código, de outra
+            return False
+        if self.never is not None:
+            return self.never in said
+        # “Não gela” não se responde com “gela demais”, nem com “não para de gelar”.
+        # “Falha na drenagem” explica o “não drena”, e fica.
+        plain = _NEVER_STOPS.sub(" sempre ", said) if self.denied else ""
+        return not any(one.search(said) for one in self.denied) or _DENIES.search(plain) is not None
 
 
 def best(found: Sequence[str], query: str) -> str | None:
     """O trecho com mais palavras da busca, ou nada. Um código da busca precisa estar nele, inteiro."""
-    sought = list(dict.fromkeys(words(query)))
-    codes = {one for one in sought if any(char.isdigit() for char in one)}
-    never = _NEVER_STOPS.search(" ".join(words(query)))  # “parou de gelar” tem as mesmas palavras, e diz o contrário
-    brands = BRANDS & set(sought)
-    letters = letter_codes(query)  # “dE” está em qualquer frase: precisa aparecer escrito como um código
+    said = words(query)
+    sought = list(dict.fromkeys(said))
+    never = _NEVER_STOPS.search(" ".join(said))  # “parou de gelar” tem as mesmas palavras, e diz o contrário
+    wanted = _Wanted(
+        frozenset(one for one in sought if any(char.isdigit() for char in one)),
+        frozenset(letter_codes(query)),
+        BRANDS & set(sought),
+        never[0] if never else None,
+        () if never else tuple(map(_forms, _DENIED.findall(" ".join(said)))),
+    )
+    near = {*wanted.letters, *wanted.codes} or ({never[0].split()[-1]} if never else set(sought))
     enough = max(1, (len(sought) + 1) // 2)
     able = []
     for place, block in enumerate(found):
@@ -209,28 +252,24 @@ def best(found: Sequence[str], query: str) -> str | None:
             continue
         has = _said(words(block))
         score = sum(one in has for one in sought)
-        if never is not None and never[0] not in " ".join(words(block)):
-            continue
-        if brands and brands.isdisjoint(has) and not _MAKERS.isdisjoint(has):  # o mesmo código, de outra marca
-            continue
-        if score >= enough and codes <= has and all(_written(one, block) for one in letters):
+        if score >= enough and wanted.codes <= has:
             able.append((-score, place))
     for _, place in sorted(able)[:20]:  # em um bloco grande, os códigos podem estar longe um do outro
-        if (excerpt := _around(found[place], codes or set(sought), codes)) is not None:
+        if (excerpt := _around(found[place], near, wanted)) is not None:
             return excerpt
     return None
 
 
-def _around(block: str, near: set[str], codes: set[str]) -> str | None:
-    """Um bloco grande é cortado perto do código, sem partir uma palavra. O que sobra precisa ter todos eles."""
+def _around(block: str, near: set[str], wanted: _Wanted) -> str | None:
+    """Um bloco grande é cortado perto do que se procura, sem partir uma palavra. A conferência vale para o corte."""
     if len(block) <= MOST_CHARS:
-        return clean(block, MOST_CHARS)
+        return clean(block, MOST_CHARS) if wanted.fits(block) else None
     places = (one.start() for one in _WORD.finditer(block) if not near.isdisjoint(_said(words(one[0]))))
     for at in islice(places, 50):
         start = 0 if at < MOST_CHARS // 2 else block.rfind(" ", 0, at - MOST_CHARS // 4) + 1
         cut = block[start : start + MOST_CHARS]
         cut = cut if start + MOST_CHARS >= len(block) else cut.rsplit(" ", 1)[0]
-        if codes <= _said(words(cut)):
+        if wanted.fits(cut):
             ends = " …" if start + len(cut) < len(block) else ""
             return clean(f"{'… ' if start else ''}{cut}{ends}", MOST_CHARS + 4)
     return None

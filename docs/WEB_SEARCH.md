@@ -1,6 +1,6 @@
 # Pesquisa na internet
 
-O assistente pode procurar em páginas públicas quando a pessoa pede, ou quando a base técnica e a biblioteca não têm a resposta. **Está desligada**: falta um buscador no servidor e a decisão do proprietário. Nenhuma pesquisa real foi feita; tudo aqui foi testado com um buscador e páginas inventados.
+O assistente pode procurar em páginas públicas quando a pessoa pede, ou quando a base técnica e a biblioteca não têm a resposta. **Está desligada**: falta um buscador no servidor e a decisão do proprietário. Os testes usam um buscador e páginas inventados. As únicas pesquisas reais foram as da [medição](#a-primeira-medição), com perguntas públicas.
 
 A escolha do buscador está na [decisão 0009](decisions/0009-pesquisa-na-internet.md).
 
@@ -29,15 +29,15 @@ No máximo 12 palavras da mensagem de agora. O histórico, a memória, os arquiv
 **A frase nunca sai inteira, nem quando a pessoa pede a pesquisa.** Só saem palavras de uma lista de palavras públicas: aparelhos, peças, defeitos, medidas e termos técnicos, mais as marcas conhecidas e os códigos. O nome de um cliente não está na lista, e por isso não precisa ser reconhecido.
 
 - Um código sai se parecer de peça ou de modelo: até 12 letras e algarismos, ou até 9 se forem só algarismos. Só algarismos, ou um código com mais de 8 caracteres, precisam estar ao lado de uma palavra da lista.
-- Um código de erro só com letras, como "OE" ou "dE", sai se estiver escrito em maiúsculas depois de "erro" ou "código".
-- O número de série, as datas, os preços e o número que vem depois de "OS", "compra", "nota", "chamado" e parecidos ficam. Um telefone, mesmo sem o DDD, impede a pesquisa. Um nome colado a um número, como "Joana-302", também fica.
-- O que sai não pode dizer outra coisa: "não para de gelar" vai inteiro, e um "não" cuja palavra seguinte ficou não vai.
+- Um código de erro só com letras, como "OE" ou "dE", sai se estiver em uma lista curta e escrito como no visor, depois de "erro" ou "código". "Erro Ana" não sai.
+- O número de série, as datas, os preços e o número que vem depois de "OS", "compra", "nota", "chamado" e parecidos ficam. Um celular, um telefone com DDD ou um fixo escrito como 3456-7890 impede a pesquisa. Oito algarismos seguidos, que tanto podem ser um telefone como uma peça, só saem logo depois do nome da peça. Um nome colado a um número, como "Joana-302", também fica.
+- O que sai não pode dizer outra coisa: "não está mais gelando" vira "nao gelando", e "não para de gelar" vai inteiro. Se não dá para saber o que o "não" nega, como em "não para, gela demais", nada sai.
 - Se algo ficou, são precisas pelo menos duas palavras do assunto para pesquisar, e a resposta avisa que parte da mensagem não foi enviada. Se quase nada sobra, a pessoa é convidada a escrever o aparelho, a marca e o defeito.
 - Quando ninguém pediu a pesquisa, são sempre precisas duas palavras. Prazo, garantia, devolução e desconto não são procurados: a regra de outra loja enganaria quem pergunta.
 
 Se a mensagem passar de 12 palavras, os códigos e as marcas têm preferência, e a resposta avisa que a busca leva poucas palavras.
 
-**Limites.** Um nome escrito só com palavras da lista, como "Casa Fria", passa pela lista; se for o nome da empresa, de uma unidade ou de alguém da equipe, o banco o recusa, mas o de um cliente não. Um número curto ao lado de uma palavra técnica, sem nada que diga que é da loja, sai como se fosse de uma peça. E uma palavra técnica que falta na lista não é pesquisada. Por isso a tela mostra o que foi enviado, e o modo automático começa desligado.
+**Limites.** Um nome escrito só com palavras da lista, como "Casa Fria", passa pela lista; se for o nome da empresa, de uma unidade ou de alguém da equipe, o banco o recusa, mas o de um cliente não. Um nome de até três letras grudado em um número, como "Ana302", tem o desenho de um modelo e sai. Um número curto ao lado de uma palavra técnica, sem nada que diga que é da loja, sai como se fosse de uma peça. E uma palavra técnica que falta na lista não é pesquisada. Por isso a tela mostra o que foi enviado, e o modo automático começa desligado.
 
 ## O que pode ser aberto
 
@@ -58,7 +58,7 @@ Se a mensagem passar de 12 palavras, os códigos e as marcas têm preferência, 
 - De onde veio cada parte: "Internet", "Base técnica e internet" ou só a fonte da casa.
 - Quais páginas foram abertas e quais só apareceram no buscador, com a data e a hora.
 - Que ninguém da loja conferiu. **Uma página não prova que uma peça serve**, e toda resposta com páginas diz isso no texto.
-- Se nenhum trecho fala do que foi pedido, ela diz que não achou. Um código de erro ou de peça, com algarismos ou só com letras, precisa estar, inteiro, no trecho mostrado. Um trecho que só cita outra marca, ou que diz "não gela" quando a pergunta é "não para de gelar", não é mostrado. Uma página aberta que não fala do assunto sai da lista, mesmo que o buscador dissesse o contrário.
+- Se nenhum trecho fala do que foi pedido, ela diz que não achou. Um código de erro ou de peça, com algarismos ou só com letras, precisa estar, inteiro, no trecho mostrado. Um trecho que só cita outra marca, ou que fala do defeito contrário ("não gela" e "não para de gelar"), não é mostrado. Uma página aberta que não fala do assunto sai da lista, mesmo que o buscador dissesse o contrário.
 - Se a base respondeu e a pesquisa falhou, a resposta traz as duas coisas, e as palavras que foram enviadas.
 
 Para a loja usar o que foi achado, alguém confere a página e registra em **Base técnica**, com o endereço. O registro passa pela [curadoria](KNOWLEDGE_BASE.md) de sempre.
@@ -96,7 +96,7 @@ Com o worker parado, as linhas passam dos 30 dias, e saem quando ele volta.
 
 ## A primeira medição
 
-Em 30/12/2026, com a avaliação local autorizada pelo proprietário, um SearXNG 2026.12.29 respondeu neste computador às 20 perguntas públicas de `ops/web_search_trial.py`, três vezes. Nenhuma tinha algo da loja. Os números são da terceira, já com as correções que as duas primeiras pediram.
+Em 30/12/2026, com a avaliação local autorizada pelo proprietário, um SearXNG 2026.12.29 respondeu neste computador às 20 perguntas públicas de `ops/web_search_trial.py`, três vezes. Nenhuma tinha algo da loja. Os números são da terceira, já com as correções que as duas primeiras pediram. Uma quarta vez, depois das correções da revisão, deu o mesmo: 20 respondidas, 19 com trecho, 13 com página aberta, e mediana de 1,8 s.
 
 | O que | Resultado |
 | --- | --- |
@@ -111,9 +111,9 @@ Em 30/12/2026, com a avaliação local autorizada pelo proprietário, um SearXNG
 
 A medição achou dois erros de sentido, corrigidos com testes: páginas sobre "não gela" para quem perguntou "não para de gelar", e o F05 de uma Ariston para quem perguntou de uma Brastemp.
 
-**O que ela não prova.** Foram cerca de 60 perguntas em poucos minutos, de uma conexão doméstica. Brave e Qwant já recusaram esta máquina na primeira pergunta, e o Google devolveu endereços que não abrem: os três ficaram de fora. DuckDuckGo, Bing, Startpage e Mojeek podem fazer o mesmo, sobretudo com um servidor de hospedagem. A disponibilidade por dias não foi medida.
+**O que ela não prova.** Os 14 de 20 são das mesmas perguntas que mostraram o que corrigir: perguntas novas podem dar menos. Foram cerca de 60 perguntas em poucos minutos, de uma conexão doméstica. Brave e Qwant já recusaram esta máquina na primeira pergunta, e o Google devolveu endereços que não abrem: os três ficaram de fora. DuckDuckGo, Bing, Startpage e Mojeek podem fazer o mesmo, sobretudo com um servidor de hospedagem. A disponibilidade por dias não foi medida.
 
-**Quanto custaria hospedar.** Pela memória e pelo processador, cabe na mesma máquina da API, sem outra contratação: só o limite de 768 MB precisa estar disponível. O risco não é o preço, é ser recusado pelos buscadores de origem.
+**Quanto custaria hospedar.** Pela memória e pelo processador, deve caber na mesma máquina da API, sem outra contratação, com 768 MB livres. Falta conferir na máquina que for escolhida, e com várias perguntas ao mesmo tempo. O risco não é o preço, é ser recusado pelos buscadores de origem.
 
 Para repetir, com o Docker ligado:
 
@@ -123,7 +123,7 @@ python -m ops.web_search_trial http://127.0.0.1:8088 "$env:TEMP\pesquisa.json"
 docker compose -f compose.search.yaml -p teseu-busca down
 ```
 
-`compose.search.yaml` é para esta medição, e nenhum ambiente do Teseu o usa. O buscador roda sem administrador, com o disco só de leitura, em uma rede só dele, sem registro das palavras, e só este computador o alcança.
+`compose.search.yaml` é para esta medição, e nenhum ambiente do Teseu o usa. O buscador roda sem administrador, com o disco só de leitura, sem registro das palavras, e só este computador o alcança. **O contrário não vale:** conferido aqui, ele alcança as portas abertas do computador, inclusive a de um banco, que ainda pede senha. Meça com os bancos desligados. Em um servidor, o firewall precisa impedir que o buscador chegue a endereços internos.
 
 ## Antes de ligar de verdade
 

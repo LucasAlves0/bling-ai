@@ -78,16 +78,34 @@ _INTERNAL = re.compile(
     r"notas? fisca\w+|nf-?e|boletos?|contas? a (?:pagar|receber)|margem|margens|custos?|comiss\w+|lucros?|"
     r"fornecedor\w*|inadimplen\w+|devedor\w*)\b"
 )
-_AMOUNT = re.compile(
-    r"r\$\s*[\d.,]+|\b[\d.,]+\s*(?:reais|mil reais)\b|\b\d[\d.]*,\d{2}\b(?!\s*(?:mm|cm|m|v|a|w|kg|l|hp|cv)\b)|"
-    r"\b(?:por|custa\w*|paguei|cobr\w+|sai(?:u)? (?:a|por)) \d[\d.,]*\b(?!\s*(?:mm|cm|m|v|a|w|kg|l|hp|cv|volts)\b)"
+_UNIT = (
+    r"(?!\s*(?:mm|cm|m|v|a|w|kg|g|l|hp|cv|uf|mf|hz|psi|rpm|btus?|metros?|centimetros?|milimetros?|polegadas?|litros?|"
+    r"volts?|amperes?|watts?|ohms?|graus|horas?|minutos?|dias?)\b)"
 )
+_AMOUNT = re.compile(
+    r"r\$\s*[\d.,]+|\b[\d.,]+\s*(?:reais|mil reais)\b|\b\d[\d.]*,\d{2}\b" + _UNIT + r"|"
+    r"\b(?:custa\w*|paguei|cobr\w+|sai(?:u)? (?:a|por)) \d[\d.,]*\b" + _UNIT
+)
+_DECIMAL = re.compile(r"\b\d{1,3},\d{1,2}(?!\d)")  # partido na vírgula, “12,50 milímetros” viraria “12 50”
+_FOR = re.compile(r"\bpor \d[\d.,]*\b" + _UNIT)
+_SWAPS = re.compile(r"\b(?:troc\w+|substitu\w+|equival\w+|compative\w+)\b")  # “trocar o 6203 por 6204” não é preço
 # O número que vem depois é da loja, e não de uma peça: “OS 48213”, “compra nº 48213”.
 _OURS = re.compile(
     r"\b(?:o\.? ?s\.?|ordem(?: de servico)?|chamado|protocolo|ticket|atendimento|visita|nf|nota|recibo|compra|venda|"
-    r"cadastro|ficha|casa|apto|ap|bloco|sala|ramal|lig(?:ar|ue)(?: para| pra)?)\s*(?:n(?:[.o]|umero)?\.?\s*)?[:#]?\s*"
+    r"cadastro|ficha|casa|apto|ap|bloco|sala|ramal|lig(?:ar|ue)(?: para| pra)?)"
+    r"\s*(?:n(?:[.o]|umero)?\.?\s*)?[:#./-]?\s*"
     r"\d[\w./-]*"
 )
+# “A OS da lavadora LTD09 é 48213”: não se sabe qual número é da loja, e nenhum número solto sai. O artigo “os” se
+# escreve igual: conta a sigla em maiúsculas, ou “a os”.
+_OURS_SAID = re.compile(
+    r"\bOS\b|\bO\.\s?S\.|\bNF-?(?:[CS]?-?[Ee])?\b|\b(?i:(?:a|as|da|das|na|nas|uma|essa|esta|minha) os)\b|"
+    r"\b(?i:ordem de servi[cç]o|chamado|protocolo|ticket|nota|recibo|cadastro)\b"
+)
+_LOOSE = re.compile(r"(?<![\w./-])\d{3,}(?:[/.-]\d+)*(?![\w/-]|\.\w)")
+_OUR_CODE = re.compile(
+    r"(?:os|nf[cs]?e?|ped|pedido|orc|oc|pv|ov)[-./]?\d{3,}(?:[-./]\d+)*"
+)  # “OS-48213/26”, “NFe48213”
 _FILLER = listed(
     """
     a o as os um uma uns umas de do da dos das em no na nos nas por pelo pela para pra pro com e ou que qual
@@ -98,7 +116,10 @@ _FILLER = listed(
     entao
     """
 )
-_ASIDE = re.compile(r"\bnao (?:sei|entend[io]|entendo|achei|encontrei|lembro|consigo (?:achar|encontrar))\b")
+_ASIDE = re.compile(
+    r"\bnao (?:sei|entend[io]|entendo|achei|achamos|encontrei|encontramos|lembro|tenho|temos|conheco|conhecemos|"
+    r"sabemos|consigo (?:achar|encontrar))\b"
+)
 # “E quanto custa?” e “procure de novo”: sozinhas, não dizem de que se fala.
 _VAGUE = listed(
     """
@@ -159,14 +180,23 @@ _GENERAL = listed(
     """
 )
 # “erro OE”, “código dE”: só letras, e é o que se quer saber. Precisa vir em maiúscula, ou a frase diz outra coisa.
+# Só os que se conhecem: “erro ANA” seria um nome.
 _LETTERS = re.compile(
-    r"\b(?:erros?|c[oó]digos?|falhas?)\s+(?:d[eo]\s+(?:erro|falha)\s+)?[“\"']?([A-Za-z]{2,3})\b", re.I
+    r"\b(?:erros?|c[oó]digos?|falhas?)\s*:?\s+(?:d[eo]\s+(?:erro|falha)\s+)?[“\"']?([A-Za-z]{2,3})\b", re.I
+)
+_LETTER_CODES = listed(
+    """
+    oe ie ue de le fe pe te ce se ae be he cl pf dl dc lc sc hc ec hr nf nd ub tc eh ch dhe tcl sud hot
+    """
 )
 _FRACTION = re.compile(r"[1-7]/(?:2|3|4|5|6|8|10|12|16)")  # de polegada ou de HP. Uma data dessas também é possível
 _CODE = re.compile(r"[a-z]{0,5}[-./]?\d[\w./-]{0,19}")
 _MOST_CODE, _MOST_DIGITS = 12, 9  # de peça ou de modelo; mais do que isso costuma ser série, pedido ou nota
 _SPEAKS_ALONE = 8  # um modelo, como LTD09, diz o que é. Só algarismos, ou um código mais longo, precisam de contexto
-_DISGUISED = re.compile(r"[a-z]+\d[a-z]{4,}")  # uma palavra com uma letra trocada por um algarismo
+# Uma palavra com uma letra trocada por um algarismo, ou um nome colado a um número: “302fernanda”, “joana302”.
+_DISGUISED = re.compile(
+    r"[a-z]*\d+(?!(?:volts?|litros?|watts?|metros?)$)[a-z]{4,}|(?=[a-z]{4})[^aeiou\d]*[aeiou][^aeiou\d]*[aeiou][a-z]*\d+"
+)
 _DATE = re.compile(r"\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?")
 _SERIAL = re.compile(r"\b(?:n(?:umero|o|\.)? de serie|serie|serial|sn|imei|lote)\W+(?:e\W+)?[\w./-]+")
 # Uma regra desta loja não está na internet: a de outra enganaria quem pergunta.
@@ -174,11 +204,26 @@ _RULES = re.compile(
     r"\b(?:prazos?|garantias?|devol\w+|reembols\w+|descontos?|politicas?|aceit\w+ troca|parcel\w+|"
     r"troc(?:a|ar|as) (?:do|da|de|o|a|um|uma) (?:produto|mercadoria|compra))\b"
 )
+_NONE: frozenset[str] = frozenset()
+_NUMBERED = frozenset(re.findall(r"\w{3,}", fold(" ".join(PART_TYPES.values())))) | {"codigo", "peca", "pnc", "modelo"}
+_THINGS = _APPLIANCES | _NUMBERED | BRANDS  # negar um aparelho ou uma peça não inverte um defeito
 _LONG_ENOUGH = 40  # algarismos: uma chave de nota, inteira ou em grupos
 _PHONES = ((2, 9), (2, 8), (2, 5, 4), (2, 4, 4), (2, 1, 4, 4), (5, 4))
-_SHORT_PHONE = re.compile(r"(?<![\w./-])[2-5]\d{3}[- ]\d{4}(?![\w./-])")
-# “Não para de gelar” é o contrário de “não gela”: a expressão inteira, ou nada.
-_NEVER_STOPS = re.compile(r"\bnao (?:para|parou|parava) de (\w+)")
+_LIKE_A_PHONE = re.compile(r"[2-5]\d{7}")  # pode ser um telefone fixo ou uma peça: só ao lado do nome dela
+_SHORT_PHONE = re.compile(r"(?<![\w./-])[2-5]\d{3}[-. ]\d{4}(?![\w/-]|\.\w)")
+# Um “não” sai preso ao que ele nega, como “nao+gela”, ou nada sai: “não está mais gelando” não pode virar “gelando”,
+# e “não para de gelar” é o contrário de “não gela”.
+_NEVER_STOPS = re.compile(r"\b(?:nao|nunca|nem) (?:para|parou|parava|esta parando|deixa|deixou|deixava) de (\w+)")
+_STOPPED = re.compile(r"\b(?:parou|para|deixou|deixa) de (\w+)")
+_NOT = re.compile(r"\b(nao|nunca|nem|sem)\b(?!\+)([^.,;:!?()]*)")
+_HELPING = listed(
+    """
+    a o ta tah tava to mais quer queria vai vem fica ficou ficando anda consegue conseguiu esta estava estao foi e eh
+    ha tem tinha da dao deu faz esse isso me se nem nao direito bem quase
+    """
+)
+_BUT = listed("mas porem porque pois so entao e")  # começa outro assunto
+_JOINED = re.compile(r"(?:nao|sem)\+(?:para\+de\+)?|parou\+de\+")
 _GROUPED = (*_PHONES, (3, 3, 3, 2))
 
 
@@ -250,6 +295,8 @@ def _is_code(word: str, listed_ones: frozenset[str]) -> bool:
     parts = re.split(r"[/.-]", word)
     if any(len(one) > 2 and one.isalpha() and not _is_known(one, listed_ones) for one in parts):
         return False
+    if _OUR_CODE.fullmatch(word):
+        return False
     return _CODE.fullmatch(word) is not None and _DATE.fullmatch(word) is None
 
 
@@ -258,21 +305,21 @@ def error_codes(message: str) -> set[str]:
     found = set()
     for match in _LETTERS.finditer(message):
         one, after = match[1], re.match(r"\W+(\w{3,})", message[match.end() :])
+        if not one[-1].isupper() or fold(one) not in _LETTER_CODES:
+            continue
         shouting = after is not None and after[1].isupper()  # “ERRO DA LAVADORA”
-        joins = fold(one) in _FILLER and (one.istitle() or (one.isupper() and shouting))
-        if not one.islower() and not joins and fold(one) not in BRANDS | {"nao", "sem"}:
+        if not (fold(one) in _FILLER and shouting):
             found.add(fold(one))
     return found
 
 
 def letter_codes(sent: str) -> set[str]:
     """Os mesmos códigos, no texto que saiu: nele, depois de “erro”, só um código tem duas ou três letras."""
-    known = _TECHNICAL | _GENERAL | BRANDS | {"nao", "sem"}
-    return {one for one in _LETTERS.findall(sent) if one not in known}
+    return _LETTER_CODES & {*_LETTERS.findall(sent)}
 
 
 def _is_known(word: str, listed_ones: frozenset[str]) -> bool:
-    if word in ("nao", "sem") or word in BRANDS:
+    if word in BRANDS:
         return True
     return all(part in listed_ones or part.removesuffix("s") in listed_ones for part in re.split(r"[/-]", word))
 
@@ -281,7 +328,8 @@ def _public_ones(words: list[str], unasked: bool, errors: set[str]) -> list[str]
     """As que podem sair. Um número só vale ao lado do que ele numera: “Beltrano 48213” não diz o que é."""
     listed_ones, kept, before = _TECHNICAL if unasked else _TECHNICAL | _GENERAL, [], None
     said = [one for one in words if one not in _FILLER or one in listed_ones or one in errors]
-    for place, one in enumerate(said):
+    for place, whole in enumerate(said):
+        one = _JOINED.sub("", whole)
         if one in errors or (_FRACTION.fullmatch(one) and before):
             fits = True
         elif any(char.isdigit() for char in one):
@@ -289,18 +337,56 @@ def _public_ones(words: list[str], unasked: bool, errors: set[str]) -> list[str]
             beside = before if before is not None else _is_known(after, listed_ones) if after else False
             letters = re.sub(r"[\W_]", "", one)
             fits = _is_code(one, listed_ones) and (beside or not (letters.isdigit() or len(letters) > _SPEAKS_ALONE))
+            if _LIKE_A_PHONE.fullmatch(one) and (place == 0 or said[place - 1] not in _NUMBERED):
+                fits = False
         else:
             fits = _is_known(one, listed_ones)
         if fits:
-            kept.append(one)
+            kept.append(whole)
         before = fits
-    # “não”, com o que ele nega de fora, diria outra coisa: “lavadora não”.
-    return [one for one in kept if one not in ("nao", "sem") or _denies(one, words, kept)]
+    return kept
 
 
-def _denies(no: str, words: list[str], kept: list[str]) -> bool:
-    after = next((one for one in words[words.index(no) + 1 :] if one not in _FILLER), None)
-    return after in kept
+def _is_a_swap(before: str, price: str) -> bool:
+    """“trocar o 6203 por 6204”: outro número do mesmo tamanho veio antes. Em “trocar o motor por 350”, é o preço."""
+    digits = len(re.sub(r"\D", "", price))
+    return _SWAPS.search(before) is not None and any(len(one) == digits for one in re.findall(r"\d+", before))
+
+
+def _negated(asked: str) -> tuple[str, int] | None:
+    """Cada “não” preso à palavra que ele nega, e quantos ficaram. None quando o resto diria o contrário."""
+    asked = _NEVER_STOPS.sub(r"nao+para+de+\1", asked)
+    asked = _STOPPED.sub(r"parou+de+\1", asked)
+    if re.search(r"\b(?:nao|nunca|nem) para\b", asked):  # “não para, gela demais”
+        return None
+    parts, at, left = [], 0, 0
+    while found := _NOT.search(asked, at):
+        parts.append(asked[at : found.start()])
+        after = list(re.finditer(r"[\w/+-]+", found[2]))
+        while after and after[0][0] in _HELPING:
+            after.pop(0)
+        start = found.start(2)
+        said = re.split(r"[.,;:!?()]", asked[: found.start()])[-1].split()
+        if not after and said and said[-1] not in ("ou", "e"):  # “gela em cima, embaixo não”
+            return None
+        if after and (_is_known(_JOINED.sub("", after[0][0]), _TECHNICAL | _GENERAL) or _is_code(after[0][0], _NONE)):
+            word = after[0][0]
+            if word.startswith("parou+"):  # “não parou de vez de gelar”
+                return None
+            parts.append(word if "+" in word else f"{'sem' if found[1] == 'sem' else 'nao'}+{word}")
+            at = start + after[0].end()
+            continue
+        for one in after[1:4]:
+            if one[0] in _BUT:
+                break
+            if one[0] in _TECHNICAL and one[0] not in _THINGS:
+                return None
+        at, left = start, left + bool(after)
+    return "".join((*parts, asked[at:])), left
+
+
+def _size(one: str) -> int:
+    return one.count("+") + 1
 
 
 def public(message: str, unasked: bool = False) -> str | Refused:
@@ -328,34 +414,45 @@ def chosen(message: str, unasked: bool = False) -> tuple[str | Refused, bool]:
     if unasked and (_MENTIONED.search(folded) or _RULES.search(folded)):  # falou da internet, e não a pediu
         return Refused(EMPTY), False
     # “Pesquise na internet o preço de venda” fala do mercado; “nossas vendas”, da empresa. Não se sabe: nada sai.
-    asked = _AMOUNT.sub(" ", _BARE.sub(" ", _VERB.sub(" ", _HOUSE.sub(" ", folded))))
+    asked, amounts = _AMOUNT.subn(" ", _BARE.sub(" ", _VERB.sub(" ", _HOUSE.sub(" ", folded))))
+    for price in reversed([*_FOR.finditer(asked)]):
+        if not _is_a_swap(asked[: price.start()], price[0]):
+            asked, amounts = f"{asked[: price.start()]} {asked[price.end() :]}", amounts + 1
+    asked, more = _DECIMAL.subn(" ", asked)
+    amounts += more
     if _INTERNAL.search(asked):
         return Refused(INTERNAL), False
     asked, ours = _OURS.subn(" ", asked)
-    asked = _SERIAL.sub(" ", _ASIDE.sub(" ", asked))
-    never = _NEVER_STOPS.search(asked)
-    if never is not None and not _is_known(never[1], _TECHNICAL):
+    if _OURS_SAID.search(message):
+        asked, more = _LOOSE.subn(" ", asked)
+        ours += more
+    negated = _negated(_SERIAL.sub(" ", _ASIDE.sub(" ", asked.replace("+", " "))))  # o “+” é só nosso
+    if negated is None:
         return Refused(UNKNOWN if not unasked else EMPTY), False
+    asked, left = negated
     errors = error_codes(message)
     words = [word for one in _WORD.findall(asked) if (word := one.strip("./+-"))]
     kept = list(dict.fromkeys(_public_ones(words, unasked, errors)))
-    stayed = ours > 0 or any(one not in kept and one not in _FILLER for one in words)
-    subject = [one for one in kept if len(one) > 2 and one not in _VAGUE]
+    if any("+de+" in one and one not in kept for one in words):  # “não para de xablau”
+        return Refused(UNKNOWN if not unasked else EMPTY), False
+    stayed = ours + amounts + left > 0 or any(one not in kept and one not in _FILLER for one in words)
+    subject = [one for one in kept if len(one) > 2 and _JOINED.sub("", one) not in _VAGUE]
     if _POINTS.search(asked) and not names_something(asked):
         return Refused(EMPTY), False
     # Com algo que ficou, uma palavra só já não é a pergunta da pessoa.
     if len(subject) < (2 if unasked or stayed else 1):
         return Refused(UNKNOWN if stayed and not unasked else EMPTY), False
-    if len(kept) > MOST_WORDS:  # o código e a marca costumam vir no fim de uma pergunta longa
-        first = sorted(kept, key=lambda one: not (one in BRANDS or any(char.isdigit() for char in one)))[:MOST_WORDS]
+    if sum(map(_size, kept)) > MOST_WORDS:  # o código e a marca costumam vir no fim de uma pergunta longa
+        first, room = set(), MOST_WORDS
+        for one in sorted(kept, key=lambda one: not (one in BRANDS or any(char.isdigit() for char in one))):
+            if _size(one) <= room:
+                first.add(one)
+                room -= _size(one)
         kept = [one for one in kept if one in first]
     text = ""
     for one in kept:
-        if len(text) + len(one) + 1 > MOST_CHARS:
+        longer = f"{text} {one.replace('+', ' ')}".strip()
+        if len(longer) > MOST_CHARS or len(longer.split()) > MOST_WORDS:
             break
-        text = f"{text} {one}".strip()
-    if never is not None:
-        text = text.replace(f"nao {never[1]}", f"nao para de {never[1]}", 1)
-        if "nao para de" not in text:
-            return Refused(UNKNOWN if not unasked else EMPTY), False
+        text = longer
     return text, stayed
