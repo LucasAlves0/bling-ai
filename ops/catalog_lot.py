@@ -23,9 +23,10 @@ from typing import Any
 import psycopg
 
 from app.access.context import SERVICE, Identity
-from app.access.permissions import Permission
+from app.access.permissions import AccessDenied, Permission
 from app.bling_mcp import BlingReading, accepted_scopes
 from app.config import (
+    AccessConfigurationError,
     BlingConfigurationError,
     DatabaseConfigurationError,
     MigrationDatabase,
@@ -35,8 +36,10 @@ from app.config import (
     require_database_settings,
 )
 from app.database.engine import Database
+from app.database.errors import DatabaseError
 from app.erp.coverage import Data
 from app.erp.reader import ErpReader
+from app.log_safety import install_sdk_log_redaction
 from app.pos.worker import service_connections
 from app.sales_service import QueryFailed, bling_errors
 from ops.server import OpsError, Server, add_project_option, connect
@@ -184,7 +187,11 @@ def trail_of(place: Path) -> Path:
 
 
 def chosen(path: Path) -> list[str]:
-    codes = list(dict.fromkeys(line.strip() for line in path.read_text("utf-8-sig").splitlines() if line.strip()))
+    try:
+        text = path.read_text("utf-8-sig")
+    except (OSError, UnicodeDecodeError):
+        raise OpsError("Não foi possível ler os códigos. O arquivo precisa existir e ser texto em UTF-8.") from None
+    codes = list(dict.fromkeys(line.strip() for line in text.splitlines() if line.strip()))
     if not 1 <= len(codes) <= MOST:
         raise OpsError(f"O arquivo precisa ter de 1 a {MOST} códigos de produto, um por linha.")
     return codes
@@ -212,15 +219,30 @@ async def read(
         with connect(settings, autocommit=True) as admin:
             place = place_of(admin, company, unit, accepted)
 
+            refused: list[OpsError] = []  # `bling_errors` trocaria a recusa por “tente de novo”
+
             async def same_place() -> None:
-                if await asyncio.to_thread(place_of, admin, company, unit, accepted) != place:
-                    raise OpsError("A conexão mudou durante a leitura. Nada foi gravado.")
+                try:
+                    if await asyncio.to_thread(place_of, admin, company, unit, accepted) != place:
+                        raise OpsError("A conexão mudou durante a leitura. Nada foi gravado.")
+                except OpsError as exc:
+                    refused.append(exc)
+                    raise
 
             connection = service_connections(database, access, bling).of(Identity(SERVICE, company))
             reading = connection.reading(generation=place.generation)
-            with bling_errors("A leitura do catálogo"), reading.only_while(same_place):
-                async with reading.kept_open():
-                    lot, counted = await take(reading, codes)
+            try:
+                with bling_errors("A leitura do catálogo"), reading.only_while(same_place):
+                    async with reading.kept_open():
+                        try:
+                            lot, counted = await take(reading, codes)
+                        except OpsError as exc:
+                            refused.append(exc)
+                            raise
+            except QueryFailed:
+                if refused:
+                    raise refused[0] from None
+                raise
             await same_place()  # quem desligou durante a última consulta também impede o arquivo
             return lot, counted, place
     finally:
@@ -235,6 +257,7 @@ def main(arguments: Sequence[str] | None = None) -> None:
     parser.add_argument("--codes", type=Path, required=True, help=f"arquivo com até {MOST} códigos, um por linha")
     parser.add_argument("--to", type=Path, required=True, help="onde gravar, fora de qualquer repositório")
     asked = parser.parse_args(arguments)
+    install_sdk_log_redaction()  # o SDK pode registrar o corpo de uma resposta, com preço e fornecedor
     try:
         to, codes = private(asked.to), chosen(asked.codes)
         reading = read(asked.company, asked.unit, codes, asked.project)
@@ -243,9 +266,17 @@ def main(arguments: Sequence[str] | None = None) -> None:
         written = document(lot, place, now)
         # A trilha vem antes: um lote sem trilha não pode existir, e uma trilha sem lote só diz que ele não saiu.
         save(trail_of(to), trail(written, len(codes), len(lot), counted, place, now))
-        save(to, written)
-    except (OpsError, QueryFailed, BlingConfigurationError, DatabaseConfigurationError) as exc:
+        try:
+            save(to, written)
+        except OpsError:
+            trail_of(to).unlink(missing_ok=True)  # a trilha é deste comando: `save` não a teria posto sobre outra
+            raise
+    except (OpsError, QueryFailed, AccessDenied, DatabaseError) as exc:
         sys.exit(str(exc))
+    except (AccessConfigurationError, BlingConfigurationError, DatabaseConfigurationError) as exc:
+        sys.exit(str(exc))
+    except psycopg.Error as exc:
+        sys.exit(f"O PostgreSQL recusou a operação (código {exc.sqlstate or '-'}). Nada foi gravado.")
     print(f"{len(lot)} produtos gravados. " + "; ".join(f"{why}: {count}" for why, count in counted.items()))
 
 

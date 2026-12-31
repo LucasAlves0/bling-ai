@@ -139,12 +139,18 @@ Remove-Item Env:BLING_READS
 | --- | --- |
 | `operations.json` | As 106 operações de leitura do OpenAPI público, com parâmetros e campos. `python -m ops.bling_operations read` refaz o arquivo |
 | `coverage.py` | Que tipo de dado cada operação traz, a ferramenta MCP equivalente, a permissão de cada campo e o que fica de fora. Uma operação sem tipo impede o início |
-| `reader.py` | Confere os parâmetros antes de enviar, lê as páginas e devolve **só os campos conhecidos que a pessoa pode ver**. Um registro fora do período ou da situação pedidos recusa a resposta inteira |
+| `reader.py` | Confere os parâmetros antes de enviar, lê as páginas e devolve **só os campos conhecidos que a pessoa pode ver**. Um registro fora do período ou da situação pedidos, ou sem a situação, recusa a resposta inteira |
 | `rest.py` | O caminho pela REST, só com `GET` e só para o endereço do Bling. Nada o usa ainda: falta o cadastro de um aplicativo no Bling, que é de Lucas |
 
 - **`BLING_READS`** liga por tipo de dado: `cadastro`, `estoque`, `pedidos`, `compras`, `financeiro`, `fiscal`, `contatos`, `vendedores`, `apoio` e `empresa`, separados por vírgula. O padrão é vazio, e só Lucas autoriza cada um para uma conta real.
 - **Documento, telefone, e-mail, endereço, chave de acesso, XML e links de boleto ou nota nunca são lidos**, com nenhuma permissão. Nome de cliente e de fornecedor, custo e comissão têm permissão própria ([quem vê](ACCESS.md#quem-pode-o-quê)).
 - **Uma lista só está completa com o aviso do Bling ou com uma página vazia.** Passou do limite de páginas, a resposta diz "ao menos" e avisa que não é um total.
+- **Uma lista de várias páginas é conferida no fim.** A página anterior é lida de novo: se mudou, um registro pode ter passado sem ser visto, e a resposta diz que a leitura não foi completa.
+- **Uma resposta sem `data` é uma falha, e nunca "nenhuma conta".**
+- **Um período que o registro não prova é avisado.** Nas contas a pagar, por exemplo, o contrato não traz a data de emissão nem a do pagamento.
+- **Cada situação tem a própria soma.** Sem uma situação dita, contas, notas de serviço e propostas não têm um total único: ele juntaria o que vale com o que foi cancelado.
+- **"Notas fiscais" são só as NF-e**, e a resposta diz que NFC-e e NFS-e são consultas à parte.
+- **"A vencer" começa hoje**, e "vencidas" termina ontem. "Emitidas e pagas em novembro" fala de duas datas, e vira pergunta.
 - **Situação de compra e de proposta vem do nome cadastrado na conta.** Se o nome não for reconhecido, a resposta diz que não sabe quais pedidos estão pendentes.
 
 ## A ordem

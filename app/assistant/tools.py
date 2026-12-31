@@ -429,11 +429,27 @@ def _of_the_other(message: str, before: Before) -> bool:
     return was and not _OF_SALES.search(fold(message))
 
 
+# Têm “pedido” ou “total” na pergunta e não são vendas. Os outros assuntos só as acompanham: “por forma de pagamento”.
+_NOT_SALES = frozenset(
+    {
+        Topic.ATTENTION, Topic.COMPARED, Topic.SUPPLIERS, Topic.PENDING, Topic.RECEIVABLE, Topic.PAYABLE,
+        Topic.CONSUMER, Topic.SERVICES, Topic.INVOICES, Topic.PURCHASES, Topic.PROPOSALS, Topic.CASH, Topic.CONTRACTS,
+        Topic.SERVICE_ORDERS, Topic.PRODUCTION,
+    }
+)  # fmt: skip
+
+
+def _not_of_sales(message: str, before: Before) -> bool:
+    """A aplicação leu outro assunto, ou a pergunta continua uma consulta de outro. Vale com a leitura desligada: o
+    modelo não pode responder “contas a pagar” com o total de vendas."""
+    return _of_the_other(message, before) or erp.read(message).topic in _NOT_SALES
+
+
 async def _orders(asked: Asked, found: _Orders) -> Outcome:
     if meaning.is_an_analysis(asked.message):
         return clarify(OTHER_QUESTION)
     earlier = asked.earlier(found)
-    if _of_the_other(asked.message, asked.before):
+    if _not_of_sales(asked.message, asked.before):
         return clarify(_ASK["consulta"])
     if not (earlier and earlier.tool in (ORDERS, TOTAL)) and not heard.asks_for_orders(asked.message):
         return clarify(_ASK["consulta"])
@@ -476,7 +492,7 @@ async def _total(asked: Asked, found: _Total) -> Outcome:
     if meaning.is_an_analysis(asked.message):
         return clarify(OTHER_QUESTION)
     earlier = asked.earlier(found)
-    if _of_the_other(asked.message, asked.before):
+    if _not_of_sales(asked.message, asked.before):
         return clarify(_ASK["consulta"])
     if not (earlier and earlier.tool == TOTAL) and not heard.asks_for_a_total(asked.message):
         return clarify(_ASK["consulta"])
@@ -1392,7 +1408,7 @@ def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tu
                 # lê pode estar em um documento da loja.
                 also = (GUIDE, LIBRARY) if erp_answers.only_rest(read.topic) else (GUIDE,)
                 return (*(one for one in allowed if one.name in also), spec)
-            if _of_the_other(message, earlier):
+            if _not_of_sales(message, earlier):
                 allowed = tuple(one for one in allowed if one.name not in (ORDERS, TOTAL))
             allowed = (*allowed, spec)
     if LIBRARY in names:

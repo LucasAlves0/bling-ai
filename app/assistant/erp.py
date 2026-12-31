@@ -67,11 +67,12 @@ def _re(shape: str) -> re.Pattern:
     return re.compile(rf"\b(?:{shape})\b")
 
 
-_OPEN = _re(r"em aberto|abert[oa]s?|pendentes?|a vencer|(?:que )?(?:ainda )?nao (?:foram )?(?:pag|recebid)[oa]s")
+_DUE = _re(r"(?:ainda )?(?:a|por|vao|vai) vencer")
+_OPEN = _re(r"em aberto|abert[oa]s?|pendentes?|(?:que )?(?:ainda )?nao (?:foram )?(?:pag|recebid)[oa]s")
 _LATE = _re(r"vencid[oa]s?|atrasad[oa]s?|em atraso")
 _CANCELLED = _re(r"cancelad[oa]s?")
 _BACK = _re(r"devolvid[oa]s?")
-_MONEY = {"vencidas": _LATE, "abertas": _OPEN, "canceladas": _CANCELLED, "devolvidas": _BACK}
+_MONEY = {"vencidas": _LATE, "a_vencer": _DUE, "abertas": _OPEN, "canceladas": _CANCELLED, "devolvidas": _BACK}
 _NOTES = {
     "autorizadas": _re(r"autorizad[oa]s?"),
     "rejeitadas": _re(r"rejeitad[oa]s?"),
@@ -222,10 +223,18 @@ _SIDES = {
 }
 # Sozinhas dizem o lado; ao lado de “de entrada”, “emitidas” é só outra palavra para a data.
 _HINTS = {"entrada": _re(r"recebidas"), "saida": _re(r"emitidas")}
+_BOTH_SIDES = _re(r"emitidas (?:e|ou) (?:as )?recebidas|recebidas (?:e|ou) (?:as )?emitidas")
+_WHICH_SIDE = "Devo consultar as notas de entrada ou as de saída?"
+_BY = r"(?:com |por |pel[oa] )?(?:a )?(?:data )?(?:d[eao] )?"
 _FIELDS = {
-    "vencimento": _re(r"(?:que )?(?:vencem|vencendo|vence)|(?:com |por |pelo )?vencimento"),
-    "emissao": _re(r"(?:que foram )?(?:emitid[oa]s|lancad[oa]s)|(?:com |por |pela )?emissao"),
+    "vencimento": _re(rf"(?:que )?(?:vencem|vencendo|vence)|{_BY}vencimento"),
+    "emissao": _re(rf"(?:que foram )?(?:emitid[oa]s|lancad[oa]s)|{_BY}emissao"),
+    "quitacao": _re(rf"{_BY}(?:quitacao|pagamento)"),
 }
+# “Emitidas e pagas em novembro”: um período só, para duas datas.
+_ISSUED_AND_SETTLED = _re(
+    r"(?:emitid|lancad)[oa]s e (?:ja )?(?:pag|recebid|quitad)[oa]s|(?:pag|recebid|quitad)[oa]s e (?:emitid|lancad)[oa]s"
+)
 _QUOTED = re.compile(r"[“\"']([^”\"']{3,60})[”\"']")
 _CALLED = re.compile(r"\b(?:chamad[oa]s?|com (?:o )?nome(?: de)?|de nome)\s+([^,.;:?!]{3,60})")
 _HORIZON = re.compile(r"\b(?:para|por)\s+(?:(?:os|mais|proximos)\s+)*(\d{1,3})\s+(dias?|semanas?)\b")
@@ -276,6 +285,7 @@ class Reading:
     several: bool = False  # mais de um assunto, ou mais de uma situação
     named: bool = False  # a própria mensagem disse o assunto: nenhum critério de antes vale para ela
     both: str | None = None  # dois critérios que não combinam, como uma pergunta para a pessoa
+    hinted: bool = False  # “emitidas” e “recebidas” só sugerem o lado: podem falar da data
 
     @property
     def clear(self) -> bool:
@@ -292,6 +302,8 @@ def read(message: str, before: Topic | None = None) -> Reading:
     text, name = heard.without_everywhere(message), None
     if found := (_QUOTED.search(text) or _CALLED.search(text)):
         name = found[1].strip()
+        if found.re is _CALLED and fold(name.split()[-1]) in _FILLER:
+            name = None  # “chamados Silva temos”: não se sabe onde o nome termina, e a pessoa é perguntada
         text = f"{text[: found.start()]} , {text[found.end() :]}"
     left = _COURTESY.sub(" ", heard.without_everywhere(fold(text)))
     topics: list[Topic] = []
@@ -311,16 +323,19 @@ def read(message: str, before: Topic | None = None) -> Reading:
     for state, shape in ABOUT[topic].states.items():
         left, found = _cut(left, shape)
         states += [state] if found and state not in states else []
+    if "a_vencer" in states and "abertas" in states:  # “em aberto a vencer”: o que vai vencer está em aberto
+        states.remove("abertas")
     side = dated = horizon = both = None
+    hint = False
     if topic is Topic.INVOICES:
-        said, hinted = [], []
+        said, hinted, linked = [], [], _BOTH_SIDES.search(left)
         for shapes, into in ((_SIDES, said), (_HINTS, hinted)):
             for one, shape in shapes.items():
                 left, found = _cut(left, shape)
                 into += [one] if found else []
-        if said == ["saida"] and "entrada" in hinted:
-            both = "Devo consultar as notas de entrada ou as de saída?"
-        sides = said or hinted
+        if (said == ["saida"] and "entrada" in hinted) or (not said and len(hinted) > 1 and not linked):
+            both = _WHICH_SIDE  # “recebidas emitidas em novembro”: uma das duas fala da data
+        sides, hint = said or hinted, not said and len(hinted) == 1
         side = ALL if len(sides) > 1 else sides[0] if sides else None
     if topic in (Topic.RECEIVABLE, Topic.PAYABLE):
         dates = []
@@ -328,7 +343,10 @@ def read(message: str, before: Topic | None = None) -> Reading:
             left, found = _cut(left, shape)
             dates += [one] if found else []
         dated = dates[0] if dates else None
-        both = "Devo usar a data de emissão ou a de vencimento?" if len(dates) > 1 else None
+        if _ISSUED_AND_SETTLED.search(fold(text)) or (len(dates) > 1 and "quitacao" in dates):
+            both = "Devo usar a data de emissão ou a de quitação?"
+        elif len(dates) > 1:
+            both = "Devo usar a data de emissão ou a de vencimento?"
     if not states and ABOUT[topic].states and _ALL.search(left):
         states = [ALL]
         side = side or (ALL if topic is Topic.INVOICES else None)
@@ -348,7 +366,7 @@ def read(message: str, before: Topic | None = None) -> Reading:
         unknown = ("a correção",)
     return Reading(
         topic, states[0] if states else None, side, dated, name, horizon, left, unknown,
-        len(topics) > 1 or len(states) > 1, bool(topics), both,
+        len(topics) > 1 or len(states) > 1, bool(topics), both, hint,
     )  # fmt: skip
 
 
@@ -363,8 +381,15 @@ def holds(access: Access, needs: Collection[Permission]) -> bool:
 
 def merged(now: Reading, kept: Mapping[str, str]) -> tuple[Reading, bool]:
     """O que a mensagem não disse e a consulta anterior já sabia. O segundo valor diz se algo foi aproveitado."""
-    if now.named or kept.get("assunto") != now.topic:
+    if kept.get("assunto") != now.topic:
         return now, False
+    if now.named:
+        # Sem um período novo, vale o de antes, e ele é da data de antes: emissão não vira vencimento no caminho.
+        if now.dated is None and "data" in kept and heard.read_when(now.left).time is heard.Time.NONE:
+            return replace(now, dated=kept["data"]), True
+        return now, False
+    if now.hinted and kept.get("tipo") in _SIDES and kept["tipo"] != now.side:
+        now = replace(now, both=_WHICH_SIDE)  # “e as emitidas em outubro?”, depois das de entrada
     more = {
         name: kept[key]
         for name, key in (("state", "situacao"), ("side", "tipo"), ("dated", "data"), ("text", "nome"))
@@ -386,6 +411,8 @@ def doubt(asked: Reading) -> str | None:
     """O que perguntar quando os critérios, os de agora com os de antes, não cabem em uma consulta só."""
     if asked.state == "vencidas" and asked.dated == "emissao":
         return "As vencidas eu só separo pela data de vencimento. Que período de vencimento devo consultar?"
+    if asked.state == "a_vencer" and asked.dated in ("emissao", "quitacao"):
+        return "As que vão vencer eu só separo pela data de vencimento. Que período de vencimento devo consultar?"
     return asked.both
 
 

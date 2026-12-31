@@ -1,10 +1,12 @@
 """O lote do catálogo: só os produtos pedidos, só os campos da base, e nada sem a autorização. Produtos inventados."""
 
 import json
+import logging
 import tempfile
 import unittest
 import uuid
-from contextlib import asynccontextmanager, nullcontext, redirect_stderr, redirect_stdout
+from contextlib import asynccontextmanager, contextmanager, redirect_stderr, redirect_stdout
+from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from io import StringIO
@@ -12,10 +14,14 @@ from itertools import count
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
+import psycopg
 from test_erp_reading import Mcp
 
+from app.access.permissions import AccessDenied
 from app.bling_mcp import READ_TOOLS
-from app.config import BlingSettings
+from app.config import AccessConfigurationError, BlingSettings
+from app.database.errors import DatabaseUnavailable
+from app.log_safety import install_sdk_log_redaction
 from app.tool_response import UnexpectedToolResponse
 from ops import catalog_lot
 from ops.server import OpsError
@@ -102,9 +108,10 @@ class LotTests(unittest.IsolatedAsyncioTestCase):
         many = ({"data": [{"id": page, "descricao": "x"}], "_meta": {"has_more": True}} for page in range(100, 119))
         last = {"data": [{"id": 7, "descricao": "Bombas"}], "_meta": {"has_more": False}}
         details = [product(number, code) for number, code in enumerate(codes, 1)]
-        bling = Mcp(listed(*codes), *many, last, *details)
+        many = list(many)
+        bling = Mcp(listed(*codes), *many, last, many[-1], *details)
         lot, _ = await catalog_lot.take(bling, codes)
-        self.assertEqual((len(lot), len(bling.asked)), (30, 51))
+        self.assertEqual((len(lot), len(bling.asked)), (30, 52))  # a página anterior das categorias é relida
 
     async def test_nothing_is_asked_while_the_catalogue_is_off(self):
         bling = Mcp()
@@ -172,7 +179,55 @@ class CommandTests(unittest.TestCase):
 
         self.assertIn("já existe", self.run_it(slow))
         self.assertEqual(self.to.read_text("utf-8"), "de outra pessoa")
-        self.assertEqual([one.name for one in self.folder.iterdir() if one.name.startswith(".")], [])
+        self.assertEqual({one.name for one in self.folder.iterdir()}, {"codigos.txt", "catalogo.json"})  # nem a trilha
+
+    def test_when_only_the_lot_fails_the_trail_does_not_stay(self):
+        link, calls = catalog_lot.os.link, count()
+
+        def second_fails(*places):
+            if next(calls):
+                raise OSError
+            link(*places)
+
+        with patch.object(catalog_lot.os, "link", second_fails):
+            self.assertIn("Não foi possível gravar", self.run_it([([], {}, PLACE)]))
+        self.assertEqual([one.name for one in self.folder.iterdir()], ["codigos.txt"])
+
+    def test_a_mistake_of_use_is_a_sentence_and_not_a_traceback(self):
+        self.codes.write_bytes("0012-A\n".encode("utf-16"))
+        self.assertIn("UTF-8", self.run_it([]))
+        self.codes.unlink()
+        self.assertIn("Não foi possível ler os códigos", self.run_it([]))
+        self.codes.write_text("1", "utf-8")
+        for wrong, said in (
+            (AccessConfigurationError("ACCESS_X"), "ACCESS_X"), (DatabaseUnavailable(), "indisponível"),
+            (AccessDenied(), "permissão"), (psycopg.OperationalError("senha=segredo"), "PostgreSQL"),
+        ):  # fmt: skip
+            with self.subTest(said):
+                shown = self.run_it(wrong)
+                self.assertIn(said, shown)
+                self.assertNotIn("segredo", shown)
+
+    def test_the_sdk_never_logs_an_answer(self):
+        self.addCleanup(install_sdk_log_redaction)
+        shown = StringIO()
+
+        async def logs(*_):
+            with redirect_stderr(shown):
+                install = logging.getLogger("mcp").handlers
+                self.assertTrue(install)  # posto por este comando, antes de abrir a conexão
+                install[-1].setStream(shown)
+                try:
+                    raise ValueError("CUSTO-FICTICIO-55")
+                except ValueError:
+                    logging.getLogger("mcp.client.streamable_http").exception("CUSTO-FICTICIO-55")
+            return [], {}, PLACE
+
+        for one in [*logging.getLogger("mcp").handlers]:
+            logging.getLogger("mcp").removeHandler(one)
+        self.run_it(logs)
+        self.assertIn("ValueError", shown.getvalue())
+        self.assertNotIn("CUSTO-FICTICIO-55", shown.getvalue())
 
     def test_a_failure_while_writing_leaves_no_half_file(self):
         for broken in ("fsync", "link"):
@@ -195,15 +250,29 @@ class PlaceTests(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaisesRegex(OpsError, "permissões"):
                     catalog_lot.place_of(answer, PLACE.company, PLACE.unit, read)
 
-    async def test_a_connection_that_ends_during_the_reading_gives_nothing(self):
-        places = count()
+    async def refusal(self, places, take) -> str:
+        """Um leitor que confere antes de cada consulta, como o de verdade, e devolve a recusa intacta."""
+        checks: list = []
+
+        @contextmanager
+        def only_while(check):
+            checks.append(check)
+            yield
+
+        self.asked = 0
+
+        async def ask():
+            for check in checks:
+                await check()
+            self.asked += 1
 
         def place(*_):
-            if next(places):
-                raise OpsError("desligada")
-            return PLACE
+            found = places.pop(0) if len(places) > 1 else places[0]
+            if isinstance(found, Exception):
+                raise found
+            return found
 
-        reading = Mock(only_while=lambda _: nullcontext(), kept_open=lambda: nullasync())
+        reading = Mock(only_while=only_while, kept_open=lambda: nullasync(), ask=ask)
         connections = Mock(**{"of.return_value.reading.return_value": reading})
         with (
             patch.object(catalog_lot, "load_access_settings"),
@@ -216,10 +285,31 @@ class PlaceTests(unittest.IsolatedAsyncioTestCase):
             patch.object(catalog_lot, "Database", return_value=Mock(close=AsyncMock())),
             patch.object(catalog_lot, "service_connections", return_value=connections),
             patch.object(catalog_lot, "place_of", place),
-            patch.object(catalog_lot, "take", AsyncMock(return_value=([], {}))),
-            self.assertRaisesRegex(OpsError, "desligada"),
+            patch.object(catalog_lot, "take", take),
+            self.assertRaises(OpsError) as raised,
         ):
             await catalog_lot.read(PLACE.company, PLACE.unit, ["1"], "teste")
+        return str(raised.exception)
+
+    async def test_the_place_is_checked_before_each_call_and_at_the_end(self):
+        async def twice(reading, _):
+            await reading.ask()
+            await reading.ask()
+            return [], {}
+
+        other = replace(PLACE, generation=4)
+        for places, asked, why in (
+            ([PLACE, PLACE, other], 1, "A conexão mudou"),  # entre a primeira consulta e a segunda
+            ([PLACE, OpsError("desligada")], 0, "desligada"),
+            ([PLACE, PLACE, PLACE, other], 2, "A conexão mudou"),  # durante a última
+        ):
+            with self.subTest(why, asked=asked):
+                self.assertIn(why, await self.refusal(places, twice))
+                self.assertEqual(self.asked, asked)
+
+    async def test_the_reason_of_a_refusal_is_not_traded_for_try_again(self):
+        why = "O Bling não devolveu só os produtos pedidos. Nada foi gravado."
+        self.assertEqual(await self.refusal([PLACE], AsyncMock(side_effect=OpsError(why))), why)
 
 
 @asynccontextmanager
