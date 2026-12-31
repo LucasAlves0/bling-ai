@@ -91,24 +91,24 @@ Rules = tuple[tuple[bool, str], ...]
 def rules_of(robots: str) -> Rules:
     """As regras que valem para este leitor: as dele, se o site o cita, ou as de todos. O `robotparser` do Python
     ignora os curingas e usa a primeira regra que casa, e abriria páginas que o site proíbe."""
-    mine: dict[str, list[tuple[bool, str]]] = {}
-    agents: list[str] = []
+    own = AGENT.partition("/")[0].lower()
+    mine: dict[str, dict[tuple[bool, str], None]] = {}  # sem repetidas: o tamanho do arquivo limita o trabalho
+    agents: set[str] = set()
     naming = False
     for line in robots.splitlines():
         name, _, value = line.partition("#")[0].partition(":")
         name, value = name.strip().lower(), value.strip()
         if name == "user-agent":
-            agents = [*agents, value.lower()] if naming else [value.lower()]
+            agents = (agents if naming else set()) | ({value.lower()} & {own, "*"})
             naming = True
             for one in agents:
-                mine.setdefault(one, [])
+                mine.setdefault(one, {})
         elif name in ("allow", "disallow"):
             naming = False
             if value:  # vazia, não diz nada
                 for one in agents:
-                    mine[one].append((name == "allow", unquote(value)))
-    own = AGENT.partition("/")[0].lower()
-    return tuple(mine.get(own, mine.get("*", [])))
+                    mine[one][name == "allow", unquote(value)] = None
+    return tuple(mine.get(own, mine.get("*", {})))
 
 
 def lets(rules: Rules, path: str) -> bool:

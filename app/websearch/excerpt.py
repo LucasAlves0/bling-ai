@@ -8,6 +8,7 @@ from unicodedata import normalize
 
 from app.assistant.heard import listed
 from app.assistant.phrases import fold
+from app.websearch.query import letter_codes
 
 MOST_CHARS, MOST_TITLE = 320, 120
 MOST_HTML, MOST_TAGS, MOST_BLOCKS, MOST_BLOCK = 600_000, 60_000, 4_000, 5_000
@@ -185,10 +186,15 @@ def _said(found: Collection[str]) -> set[str]:
     return {*found, *(part for one in found if "/" in one for part in one.split("/") if part)}
 
 
+def _written(code: str, block: str) -> bool:
+    return any(not one.islower() for one in re.findall(rf"(?<!\w){re.escape(code)}(?!\w)", block, re.IGNORECASE))
+
+
 def best(found: Sequence[str], query: str) -> str | None:
     """O trecho com mais palavras da busca, ou nada. Um código da busca precisa estar nele, inteiro."""
     sought = list(dict.fromkeys(words(query)))
     codes = {one for one in sought if any(char.isdigit() for char in one)}
+    letters = letter_codes(query)  # “dE” está em qualquer frase: precisa aparecer escrito como um código
     enough = max(1, (len(sought) + 1) // 2)
     able = []
     for place, block in enumerate(found):
@@ -196,7 +202,7 @@ def best(found: Sequence[str], query: str) -> str | None:
             continue
         has = _said(words(block))
         score = sum(one in has for one in sought)
-        if score >= enough and codes <= has:
+        if score >= enough and codes <= has and all(_written(one, block) for one in letters):
             able.append((-score, place))
     for _, place in sorted(able)[:20]:  # em um bloco grande, os códigos podem estar longe um do outro
         if (excerpt := _around(found[place], codes or set(sought), codes)) is not None:

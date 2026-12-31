@@ -16,7 +16,7 @@ from app.assistant.phrases import fold
 from app.database.engine import Database
 from app.websearch import settings
 from app.websearch.contracts import Seen, WebUnavailable
-from app.websearch.query import EMPTY, MOST_CHARS, MOST_WORDS, UNKNOWN, Refused, chosen, names_something, public
+from app.websearch.query import EMPTY, MOST_CHARS, MOST_WORDS, UNKNOWN, Refused, chosen, names_something
 from app.websearch.service import Found, Reference, WebSearch
 from app.websearch.settings import NotNow, Origin, WebPolicy
 
@@ -76,8 +76,8 @@ def wanted(message: str, continues: bool = False) -> Search | str:
 
 def unasked(message: str) -> Search | None:
     """Ninguém pediu para isto sair: só as palavras técnicas, as marcas e os códigos escritos nesta mensagem."""
-    found = public(message, unasked=True)
-    return None if isinstance(found, Refused) else Search(found, Origin.AUTOMATIC)
+    found, stayed = chosen(message, unasked=True)
+    return None if isinstance(found, Refused) else Search(found, Origin.AUTOMATIC, stayed)
 
 
 async def look(

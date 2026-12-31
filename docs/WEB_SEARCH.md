@@ -29,13 +29,15 @@ No máximo 12 palavras da mensagem de agora. O histórico, a memória, os arquiv
 **A frase nunca sai inteira, nem quando a pessoa pede a pesquisa.** Só saem palavras de uma lista de palavras públicas: aparelhos, peças, defeitos, medidas e termos técnicos, mais as marcas conhecidas e os códigos. O nome de um cliente não está na lista, e por isso não precisa ser reconhecido.
 
 - Um código sai se parecer de peça ou de modelo: até 12 letras e algarismos, ou até 9 se forem só algarismos. Só algarismos, ou um código com mais de 8 caracteres, precisam estar ao lado de uma palavra da lista.
-- O número de série e as datas ficam. Um número de pedido ou de telefone, longe de uma palavra técnica, também.
+- Um código de erro só com letras, como "OE" ou "dE", sai se estiver escrito em maiúsculas depois de "erro" ou "código".
+- O número de série, as datas, os preços e o número que vem depois de "OS", "compra", "nota", "chamado" e parecidos ficam. Um telefone, mesmo sem o DDD, impede a pesquisa. Um nome colado a um número, como "Joana-302", também fica.
+- O que sai não pode dizer outra coisa: "não para de gelar" vai inteiro, e um "não" cuja palavra seguinte ficou não vai.
 - Se algo ficou, são precisas pelo menos duas palavras do assunto para pesquisar, e a resposta avisa que parte da mensagem não foi enviada. Se quase nada sobra, a pessoa é convidada a escrever o aparelho, a marca e o defeito.
 - Quando ninguém pediu a pesquisa, são sempre precisas duas palavras. Prazo, garantia, devolução e desconto não são procurados: a regra de outra loja enganaria quem pergunta.
 
 Se a mensagem passar de 12 palavras, os códigos e as marcas têm preferência, e a resposta avisa que a busca leva poucas palavras.
 
-**Limites.** Um nome escrito só com palavras da lista, como "Casa Fria", passa pela lista; se for o nome da empresa, de uma unidade ou de alguém da equipe, o banco o recusa, mas o de um cliente não. Um número curto ao lado de uma palavra técnica pode ser de um pedido, e sai como se fosse de uma peça. E uma palavra técnica que falta na lista não é pesquisada. Por isso a tela mostra o que foi enviado, e o modo automático começa desligado.
+**Limites.** Um nome escrito só com palavras da lista, como "Casa Fria", passa pela lista; se for o nome da empresa, de uma unidade ou de alguém da equipe, o banco o recusa, mas o de um cliente não. Um número curto ao lado de uma palavra técnica, sem nada que diga que é da loja, sai como se fosse de uma peça. E uma palavra técnica que falta na lista não é pesquisada. Por isso a tela mostra o que foi enviado, e o modo automático começa desligado.
 
 ## O que pode ser aberto
 
@@ -56,7 +58,7 @@ Se a mensagem passar de 12 palavras, os códigos e as marcas têm preferência, 
 - De onde veio cada parte: "Internet", "Base técnica e internet" ou só a fonte da casa.
 - Quais páginas foram abertas e quais só apareceram no buscador, com a data e a hora.
 - Que ninguém da loja conferiu. **Uma página não prova que uma peça serve**, e toda resposta com páginas diz isso no texto.
-- Se nenhum trecho fala do que foi pedido, ela diz que não achou. Um código de erro ou de peça precisa estar, inteiro, no trecho mostrado. Uma página aberta que não fala do assunto sai da lista, mesmo que o buscador dissesse o contrário.
+- Se nenhum trecho fala do que foi pedido, ela diz que não achou. Um código de erro ou de peça, com algarismos ou só com letras, precisa estar, inteiro, no trecho mostrado. Uma página aberta que não fala do assunto sai da lista, mesmo que o buscador dissesse o contrário.
 - Se a base respondeu e a pesquisa falhou, a resposta traz as duas coisas, e as palavras que foram enviadas.
 
 Para a loja usar o que foi achado, alguém confere a página e registra em **Base técnica**, com o endereço. O registro passa pela [curadoria](KNOWLEDGE_BASE.md) de sempre.

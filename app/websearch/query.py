@@ -67,16 +67,27 @@ _DOCUMENT = re.compile(
 _PLACE = re.compile(r"\b(?:rua|avenida|av\.|travessa|alameda|apartamento|bairro)\s+\w+")
 # “Dona Maria”, “o cliente João”, “do Sr. Fulano”: a palavra que apresenta alguém já basta.
 _SOMEONE = re.compile(
-    r"\b(?:clientes?|sr|sra|srs|seu|dona|senhora?|vendedor\w*|funcionari[oa]s?|colega|contato|fulan[oa])\b"
+    r"\b(?:clientes?|sr|sra|srs|dona|senhora?|vendedor\w*|funcionari[oa]s?|colega|(?<!mau )contato|fulan[oa])\b"
+    r"|\bseu (?!(?:aparelho|manual|modelo|motor|compressor|painel|display|filtro|consumo|uso|funcionamento)\b)\w"
 )
 _INTERNAL = re.compile(
     r"\b(?:noss[oa]s?|minhas? (?:loja|empresa|vendas?|contas?)|da loja|na loja|da empresa|bling|"
-    r"estoques?|saldos?|depositos?|faturamento|fatur(?:amos|ei|ou)|vend(?:emos|i|eu|eram|as?)|sairam|compramos|pedidos?|"
+    r"estoques?|saldos?|depositos?(?! d[eo] (?:agua|gelo|sabao|amaciante|po))|faturamento|fatur(?:amos|ei|ou)|"
+    r"vend(?:emos|i|eu|eram|as?)|sairam|compramos|pedidos?|"
     r"orcamentos? d[eo]|"
     r"notas? fisca\w+|nf-?e|boletos?|contas? a (?:pagar|receber)|margem|margens|custos?|comiss\w+|lucros?|"
     r"fornecedor\w*|inadimplen\w+|devedor\w*)\b"
 )
-_AMOUNT = re.compile(r"r\$\s*[\d.,]+|\b[\d.,]+\s*(?:reais|mil reais)\b")
+_AMOUNT = re.compile(
+    r"r\$\s*[\d.,]+|\b[\d.,]+\s*(?:reais|mil reais)\b|\b\d[\d.]*,\d{2}\b(?!\s*(?:mm|cm|m|v|a|w|kg|l|hp|cv)\b)|"
+    r"\b(?:por|custa\w*|paguei|cobr\w+|sai(?:u)? (?:a|por)) \d[\d.,]*\b(?!\s*(?:mm|cm|m|v|a|w|kg|l|hp|cv|volts)\b)"
+)
+# O número que vem depois é da loja, e não de uma peça: “OS 48213”, “compra nº 48213”.
+_OURS = re.compile(
+    r"\b(?:o\.? ?s\.?|ordem(?: de servico)?|chamado|protocolo|ticket|atendimento|visita|nf|nota|recibo|compra|venda|"
+    r"cadastro|ficha|casa|apto|ap|bloco|sala|ramal|lig(?:ar|ue)(?: para| pra)?)\s*(?:n(?:[.o]|umero)?\.?\s*)?[:#]?\s*"
+    r"\d[\w./-]*"
+)
 _FILLER = listed(
     """
     a o as os um uma uns umas de do da dos das em no na nos nas por pelo pela para pra pro com e ou que qual
@@ -99,7 +110,7 @@ _VAGUE = listed(
 _POINTS = re.compile(r"\b(?:ela|ele|elas|eles|del[ae]s?|nel[ae]s?|iss[oa]|isto|ess[ae]|est[ae]|aquel[ae])\b")
 _BRANDS = listed(
     """
-    electrolux brastemp consul samsung panasonic midea philco esmaltec continental bosch whirlpool mueller colormaq
+    lg electrolux brastemp consul samsung panasonic midea philco esmaltec continental bosch whirlpool mueller colormaq
     suggar britania mondial arno walita atlas dako fischer tramontina elgin gree springer carrier embraco tecumseh
     """
 )
@@ -122,6 +133,7 @@ _TECHNICAL = (
         valvula pressostato timer interruptor ventoinha helice evaporador condensador inverter voltagem tensao corrente
         potencia volts ampere amperes watts ohms bivolt frequencia rotacao pressao temperatura split cooktop forno
         fogao freezer frigobar adega cervejeira bebedouro climatizador coifa depurador exaustor cafeteira batedeira
+        ar frost free enche enchendo gelo choque cheiro fumaca escorre pinga goteja estala treme molha btu btus hp cv
         refrigerador lava-loucas lava-roupas micro-ondas serve compativel equivalente substitui
         """
     )
@@ -146,6 +158,11 @@ _GENERAL = listed(
     externo externa interno interna superior inferior dianteiro traseiro lateral esquerdo direito
     """
 )
+# “erro OE”, “código dE”: só letras, e é o que se quer saber. Precisa vir em maiúscula, ou a frase diz outra coisa.
+_LETTERS = re.compile(
+    r"\b(?:erros?|c[oó]digos?|falhas?)\s+(?:d[eo]\s+(?:erro|falha)\s+)?[“\"']?([A-Za-z]{2,3})\b", re.I
+)
+_FRACTION = re.compile(r"[1-7]/(?:2|3|4|5|6|8|10|12|16)")  # de polegada ou de HP. Uma data dessas também é possível
 _CODE = re.compile(r"[a-z]{0,5}[-./]?\d[\w./-]{0,19}")
 _MOST_CODE, _MOST_DIGITS = 12, 9  # de peça ou de modelo; mais do que isso costuma ser série, pedido ou nota
 _SPEAKS_ALONE = 8  # um modelo, como LTD09, diz o que é. Só algarismos, ou um código mais longo, precisam de contexto
@@ -159,6 +176,9 @@ _RULES = re.compile(
 )
 _LONG_ENOUGH = 40  # algarismos: uma chave de nota, inteira ou em grupos
 _PHONES = ((2, 9), (2, 8), (2, 5, 4), (2, 4, 4), (2, 1, 4, 4), (5, 4))
+_SHORT_PHONE = re.compile(r"(?<![\w./-])[2-5]\d{3}[- ]\d{4}(?![\w./-])")
+# “Não para de gelar” é o contrário de “não gela”: a expressão inteira, ou nada.
+_NEVER_STOPS = re.compile(r"\bnao (?:para|parou|parava) de (\w+)")
 _GROUPED = (*_PHONES, (3, 3, 3, 2))
 
 
@@ -221,12 +241,34 @@ def _has_a_person(folded: str) -> bool:
     return False
 
 
-def _is_code(word: str) -> bool:
+def _is_code(word: str, listed_ones: frozenset[str]) -> bool:
     letters = re.sub(r"[\W_]", "", word)
     most = _MOST_DIGITS if letters.isdigit() else _MOST_CODE
     if not 1 < len(letters) <= most or _DISGUISED.fullmatch(letters):
         return False
+    # “Joana-302”: um nome colado a um número não vira código. Uma parte só de letras é curta, ou é conhecida.
+    parts = re.split(r"[/.-]", word)
+    if any(len(one) > 2 and one.isalpha() and not _is_known(one, listed_ones) for one in parts):
+        return False
     return _CODE.fullmatch(word) is not None and _DATE.fullmatch(word) is None
+
+
+def error_codes(message: str) -> set[str]:
+    """“erro OE”, “código dE”: os códigos só de letras, como a pessoa os escreveu. Em “erro da lavadora” não há um."""
+    found = set()
+    for match in _LETTERS.finditer(message):
+        one, after = match[1], re.match(r"\W+(\w{3,})", message[match.end() :])
+        shouting = after is not None and after[1].isupper()  # “ERRO DA LAVADORA”
+        joins = fold(one) in _FILLER and (one.istitle() or (one.isupper() and shouting))
+        if not one.islower() and not joins and fold(one) not in _BRANDS | {"nao", "sem"}:
+            found.add(fold(one))
+    return found
+
+
+def letter_codes(sent: str) -> set[str]:
+    """Os mesmos códigos, no texto que saiu: nele, depois de “erro”, só um código tem duas ou três letras."""
+    known = _TECHNICAL | _GENERAL | _BRANDS | {"nao", "sem"}
+    return {one for one in _LETTERS.findall(sent) if one not in known}
 
 
 def _is_known(word: str, listed_ones: frozenset[str]) -> bool:
@@ -235,22 +277,30 @@ def _is_known(word: str, listed_ones: frozenset[str]) -> bool:
     return all(part in listed_ones or part.removesuffix("s") in listed_ones for part in re.split(r"[/-]", word))
 
 
-def _public_ones(words: list[str], unasked: bool) -> list[str]:
+def _public_ones(words: list[str], unasked: bool, errors: set[str]) -> list[str]:
     """As que podem sair. Um número só vale ao lado do que ele numera: “Beltrano 48213” não diz o que é."""
     listed_ones, kept, before = _TECHNICAL if unasked else _TECHNICAL | _GENERAL, [], None
-    said = [one for one in words if one not in _FILLER or one in listed_ones]
+    said = [one for one in words if one not in _FILLER or one in listed_ones or one in errors]
     for place, one in enumerate(said):
-        if any(char.isdigit() for char in one):
+        if one in errors or (_FRACTION.fullmatch(one) and before):
+            fits = True
+        elif any(char.isdigit() for char in one):
             after = said[place + 1] if place + 1 < len(said) else ""
             beside = before if before is not None else _is_known(after, listed_ones) if after else False
             letters = re.sub(r"[\W_]", "", one)
-            fits = _is_code(one) and (beside or not (letters.isdigit() or len(letters) > _SPEAKS_ALONE))
+            fits = _is_code(one, listed_ones) and (beside or not (letters.isdigit() or len(letters) > _SPEAKS_ALONE))
         else:
             fits = _is_known(one, listed_ones)
         if fits:
             kept.append(one)
         before = fits
-    return kept
+    # “não”, com o que ele nega de fora, diria outra coisa: “lavadora não”.
+    return [one for one in kept if one not in ("nao", "sem") or _denies(one, words, kept)]
+
+
+def _denies(no: str, words: list[str], kept: list[str]) -> bool:
+    after = next((one for one in words[words.index(no) + 1 :] if one not in _FILLER), None)
+    return after in kept
 
 
 def public(message: str, unasked: bool = False) -> str | Refused:
@@ -271,6 +321,8 @@ def chosen(message: str, unasked: bool = False) -> tuple[str | Refused, bool]:
         return Refused(SECRET), False
     if _EMAIL.search(folded) or _DOCUMENT.search(folded) or _PLACE.search(folded) or _has_a_person(folded):
         return Refused(PERSONAL), False
+    if _SHORT_PHONE.search(folded):
+        return Refused(PERSONAL), False
     if not unasked and _SOMEONE.search(folded):
         return Refused(PERSONAL), False
     if unasked and (_MENTIONED.search(folded) or _RULES.search(folded)):  # falou da internet, e não a pediu
@@ -279,10 +331,15 @@ def chosen(message: str, unasked: bool = False) -> tuple[str | Refused, bool]:
     asked = _AMOUNT.sub(" ", _BARE.sub(" ", _VERB.sub(" ", _HOUSE.sub(" ", folded))))
     if _INTERNAL.search(asked):
         return Refused(INTERNAL), False
+    asked, ours = _OURS.subn(" ", asked)
     asked = _SERIAL.sub(" ", _ASIDE.sub(" ", asked))
+    never = _NEVER_STOPS.search(asked)
+    if never is not None and not _is_known(never[1], _TECHNICAL):
+        return Refused(UNKNOWN if not unasked else EMPTY), False
+    errors = error_codes(message)
     words = [word for one in _WORD.findall(asked) if (word := one.strip("./+-"))]
-    kept = list(dict.fromkeys(_public_ones(words, unasked)))
-    stayed = any(one not in kept and one not in _FILLER for one in words)
+    kept = list(dict.fromkeys(_public_ones(words, unasked, errors)))
+    stayed = ours > 0 or any(one not in kept and one not in _FILLER for one in words)
     subject = [one for one in kept if len(one) > 2 and one not in _VAGUE]
     if _POINTS.search(asked) and not names_something(asked):
         return Refused(EMPTY), False
@@ -297,4 +354,8 @@ def chosen(message: str, unasked: bool = False) -> tuple[str | Refused, bool]:
         if len(text) + len(one) + 1 > MOST_CHARS:
             break
         text = f"{text} {one}".strip()
+    if never is not None:
+        text = text.replace(f"nao {never[1]}", f"nao para de {never[1]}", 1)
+        if "nao para de" not in text:
+            return Refused(UNKNOWN if not unasked else EMPTY), False
     return text, stayed

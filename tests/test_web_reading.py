@@ -125,6 +125,49 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(chosen("Pesquise na internet a bomba da lavadora"), ("bomba lavadora", False))
         self.assertEqual(chosen("Pesquise na internet a bomba da lavadora Xis"), ("bomba lavadora", True))
 
+    def test_a_number_of_the_shop_never_leaves(self) -> None:
+        """Pedido, ordem de serviço, telefone e preço, mesmo ao lado de uma palavra técnica e sem um pedido."""
+        for said, sent in (
+            ("a placa da geladeira da OS 48213", "placa geladeira"),
+            ("a placa da geladeira OS48213", "placa geladeira"),
+            ("a placa da geladeira, compra nº 48213", "placa geladeira"),
+            ("a placa da geladeira do chamado 48213", "placa geladeira"),
+            ("se o compressor Embraco por 350,00 está caro", "compressor embraco"),
+            ("o compressor Embraco custa 350", "compressor embraco"),
+            ("a placa da geladeira Joana-302", "placa geladeira"),
+            ("a placa da geladeira 302/Fernanda", "placa geladeira"),
+            ("a placa da geladeira 302.fernanda", "placa geladeira"),
+        ):  # fmt: skip
+            for message, unasked in ((f"Pesquise na internet {said}", False), (said, True)):
+                with self.subTest(message):
+                    self.assertEqual(set(str(public(message, unasked)).split()) - {"custa"}, set(sent.split()))
+        for unasked in (False, True):
+            phone = public("a placa da geladeira Consul, ligar 3456-7890", unasked)
+            self.assertEqual(phone, Refused(PERSONAL))
+        for code in ("rolamento 6204", "bomba 326064441 brastemp", "pnc 900277265", "ltd09/ltd11 placa", "gas r134a",
+                     "capacitor 45uf", "compressor 220v", "compressor embraco 1/4", "placa dc97-16151a"):  # fmt: skip
+            with self.subTest(code):
+                self.assertEqual(public(f"Pesquise na internet {code}"), code)
+
+    def test_what_leaves_does_not_say_something_else(self) -> None:
+        for said, sent in (
+            ("a geladeira Brastemp BRM44 não para de gelar", "geladeira brastemp brm44 nao para de gelar"),
+            ("a lavadora não para de centrifugar", "lavadora nao para de centrifugar"),
+            ("o erro OE da lavadora LG", "erro oe lavadora lg"),
+            ("o erro dE da lavadora Samsung", "erro de lavadora samsung"),
+            ("o código de erro UE da lavadora LG", "codigo erro ue lavadora lg"),
+            ("o erro da lavadora Samsung", "erro lavadora samsung"),
+            ("ERRO DA LAVADORA SAMSUNG", "erro lavadora samsung"), ("Erro Da Lavadora LG", "erro lavadora lg"),
+            ("lavadora Brastemp BWK12 não enche", "lavadora brastemp bwk12 nao enche"),
+            ("o mau contato na placa da lavadora", "placa lavadora"),
+            ("o depósito de água da geladeira", "agua geladeira"),
+            ("a lavadora Electrolux não xablau", "lavadora electrolux"),
+        ):  # fmt: skip
+            with self.subTest(said):
+                self.assertEqual(public(f"Pesquise na internet {said}"), sent)
+        self.assertEqual(public("Pesquise na internet: a lavadora Electrolux não para de xablau"), Refused(UNKNOWN))
+        self.assertEqual(public("Pesquise na internet a placa que seu Fulano quer"), Refused(PERSONAL))
+
     def test_a_name_stops_a_search_that_nobody_asked_for(self) -> None:
         """Não é preciso reconhecer o nome: só saem as palavras técnicas, as marcas e os códigos."""
         for message, sent in (
@@ -350,6 +393,14 @@ class FetchTests(unittest.IsolatedAsyncioTestCase):
         lets(rules_of("User-agent: *\n" + ("Disallow: /" + "*a" * 1000 + "b\n") * 45), "/" + "a" * 1900)
         self.assertLess(time.perf_counter() - started, 1)
 
+    def test_a_file_of_rules_made_to_weigh_is_still_quick(self) -> None:
+        many = "".join(f"user-agent: a{one}\nuser-agent: *\n" for one in range(2_000))
+        start = time.perf_counter()
+        repeated = rules_of(many + "allow: /\n" * 6_000)
+        different = rules_of(many + "".join(f"disallow: /{one}\n" for one in range(4_000)))
+        self.assertLess(time.perf_counter() - start, 1)
+        self.assertEqual((len(repeated), len(different)), (1, 4_000))
+
     async def test_only_a_page_of_a_sensible_size_is_read(self) -> None:
         for body, headers in (
             ("x" * (fetch.MOST_BYTES + 1), {}), ("x", {"content_type": "application/pdf"}),
@@ -396,6 +447,13 @@ class ExcerptTests(unittest.TestCase):
         self.assertEqual(best(page, "erro e21 lavadora"), page[1])
         self.assertIsNone(best(page, "erro e22 lavadora"))
         self.assertIsNone(best(page, "receita de bolo de cenoura"))
+
+    def test_a_code_made_of_letters_has_to_be_there_too(self) -> None:
+        other = "O erro 4E da lavadora Samsung de carga frontal indica falta de água."
+        right = "O erro dE da lavadora Samsung de carga frontal indica porta aberta."
+        self.assertIsNone(best([other], "erro de lavadora samsung"))
+        self.assertEqual(best([other, right], "erro de lavadora samsung"), right)
+        self.assertEqual(best([other], "erro lavadora samsung"), other)
 
     def test_a_long_block_is_cut_around_what_was_asked(self) -> None:
         said = best(["palavra " * 200 + "rolamento 6204 mede 47 milímetros " + "fim " * 200], "rolamento 6204")

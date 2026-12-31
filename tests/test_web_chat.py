@@ -150,7 +150,7 @@ class WebChatTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone((await tools._or_outside(self.house(), self.asked(message))).search)
         self.policy = replace(MANUAL, mode=Mode.AUTOMATIC)
         found = (await tools._or_outside(self.house(), self.asked(message))).search
-        self.assertEqual((found.words, found.origin), ("erro e21 lavadora", Origin.AUTOMATIC))
+        self.assertEqual((found.words, found.origin, found.stayed), ("erro e21 lavadora", Origin.AUTOMATIC, True))
         nothing = await tools._or_outside(self.house(), self.asked("O Beltrano ligou?"))
         self.assertEqual((await tools.online(nothing, self.asked())).whole, self.house().whole)
 
