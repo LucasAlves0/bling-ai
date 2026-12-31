@@ -108,7 +108,7 @@ _VAGUE = listed(
     """
 )
 _POINTS = re.compile(r"\b(?:ela|ele|elas|eles|del[ae]s?|nel[ae]s?|iss[oa]|isto|ess[ae]|est[ae]|aquel[ae])\b")
-_BRANDS = listed(
+BRANDS = listed(
     """
     lg electrolux brastemp consul samsung panasonic midea philco esmaltec continental bosch whirlpool mueller colormaq
     suggar britania mondial arno walita atlas dako fischer tramontina elgin gree springer carrier embraco tecumseh
@@ -204,7 +204,7 @@ def asks_both(message: str) -> bool:
 def names_something(message: str) -> bool:
     """Se há um aparelho, uma marca ou um código: sem isso, “ela” e “isso” não dizem de que se fala."""
     said = {part for one in _WORD.findall(fold(message)) for part in (one.strip("./+-"), *re.split(r"[/-]", one))}
-    return any(one in _BRANDS or one in _APPLIANCES or any(char.isdigit() for char in one) for one in said)
+    return any(one in BRANDS or one in _APPLIANCES or any(char.isdigit() for char in one) for one in said)
 
 
 def _is_a_person(digits: str) -> bool:
@@ -260,19 +260,19 @@ def error_codes(message: str) -> set[str]:
         one, after = match[1], re.match(r"\W+(\w{3,})", message[match.end() :])
         shouting = after is not None and after[1].isupper()  # “ERRO DA LAVADORA”
         joins = fold(one) in _FILLER and (one.istitle() or (one.isupper() and shouting))
-        if not one.islower() and not joins and fold(one) not in _BRANDS | {"nao", "sem"}:
+        if not one.islower() and not joins and fold(one) not in BRANDS | {"nao", "sem"}:
             found.add(fold(one))
     return found
 
 
 def letter_codes(sent: str) -> set[str]:
     """Os mesmos códigos, no texto que saiu: nele, depois de “erro”, só um código tem duas ou três letras."""
-    known = _TECHNICAL | _GENERAL | _BRANDS | {"nao", "sem"}
+    known = _TECHNICAL | _GENERAL | BRANDS | {"nao", "sem"}
     return {one for one in _LETTERS.findall(sent) if one not in known}
 
 
 def _is_known(word: str, listed_ones: frozenset[str]) -> bool:
-    if word in ("nao", "sem") or word in _BRANDS:
+    if word in ("nao", "sem") or word in BRANDS:
         return True
     return all(part in listed_ones or part.removesuffix("s") in listed_ones for part in re.split(r"[/-]", word))
 
@@ -347,7 +347,7 @@ def chosen(message: str, unasked: bool = False) -> tuple[str | Refused, bool]:
     if len(subject) < (2 if unasked or stayed else 1):
         return Refused(UNKNOWN if stayed and not unasked else EMPTY), False
     if len(kept) > MOST_WORDS:  # o código e a marca costumam vir no fim de uma pergunta longa
-        first = sorted(kept, key=lambda one: not (one in _BRANDS or any(char.isdigit() for char in one)))[:MOST_WORDS]
+        first = sorted(kept, key=lambda one: not (one in BRANDS or any(char.isdigit() for char in one)))[:MOST_WORDS]
         kept = [one for one in kept if one in first]
     text = ""
     for one in kept:

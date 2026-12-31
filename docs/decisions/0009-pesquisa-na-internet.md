@@ -1,7 +1,7 @@
 # 0009 · Pesquisa na internet com um buscador próprio
 
 - **Data:** 30/12/2026
-- **Estado:** proposta. O código existe e está desligado. Nada foi contratado, instalado nem pesquisado de verdade.
+- **Estado:** aprovada para avaliação local em 30/12/2026, e medida. Usar na loja continua sendo uma proposta. O código está desligado e nada foi contratado.
 - **Referências:** Issue [#246](https://github.com/LucasAlves0/bling-ai/issues/246), [WEB_SEARCH.md](../WEB_SEARCH.md), decisões [0002](0002-provedores-de-modelo.md) e [0007](0007-respostas-gerais-com-fonte.md)
 
 ## Contexto
@@ -21,7 +21,7 @@ Preços e termos lidos nas páginas oficiais em 30/12/2026. A última coluna sup
 | Busca da Anthropic | [US$ 10 por mil](https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool), mais tokens | As mesmas, e obriga a mostrar as citações | US$ 30, mais tokens |
 | Busca do Gemini | [5 mil grátis por mês no nível pago](https://aistudio.google.com/docs/pricing), depois US$ 14 por mil | As mesmas, e [limita o que se guarda](https://aistudio.google.com/docs/terms) | Só os tokens, dentro da cota |
 
-A API de busca do Google não aceita clientes novos e [termina em 1/1/2027](https://developers.google.com/custom-search/v1/overview). Qualidade, latência e disponibilidade não foram medidas em nenhuma: isso pede pesquisas reais, que não foram autorizadas.
+A API de busca do Google não aceita clientes novos e [termina em 1/1/2027](https://developers.google.com/custom-search/v1/overview). Só o SearXNG foi [medido](../WEB_SEARCH.md#a-primeira-medição): 20 de 20 perguntas respondidas, mediana de 1,6 a 3,1 s, trechos úteis em 14. As pagas não foram, porque pediriam uma conta.
 
 ## Decisão proposta
 
@@ -32,9 +32,9 @@ A API de busca do Google não aceita clientes novos e [termina em 1/1/2027](http
 
 ## Consequências
 
-- Um SearXNG instável deixa a pesquisa instável, e só a medição dirá quanto.
+- Um SearXNG instável deixa a pesquisa instável. Três dos sete buscadores de origem já recusaram ou falharam na primeira pergunta, e só alguns dias de uso dirão o resto.
 - Uma resposta redigida a partir das páginas exige outra decisão, com prova contra instruções escondidas.
 
 ## O que o proprietário decide
 
-Se aceita o buscador próprio, quem o opera, e se autoriza a primeira medição com perguntas públicas.
+Se aceita o buscador próprio na loja, quem o opera e onde. Antes, alguém do balcão confere os trechos.

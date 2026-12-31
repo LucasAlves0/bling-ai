@@ -455,6 +455,23 @@ class ExcerptTests(unittest.TestCase):
         self.assertEqual(best([other, right], "erro de lavadora samsung"), right)
         self.assertEqual(best([other], "erro lavadora samsung"), other)
 
+    def test_the_opposite_fault_is_not_an_answer(self) -> None:
+        """Achado na primeira medição, com páginas de verdade."""
+        opposite = "O que fazer quando a geladeira Consul não gela? Se ela parou de gelar, veja o termostato."
+        right = "A geladeira Consul não para de gelar? O termostato pode estar travado."
+        self.assertIsNone(best([opposite], "geladeira consul nao para de gelar"))
+        self.assertEqual(best([opposite, right], "geladeira consul nao para de gelar"), right)
+
+    def test_the_same_code_of_another_brand_is_not_an_answer(self) -> None:
+        """Também da medição: o primeiro trecho do F05 da Brastemp era de uma Ariston."""
+        other = "Na lavadora Ariston, o erro F05 aparece quando ainda há água na máquina."
+        nobody = "Na lavadora, o erro F05 costuma indicar uma falha de drenagem da água."
+        asked = "Na lavadora Brastemp, ao contrário da Ariston, o erro F05 tem outra causa."
+        self.assertIsNone(best([other], "erro f05 lavadora brastemp"))
+        self.assertEqual(best([other, nobody], "erro f05 lavadora brastemp"), nobody)
+        self.assertEqual(best([nobody, asked], "erro f05 lavadora brastemp"), asked)
+        self.assertEqual(best([other], "erro f05 lavadora"), other)
+
     def test_a_long_block_is_cut_around_what_was_asked(self) -> None:
         said = best(["palavra " * 200 + "rolamento 6204 mede 47 milímetros " + "fim " * 200], "rolamento 6204")
         self.assertIn("rolamento 6204", said)

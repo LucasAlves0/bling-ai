@@ -58,7 +58,7 @@ Se a mensagem passar de 12 palavras, os códigos e as marcas têm preferência, 
 - De onde veio cada parte: "Internet", "Base técnica e internet" ou só a fonte da casa.
 - Quais páginas foram abertas e quais só apareceram no buscador, com a data e a hora.
 - Que ninguém da loja conferiu. **Uma página não prova que uma peça serve**, e toda resposta com páginas diz isso no texto.
-- Se nenhum trecho fala do que foi pedido, ela diz que não achou. Um código de erro ou de peça, com algarismos ou só com letras, precisa estar, inteiro, no trecho mostrado. Uma página aberta que não fala do assunto sai da lista, mesmo que o buscador dissesse o contrário.
+- Se nenhum trecho fala do que foi pedido, ela diz que não achou. Um código de erro ou de peça, com algarismos ou só com letras, precisa estar, inteiro, no trecho mostrado. Um trecho que só cita outra marca, ou que diz "não gela" quando a pergunta é "não para de gelar", não é mostrado. Uma página aberta que não fala do assunto sai da lista, mesmo que o buscador dissesse o contrário.
 - Se a base respondeu e a pesquisa falhou, a resposta traz as duas coisas, e as palavras que foram enviadas.
 
 Para a loja usar o que foi achado, alguém confere a página e registra em **Base técnica**, com o endereço. O registro passa pela [curadoria](KNOWLEDGE_BASE.md) de sempre.
@@ -94,9 +94,41 @@ Para a loja usar o que foi achado, alguém confere a página e registra em **Bas
 
 Com o worker parado, as linhas passam dos 30 dias, e saem quando ele volta.
 
+## A primeira medição
+
+Em 30/12/2026, com a avaliação local autorizada pelo proprietário, um SearXNG 2026.12.29 respondeu neste computador às 20 perguntas públicas de `ops/web_search_trial.py`, três vezes. Nenhuma tinha algo da loja. Os números são da terceira, já com as correções que as duas primeiras pediram.
+
+| O que | Resultado |
+| --- | --- |
+| Perguntas que o buscador respondeu | 20 de 20, nas três vezes |
+| Com algum trecho | 19 de 20. Em 11, uma página foi aberta e conferida; nas outras, só o resumo do buscador |
+| Trechos que ajudam | 14 de 20, lidos por quem desenvolve. **Ninguém do balcão conferiu** |
+| Os outros seis | Três só acharam páginas de venda, dois acharam algo vago ou de outro aparelho, e um não achou nada, que era o certo |
+| Tempo, com a leitura das páginas | Mediana de 1,6 s (2,6 s e 3,1 s nas outras vezes), e 8,6 s na mais lenta |
+| Páginas | Das 60 procuradas, 40 abriram, 10 o site não permite, 4 tinham outro formato, 3 eram grandes demais e 3 falharam |
+| Memória e processador do buscador | Pico de 100 MB, e cerca de 1,6 s de processador para as 20 perguntas |
+| Disco | Imagem de 409 MB. Ele não guarda nada: o cache fica na memória |
+
+A medição achou dois erros de sentido, corrigidos com testes: páginas sobre "não gela" para quem perguntou "não para de gelar", e o F05 de uma Ariston para quem perguntou de uma Brastemp.
+
+**O que ela não prova.** Foram cerca de 60 perguntas em poucos minutos, de uma conexão doméstica. Brave e Qwant já recusaram esta máquina na primeira pergunta, e o Google devolveu endereços que não abrem: os três ficaram de fora. DuckDuckGo, Bing, Startpage e Mojeek podem fazer o mesmo, sobretudo com um servidor de hospedagem. A disponibilidade por dias não foi medida.
+
+**Quanto custaria hospedar.** Pela memória e pelo processador, cabe na mesma máquina da API, sem outra contratação: só o limite de 768 MB precisa estar disponível. O risco não é o preço, é ser recusado pelos buscadores de origem.
+
+Para repetir, com o Docker ligado:
+
+```powershell
+docker compose -f compose.search.yaml -p teseu-busca up -d --wait
+python -m ops.web_search_trial http://127.0.0.1:8088 "$env:TEMP\pesquisa.json"
+docker compose -f compose.search.yaml -p teseu-busca down
+```
+
+`compose.search.yaml` é para esta medição, e nenhum ambiente do Teseu o usa. O buscador roda sem administrador, com o disco só de leitura, em uma rede só dele, sem registro das palavras, e só este computador o alcança.
+
 ## Antes de ligar de verdade
 
-- [ ] O proprietário escolhe o buscador e autoriza a primeira pesquisa real.
-- [ ] O operador instala o buscador, com a imagem conferida, sem acesso à rede do banco.
-- [ ] Um roteiro com 20 perguntas públicas mede acerto, tempo e quantas páginas recusam a leitura.
+- [x] O proprietário aprova o SearXNG para uma avaliação local (30/12/2026).
+- [x] Um roteiro com 20 perguntas públicas mede tempo, trechos e quantas páginas recusam a leitura.
+- [ ] O proprietário decide quem opera o buscador, e onde.
+- [ ] A disponibilidade é medida por alguns dias no lugar em que ele vai ficar.
 - [ ] Alguém do balcão confere os trechos. Enquanto isso, só o modo "quando a pessoa pedir".
