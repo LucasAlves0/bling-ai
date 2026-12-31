@@ -259,12 +259,19 @@ class Operation:
         """Traz um registro só, e não uma lista."""
         return not any(name.startswith("data[]") for name in self.fields)
 
+    @property
+    def wrapped(self) -> bool:
+        """O contrato põe a resposta dentro de `data`. Cinco operações não o fazem."""
+        return all(name.startswith("data") for name in self.fields)
+
     def field_needs(self, name: str) -> Permission | None | bool:
         """A permissão a mais que este campo pede, None se ele acompanha a operação ou False se nunca é lido."""
         inside = re.sub(r"^data(?:\[\])?\.", "", name)
         last = inside.removesuffix("[]").rsplit(".", 1)[-1].removesuffix("[]")
         if _ADDRESSED.search(inside):
             return False  # endereço de alguém: nenhuma pergunta da loja precisa dele
+        if "camposCustomizados" in inside and last == "valor":
+            return False  # um texto livre da loja: pode ser um custo ou o nome de um fornecedor
         # Em uma nota de entrada, o valor de cada item é quanto a empresa pagou por ele.
         if last in _COSTS or (self.path == "/nfe/{idNotaFiscal}" and last.startswith("valor") and last in _OPEN):
             return P.VIEW_COSTS
@@ -359,9 +366,10 @@ _NAMES = {
 ANSWERED = frozenset(
     {
         "/canais-venda", "/caixas", "/categorias/produtos", "/contas/pagar", "/contas/receber", "/contatos",
-        "/contratos", "/depositos", "/formas-pagamentos", "/grupos-produtos", "/listas-precos", "/logisticas", "/nfce",
-        "/nfe", "/nfse", "/ordens-producao", "/ordens/servico", "/pedidos/compras", "/pedidos/vendas/{idPedidoVenda}",
-        "/propostas-comerciais", "/situacoes/modulos", "/situacoes/modulos/{idModuloSistema}/transicoes", "/vendedores",
+        "/contratos", "/depositos", "/formas-pagamentos", "/grupos-produtos", "/listas-precos", "/logisticas",
+        "/nfce", "/nfe", "/nfse", "/ordens-producao", "/ordens/servico", "/pedidos/compras", "/pedidos/vendas",
+        "/pedidos/vendas/{idPedidoVenda}", "/propostas-comerciais", "/situacoes/modulos",
+        "/situacoes/modulos/{idModuloSistema}/transicoes", "/vendedores",
     }
 )  # fmt: skip
 

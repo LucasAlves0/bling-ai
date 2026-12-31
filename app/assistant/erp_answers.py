@@ -47,11 +47,13 @@ OPEN, SETTLED, PARTIAL, RETURNED, CANCELLED = 1, 2, 3, 4, 5
 _RECEIVED = {1: "Em aberto", 2: "Recebida", 3: "Recebida em parte", 4: "Devolvida", 5: "Cancelada"}
 _PAID = {1: "Em aberto", 2: "Paga", 3: "Paga em parte", 4: "Devolvida", 5: "Cancelada"}
 _MONEY = {
-    "abertas": (OPEN, PARTIAL), "vencidas": (OPEN, PARTIAL), "quitadas": (SETTLED,), "parciais": (PARTIAL,),
+    "abertas": (OPEN, PARTIAL), "vencidas": (OPEN, PARTIAL), "a_vencer": (OPEN, PARTIAL), "quitadas": (SETTLED,),
+    "parciais": (PARTIAL,),
     "devolvidas": (RETURNED,), "canceladas": (CANCELLED,),
 }  # fmt: skip
 _MONEY_SAID = {
     "abertas": "em aberto, inteiras ou em parte", "vencidas": "vencidas e ainda em aberto",
+    "a_vencer": "a vencer, inteiras ou em parte",
     "parciais": "pagas em parte", "devolvidas": "devolvidas", "canceladas": "canceladas",
 }  # fmt: skip
 NOTE = {
@@ -195,10 +197,21 @@ def _together(*found: Listed) -> Listed:
     gap = next((one.gap for one in found if one.gap), None)
     if len(set(ids)) != len(ids):
         gap = gap or "Um registro mudou de situação durante a leitura."
-    return Listed(tuple(rows), gap)
+    return Listed(tuple(rows), gap, any(one.unproven for one in found))
+
+
+def _apart(rows: Iterable[Row], name: Callable[[Row], Any], amount: str) -> str:
+    """Quantidade e soma de cada situação. Um total só juntaria o que vale com o que foi cancelado ou recusado."""
+    groups: dict[str, list[Row]] = defaultdict(list)
+    for row in rows:
+        groups[str(name(row) or "Sem situação")].append(row)
+    each = sorted(groups.items(), key=lambda one: -len(one[1]))
+    return "; ".join(f"{said}: {len(mine)}, {brl(_sum(mine, amount)[0])}" for said, mine in each) + "."
 
 
 def _partial(found: Listed, warnings: list[str]) -> str:
+    if found.unproven:
+        warnings.append("O Bling filtrou por esta data e não a repete em cada registro: não pude conferir o período.")
     if not found.gap:
         return ""
     warnings.append(f"Lista incompleta: {found.gap} Não use como total.")
@@ -219,6 +232,10 @@ async def _money_list(question: Question, seen: Witness) -> Answer:
         dated, end = "vencimento", min(end, question.today - timedelta(days=1))
         if end < start:
             raise QueryFailed(Failure.INVALID, "Nesse período, nada pode ter vencido ainda.")
+    if asked.state == "a_vencer":  # o que vence hoje ainda não venceu
+        start = max(start, question.today)
+        if end < start:
+            raise QueryFailed(Failure.INVALID, "Esse período já passou: nada nele está por vencer.")
 
     async def read(bling: BlingReading, reader: ErpReader) -> Listed:
         if receives:
@@ -267,14 +284,7 @@ async def _money_list(question: Question, seen: Witness) -> Answer:
     if question.recent and asked.state == "vencidas":
         warnings.append(f"Procurei só as que venceram desde {br(start)}: pode haver mais antigas.")
     if not states and found.rows:
-        # Sem um total: ele juntaria o que falta pagar com o que já foi pago ou cancelado.
-        groups: dict[str, list[Row]] = defaultdict(list)
-        for row in found.rows:
-            groups[names.get(row.get("situacao"), "Outra situação")].append(row)
-        each = sorted(groups.items(), key=lambda one: -len(one[1]))
-        text += " " + "; ".join(f"{name}: {len(rows)}, {brl(_sum(rows, 'valor')[0])}" for name, rows in each) + "."
-    if dated == "quitacao":
-        warnings.append("O Bling filtra pela data da quitação e não a repete em cada conta.")
+        text += f" {_apart(found.rows, _named(names), 'valor')}"
     columns = [("Vencimento", _on("vencimento")), ("Situação", _named(names)), ("Valor", _money("valor"))]
     if receives and question.named:
         columns.insert(1, ("Contato", _at("contato.nome")))
@@ -367,13 +377,14 @@ async def _notes(question: Question, seen: Witness) -> Answer:
     found = await _read(question, seen, read)
     warnings: list[str] = []
     alone = len(found.rows) == 1
-    text = f"{_partial(found, warnings)}{len(found.rows)} "
-    text += "NFC-e" if consumer else "nota fiscal" if alone else "notas fiscais"
+    text = f"{_partial(found, warnings)}{len(found.rows)} {'NFC-e' if consumer else 'NF-e'}"
     text += f" {asked.state.removesuffix('s') if alone else asked.state}." if asked.state else "."
     if not asked.state and found.rows:
         text += f" {_tally(found.rows)}."
     if not asked.state:
         warnings.append("Sem pedir as canceladas, o Bling as deixa fora desta lista.")
+    if not consumer:
+        warnings.append("São só as NF-e. As do consumidor (NFC-e) e as de serviço (NFS-e) são consultas à parte.")
     warnings.append("A lista do Bling não traz o valor de cada nota.")
     criteria = [("Período", period(start, end)), ("Data", "Data de emissão"), _WHOLE]
     if not consumer:
@@ -421,11 +432,13 @@ async def _attention(question: Question, seen: Witness) -> Answer:
         for kind, _ in lists:
             if mine := [row for row in rows if row["_"] == kind]:
                 parts.append(f"{kind}, {len(mine)} ({_tally(mine)})")
-        text = f"{_count(len(rows), 'nota pede', 'notas pedem')} atenção: {'; '.join(parts)}."
+        text = "Leitura incompleta: ao menos " if any(found.gap for _, found in lists) else ""
+        text += f"{_count(len(rows), 'nota pede', 'notas pedem')} atenção: {'; '.join(parts)}."
     elif any(found.gap for _, found in lists):
         text = "Nas notas que consegui ler, nenhuma pede atenção. A leitura não foi completa."
     else:
         text = "Nenhuma nota do período está nessas situações."
+    warnings.append("As notas de serviço (NFS-e) não entram nesta consulta.")
     warnings.append("Vejo só a situação de cada nota. Se há imposto ou cadastro errado, a lista do Bling não diz.")
     columns = [
         ("Nota", _at("_")), ("Número", _at("numero")), ("Emissão", _on("dataEmissao")), ("Situação", _named(NOTE)),
@@ -776,7 +789,8 @@ class _Plain:
     many: str
     columns: tuple[tuple[str, Callable[[Row], Any]], ...]
     dates: tuple[str, str] | None = None
-    amount: str | None = None
+    dated: str | None = None  # como a pessoa chama a data que filtra
+    amount: tuple[str, Callable[[Row], Any]] | None = None  # o valor, e a situação que o separa
 
 
 _SITUATION = ("Situação", _at("situacao"))
@@ -798,7 +812,7 @@ _PLAIN = {
         "/nfse", "nota de serviço", "notas de serviço",
         (("Número", _at("numero")), ("Emissão", _on("dataEmissao")), ("Situação", _named(_SERVICE)),
          ("Valor", _money("valor"))),
-        ("dataEmissaoInicial", "dataEmissaoFinal"), "valor",
+        ("dataEmissaoInicial", "dataEmissaoFinal"), "Data de emissão", ("valor", _named(_SERVICE)),
     ),
     Topic.SELLERS: _Plain(
         "/vendedores", "vendedor", "vendedores",
@@ -807,18 +821,18 @@ _PLAIN = {
     Topic.CASH: _Plain(
         "/caixas", "lançamento", "lançamentos",
         (("Data", _on("data")), ("Descrição", _at("descricao")), ("Tipo", _at("debCred")), ("Valor", _money("valor"))),
-        ("dataInicial", "dataFinal"),
+        ("dataInicial", "dataFinal"), "Data do lançamento",
     ),
     Topic.CONTRACTS: _Plain(
         "/contratos", "contrato", "contratos",
         (("Número", _at("numero")), ("Data", _on("data")), ("Descrição", _at("descricao")), ("Valor", _money("valor"))),
-        ("dataCriacaoInicio", "dataCriacaoFinal"),
+        ("dataCriacaoInicio", "dataCriacaoFinal"), "Data em que o contrato foi criado no Bling",
     ),
     Topic.SERVICE_ORDERS: _Plain(
         "/ordens/servico", "ordem de serviço", "ordens de serviço",
         (("Número", _at("numero")), ("Data", _on("data")), ("Prevista", _on("dataPrevista")),
          ("Total", _money("total"))),
-        ("dataInicial", "dataFinal"),
+        ("dataInicial", "dataFinal"), "Data da ordem",
     ),
     Topic.PRODUCTION: _Plain(
         "/ordens-producao", "ordem de produção", "ordens de produção",
@@ -851,14 +865,14 @@ async def _plain(question: Question, seen: Witness) -> Answer:
 
     found = await _read(question, seen, read)
     warnings: list[str] = []
-    text = f"{_partial(found, warnings)}{_count(len(found.rows), about.one, about.many)}"
+    text = f"{_partial(found, warnings)}{_count(len(found.rows), about.one, about.many)}."
     if about.amount and found.rows:
-        amount, missing = _sum(found.rows, about.amount)
-        text += f", somando {brl(amount)}"
-        if missing:
+        amount, situation = about.amount
+        text += f" {_apart(found.rows, situation, amount)}"
+        if missing := _sum(found.rows, amount)[1]:
             warnings.append(f"{_count(missing, 'registro veio', 'registros vieram')} sem valor.")
-    criteria = [*([("Período", period(*question.span))] if about.dates else []), _WHOLE]
-    return Answer(f"{text}.", criteria, _table(ABOUT[question.asked.topic].label, about.columns, found.rows), warnings)
+    criteria = [*([("Período", period(*question.span)), ("Data", about.dated)] if about.dates else []), _WHOLE]
+    return Answer(text, criteria, _table(ABOUT[question.asked.topic].label, about.columns, found.rows), warnings)
 
 
 async def _proposals(question: Question, seen: Witness) -> Answer:
@@ -876,7 +890,10 @@ async def _proposals(question: Question, seen: Witness) -> Answer:
         warnings.append(f"{_count(missing, 'proposta veio', 'propostas vieram')} sem total.")
     text = f"{_partial(found, warnings)}{_count(len(found.rows), 'proposta', 'propostas')}"
     text += f" na situação “{state}”" if state else ""
-    text += f", somando {brl(amount)}." if found.rows else "."
+    if state:
+        text += f", somando {brl(amount)}." if found.rows else "."
+    else:
+        text += f". {_apart(found.rows, _at('situacao'), 'total')}" if found.rows else "."
     columns = [("Número", _at("numero")), ("Data", _on("data")), _SITUATION, ("Total", _money("total"))]
     criteria = [("Período", period(start, end)), ("Data", "Data da proposta"), ("Situação", state or "Todas"), _WHOLE]
     return Answer(text, criteria, _table("Propostas comerciais", columns, found.rows), warnings)
@@ -890,7 +907,10 @@ async def _contacts(question: Question, seen: Witness) -> Answer:
         return await reader.every(bling, "/contatos", most=2, criterio=1, pesquisa=question.asked.text)
 
     found = await _read(question, seen, read)
-    warnings = ["O telefone, o endereço e o documento não aparecem aqui. Veja no Bling."]
+    warnings = [
+        "O telefone, o endereço e o documento não aparecem aqui. Veja no Bling.",
+        "A busca é em todos os contatos: não separa clientes de fornecedores.",
+    ]
     rows = [row for row in found.rows if row.get("situacao") != "E"]
     text = f"{_partial(found, warnings)}{_count(len(rows), 'contato encontrado', 'contatos encontrados')}."
     columns = [

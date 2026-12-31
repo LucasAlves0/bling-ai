@@ -6,7 +6,7 @@ A fonte é o contrato público da REST v3 e a lista pública de ferramentas do M
 
 - Operações de leitura documentadas: **106** na REST, das quais **29** também no MCP.
 - Aceitas pelo leitor e testadas com simulador: **99** de 106 (93%).
-- Usadas hoje por uma resposta: **23**, com asterisco na tabela. As outras o leitor já lê, e nenhuma pergunta chega a elas.
+- Usadas hoje por uma resposta: **24**, com asterisco na tabela. As outras o leitor já lê, e nenhuma pergunta chega a elas.
 - Com a ferramenta validada em dados reais, pelo código anterior a este leitor: **4** (4%).
 - Prontas, à espera de ler o contrato do MCP em uma conta real: **25**.
 - Prontas, à espera de um aplicativo REST autorizado: **70**.
@@ -92,10 +92,10 @@ Implementar não é ligar. Uma consulta só sai se o tipo de dado estiver em `BL
 | Ordens de Serviço | `/ordens/servico/{idOrdemServico}` | — | pedidos | pedidos | 46 de 60 | Aguardando autorização: aplicativo REST |
 | Pedidos - Compras | `/pedidos/compras` \* | `listPurchaseOrders` | compras | compras, custos | 9 de 9 | Aguardando autorização: ler o contrato do MCP |
 | Pedidos - Compras | `/pedidos/compras/{idPedidoCompra}` | `getPurchaseOrder` | compras | compras, custos | 31 de 37 | Aguardando autorização: ler o contrato do MCP |
-| Pedidos - Vendas | `/pedidos/vendas` | `listSalesOrders` | pedidos | pedidos | 15 de 16 | Validada com dados reais |
+| Pedidos - Vendas | `/pedidos/vendas` \* | `listSalesOrders` | pedidos | pedidos | 15 de 16 | Validada com dados reais |
 | Pedidos - Vendas | `/pedidos/vendas/{idPedidoVenda}` \* | `getSalesOrder` | pedidos | pedidos | 53 de 71 | Validada com dados reais |
 | Produtos | `/produtos` | `listProducts` | cadastro | estoque | 11 de 12 | Aguardando autorização: ler o contrato do MCP |
-| Produtos | `/produtos/{idProduto}` | `getProduct` | cadastro | estoque | 113 de 186 | Aguardando autorização: ler o contrato do MCP |
+| Produtos | `/produtos/{idProduto}` | `getProduct` | cadastro | estoque | 111 de 186 | Aguardando autorização: ler o contrato do MCP |
 | Produtos - Estruturas | `/produtos/estruturas/{idProdutoEstrutura}` | — | cadastro | estoque | 4 de 4 | Aguardando autorização: aplicativo REST |
 | Produtos - Fornecedores | `/produtos/fornecedores` | `listProductSuppliers` | compras | compras, custos | 8 de 8 | Aguardando autorização: ler o contrato do MCP |
 | Produtos - Fornecedores | `/produtos/fornecedores/{idProdutoFornecedor}` | — | compras | compras, custos | 9 de 9 | Aguardando autorização: aplicativo REST |
@@ -110,7 +110,7 @@ Implementar não é ligar. Uma consulta só sai se o tipo de dado estiver em `BL
 | Produtos - Lotes Lançamentos | `/produtos/{idProduto}/lotes/depositos/{idDeposito}/saldo/soma` | — | estoque | estoque | 3 de 3 | Aguardando autorização: aplicativo REST |
 | Produtos - Lotes Lançamentos | `/produtos/{idProduto}/lotes/saldo/soma` | — | estoque | estoque | 2 de 2 | Aguardando autorização: aplicativo REST |
 | Produtos - Lotes Lançamentos | `/produtos/{idProduto}/lotes/{idLote}/depositos/{idDeposito}/saldo` | — | estoque | estoque | 4 de 4 | Aguardando autorização: aplicativo REST |
-| Produtos - Variações | `/produtos/variacoes/{idProdutoPai}` | `listProductVariations` | cadastro | estoque | 113 de 186 | Aguardando autorização: ler o contrato do MCP |
+| Produtos - Variações | `/produtos/variacoes/{idProdutoPai}` | `listProductVariations` | cadastro | estoque | 111 de 186 | Aguardando autorização: ler o contrato do MCP |
 | Propostas Comerciais | `/propostas-comerciais` \* | `listProposals` | pedidos | pedidos | 9 de 9 | Aguardando autorização: ler o contrato do MCP |
 | Propostas Comerciais | `/propostas-comerciais/{idPropostaComercial}` | `getProposal` | pedidos | pedidos | 33 de 43 | Aguardando autorização: ler o contrato do MCP |
 | Situações | `/situacoes/{idSituacao}` | — | apoio | pedidos | 3 de 4 | Aguardando autorização: aplicativo REST |

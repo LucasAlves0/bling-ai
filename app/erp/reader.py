@@ -52,6 +52,7 @@ class Listed:
 
     rows: tuple[Row, ...]
     gap: str | None = None
+    unproven: bool = False  # algum registro não traz a data que provaria o período pedido
 
 
 class ErpReader:
@@ -63,7 +64,7 @@ class ErpReader:
         operation = _known(path)
         arguments = checked(operation, given)
         document = await _ask(bling, operation, arguments)
-        found = document.get("data", document) if isinstance(document, dict) else None
+        found = _data(document) if operation.wrapped else document
         if not found:
             raise ResourceNotFound()
         if isinstance(found, list) or not isinstance(found, dict):
@@ -79,26 +80,31 @@ class ErpReader:
         sizes = {"limite": PER_PAGE} if "limite" in operation.parameters else {}
         rows: list[Row] = []
         seen: set[Any] = set()
+        proven, before = True, []
         for page in range(1, most + 1):
             paging = {"pagina": page, **sizes} if operation.paged else {}
             arguments = checked(operation, given | paging)
             document = await _ask(bling, operation, arguments)
-            found = document.get("data") if isinstance(document, dict) else None
-            found = [] if found is None else found
-            if not isinstance(found, list) or not all(isinstance(one, dict) for one in found):
-                raise UnexpectedToolResponse("uma lista que não é de objetos")
+            found = _rows(document)
             for one in found:
-                _honours(operation, arguments, one)
+                proven &= _honours(operation, arguments, one)
                 identity = one.get("id")
                 if identity is not None and identity in seen:  # a lista andou enquanto era lida
-                    return Listed(tuple(rows), "A lista mudou enquanto era lida.")
+                    return Listed(tuple(rows), CHANGED, not proven)
                 seen.add(identity)
                 rows.append(self._cleaned(operation, one))
             # Sem o aviso do Bling, só uma página vazia prova que acabou: a página dele pode ser menor que a pedida.
             more = _has_more(document)
             if not operation.paged or more is False or not found:
-                return Listed(tuple(rows), "O Bling indicou que há mais, e a página veio vazia." if more else None)
-        return Listed(tuple(rows), f"Há mais do que {most} páginas.")
+                gap = "O Bling indicou que há mais, e a página veio vazia." if more else None
+                # Um registro que saiu de uma página já lida puxa os seguintes, e um deles não é visto em nenhuma. A
+                # página anterior, lida de novo, mostra isso.
+                if page > 1 and gap is None:
+                    again = _rows(await _ask(bling, operation, arguments | {"pagina": page - 1}))
+                    gap = CHANGED if [one.get("id") for one in again] != before else None
+                return Listed(tuple(rows), gap, not proven)
+            before = [one.get("id") for one in found]
+        return Listed(tuple(rows), f"Há mais do que {most} páginas.", not proven)
 
     def _cleaned(self, operation: Operation, row: Mapping[str, Any]) -> Row:
         return _only(row, _tree(operation.path, self._may))
@@ -122,6 +128,21 @@ async def _ask(bling: BlingReading, operation: Operation, arguments: dict[str, A
     document = read_document(result)
     more = read_has_more(result)
     return document if more is None else document | {"_meta": {"has_more": more}}
+
+
+def _data(document: Any) -> Any:
+    """Sem `data`, a resposta é outra coisa, como um erro escrito à mão. Tratá-la como vazia diria “nenhuma conta”."""
+    if not isinstance(document, dict) or "data" not in document:
+        raise UnexpectedToolResponse("uma resposta sem “data”")
+    return document["data"]
+
+
+def _rows(document: Any) -> list[dict[str, Any]]:
+    found = _data(document)
+    found = [] if found is None else found
+    if not isinstance(found, list) or not all(isinstance(one, dict) for one in found):
+        raise UnexpectedToolResponse("uma lista que não é de objetos")
+    return found
 
 
 def _has_more(document: Any) -> bool | None:
@@ -176,17 +197,24 @@ def _argument(name: str, kind: str, value: Any) -> Any:
 
 # --- o que volta -------------------------------------------------------------------------------
 
+CHANGED = "A lista mudou enquanto era lida."
 _STATUS = {"situacao": "situacao", "situacoes": "situacao", "idsSituacoes": "situacao.id"}
 
 
-def _honours(operation: Operation, arguments: Mapping[str, Any], row: Mapping[str, Any]) -> None:
-    """O registro obedece ao filtro pedido, até onde ele mesmo diz. Esconder os outros não consertaria a lista."""
+def _honours(operation: Operation, arguments: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    """O registro obedece ao filtro pedido, ou nada da lista serve: esconder os outros não a consertaria.
+
+    Responde se ele traz as datas que provam o período. A situação que o contrato promete precisa vir: é por ela que as
+    contas separam o que entrou do que falta.
+    """
     periods = DATED.get(operation.path, {})
     if operation.path == "/contas/receber":  # o mesmo par de datas vale para o campo que `tipoFiltroData` diz
         periods = {"data": {"E": "dataEmissao", "V": "vencimento"}.get(arguments.get("tipoFiltroData", "E"), "")}
-    for stem, name in periods.items():
-        day = str(row.get(name) or "")[:10]
+    proven = True
+    for stem in {re.sub(r"(?:Inici(?:al|o)|Final)$", "", one) for one in arguments if one.startswith("data")}:
+        day = str(row.get(periods.get(stem, "")) or "")[:10]
         if not re.fullmatch(r"[1-9]\d{3}-\d\d-\d\d", day):
+            proven = False
             continue
         if not arguments.get(f"{stem}Inicial", day) <= day <= arguments.get(f"{stem}Final", day):
             raise UnexpectedToolResponse("um registro fora do período pedido")
@@ -205,8 +233,11 @@ def _honours(operation: Operation, arguments: Mapping[str, Any], row: Mapping[st
         for step in place.split("."):
             found = found.get(step) if isinstance(found, Mapping) else None
         wanted = arguments[name] if isinstance(arguments[name], list) else [arguments[name]]
-        if type(found) is type(wanted[0]) and found not in wanted:
-            raise UnexpectedToolResponse("um registro em outra situação")
+        if found is None and f"data[].{place}" not in operation.fields:
+            continue
+        if type(found) is not type(wanted[0]) or found not in wanted:
+            raise UnexpectedToolResponse("um registro em outra situação, ou sem ela")
+    return proven
 
 
 @lru_cache(maxsize=512)

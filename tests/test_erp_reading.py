@@ -173,6 +173,8 @@ class ReaderTests(unittest.IsolatedAsyncioTestCase):
                         answer["id"] = sent[placed[0]]
                     shown = json.dumps(await every.one(bling, path, **sent), ensure_ascii=False)
                 else:
+                    if "situacao" in sent:
+                        bling.pages[0]["data"][0]["situacao"] = sent["situacao"]
                     shown = json.dumps((await every.every(bling, path, **sent)).rows, ensure_ascii=False)
                 for name in one.fields:
                     if one.field_needs(name) is False:
@@ -190,10 +192,10 @@ class ReaderTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(found.rows, (shown,))
 
     async def test_only_an_empty_page_or_the_notice_ends_a_list(self) -> None:
-        bling = Mcp({"data": [{"id": 1}]}, {"data": [{"id": 2}]}, {"data": []})
+        bling = Mcp({"data": [{"id": 1}]}, {"data": [{"id": 2}]}, {"data": []}, {"data": [{"id": 2}]})
         found = await ErpReader(()).every(bling, "/depositos")
         self.assertEqual(([row["id"] for row in found.rows], found.gap), ([1, 2], None))
-        self.assertEqual([one["pagina"] for _, one in bling.asked], [1, 2, 3])
+        self.assertEqual([one["pagina"] for _, one in bling.asked], [1, 2, 3, 2])  # e a anterior de novo
         for pages, why in (
             ([{"data": [{"id": 1}]}, {"data": [{"id": 1}]}], "mudou"),
             ([{"data": [], "_meta": {"has_more": True}}], "veio vazia"),
@@ -202,11 +204,64 @@ class ReaderTests(unittest.IsolatedAsyncioTestCase):
             with self.subTest(why):
                 self.assertIn(why, (await ErpReader(()).every(Mcp(*pages), "/depositos", 3)).gap)
 
+    async def test_a_list_that_shrinks_while_it_is_read_is_not_whole(self) -> None:
+        """A conta 5 é paga entre as páginas: a 101 passa para a primeira, e ninguém a vê."""
+        kept = list(range(1, 151))
+
+        class Shrinks(Mcp):
+            async def call_read_tool(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
+                start = (arguments["pagina"] - 1) * 100
+                rows = [{"id": one} for one in kept[start : start + 100]]
+                body = {"data": rows, "_meta": {"has_more": len(kept) > start + 100}}
+                if self.leaves and 5 in kept:
+                    kept.remove(5)
+                return CallToolResult(content=[], structured_content=body)
+
+        for leaves, seen, gap in ((False, 150, None), (True, 149, reader.CHANGED)):
+            bling = Shrinks()
+            bling.leaves = leaves
+            found = await ErpReader(()).every(bling, "/depositos")
+            self.assertEqual((len(found.rows), found.gap), (seen, gap))
+
+    async def test_a_state_that_does_not_come_or_comes_otherwise_is_refused(self) -> None:
+        """Quem separa por situação perderia estes registros e diria “0 contas recebidas”."""
+        for path, given, state in (
+            ("/contas/receber", {"situacoes": [2, 3]}, "2"), ("/contas/receber", {"situacoes": [2, 3]}, None),
+            ("/contas/pagar", {"situacao": 1}, "1"), ("/propostas-comerciais", {"situacao": "Aprovado"}, 1),
+        ):  # fmt: skip
+            row = {"id": 1} | ({} if state is None else {"situacao": state})
+            with self.subTest(path, state=state), self.assertRaises(UnexpectedToolResponse):
+                await ErpReader(()).every(Mcp({"data": [row]}), path, **given)
+
+    async def test_a_period_that_no_record_proves_is_told(self) -> None:
+        span = {"dataEmissaoInicial": "2026-11-01", "dataEmissaoFinal": "2026-11-30"}
+        for path, given, row, unproven in (
+            ("/contas/pagar", span, {}, True), ("/contas/pagar", span, {"dataEmissao": "2026-11-02"}, False),
+            ("/contratos", {"dataCriacaoInicio": "2026-11-01", "dataCriacaoFinal": "2026-11-30"}, {}, True),
+            ("/depositos", {}, {}, False),
+        ):  # fmt: skip
+            pages = {"data": [{"id": 1} | row], "_meta": {"has_more": False}}
+            with self.subTest(path, row=row):
+                self.assertEqual((await ErpReader(()).every(Mcp(pages), path, **given)).unproven, unproven)
+
+    def test_a_free_text_of_the_shop_is_never_read(self) -> None:
+        found = [(one, name) for one in operations().values() for name in one.fields if "camposCustomizados" in name]
+        self.assertTrue(found)
+        for one, name in found:
+            if name.endswith(".valor"):
+                self.assertIs(one.field_needs(name), False, name)
+
     async def test_a_strange_answer_is_refused(self) -> None:
         listed = ErpReader(())
-        for wrong in ({"data": "x"}, {"data": [1]}, {"data": {"id": 1}}):
+        self.assertEqual((await listed.every(Mcp({"data": None}), "/depositos")).rows, ())
+        for wrong in ({}, {"message": "erro interno"}, {"data": "x"}, {"data": [1]}, {"data": {"id": 1}}):
             with self.subTest(wrong), self.assertRaises(UnexpectedToolResponse):
                 await listed.every(Mcp(wrong), "/depositos")
+        for wrong in ([], {"error": "x"}):
+            with self.subTest(wrong), self.assertRaises(UnexpectedToolResponse):
+                await listed.every(Mcp(wrong), "/vendedores")
+        with self.assertRaises(UnexpectedToolResponse):
+            await listed.one(Mcp({"id": 1, "message": "erro"}), "/depositos/{idDeposito}", idDeposito=1)
         one = "/depositos/{idDeposito}"
         with self.assertRaises(ResourceNotFound):
             await listed.one(Mcp({"data": {}}), one, idDeposito=1)
@@ -306,7 +361,8 @@ class SoldTests(unittest.IsolatedAsyncioTestCase):
 
     async def read(self, order: dict[str, Any], more: bool | None = False) -> Any:
         listed = {"data": [{"id": 1}]} | ({} if more is None else {"_meta": {"has_more": more}})
-        self.bling = Mcp(listed, {"data": order})
+        # Sem o aviso, só uma página vazia encerra a lista, e a anterior é conferida.
+        self.bling = Mcp(listed, *([{"data": []}, listed] if more is None else []), {"data": order})
         day = date(2026, 12, 2)
         return await BlingSold().sold(self.bling, day, day, 1)
 
@@ -317,18 +373,28 @@ class SoldTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(page.more)
         self.assertEqual([name for name, _ in self.bling.asked], ["listSalesOrders", "getSalesOrder"])
         self.assertNotIn(PRIVATE, repr(page))
-        self.assertFalse((await self.read(self.order(), None)).more)
+        page = await self.read(self.order(), None)
+        self.assertEqual((len(page.lines), page.more), (1, False))
+
+    async def test_an_order_beyond_a_page_that_does_not_say_there_is_more_is_not_lost(self) -> None:
+        day, orders = date(2026, 12, 2), [{"id": number} for number in range(1, 36)]
+        first, second, end = ({"data": orders[:30]}, {"data": orders[30:]}, {"data": []})
+        opened = [{"data": self.order(id=number)} for number in range(1, 36)]
+        page = await BlingSold().sold(Mcp(first, second, end, second, *opened), day, day, 1)
+        self.assertEqual(len({line.order_id for line in page.lines}), 35)
+        with self.assertRaisesRegex(QueryFailed, "mudaram durante a leitura"):
+            await BlingSold().sold(Mcp(first, second, end, first), day, day, 1)
 
     async def test_a_period_that_does_not_fit_is_refused_before_any_order_is_opened(self) -> None:
         day = date(2026, 12, 2)
         for pages in (
-            {"data": [{"id": number} for number in range(1, MOST_ORDERS + 2)]},
-            {"data": [{"id": 1}], "_meta": {"has_more": True}},
+            [{"data": [{"id": number} for number in range(1, MOST_ORDERS + 2)], "_meta": {"has_more": False}}],
+            [{"data": [{"id": number}], "_meta": {"has_more": True}} for number in (1, 2, 3)],
         ):
-            bling = Mcp(pages)
+            bling = Mcp(*pages)
             with self.assertRaisesRegex(QueryFailed, "Escolha um período menor"):
                 await BlingSold().sold(bling, day, day, 1)
-            self.assertEqual([name for name, _ in bling.asked], ["listSalesOrders"])
+            self.assertEqual({name for name, _ in bling.asked}, {"listSalesOrders"})
 
     async def test_a_discount_leaves_the_amount_unknown(self) -> None:
         item = self.order()["itens"][0]

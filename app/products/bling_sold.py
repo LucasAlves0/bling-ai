@@ -9,12 +9,11 @@ from decimal import Decimal
 from typing import Any
 
 from app.bling_mcp import BlingReading
-from app.erp.reader import ErpReader
+from app.erp.reader import CHANGED, ErpReader
 from app.products.sold import Line, SoldPage
 from app.sales_service import Failure, QueryFailed, bling_errors
-from app.tool_response import UnexpectedToolResponse, read_amount, read_has_more, read_list
+from app.tool_response import UnexpectedToolResponse, read_amount
 
-PER_PAGE = 100
 MOST_ORDERS = 40  # cerca de 14 segundos dos 25 que uma pergunta tem
 
 
@@ -24,20 +23,19 @@ class BlingSold:
 
     async def sold(self, bling: BlingReading, start: date, end: date, page: int) -> SoldPage:
         with bling_errors("A leitura dos itens vendidos"):
-            arguments = {
-                "pagina": page, "limite": PER_PAGE, "dataInicial": start.isoformat(), "dataFinal": end.isoformat(),
-            }  # fmt: skip
-            result = await bling.call_read_tool("listSalesOrders", arguments)
-            orders, more = read_list(result), read_has_more(result)
-            if more or len(orders) > MOST_ORDERS:
+            # Sem comissão, custo ou comprador: o leitor não tem nenhuma dessas permissões.
+            reader, lines = ErpReader(()), []
+            # A lista vem inteira: o Bling pode não dizer que há mais, e um pedido que falte faria sobrar estoque.
+            orders = await reader.every(bling, "/pedidos/vendas", most=3, dataInicial=start, dataFinal=end)
+            if orders.gap == CHANGED:
+                raise QueryFailed(Failure.UNAVAILABLE, "Os pedidos mudaram durante a leitura. Refaça a pergunta.")
+            if orders.gap or len(orders.rows) > MOST_ORDERS:
                 raise QueryFailed(
                     Failure.INVALID,
                     f"O período tem mais de {MOST_ORDERS} pedidos, e ler os itens de cada um demoraria demais. "
                     "Escolha um período menor.",
                 )
-            # Sem comissão, custo ou comprador: o leitor não tem nenhuma dessas permissões.
-            reader, lines = ErpReader(()), []
-            for order in orders:
+            for order in orders.rows:
                 number = order.get("id")
                 if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
                     raise UnexpectedToolResponse("pedido sem identidade")
