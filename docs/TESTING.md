@@ -120,6 +120,7 @@ npm audit
 | `integration/test_reader_service.py` | O mesmo leitor como serviço, com `compose.reader.yaml`: a conversa com o worker, cada parede tirada de uma vez e a memória do serviço. Precisa do Docker |
 | `test_attachment_remote.py` | A conversa entre o worker e o leitor: resposta mentirosa, leitor cheio, mudo ou ausente, desistência |
 | `test_attachment_isolation.py` | O que um código nativo conseguiria fazer no processo que abre os anexos, no Windows e no Linux |
+| `integration/test_scanner_service.py` | O ClamAV de verdade e o caminho inteiro de um anexo, com o worker e o leitor em contêineres. A parte que usa a lista de ameaças só roda com `TESEU_CLAMAV` ([como](ATTACHMENTS.md#o-caminho-inteiro-medido)). Precisa do Docker |
 | `test_attachment_clamav.py` | A conversa com o ClamAV, contra um serviço de mentira: só uma resposta conhecida aprova, e nada na aplicação o liga |
 | `integration/test_controls.py` | Desligar cancela o que esperava, e ligar de novo não o traz de volta |
 | `integration/test_alerts.py` | Quando um alerta nasce, quem o vê e tudo o que o faz deixar de valer |

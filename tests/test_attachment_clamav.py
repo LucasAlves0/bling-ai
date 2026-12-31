@@ -1,4 +1,5 @@
-"""A conversa com o ClamAV, contra um `clamd` de mentira nesta máquina. Nenhum antivírus de verdade foi usado."""
+"""A conversa com o ClamAV, contra um `clamd` de mentira nesta máquina. O de verdade está em
+`tests/integration/test_scanner_service.py`."""
 
 import asyncio
 import socket
@@ -55,7 +56,7 @@ class ScanTests(unittest.IsolatedAsyncioTestCase):
         for answer, verdict in (
             (b"stream: OK\0", Verdict.CLEAN),
             (b"stream: Inventada.Para-Testes FOUND\0", Verdict.THREAT),
-            (b"stream: Heuristics.Limits.Exceeded.MaxFiles FOUND\0", Verdict.THREAT),
+            (b"stream: Heuristics.Limits.Exceeded.MaxFiles FOUND\0", Verdict.UNREAD),
         ):
             async with (pretend := Pretend(answer)) as scanner:
                 self.assertIs(await scanner.scan(content), verdict, answer)

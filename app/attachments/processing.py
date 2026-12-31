@@ -35,6 +35,10 @@ Inspect = Callable[[FileKind, bytes], Awaitable[Inspected]]
 class Verdict(Enum):
     CLEAN = auto()
     THREAT = auto()
+    UNREAD = auto()  # quem procura só conseguiu ler uma parte: não é uma ameaça, e também não está limpo
+
+
+REFUSED = {Verdict.THREAT: "ameaca", Verdict.UNREAD: "nao_conferido"}
 
 
 class ScannerUnavailable(Exception):
@@ -98,7 +102,7 @@ class Processing:
             await self._call("release_attachment(:id, :lease, :seconds)", claimed, seconds=WAIT_AGAIN)
             return
         if verdict is not Verdict.CLEAN:
-            await self._finish(claimed, Inspected(reason="ameaca"))
+            await self._finish(claimed, Inspected(reason=REFUSED.get(verdict, "nao_conferido")))
             return
         try:
             found = await self._inspect(claimed.kind, claimed.content)

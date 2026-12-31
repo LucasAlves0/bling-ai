@@ -26,7 +26,7 @@ Todo o código desta página está **implementado e integrado** à `main`. Integ
 | 9 | A sugestão chega uma vez, à pessoa certa, sem modelo | Simulado | `test_offer_proof.py`, `test_offer_timeline.py`, `test_offer_load.py` | A [9.6](REAL_VALIDATION.md#96--avisos) na loja, e os pares da equipe |
 | 10 | O vendedor retoma a conversa sem repetir filtros | Simulado | `test_conversations.py`, `test_answers_about_the_store.py`, `test_memory.py` | Modelo real. Prazo das conversas |
 | 11 | O administrador compara provedores com custo e qualidade | **Bloqueado** | `test_ai_budget.py`, `test_question_cost.py` e a [avaliação](EVALUATION.md) com regras | Orçamento aprovado e uma medida com provedor real (DT-04, DT-51) |
-| 12 | O vendedor envia uma foto ou PDF, confere e apaga | **Bloqueado** | `test_attachments.py`, `test_attachment_lifecycle.py`, `test_attachment_data.py` | Analisador de ameaças e isolamento na hospedagem (DT-52), leitor de imagens (DT-53) |
+| 12 | O vendedor envia uma foto ou PDF, confere e apaga | **Bloqueado** | `test_attachments.py`, `test_attachment_lifecycle.py`, `test_attachment_data.py` | Análise e isolamento na máquina da hospedagem (DT-52), leitor de imagens (DT-53) |
 | 13 | Uma pergunta sobre uma peça traz prova, pede o que falta ou diz que não sabe | Simulado, e desligado | `test_knowledge_intake.py`, `test_knowledge_journey.py`, `test_contributions.py`, `test_knowledge_quality.py` | Registros verificados por uma pessoa, uma chave de publicação e um modelo real ([como ligar](KNOWLEDGE_BASE.md#ligar)) |
 | 14 | O proprietário vê falhas e gastos, e interrompe | Simulado | `test_overview.py`, `test_alerts.py`, `test_controls.py`, `test_off_means_off.py` | Metas, devoluções e limites de gasto |
 | 15 | A gerência revisa pares e mede o resultado | Simulado, e desligado | `test_recommendations.py`, `test_learning.py`, `learning.test.mjs` | Uma fonte real das vendas passadas (DT-57, DT-49) e as [decisões que faltam](LEARNING.md#decisões-que-faltam). Nenhum experimento está ligado |
@@ -76,12 +76,12 @@ O [processo isolado](ATTACHMENTS.md#o-que-o-processo-isolado-não-pode-fazer) ro
 
 Esse leitor já existe [como um serviço](ATTACHMENTS.md#o-leitor-em-um-contêiner-só-dele), que não precisa de ninguém com o controle do Docker. `tests/integration/test_reader_service.py` tira uma parede de cada vez e mostra que ele não inicia sem nenhuma delas.
 
-**Ele não está ligado à aplicação e não fecha a DT-52.** Os arquivos usados são inventados e inofensivos. Faltam:
+O analisador de ameaças é o ClamAV, gratuito e na própria máquina, e [o caminho inteiro foi medido](ATTACHMENTS.md#o-caminho-inteiro-medido) com ele.
 
-1. Escolher a hospedagem, com o worker e o leitor em Linux x86-64.
-2. Escolher o analisador de ameaças, com o custo e a decisão de privacidade.
-3. Aceitar o serviço próprio como a forma do isolamento.
-4. Repetir estes testes nela, e só então pedir a uma pessoa de segurança uma avaliação com amostras próprias para isso.
+**Nada disso está ligado à aplicação nem fecha a DT-52.** Os arquivos usados são inventados e inofensivos. Faltam:
+
+1. Escolher a hospedagem, com o worker, o leitor e o ClamAV em Linux x86-64: cerca de 6,5 GB de limite de memória para os três contêineres da análise.
+2. Repetir estes testes nela, e só então pedir a uma pessoa de segurança uma avaliação com amostras próprias para isso.
 
 Até lá, os anexos continuam desligados.
 

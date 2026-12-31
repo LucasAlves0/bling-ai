@@ -15,6 +15,7 @@ from app.attachments.files import FileKind
 from app.attachments.processing import (
     LEASE,
     PER_TURN,
+    REFUSED,
     SCAN_SECONDS,
     WAIT_AGAIN,
     Inspect,
@@ -59,7 +60,7 @@ class LibraryProcessing:
             await self._call("release_library_file(:document, :lease, :seconds)", claimed, seconds=WAIT_AGAIN)
             return
         if verdict is not Verdict.CLEAN:
-            await self._finish(claimed, "ameaca")
+            await self._finish(claimed, REFUSED.get(verdict, "nao_conferido"))
             return
         try:
             found = await self._inspect(FileKind.PDF, claimed.content)

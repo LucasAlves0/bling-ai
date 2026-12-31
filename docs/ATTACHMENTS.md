@@ -2,7 +2,7 @@
 
 Uma pessoa pode mandar uma foto de etiqueta ou um manual junto com a pergunta. Tudo o que está aqui foi testado com arquivos inventados.
 
-**Hoje os anexos estão desligados fora da demonstração.** O projeto ainda não tem um analisador de ameaças de verdade: o único que existe está nos testes e só reconhece um texto inventado. Sem analisador nada é aprovado, então `app/main.py` não liga `attachments`, o worker não recebe a tarefa e o botão não aparece.
+**Hoje os anexos estão desligados fora da demonstração.** O analisador de ameaças e o leitor isolado [estão prontos e provados juntos](#o-caminho-inteiro-medido), com arquivos inofensivos, e nada na aplicação os usa. Sem analisador nada é aprovado, então `app/main.py` não liga `attachments`, o worker não recebe a tarefa e o botão não aparece.
 
 ## O que é aceito
 
@@ -71,7 +71,7 @@ O filtro do Linux (seccomp) libera só as chamadas que calcular, ler a entrada e
 - **No Windows**, um código nativo malicioso ainda leria o que o usuário do worker lê e chegaria à rede. Ele serve para desenvolver, não para receber arquivos de verdade.
 - O filtro foi medido em x86-64. A lista de ARM64 foi escrita, mas não executada.
 - O worker continua com um usuário só. Na hospedagem, a recomendação é um contêiner próprio para a análise: Linux, sem rede, sem as senhas da API, com usuário sem privilégios e disco só de leitura. Usá-lo é uma decisão da hospedagem. [Ele está escrito e medido](#o-leitor-em-um-contêiner-só-dele), com arquivos inofensivos, e desligado.
-- Não há um analisador de ameaças de verdade ligado. O [caminho proposto](#o-analisador-proposto) está pronto e desligado.
+- O [ClamAV](#o-analisador-proposto) foi provado com a lista de ameaças real e continua desligado.
 
 Até isso ser resolvido, os anexos continuam desligados.
 
@@ -85,7 +85,7 @@ A recomendação é o [ClamAV](https://docs.clamav.net/): gratuito (GPLv2, como 
 | VirusTotal e serviços parecidos | O arquivo da empresa sairia da máquina |
 | Nenhum, só o isolamento | A regra atual exige uma resposta de alguém antes de abrir |
 
-`app/attachments/clamav.py` já conversa com ele, e nada na aplicação o usa: `tests/test_attachment_clamav.py` falha se alguém o ligar. Foi testado só contra um serviço de mentira. **O ClamAV de verdade não foi baixado nem executado.**
+`app/attachments/clamav.py` já conversa com ele, e nada na aplicação o usa: `tests/test_attachment_clamav.py` falha se alguém o ligar. Os casos de falha são testados contra um serviço de mentira, e [o caminho inteiro](#o-caminho-inteiro-medido), com o programa e a lista de verdade.
 
 | Situação | O que acontece |
 | --- | --- |
@@ -94,11 +94,20 @@ A recomendação é o [ClamAV](https://docs.clamav.net/): gratuito (GPLv2, como 
 | Desligado, lento, erro, resposta cortada ou desconhecida | Continua em quarentena |
 | Lista de ameaças ausente ou com mais de 7 dias | Continua em quarentena |
 | Arquivo maior que `StreamMaxLength` | Continua em quarentena |
-| Só conseguiu ler uma parte, com `AlertExceedsMax` | Recusado como ameaça. Antes de ligar, esse caso precisa de um motivo próprio na tela |
+| Só conseguiu ler uma parte, com `AlertExceedsMax` | Recusado, com um motivo próprio: não é uma ameaça, e também não foi conferido |
+
+`compose.scanner.yaml` sobe o ClamAV 1.5.5, com a imagem oficial fixada pelo digest, em dois contêineres:
+
+| Serviço | Internet | Arquivos | Lista de ameaças |
+| --- | --- | --- | --- |
+| `lista` | Sim, para buscar a lista a cada 6 horas | Nunca recebe um | Escreve |
+| `clamd` | **Não.** Só uma rede interna, dele e do worker | Recebe | Só lê |
+
+Os dois usam um usuário comum, sem privilégios, com o disco só de leitura e limites de memória, processador e processos. Sem a lista, o `clamd` nem inicia.
 
 O que a instalação precisa ter:
 
-- a versão com suporte longo (1.4), de 3 a 4 GB de memória e 5 GB de disco;
+- 3 GB de memória para o `clamd` e 2 GB para a troca da lista. Aqui eles chegaram a 1,1 GB e a 0,7 GB. A imagem tem 183 MB e a lista, 113 MB;
 - acesso à internet só para o programa que atualiza a lista. O `clamd` não precisa;
 - a porta 3310 fechada para fora, porque ela não tem senha nem cifra: `127.0.0.1`, ou uma rede só dele e do worker;
 - `StreamMaxLength` de pelo menos 10 MB, o nosso limite;
@@ -122,12 +131,40 @@ Quem abre o arquivo é outra peça, para que o worker não precise do controle d
 
 O worker e o leitor precisam de Linux e do mesmo número de usuário. No Windows, o Docker roda o leitor, mas o worker de fora não alcança o *socket*.
 
-**Para ligar**, depende do proprietário aceitar esta forma, escolher a máquina e autorizar o download do ClamAV. Depois:
+### O caminho inteiro, medido
 
-1. pôr o `clamd` em um terceiro contêiner, e o worker em Linux x86-64 com o volume `canal`;
-2. repetir nessa máquina `test_attachment_isolation.py`, `test_reader_container.py` e `test_reader_service.py`;
-3. conferir o analisador com o arquivo de teste EICAR, que precisa ser recusado, e com um arquivo comum;
-4. entregar `ClamAV` e `RemoteReader(...).inspect` a `attachment_chore` e `library_chore`, e mudar o teste que hoje impede isso.
+`tests/integration/test_scanner_service.py`, em 30/12/2026, em contêineres Linux x86-64 (Docker Desktop): envio pela API, quarentena no PostgreSQL, worker, ClamAV com a lista do dia (28226), leitor isolado e gravação.
+
+| Enviado | Resultado |
+| --- | --- |
+| PDF e foto comuns | Aprovados. Só a cópia limpa fica guardada |
+| PDF com o arquivo EICAR dentro | Recusado como ameaça, e apagado |
+| PDF com um arquivo comum dentro | O ClamAV aprova, e o leitor recusa |
+| PDF que cresce até 80 MB ao abrir | Recusado: não foi conferido inteiro |
+| PDF com script, e PDF cortado | Recusados pelo leitor |
+| Sem o ClamAV, ou sem o leitor | Continua em quarentena, sem gastar tentativa, e é aprovado quando eles voltam |
+| Quem enviou perdeu o acesso | Nada é analisado até a pessoa voltar |
+| Dois workers ao mesmo tempo | Cada arquivo é analisado uma vez |
+| ClamAV sem a lista do projeto | Ele responde "nada encontrado", e a aplicação não aceita |
+
+- O padrão EICAR só vale no começo de um conteúdo. Solto no fim de um PDF ele não é reconhecido, e a cópia limpa o deixa de fora.
+- Um arquivo comum leva centésimos de segundo, e um de 10 MB levou 10 segundos. O prazo é de 30.
+- Os testes não usam nenhuma amostra maliciosa. Eles provam o caminho, e não quanto o ClamAV conhece.
+
+Para repetir, com o Docker aberto e o banco de testes no ar:
+
+```powershell
+docker compose -f compose.scanner.yaml -p teseu-dt52 up -d --wait
+$env:TESEU_CLAMAV = "teseu-dt52"; python -m tests.parallel --only scanner_service
+```
+
+A CI não baixa a lista. Nela rodam as paredes dos dois contêineres e a prova de que um ClamAV sem a lista não aprova nada.
+
+**Para ligar**, falta o proprietário escolher a máquina Linux e autorizar os anexos nela. Depois:
+
+1. juntar o worker à rede `analise` e ao volume `canal`;
+2. repetir nessa máquina `test_attachment_isolation.py`, `test_reader_container.py`, `test_reader_service.py` e `test_scanner_service.py`;
+3. entregar `ClamAV` e `RemoteReader(...).inspect` a `attachment_chore` e `library_chore`, e mudar o teste que hoje impede isso.
 
 ### O que se teme e o que responde a isso
 

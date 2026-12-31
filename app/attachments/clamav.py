@@ -15,6 +15,7 @@ from app.attachments.processing import ScannerUnavailable, Verdict
 
 _PIECE = 64 * 1024
 _ANSWER = 4096  # bytes: um nome de ameaça cabe com folga
+_PART = re.compile(r"stream: Heuristics\.Limits\.Exceeded\S* FOUND")  # só leu uma parte (`AlertExceedsMax`)
 _FOUND = re.compile(r"stream: \S[^\n]* FOUND")
 _MADE = re.compile(r"ClamAV [^/\n]+/\d+/(\w{3} \w{3} [ \d]\d \d\d:\d\d:\d\d \d{4})")
 
@@ -30,6 +31,8 @@ class ClamAV:
         answer = await self._ask(b"zINSTREAM\0", content)
         if answer == "stream: OK":
             return Verdict.CLEAN
+        if _PART.fullmatch(answer):
+            return Verdict.UNREAD
         if _FOUND.fullmatch(answer):
             return Verdict.THREAT
         raise ScannerUnavailable  # inclusive o limite de tamanho dele: um arquivo que ele não leu não está limpo

@@ -72,6 +72,7 @@ RIGHTS = {
 }
 REFUSALS = {
     "ameaca": "A análise encontrou uma ameaça.",
+    "nao_conferido": "A análise não conseguiu ler o arquivo inteiro. Divida-o ou exporte-o de novo.",
     "protegido": "O PDF tem senha.",
     "conteudo_ativo": "O PDF tem partes que executam algo. Exporte-o de novo, só com o texto.",
     "paginas": "O PDF tem mais de 50 páginas. Divida-o.",
