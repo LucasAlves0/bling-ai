@@ -2,7 +2,7 @@
 
 O Teseu em funcionamento no seu computador, com duas lojas inventadas e um **caixa de mentira** no lugar do Frente de Caixa. Serve para conferir as entregas 6 a 15 sem nenhum dado real.
 
-- **Não lê o `.env`**, não sai do computador, não chama IA e não acessa o Bling. O assistente segue um roteiro fixo.
+- **Não lê o `.env`**, não sai do computador, não chama IA e não acessa o Bling. O assistente segue um roteiro fixo. Duas opções mudam isso, só se você pedir: [um modelo de verdade](#com-um-modelo-de-verdade) e [a internet](#com-a-internet).
 - **Usa o banco dos testes**, na porta 55432. Cria um banco próprio e o apaga ao encerrar.
 - **Os avisos do navegador ficam desligados.** As sugestões aparecem na página.
 - **Pode ficar aberta junto com o Teseu de verdade:** o endereço, as portas e o cookie são outros.
@@ -26,6 +26,34 @@ Em cerca de meio minuto aparecem dois endereços. Abra os dois no Chrome, em aba
 Entre no Teseu pelos botões "Entrar no Teseu como…" do caixa. Eles dispensam a senha e já trazem o computador autorizado de cada vendedor. Para ver duas pessoas ao mesmo tempo, abra uma janela anônima.
 
 Para encerrar, use **Ctrl+C** no PowerShell. Fechar a janela deixa o banco da demonstração para trás; ele some com o `down -v` de [TESTING.md](TESTING.md#integração-com-o-postgresql).
+
+### Com um modelo de verdade
+
+**Custa dinheiro.** As lojas continuam inventadas. O programa pede a chave sem mostrá-la, e ela some quando ele fecha:
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 tests\integration\demo.py --modelo anthropic-haiku-5.5
+```
+
+O outro é `openai-gpt-6-luna`, e os dois podem ir juntos, repetindo `--modelo`. Ele responde só na loja de Ana, com o teto de US$ 0,05 por pergunta e US$ 0,50 no total de cada vez que a demonstração é aberta. O teto é uma estimativa: ponha outro no painel do provedor. O programa só alcança o endereço do provedor escolhido. Não escreva dados da sua loja.
+
+### Com a internet
+
+Suba o buscador e diga o endereço dele. Só as palavras que a resposta mostra saem daqui:
+
+```powershell
+docker compose -f compose.search.yaml -p teseu-busca up -d --wait
+```
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 tests\integration\demo.py --buscador http://127.0.0.1:8088
+```
+
+Como Ana, pergunte "Pesquise na internet o que significa o erro E21 da lavadora Electrolux". No fim, desligue o buscador:
+
+```powershell
+docker compose -f compose.search.yaml -p teseu-busca down
+```
 
 ## Roteiro
 

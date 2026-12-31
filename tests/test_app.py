@@ -5,9 +5,11 @@ import json
 import logging
 import unittest
 import webbrowser
+from unittest.mock import patch
 
 import httpx
 import httpx2
+import isolation
 from app_support import BASE, BLING, COMPANY, app, client, sign_in
 from isolation import ExternalAccessBlocked, block_external_access
 
@@ -387,6 +389,14 @@ class IsolationTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.open_connection("192.0.2.1", 443)
         with self.assertRaises(ExternalAccessBlocked):
             webbrowser.open("https://externo.example")
+
+    async def test_the_demonstration_opens_only_the_name_it_was_given(self):
+        with patch.object(isolation, "_let", {"localhost.example"}):
+            isolation._check(b"localhost.example")
+            for other in ("api.openai.com", "93.184.215.14"):
+                with self.subTest(other), self.assertRaises(ExternalAccessBlocked):
+                    isolation._check(other)
+        self.assertEqual(isolation._let, set())
 
 
 if __name__ == "__main__":

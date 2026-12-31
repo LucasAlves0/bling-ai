@@ -43,9 +43,9 @@ O código da Frente A está integrado, testado com dados inventados e desligado 
 | Item | Sem ele | Quem e como |
 | --- | --- | --- |
 | Conectar a conta do Bling neste computador, em pessoa | Tudo do Bling continua simulado | Proprietário. Antes de guardar um dado real valem a DT-27 e a DT-41. Depois, a [conferência](BLING_MODULES.md#para-ligar-a-conferência-em-uma-conta-real) e o lote de até 30 produtos |
-| Credencial de um modelo | O assistente responde com regras, e não com um modelo | Proprietário, com o [comando da comparação](EVALUATION.md#a-comparação-autorizada). Texto livre continua bloqueado (DT-55) |
-| Quem opera o buscador | A pesquisa na internet não responde | Proprietário. O [SearXNG local](WEB_SEARCH.md#a-primeira-medição) basta para experimentar |
-| Máquina Linux para os anexos | Fotos e PDFs continuam desligados | Proprietário (DT-52) |
+| Credencial de um modelo | O assistente responde com regras, e não com um modelo | Proprietário. Primeiro a [comparação](EVALUATION.md#a-comparação-autorizada), depois a [demonstração](DEMO.md#com-um-modelo-de-verdade) e, por fim, [este computador](ASSISTANT.md#ligar-neste-computador). Texto livre continua bloqueado (DT-55) |
+| Quem opera o buscador | A pesquisa na internet não responde | Proprietário. O SearXNG local basta para experimentar, já [ligado à demonstração](DEMO.md#com-a-internet) |
+| Autorizar os anexos em uma máquina Linux | Fotos e PDFs continuam desligados | Proprietário (DT-52). Para a homologação, [o Docker deste computador serve](ATTACHMENTS.md#neste-computador-com-o-wsl2) |
 | Registros verificados por uma pessoa, e a chave de publicação | A base técnica responde que não sabe | Proprietário e revisores que ele autorizar, na base privada |
 
 Nenhum deles impede de percorrer as telas, os perfis e os fluxos com dados fictícios.
@@ -64,8 +64,9 @@ Nenhum deles impede de percorrer as telas, os perfis e os fluxos com dados fict�
 | Aviso repetido, fora de ordem, ou o worker cai no meio | Um resultado só | `test_pos_guarantees.py`, `test_processes.py` |
 | Provedor fora do ar, orçamento no limite | O próximo da lista, ou a recusa. Nunca acima do limite | `test_whole_teseu.py`, `test_ai_budget.py` |
 | Um controle é desligado | O que já estava em andamento também para | `test_off_means_off.py`, `test_controls.py` |
+| Uma chave de modelo ou um buscador, sem ligar o assistente | Nada liga, e nada sai | `test_assistant_assembly.py`, `test_default_installation.py` |
 | Instalação sem nenhuma configuração | Assistente, Bling, produtos, anexos, vendas, sugestões, avisos e recomendações aprendidas desligados | `test_default_installation.py` |
-| Produção com vendas ao vivo, sugestões ou recomendações aprendidas ligadas | A API não inicia | `test_default_installation.py` |
+| Produção com vendas ao vivo, sugestões, recomendações aprendidas ou o assistente ligados | A API não inicia | `test_default_installation.py` |
 | Um par aprendido é superado, recusado ou perde a confirmação antes de publicar | A publicação é recusada, na aplicação e no banco | `test_recommendations.py` |
 | O servidor é destruído e volta de um backup cifrado | O conteúdo confere, o que foi apagado não volta e uma cópia alterada é recusada | [Ensaio](HOMOLOGATION.md#o-ensaio) |
 | Uma versão que não inicia | É percebida, e a anterior volta a atender | [Ensaio](HOMOLOGATION.md#o-ensaio) |

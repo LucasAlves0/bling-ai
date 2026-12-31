@@ -1,6 +1,6 @@
 # Assistente e conversas
 
-Conversas privadas com o Teseu. Entrega 10, em revisão. Validada **só com dados fictícios, Bling simulado e nenhum modelo real**.
+Conversas privadas com o Teseu. Entrega 10, em revisão. Validada **só com dados fictícios, Bling simulado e nenhum modelo real**. Os modelos reais já podem ser [ligados neste computador](#ligar-neste-computador).
 
 Sem um provedor de modelo aprovado pelo proprietário, o assistente com conversas fica desligado, e a página continua com o chat de uma pergunta por vez.
 
@@ -165,7 +165,7 @@ Mais vendidos, comparação de dois períodos, maior alta ou queda, média por d
 
 ### Outros módulos do Bling
 
-`consultar_bling` responde sobre contas a pagar e a receber, caixa, notas fiscais, compras, fornecedores, propostas, contatos e cadastros. **Está desligada**: `ChatAssistant(erp=True)` só existe nos testes, e cada tipo de dado ainda depende de `BLING_READS` ([detalhes](BLING_MODULES.md#o-leitor-dos-outros-módulos)).
+`consultar_bling` responde sobre contas a pagar e a receber, caixa, notas fiscais, compras, fornecedores, propostas, contatos e cadastros. **Está desligada**: ela só existe com `ASSISTANT_ENABLED` e com o tipo de dado em `BLING_READS` ([detalhes](BLING_MODULES.md#o-leitor-dos-outros-módulos)).
 
 - **O modelo propõe só o assunto e o período.** Situação, dias de estoque e nome vêm da leitura que a aplicação faz da mensagem, e uma palavra que ela não entendeu vira pergunta, nunca um filtro ignorado.
 - **Vai ao modelo só o assunto lido**, e não os 26: uma pergunta comum não paga por eles.
@@ -261,13 +261,33 @@ O worker faz isso por uma função que só apaga: ele continua sem ler conversas
 
 ## Provedores de modelo
 
-O assistente fala com um contrato (`app/assistant/contracts.py`), e não com uma empresa. Há adaptadores para a OpenAI, a Anthropic e o Google Gemini, em `app/assistant/providers/`, e um provedor simulado. **Nenhum dos três reais está ligado nem foi usado.** Motivos em [decisions/0002](decisions/0002-provedores-de-modelo.md) e [decisions/0005](decisions/0005-gemini-e-modelos-locais.md), que também avalia um modelo local.
+O assistente fala com um contrato (`app/assistant/contracts.py`), e não com uma empresa. Há adaptadores para a OpenAI, a Anthropic e o Google Gemini, em `app/assistant/providers/`, e um provedor simulado. **Nenhum dos três reais está ligado nem respondeu a uma pergunta.** Os dois primeiros [podem ser ligados](#ligar-neste-computador); o do Google ficou de fora até ser autorizado. Motivos em [decisions/0002](decisions/0002-provedores-de-modelo.md) e [decisions/0005](decisions/0005-gemini-e-modelos-locais.md), que também avalia um modelo local.
 
 - Cada chamada tem um prazo só, desde a conexão, e nunca é repetida pelo adaptador.
 - Uma proposta de consulta só vale se a resposta terminou inteira.
 - Uma recusa vira um código de `Fault`. O texto do provedor não é lido, porque pode repetir a pergunta.
 - `charged` diz se a falha pode ter custado: `False` só quando o provedor recusou antes de gerar. Na dúvida, `None`.
 - Uma contagem que o provedor não informou é desconhecida, e nunca zero.
+
+### Ligar neste computador
+
+Tudo começa desligado, e uma chave sozinha não liga nada. São três decisões, nesta ordem:
+
+| Quem | Onde | O que |
+| --- | --- | --- |
+| Quem opera o servidor | `.env` | `ASSISTANT_ENABLED=true` e a chave de um provedor: `ASSISTANT_ANTHROPIC_KEY` ou `ASSISTANT_OPENAI_KEY`. Reinicie a API |
+| O proprietário da empresa | Administração > Assistente | Aprova os modelos, escolhe os limites de gasto e liga |
+| O proprietário da empresa | Na mesma tela, se houver um buscador | A [pesquisa na internet](WEB_SEARCH.md#ligar-e-desligar) |
+
+- **Antes, experimente com as lojas inventadas:** a [demonstração](DEMO.md#com-um-modelo-de-verdade) aceita um modelo real sem `.env` e sem nenhum dado da loja.
+- Use uma chave só para isto, com um limite de gasto também no painel do provedor. O limite do Teseu é uma estimativa (DT-04).
+- **Em produção a API não inicia com ele ligado.** Falta a validação real (DT-04, DT-51).
+- A pergunta e a conversa da pessoa vão para o provedor escolhido. O resultado das consultas, não.
+- O texto que o modelo escreve sozinho [continua sem aparecer](#o-que-o-modelo-escreve-antes-de-aparecer).
+- Cadastro, vendas e os outros módulos seguem `BLING_READS`. A base técnica e a busca por significado seguem `KNOWLEDGE_`.
+- Para desligar tudo, tire `ASSISTANT_ENABLED` e reinicie. Na empresa, "Desligar agora" vale na hora.
+
+A montagem fica em `app/assistant/assembly.py`. O endereço de cada provedor é fixo no código: uma variável do ambiente não leva a chave a outro lugar.
 
 ## Qual modelo responde
 

@@ -51,7 +51,9 @@ class RealCommandTests(unittest.TestCase):
         for name, host in (("anthropic-haiku-5.5", "api.anthropic.com"), ("openai-gpt-6-luna", "api.openai.com")):
             with self.subTest(name):
                 self.asked.clear()
-                _, said = self.call(name, *BY, "--json")
+                code, said = self.call(name, *BY, "--json")
+                self.assertEqual(code, 2)
+                self.assertIn("Nenhuma chamada foi respondida", said)
                 self.assertEqual({one.url.host for one in self.asked}, {host})
                 self.assertEqual({json.loads(one.content)["model"] for one in self.asked}, {CATALOG[name].api_name})
                 self.assertNotIn(KEY, said)

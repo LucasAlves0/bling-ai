@@ -9,15 +9,25 @@ import socket
 import webbrowser
 
 _LOCAL = frozenset({"127.0.0.1", "::1", "localhost"})
+_let: set[str] = set()  # o que a demonstração abriu porque a pessoa pediu. Nenhum teste usa
+
+
+def let_out(*names: str) -> None:
+    """Só para a demonstração: os nomes que ela pode alcançar, ou "*" para as páginas da internet."""
+    _let.update(names)
 
 
 class ExternalAccessBlocked(AssertionError):
     """Um teste tentou sair do ambiente simulado."""
 
 
+def _name(host: object) -> object:
+    return host.decode() if isinstance(host, bytes) else host
+
+
 def _check(host: object) -> None:
-    name = host.decode() if isinstance(host, bytes) else host
-    if name is not None and name not in _LOCAL:
+    name = _name(host)
+    if name is not None and name not in _LOCAL and not {name, "*"} & _let:
         raise ExternalAccessBlocked(f"Acesso externo bloqueado nos testes: {name}")
 
 
@@ -28,7 +38,10 @@ def block_external_access() -> None:
 
     def getaddrinfo(host, *args, **kwargs):
         _check(host)
-        return real_getaddrinfo(host, *args, **kwargs)
+        found = real_getaddrinfo(host, *args, **kwargs)
+        if _name(host) in _let:  # a conexão vai ao número, e não ao nome
+            _let.update(one[4][0] for one in found)
+        return found
 
     def connect(self, address):
         if isinstance(address, tuple):

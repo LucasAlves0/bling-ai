@@ -293,7 +293,8 @@ O comando está pronto e testado sem rede. Ele pede a chave sem mostrá-la, não
 - `--conjunto analises` e `--conjunto reservado` trocam as perguntas. O reservado roda uma vez só.
 - No pior caso, calculado sem rede, 5 repetições de sempre reservam US$ 0,42 no Haiku e US$ 0,49 no Luna. Com 5 das análises e uma do reservado, dá US$ 0,74 e US$ 0,87.
 - `--json` traz cada caso, com o tempo, os tokens e o custo estimado. O custo certo está no painel do provedor.
-- Uma chave errada não gera custo, e aparece como falha em todos os casos.
+- Uma chave errada não gera custo, e o programa avisa que nenhuma chamada foi respondida, em vez de mostrar um resultado.
+- Dois casos só valem para os simulados e ficam de fora: um modelo que não lê imagens e a troca para um reserva.
 
 ### Quanto custaria
 

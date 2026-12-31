@@ -11,27 +11,21 @@ import getpass
 import json
 import logging
 import sys
-from collections.abc import Callable, Mapping
 from decimal import Decimal, InvalidOperation
 
 import httpx2
 from pydantic import SecretStr
 
+from app.assistant.assembly import PROVIDERS
 from app.assistant.catalog import CATALOG
-from app.assistant.contracts import Provider
 from app.assistant.engine import INSTRUCTIONS_VERSION
-from app.assistant.providers.anthropic_messages import AnthropicProvider
-from app.assistant.providers.openai_responses import OpenAIProvider
 from ops.evaluation.__main__ import commit
 from ops.evaluation.dataset import SETS, load
 from ops.evaluation.harness import Authorization, Exhausted, run
 from ops.evaluation.report import Round, as_json, as_markdown, summary
 
 # A comparação autorizada em 30/12/2026: US$ 4 no total, para estes dois. Uma rodada para cada um cabe nele.
-MODELS: Mapping[str, Callable[..., Provider]] = {
-    "anthropic-haiku-5.5": AnthropicProvider,
-    "openai-gpt-6-luna": OpenAIProvider,
-}
+MODELS = ("anthropic-haiku-5.5", "openai-gpt-6-luna")
 MOST = Decimal(2)
 NANO = 10**9
 
@@ -58,7 +52,8 @@ def main(arguments: list[str] | None = None, transport: httpx2.AsyncBaseTranspor
     asked = parser.parse_args(arguments)
     if not asked.autorizado_por.strip():
         parser.error("diga o nome de quem autorizou")
-    model, make = CATALOG[asked.modelo], MODELS[asked.modelo]
+    model = CATALOG[asked.modelo]
+    make = PROVIDERS[model.provider]
     key = SecretStr(getpass.getpass(f"Chave da API para {model.label} (não aparece): ").strip())
     if not key.get_secret_value():
         parser.error("sem a chave, nada foi enviado")
@@ -74,6 +69,9 @@ def main(arguments: list[str] | None = None, transport: httpx2.AsyncBaseTranspor
         )  # fmt: skip
     except Exhausted:
         print("O teto acabou antes do fim, e uma rodada pela metade não é um resultado. Confira o gasto no provedor.")
+        return 2
+    if not any(one.output_tokens for one in results):
+        print("Nenhuma chamada foi respondida: confira a chave e o acesso ao modelo. Isto não é um resultado.")
         return 2
     about = Round(
         model.api_name, model.key, False, asked.semente, asked.repeticoes, dataset.versao, dataset.resumo,

@@ -46,14 +46,23 @@ class DefaultInstallationTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         self.assertEqual({name for name, on in json.loads(done.stdout).items() if on}, set())
 
+    def test_the_assistant_starts_only_when_it_is_asked_for(self):
+        keys = {"ASSISTANT_ANTHROPIC_KEY": "chave-ficticia", "WEB_SEARCH_URL": "http://127.0.0.1:8088"}
+        for more, on in (({}, False), ({"ASSISTANT_ENABLED": "true"}, True)):
+            with self.subTest(more):
+                done = self.started(**keys, **more)
+                self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+                self.assertEqual(json.loads(done.stdout)["assistente"], on)
+
     def test_production_does_not_start_with_what_was_only_simulated(self):
         page = {
             "APP_ENV": "production",
             "ACCESS_PUBLIC_URL": "https://loja.example",
             "BLING_CALLBACK_URL": "https://loja.example/auth/bling/callback",
+            "ASSISTANT_OPENAI_KEY": "chave-ficticia",  # uma chave sozinha não liga nada
         }
         self.assertEqual(self.started(**page).returncode, 0)
-        for name in ("PDV_EVENTS", "PDV_OFFERS", "PDV_LEARNED"):
+        for name in ("PDV_EVENTS", "PDV_OFFERS", "PDV_LEARNED", "ASSISTANT_ENABLED"):
             with self.subTest(name):
                 done = self.started(**page, **{name: "true"})
                 self.assertNotEqual(done.returncode, 0)

@@ -43,6 +43,9 @@ def _usage(found: Any) -> Usage:
     return Usage(found.input_tokens, found.output_tokens, getattr(details, "cached_tokens", None))
 
 
+URL = "https://api.openai.com/v1"  # fixo: OPENAI_BASE_URL levaria a chave e a pergunta a outro lugar
+
+
 class OpenAIProvider:
     name = "openai"
     simulated = False
@@ -56,6 +59,7 @@ class OpenAIProvider:
     async def _events(self, model: str, prompt: Prompt, seconds: float) -> AsyncGenerator[ProviderEvent, None]:
         client = openai.AsyncOpenAI(
             api_key=self._key.get_secret_value(),
+            base_url=URL,
             timeout=seconds,
             max_retries=0,
             http_client=httpx2.AsyncClient(transport=self._transport) if self._transport else None,
