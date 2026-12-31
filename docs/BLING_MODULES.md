@@ -113,7 +113,7 @@ A conexão que já existe basta: as ferramentas são do mesmo conector. **Nada d
 | Passo | O que acontece | O que é lido da loja |
 | --- | --- | --- |
 | 1. Contrato | O proprietário conecta de novo na tela e abre `/auth/bling/tools?search=product`. A página mostra os argumentos e o formato de `listProducts`, `getProduct` e `listProductCategories` | Nada: só a descrição das ferramentas |
-| 2. Lote | `python -m ops.catalog_lot`, com até 30 códigos escolhidos pela loja, de uma unidade | Esses produtos e os nomes das categorias. No máximo 52 consultas, sem contar as repetições depois de uma falha |
+| 2. Lote | `python -m ops.catalog_lot`, com até 30 códigos escolhidos pela loja, de uma unidade | Esses produtos e os nomes das categorias. No máximo 72 consultas, sem contar as repetições depois de uma falha |
 
 O passo 2 só vale se o contrato do passo 1 for o esperado. Se ele deixar escolher os campos, o preço nem chega a ser enviado; ajusta-se o pedido antes.
 
@@ -145,7 +145,7 @@ Remove-Item Env:BLING_READS
 - **`BLING_READS`** liga por tipo de dado: `cadastro`, `estoque`, `pedidos`, `compras`, `financeiro`, `fiscal`, `contatos`, `vendedores`, `apoio` e `empresa`, separados por vírgula. O padrão é vazio, e só Lucas autoriza cada um para uma conta real.
 - **Documento, telefone, e-mail, endereço, chave de acesso, XML e links de boleto ou nota nunca são lidos**, com nenhuma permissão. Nome de cliente e de fornecedor, custo e comissão têm permissão própria ([quem vê](ACCESS.md#quem-pode-o-quê)).
 - **Uma lista só está completa com o aviso do Bling ou com uma página vazia.** Passou do limite de páginas, a resposta diz "ao menos" e avisa que não é um total.
-- **Uma lista de várias páginas é conferida no fim.** A página anterior é lida de novo: se mudou, um registro pode ter passado sem ser visto, e a resposta diz que a leitura não foi completa.
+- **Uma lista de várias páginas é conferida enquanto é lida.** Depois de cada página, a anterior é lida de novo: se mudou, um registro pode ter passado sem ser visto, e a resposta diz que a leitura não foi completa.
 - **Uma resposta sem `data` é uma falha, e nunca "nenhuma conta".**
 - **Um período que o registro não prova é avisado.** Nas contas a pagar, por exemplo, o contrato não traz a data de emissão nem a do pagamento.
 - **Cada situação tem a própria soma.** Sem uma situação dita, contas, notas de serviço e propostas não têm um total único: ele juntaria o que vale com o que foi cancelado.

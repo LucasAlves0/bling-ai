@@ -289,11 +289,44 @@ class FinanceTests(ErpChatCase):
         for message in (
             "Contas a pagar emitidas e pagas em novembro de 2026", "Contas pagas e emitidas em novembro de 2026",
             "Contas a receber emitidas e recebidas em novembro de 2026",
+            "Contas a pagar que foram emitidas e foram pagas em novembro de 2026",
+            "Contas a pagar emitidas e também pagas em novembro de 2026",
         ):  # fmt: skip
             with self.subTest(message):
                 self.before = Before()
                 done = await self.ask(message)
                 self.assertEqual((done.whole.kind, "quitação?" in done.whole.body), (Kind.CLARIFY, True))
+        self.before = Before()
+        done = await self.ask("Contas a pagar com vencimento em novembro e data de pagamento em dezembro de 2026")
+        self.assertEqual(done.whole.body, "Devo usar a data de vencimento ou a de quitação?")
+        self.assertEqual(self.bling.asked, [])
+
+    async def test_only_what_was_paid_has_a_date_of_payment(self) -> None:
+        for message in (
+            "Contas a pagar pendentes de pagamento em dezembro de 2026",
+            "Contas a pagar para pagamento em dezembro de 2026",
+            "Contas a pagar vencidas com data de pagamento em novembro de 2026",
+        ):  # fmt: skip
+            with self.subTest(message):
+                self.before = Before()
+                self.assertIs((await self.ask(message)).whole.kind, Kind.CLARIFY)
+        self.assertEqual(self.bling.asked, [])
+        self.before = Before()
+        await self.ask("Contas pagas com data de pagamento em novembro de 2026")
+        self.assertIn("dataPagamentoInicial", self.sent("/contas/pagar")[0])
+        many = len(self.bling.asked)
+        self.assertIs((await self.ask("E as contas a pagar em aberto?", continua=True)).whole.kind, Kind.CLARIFY)
+        self.assertEqual(len(self.bling.asked), many)
+
+    async def test_a_name_that_is_not_understood_is_never_dropped_in_silence(self) -> None:
+        for message in (
+            "Contas a receber de dezembro de 2026 com nome Silva por favor",
+            "Quais categorias com nome Borracha temos?",
+            "Quais clientes chamados Silva ativos?", "Procure o cliente chamado Maria de ontem",
+        ):  # fmt: skip
+            with self.subTest(message):
+                self.before = Before()
+                self.assertIs((await self.ask(message)).whole.kind, Kind.CLARIFY)
         self.assertEqual(self.bling.asked, [])
 
     async def test_the_issue_date_of_a_bill_to_pay_cannot_be_checked_and_that_is_told(self) -> None:
@@ -335,6 +368,19 @@ class FinanceTests(ErpChatCase):
                     if on:
                         self.assertNotIn(name, [one.name for one in tools.narrowed(allowed, message, Before())])
         self.assertEqual((self.bling.asked, self.use.required), ([], []))
+
+    async def test_the_orders_that_came_in_are_sales_and_not_money(self) -> None:
+        for message, topic in (
+            ("Quantos pedidos recebemos em 28/12/2026?", None), ("Quantos pedidos nós já recebemos hoje?", None),
+            ("Recebemos quantos pedidos ontem?", None), ("Pedidos que recebemos ontem", None),
+            ("Quanto recebemos em dezembro de 2026?", Topic.RECEIVABLE),
+            ("Recebemos o pedido de compra de ontem?", Topic.RECEIVABLE),
+            ("Contas a receber dos pedidos que recebemos", Topic.RECEIVABLE),
+        ):  # fmt: skip
+            with self.subTest(message):
+                self.assertEqual(erp.read(message).topic, topic)
+                self.assertEqual(tools._not_of_sales(message, Before()), topic is not None)
+        self.assertIsNone(erp.read("Total de vendas do cliente chamado     ?").text)
 
     async def test_all_of_them_forgets_the_state_of_before(self) -> None:
         for second in ("e todas?", f"Contas a pagar {MONTH}"):

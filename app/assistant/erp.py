@@ -229,14 +229,14 @@ _BY = r"(?:com |por |pel[oa] )?(?:a )?(?:data )?(?:d[eao] )?"
 _FIELDS = {
     "vencimento": _re(rf"(?:que )?(?:vencem|vencendo|vence)|{_BY}vencimento"),
     "emissao": _re(rf"(?:que foram )?(?:emitid[oa]s|lancad[oa]s)|{_BY}emissao"),
-    "quitacao": _re(rf"{_BY}(?:quitacao|pagamento)"),
+    # “Pendentes de pagamento” não fala da data: a palavra sozinha não basta.
+    "quitacao": _re(rf"{_BY}quitacao|(?:com |por |pel[oa] )?(?:a )?data d[eo] pagamento|por pagamento"),
 }
-# “Emitidas e pagas em novembro”: um período só, para duas datas.
-_ISSUED_AND_SETTLED = _re(
-    r"(?:emitid|lancad)[oa]s e (?:ja )?(?:pag|recebid|quitad)[oa]s|(?:pag|recebid|quitad)[oa]s e (?:emitid|lancad)[oa]s"
-)
+_SAID_DATE = {"vencimento": "vencimento", "emissao": "emissão", "quitacao": "quitação"}
+_ISSUED = _re(r"(?:emitid|lancad)[oa]s")
 _QUOTED = re.compile(r"[“\"']([^”\"']{3,60})[”\"']")
 _CALLED = re.compile(r"\b(?:chamad[oa]s?|com (?:o )?nome(?: de)?|de nome)\s+([^,.;:?!]{3,60})")
+_AFTER_NAME = _re(r"(?:in)?ativ[oa]s?|sem movimento|d[eao]s? (?:mes|semana|ano)")
 _HORIZON = re.compile(r"\b(?:para|por)\s+(?:(?:os|mais|proximos)\s+)*(\d{1,3})\s+(dias?|semanas?)\b")
 _PACE = _re(r"(?:pel[oa]s?|com base n?[oa]s?|considerando as) (?:vendas?|ritmo(?: de vendas?)?)")
 # O que o próprio nome do assunto já diz da situação: "quanto recebemos" são as contas recebidas.
@@ -247,6 +247,8 @@ _IMPLIED = {
 }
 _ALL = _re(r"tod[oa]s")
 ALL = "todas"  # a pessoa pediu todas: apaga a situação e o lado da consulta anterior
+# “Quantos pedidos recebemos hoje?” fala das vendas, e não do dinheiro que entrou.
+_ORDERS_CAME = _re(r"pedidos?(?! de compras?)(?: \w+){0,3} recebemos|recebemos(?: \w+){0,3} pedidos?(?! de compras?)")
 _COURTESY = _re(r"por (?:favor|gentileza)")
 # Só não mudam o que se pede onde são o próprio objeto da conta. Nos outros assuntos, viram pergunta.
 _ABOUT_MONEY = heard.listed("total valor soma some somar")
@@ -297,15 +299,22 @@ def _cut(text: str, shape: re.Pattern) -> tuple[str, re.Match | None]:
     return (f"{text[: found.start()]} , {text[found.end() :]}", found) if found else (text, None)
 
 
+def _goes_on(name: str) -> bool:
+    """Sem aspas, não se sabe onde o nome termina: “chamados Silva temos”, “chamado Maria de ontem”."""
+    ended = name.split()[-1] in _FILLER or _AFTER_NAME.search(name) is not None
+    return ended or heard.read_when(name).time is not heard.Time.NONE
+
+
 def read(message: str, before: Topic | None = None) -> Reading:
     """`before` é o assunto da consulta que esta continua: vale se a mensagem não disser outro."""
-    text, name = heard.without_everywhere(message), None
+    text, name, unsure = heard.without_everywhere(message), None, None
     if found := (_QUOTED.search(text) or _CALLED.search(text)):
         name = found[1].strip()
-        if found.re is _CALLED and fold(name.split()[-1]) in _FILLER:
-            name = None  # “chamados Silva temos”: não se sabe onde o nome termina, e a pessoa é perguntada
+        if not name or (found.re is _CALLED and _goes_on(fold(name))):
+            name, unsure = None, name
         text = f"{text[: found.start()]} , {text[found.end() :]}"
     left = _COURTESY.sub(" ", heard.without_everywhere(fold(text)))
+    left = _ORDERS_CAME.sub(lambda said: said[0].replace("recebemos", " "), left)
     topics: list[Topic] = []
     states: list[str] = []
     for topic, about in ABOUT.items():
@@ -343,10 +352,10 @@ def read(message: str, before: Topic | None = None) -> Reading:
             left, found = _cut(left, shape)
             dates += [one] if found else []
         dated = dates[0] if dates else None
-        if _ISSUED_AND_SETTLED.search(fold(text)) or (len(dates) > 1 and "quitacao" in dates):
-            both = "Devo usar a data de emissão ou a de quitação?"
-        elif len(dates) > 1:
-            both = "Devo usar a data de emissão ou a de vencimento?"
+        if "quitadas" in states and dates == ["emissao"] and _ISSUED.search(fold(text)):
+            dates.append("quitacao")  # “emitidas e pagas em novembro”: um período só, para duas datas
+        if len(dates) > 1:
+            both = f"Devo usar a data de {_SAID_DATE[dates[0]]} ou a de {_SAID_DATE[dates[1]]}?"
     if not states and ABOUT[topic].states and _ALL.search(left):
         states = [ALL]
         side = side or (ALL if topic is Topic.INVOICES else None)
@@ -360,8 +369,8 @@ def read(message: str, before: Topic | None = None) -> Reading:
     if heard.read_when(left).time is heard.Time.DATES:  # aqui só ligam as datas; sem elas, separam outra coisa
         words = [one for one in words if one not in ("entre", "ate")]
     unknown = tuple(dict.fromkeys(one for one in words if one not in filler))
-    if name and topic is not Topic.CONTACTS:
-        unknown = (*unknown, name)
+    if (name or unsure) and topic is not Topic.CONTACTS:
+        unknown = (*unknown, name or unsure)
     if heard.corrected(message):  # não se sabe qual critério foi corrigido
         unknown = ("a correção",)
     return Reading(
@@ -409,9 +418,11 @@ def everything(asked: Reading) -> Reading:
 
 def doubt(asked: Reading) -> str | None:
     """O que perguntar quando os critérios, os de agora com os de antes, não cabem em uma consulta só."""
+    if asked.dated == "quitacao" and asked.state not in (None, ALL, "quitadas", "parciais"):
+        return "Só o que foi pago ou recebido tem data de quitação. Que período de vencimento devo consultar?"
     if asked.state == "vencidas" and asked.dated == "emissao":
         return "As vencidas eu só separo pela data de vencimento. Que período de vencimento devo consultar?"
-    if asked.state == "a_vencer" and asked.dated in ("emissao", "quitacao"):
+    if asked.state == "a_vencer" and asked.dated == "emissao":
         return "As que vão vencer eu só separo pela data de vencimento. Que período de vencimento devo consultar?"
     return asked.both
 
