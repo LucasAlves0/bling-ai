@@ -45,7 +45,7 @@ O código da Frente A está integrado, testado com dados inventados e desligado 
 | Conectar a conta do Bling neste computador, em pessoa | Tudo do Bling continua simulado | Proprietário. Antes de guardar um dado real valem a DT-27 e a DT-41. Depois, a [conferência](BLING_MODULES.md#para-ligar-a-conferência-em-uma-conta-real) e o lote de até 30 produtos |
 | Credencial de um modelo | O assistente responde com regras, e não com um modelo | Proprietário. Primeiro a [comparação](EVALUATION.md#a-comparação-autorizada), depois a [demonstração](DEMO.md#com-um-modelo-de-verdade) e, por fim, [este computador](ASSISTANT.md#ligar-neste-computador). Texto livre continua bloqueado (DT-55) |
 | Quem opera o buscador | A pesquisa na internet não responde | Proprietário. O SearXNG local basta para experimentar, já [ligado à demonstração](DEMO.md#com-a-internet) |
-| Autorizar os anexos em uma máquina Linux | Fotos e PDFs continuam desligados | Proprietário (DT-52). Para a homologação, [o Docker deste computador serve](ATTACHMENTS.md#neste-computador-com-o-wsl2) |
+| Autorizar os anexos em uma máquina Linux | Fotos e PDFs continuam desligados | Proprietário (DT-52). Para a homologação, [o Docker deste computador serve](ATTACHMENTS.md#neste-computador-com-o-wsl2). Depois da autorização, falta um PR para o worker usar o leitor e o analisador |
 | Registros verificados por uma pessoa, e a chave de publicação | A base técnica responde que não sabe | Proprietário e revisores que ele autorizar, na base privada |
 
 Nenhum deles impede de percorrer as telas, os perfis e os fluxos com dados fictícios.

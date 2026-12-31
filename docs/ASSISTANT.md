@@ -134,7 +134,7 @@ Um modelo pode propor uma consulta válida que ninguém pediu: janeiro no lugar 
 
 Mais vendidos, comparação de dois períodos, maior alta ou queda, média por dia, estoque, se ele dura um prazo e para que serve a peça. Uma pergunta pode juntar várias: "os 5 mais vendidos ontem e o estoque de cada um".
 
-**Só com fontes simuladas.** Sem uma fonte de itens vendidos, essas operações não são oferecidas ([DT-49](TECHNICAL_DEBT.md)).
+**Medidas só com fontes simuladas.** Sem uma fonte de itens vendidos, essas operações não são oferecidas. A do Bling só entra com `pedidos` em `BLING_READS`, e nenhuma conta real a conferiu ([DT-49](TECHNICAL_DEBT.md)).
 
 1. **Uma chamada ao modelo.** Ele propõe a análise inteira, e não vê nenhum resultado.
 2. A aplicação [lê a frase de novo](decisions/0004-interpretacao-estruturada.md). Um campo diferente ou uma palavra desconhecida vira pergunta.
@@ -210,7 +210,7 @@ O modelo não tem os dados da loja, mas pode inventá-los. As orientações pede
 
 A última depende de uma lista de expressões, e uma afirmação escrita de outro jeito passaria. Por isso ela só vale para o simulado, que a produção recusa.
 
-O assistente é ligado na criação da aplicação, em `create_app`. Hoje só existe o simulado, que a produção recusa.
+O assistente é ligado na criação da aplicação, em `create_app`. O simulado e, por enquanto, o real são recusados em produção.
 
 ## O que uma pergunta aproveita da anterior
 
@@ -282,9 +282,9 @@ Tudo começa desligado, e uma chave sozinha não liga nada. São três decisões
 - **Antes, experimente com as lojas inventadas:** a [demonstração](DEMO.md#com-um-modelo-de-verdade) aceita um modelo real sem `.env` e sem nenhum dado da loja.
 - Use uma chave só para isto, com um limite de gasto também no painel do provedor. O limite do Teseu é uma estimativa (DT-04).
 - **Em produção a API não inicia com ele ligado.** Falta a validação real (DT-04, DT-51).
-- A pergunta e a conversa da pessoa vão para o provedor escolhido. O resultado das consultas, não.
+- Vão para o provedor escolhido a pergunta, a conversa, as preferências que a pessoa pediu para lembrar e os dados que ela conferiu em um anexo. O resultado das consultas, não.
 - O texto que o modelo escreve sozinho [continua sem aparecer](#o-que-o-modelo-escreve-antes-de-aparecer).
-- Cadastro, vendas e os outros módulos seguem `BLING_READS`. A base técnica e a busca por significado seguem `KNOWLEDGE_`.
+- **Com a conta do Bling conectada, a lista de pedidos e o total de vendas já respondem com dados reais.** Cadastro, itens vendidos e os outros módulos seguem `BLING_READS`. A base técnica e a busca por significado seguem `KNOWLEDGE_`.
 - Para desligar tudo, tire `ASSISTANT_ENABLED` e reinicie. Na empresa, "Desligar agora" vale na hora.
 
 A montagem fica em `app/assistant/assembly.py`. O endereço de cada provedor é fixo no código: uma variável do ambiente não leva a chave a outro lugar.

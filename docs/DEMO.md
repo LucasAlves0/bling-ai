@@ -35,7 +35,7 @@ Para encerrar, use **Ctrl+C** no PowerShell. Fechar a janela deixa o banco da de
 .\.venv\Scripts\python.exe -X utf8 tests\integration\demo.py --modelo anthropic-haiku-5.5
 ```
 
-O outro é `openai-gpt-6-luna`, e os dois podem ir juntos, repetindo `--modelo`. Ele responde só na loja de Ana, com o teto de US$ 0,05 por pergunta e US$ 0,50 no total de cada vez que a demonstração é aberta. O teto é uma estimativa: ponha outro no painel do provedor. O programa só alcança o endereço do provedor escolhido. Não escreva dados da sua loja.
+O outro é `openai-gpt-6-luna`, e os dois podem ir juntos, repetindo `--modelo`. Ele responde só na loja de Ana, com o teto de US$ 0,05 por pergunta e US$ 0,50 no total de cada vez que a demonstração é aberta. O teto é uma estimativa: ponha outro no painel do provedor. Sem `--buscador`, o programa só alcança o endereço do provedor escolhido. Não escreva dados da sua loja.
 
 ### Com a internet
 
