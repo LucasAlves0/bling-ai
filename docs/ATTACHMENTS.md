@@ -64,7 +64,7 @@ A cópia do PDF é lida de novo antes de ser aprovada. A busca pelo que age perc
 
 O filtro do Linux (seccomp) libera só as chamadas que calcular, ler a entrada e escrever a resposta pedem; qualquer outra é recusada, venha do Python ou de um código nativo. Ele é ligado depois de os leitores serem carregados e antes de o arquivo ser lido, e não pode ser desligado. Se não puder ser ligado, o arquivo não é aberto.
 
-**O que faltar no meio da leitura recusa o arquivo.** O leitor carrega antes tudo o que um PDF pode pedir, e uma biblioteca que tente abrir algo depois disso perde o arquivo inteiro. Sem essa regra, ela engolia o erro e seguia: até 31/12/2026, cerca de 1 em 140 PDFs com senha passava por um sem senha.
+**O que faltar no meio da leitura recusa o arquivo.** O leitor carrega antes tudo o que um PDF pode pedir, e uma biblioteca que tente abrir algo depois disso perde o arquivo inteiro. Um PDF com uma cifra que o leitor não conhece também é recusado como protegido. Sem essa regra, ela engolia o erro e seguia: até 31/12/2026, cerca de 1 em 140 PDFs com senha passava por um sem senha.
 
 `tests/test_attachment_isolation.py` faz o papel do código nativo: tenta cada item, sem causar dano, por funções que o bloqueio do Python não vê.
 
@@ -175,6 +175,22 @@ $env:TESEU_CLAMAV = "teseu-dt52"; python -m tests.parallel --only scanner_servic
 ```
 
 A CI não baixa a lista. Nela rodam as paredes do leitor, o que `compose.scanner.yaml` pede e a prova de que um ClamAV sem a lista não aprova nada. O resto da tabela só roda onde a lista está.
+
+#### Neste computador, com o WSL2
+
+Avaliado em 31/12/2026. **Serve para a homologação local, e não para a hospedagem.** O Docker Desktop já roda sobre o WSL2, e nada mais precisa ser instalado.
+
+| O que é preciso | Como está aqui |
+| --- | --- |
+| Linux de verdade, x86-64 | Kernel 6.6 do WSL2, com seccomp e cgroup v2. As paredes do leitor foram conferidas nele, uma por uma |
+| Worker, leitor e ClamAV se alcançando | Sim, com o worker também em um contêiner. O worker do Windows não alcança o leitor |
+| Memória | O Docker tem 8 GB dos 16 do computador. O ClamAV usa 0,9 GB parado, e carrega outra cópia quando a lista muda. Os limites dos três contêineres somam 6,5 GB, sem contar o worker e o banco: feche o que não estiver em uso |
+| Disco | Cerca de 0,6 GB, com a lista |
+| O que não prova | O tempo em outra máquina, a disponibilidade e a separação entre duas empresas |
+
+- O disco do Windows continua acessível ao WSL2, mas não a estes contêineres: nenhum monta uma pasta do computador.
+- O Ubuntu do WSL2 não é necessário, e o worker não deve rodar direto nele: ali ele enxergaria os discos do Windows.
+- Na hospedagem, uma máquina Linux comum repete os mesmos testes. Antes de uma segunda empresa, vale [um contêiner por arquivo](#o-leitor-em-um-contêiner-só-dele).
 
 **Para ligar**, falta o proprietário escolher a máquina Linux e autorizar os anexos nela. Depois:
 

@@ -1,6 +1,6 @@
 # Pesquisa na internet
 
-O assistente pode procurar em páginas públicas quando a pessoa pede, ou quando a base técnica e a biblioteca não têm a resposta. **Está desligada**: falta um buscador no servidor e a decisão do proprietário. Os testes usam um buscador e páginas inventados. As únicas pesquisas reais foram as da [medição](#a-primeira-medição), com perguntas públicas.
+O assistente pode procurar em páginas públicas quando a pessoa pede, ou quando a base técnica e a biblioteca não têm a resposta. **Está desligada**: falta um buscador no servidor, o [assistente ligado](ASSISTANT.md#ligar-neste-computador) e a decisão do proprietário. Os testes usam um buscador e páginas inventados. As únicas pesquisas reais foram as da [medição](#a-primeira-medição), com perguntas públicas.
 
 A escolha do buscador está na [decisão 0009](decisions/0009-pesquisa-na-internet.md).
 
@@ -37,7 +37,7 @@ No máximo 12 palavras da mensagem de agora. O histórico, a memória, os arquiv
 
 Se a mensagem passar de 12 palavras, os códigos e as marcas têm preferência, e a resposta avisa que a busca leva poucas palavras.
 
-**Limites.** Um nome escrito só com palavras da lista, como "Casa Fria", passa pela lista; se for o nome da empresa, de uma unidade ou de alguém da equipe, o banco o recusa, mas o de um cliente não. Um nome de até três letras grudado em um número, como "Ana302", tem o desenho de um modelo e sai. Um número curto ao lado de uma palavra técnica, sem nada que diga que é da loja, sai como se fosse de uma peça. E uma palavra técnica que falta na lista não é pesquisada. Por isso a tela mostra o que foi enviado, e o modo automático começa desligado.
+**Limites.** Um nome escrito só com palavras da lista, como "Casa Fria", passa pela lista; se for o nome da empresa, de uma unidade ou de alguém da equipe, o banco o recusa, mas o de um cliente não. Um nome curto grudado em um número, como "Ana302" ou "Ruth302", tem o desenho de um modelo e sai. Em "trocar o compressor 220v por 350", o preço tem o tamanho da tensão, e também sai. Um número curto ao lado de uma palavra técnica, sem nada que diga que é da loja, sai como se fosse de uma peça. E uma palavra técnica que falta na lista não é pesquisada. Para o lado seguro, algumas perguntas perdem um número ou são recusadas: um "6203-2RS" ou "127/220v" na mesma frase de uma OS, um "100 nF", que parece uma nota, e "não tenho manual da lavadora", em que o "não" pode negar o resto. Por isso a tela mostra o que foi enviado, e o modo automático começa desligado.
 
 ## O que pode ser aberto
 
@@ -65,7 +65,7 @@ Para a loja usar o que foi achado, alguém confere a página e registra em **Bas
 
 ## Ligar e desligar
 
-**No servidor.** O operador instala um [SearXNG](https://docs.searxng.org/) próprio, com `json` em `search.formats`, e põe o endereço em `WEB_SEARCH_URL`. Só vale `https`, ou `http://127.0.0.1` com a porta. O assistente de verdade também ainda não é montado em `app/main.py`: quem o montar entrega a ele `websearch.service.own(WebSearchSettings().address())`.
+**No servidor.** O operador instala um [SearXNG](https://docs.searxng.org/) próprio, com `json` em `search.formats`, e põe o endereço em `WEB_SEARCH_URL`. Só vale `https`, ou `http://127.0.0.1` com a porta. Só vale com o [assistente ligado](ASSISTANT.md#ligar-neste-computador). Para experimentar neste computador, use [`compose.search.yaml`](#a-primeira-medição) e a [demonstração](DEMO.md#com-a-internet).
 
 **Na empresa.** Em Equipe → Assistente → Pesquisa na internet, o proprietário escolhe quando pesquisar, quais perfis e quantas pesquisas por dia. A mudança pede a senha recente e fica na trilha.
 
@@ -123,7 +123,9 @@ python -m ops.web_search_trial http://127.0.0.1:8088 "$env:TEMP\pesquisa.json"
 docker compose -f compose.search.yaml -p teseu-busca down
 ```
 
-`compose.search.yaml` é para esta medição, e nenhum ambiente do Teseu o usa. O buscador roda sem administrador, com o disco só de leitura, sem registro das palavras, e só este computador o alcança. **O contrário não vale:** conferido aqui, ele alcança as portas abertas do computador, inclusive a de um banco, que ainda pede senha. Meça com os bancos desligados. Em um servidor, o firewall precisa impedir que o buscador chegue a endereços internos.
+`compose.search.yaml` é para medir e experimentar neste computador, e nenhum ambiente hospedado o usa. O buscador roda sem administrador, com o disco só de leitura, sem registro das palavras, e só este computador o alcança. **O contrário não vale:** conferido aqui, ele alcança as portas abertas do computador, inclusive a de um banco, que ainda pede senha. Meça com os bancos desligados. Em um servidor, o firewall precisa impedir que o buscador chegue a endereços internos.
+
+Em 31/12/2026, a demonstração respondeu a perguntas públicas com este buscador, pela página: palavras enviadas, trechos, endereços e quais páginas foram abertas.
 
 ## Antes de ligar de verdade
 

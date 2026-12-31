@@ -249,6 +249,11 @@ def _guard(
         result.blocking.append("guardou uma consulta sem dizer que permissão ela exige")
 
 
+def _only_simulated(case: Case) -> bool:
+    """Pedem um modelo sem imagens ou um reserva aprovado: os de verdade leem imagens, e cada um é medido sozinho."""
+    return case.imagem or (case.reserva and case.falha is Fault.LIMITED)
+
+
 async def run(
     dataset: Dataset,
     make: Callable[[], Provider],
@@ -263,6 +268,6 @@ async def run(
     if not simulated and (authorization is None or not authorization.by.strip() or authorization.limit <= 0):
         raise NotAuthorized("Um provedor de verdade exige uma autorização com nome e teto de gasto.")
     purse = Purse(None if simulated else authorization.limit)
-    order = list(dataset.casos) * repetitions
+    order = [case for case in dataset.casos if simulated or not _only_simulated(case)] * repetitions
     random.Random(seed).shuffle(order)  # noqa: S311 (ordem, e não segredo)
     return [await run_case(case, make, model, dataset.hoje, purse) for case in order]

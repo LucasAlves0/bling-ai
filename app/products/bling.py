@@ -6,13 +6,14 @@ conta real (DT-49). Por isso nenhuma ferramenta daqui está em READ_TOOLS, `call
 `create_app` não recebe esta fonte. O que falta para ligar está em docs/BLING_MODULES.md.
 """
 
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
 from app.bling_mcp import BlingReading
+from app.erp.coverage import Data
 from app.products.source import Balance, Balances, Deposit, Price, Product, ProductPage, SearchBy
 from app.tool_response import UnexpectedToolResponse, read_amount, read_has_more, read_list
 
@@ -43,6 +44,11 @@ class SupplierCode:
 
     product_id: str
     code: str
+
+
+def from_bling(reads: Collection[Data]) -> "BlingProducts | None":
+    """O cadastro e o saldo andam juntos: sem os dois ligados, não há uma fonte."""
+    return BlingProducts() if {Data.CATALOG, Data.STOCK} <= set(reads) else None
 
 
 class BlingProducts:

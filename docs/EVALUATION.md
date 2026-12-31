@@ -265,7 +265,7 @@ Um provedor pago continua recusado sem um nome e um teto (`authorized`, em `ops/
 
 Os adaptadores de mentira seguem regras fixas. O acerto, a latência e o custo deles não dizem nada sobre um modelo real. O padrão continua o mais seguro: o assistente nasce desligado, e o proprietário escolhe.
 
-Para avaliar um modelo real, Lucas precisa antes decidir o provedor, o modelo e o teto de gasto da rodada. O código já recusa uma rodada real sem um nome e um teto, e para antes de passar dele. O comando não oferece essa opção: ligá-la é um PR à parte, depois da decisão.
+Para avaliar um modelo real, Lucas precisa antes decidir o provedor, o modelo e o teto de gasto da rodada. O código recusa uma rodada real sem um nome e um teto, e para antes de passar dele. O comando de sempre continua só com modelos de mentira.
 
 ### Como seria um teste com modelos reais
 
@@ -277,6 +277,24 @@ Para avaliar um modelo real, Lucas precisa antes decidir o provedor, o modelo e 
 6. O relatório guarda o commit, o resumo das perguntas e a data. Uma versão nova do modelo pede outra rodada.
 
 Os contratos da OpenAI, da Anthropic e do Google são testados com respostas gravadas (`tests/test_model_providers.py`). Isso prova o formato, e não a qualidade nem o preço.
+
+### A comparação autorizada
+
+Lucas autorizou em 30/12/2026 comparar o Claude Haiku 5.5 e o GPT-6 Luna, com até US$ 4 no total. **Ainda não foi feita:** não há uma credencial da Anthropic neste computador, e com um só dos dois não há comparação. Nada foi gasto.
+
+O comando está pronto e testado sem rede. Ele pede a chave sem mostrá-la, não lê o `.env` e só envia as perguntas inventadas:
+
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m ops.evaluation.real anthropic-haiku-5.5 --autorizado-por "Nome" --repeticoes 5
+.\.venv\Scripts\python.exe -X utf8 -m ops.evaluation.real openai-gpt-6-luna --autorizado-por "Nome" --repeticoes 5
+```
+
+- Cada rodada para antes de US$ 0,50, contando o pior caso de cada chamada. `--teto` muda isso, até US$ 2. **O programa não soma uma rodada com a outra**: ponha também um limite no painel de cada provedor.
+- `--conjunto analises` e `--conjunto reservado` trocam as perguntas. O reservado roda uma vez só.
+- No pior caso, calculado sem rede, 5 repetições de sempre reservam US$ 0,42 no Haiku e US$ 0,49 no Luna. Com 5 das análises e uma do reservado, dá US$ 0,74 e US$ 0,87.
+- `--json` traz cada caso, com o tempo, os tokens e o custo estimado. O custo certo está no painel do provedor.
+- Uma chave errada não gera custo, e o programa avisa que nenhuma chamada foi respondida, em vez de mostrar um resultado.
+- Dois casos só valem para os simulados e ficam de fora: um modelo que não lê imagens e a troca para um reserva.
 
 ### Quanto custaria
 

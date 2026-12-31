@@ -17,6 +17,7 @@ from app.assistant import ledger
 from app.assistant.catalog import CATALOG, Model
 from app.assistant.contracts import Usage
 from app.assistant.providers.common import refused
+from app.assistant.providers.openai_responses import URL
 from app.config import ModelSettings, load_model_settings
 from app.sales_service import DEFAULT_LIMIT, MAX_LIMIT
 
@@ -189,6 +190,7 @@ async def propose_query(
     try:
         async with openai.AsyncOpenAI(
             api_key=settings.openai_api_key.get_secret_value(),
+            base_url=URL,
             timeout=MODEL_TIMEOUT_SECONDS,
             max_retries=0,  # repetir pode custar duas vezes, e a reserva é de uma
             http_client=http_client,

@@ -5,9 +5,14 @@
 Tudo o que os testes usam, só que esperando por você: um banco próprio, apagado no fim, e o Bling simulado no
 transporte HTTP. Não lê o .env, não sai deste computador e não chama IA: o assistente segue um roteiro. Os avisos do
 navegador ficam desligados.
+
+Duas escolhas mudam isso, sempre com as lojas inventadas: --modelo usa um modelo de verdade, que custa dinheiro, e
+--buscador pesquisa na internet por um SearXNG.
 """
 
+import argparse
 import asyncio
+import getpass
 import html
 import json
 import os
@@ -25,10 +30,17 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 HOST = "teseu-demo.localhost"  # outro nome: o cookie da demonstração nunca substitui o do Teseu de verdade
-PAGE = int(sys.argv[1]) if len(sys.argv) > 1 else 8010
+MODELS = ("anthropic-haiku-5.5", "openai-gpt-6-luna")
+reader = argparse.ArgumentParser(description="O Teseu com duas lojas inventadas.")
+reader.add_argument("porta", nargs="?", type=int, default=8010)
+reader.add_argument("--modelo", choices=MODELS, action="append", default=[], help="custa dinheiro; pede a chave")
+reader.add_argument("--buscador", default="", metavar="http://127.0.0.1:PORTA", help="o endereço de um SearXNG")
+asked = reader.parse_args()
+PAGE = asked.porta
 REGISTER = PAGE + 1
+OURS = ("POSTGRES_", "OPENAI_", "BLING_", "ACCESS_", "MAIL_", "PDV_", "KNOWLEDGE_", "APP_ENV", "ASSISTANT_", "WEB_")
 for name in list(os.environ):  # antes de importar: nada do ambiente entra na demonstração
-    if name.upper().startswith(("POSTGRES_", "OPENAI_", "BLING_", "ACCESS_", "MAIL_", "PDV_", "KNOWLEDGE_", "APP_ENV")):
+    if name.upper().startswith(OURS):
         del os.environ[name]
 os.environ["ACCESS_PUBLIC_URL"] = f"http://{HOST}:{PAGE}"
 
@@ -38,20 +50,25 @@ from app_support import app  # noqa: E402
 from attachment_samples import ACTIVE, PretendReader, PretendScanner, label, manual  # noqa: E402
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.responses import HTMLResponse, RedirectResponse, Response  # noqa: E402
+from isolation import let_out  # noqa: E402
 from knowledge_support import Publisher  # noqa: E402
 from library_support import MANUAL as APPLIANCE  # noqa: E402
 from library_support import ROUTE, TROCA  # noqa: E402
 from offer_support import BOMBA, RETENTOR  # noqa: E402
 from product_support import SimulatedSold, line  # noqa: E402
+from pydantic import SecretStr  # noqa: E402
 from session_support import ANA, FABIO, A, B, approve  # noqa: E402
 from store_support import CANCELLED, DONE, OPEN, OTHER, Seller, StoreTestCase, X, Y, order  # noqa: E402
 from test_links import DEPOSITO, NORTE, SUL  # noqa: E402
 
 from app.access.links import PlaceKind  # noqa: E402
+from app.access.permissions import Role  # noqa: E402
+from app.assistant.assembly import PROVIDERS  # noqa: E402
+from app.assistant.catalog import CATALOG  # noqa: E402
 from app.assistant.engine import ChatAssistant  # noqa: E402
 from app.assistant.simulated import SimulatedProvider  # noqa: E402
 from app.attachments.processing import Processing  # noqa: E402
-from app.config import KnowledgeSettings, WorkerDatabase  # noqa: E402
+from app.config import KnowledgeSettings, WebSearchSettings, WorkerDatabase  # noqa: E402
 from app.http_security import COMPUTER_COOKIE, SESSION_COOKIE  # noqa: E402
 from app.insights.alerts import evaluate  # noqa: E402
 from app.knowledge.contract import Channel  # noqa: E402
@@ -63,6 +80,7 @@ from app.learning.learner import Learner  # noqa: E402
 from app.learning.pairs import Criteria  # noqa: E402
 from app.learning.simulated import Planted, SimulatedHistory, invented_orders  # noqa: E402
 from app.offers.settings import Mode  # noqa: E402
+from app.websearch.service import own  # noqa: E402
 
 PRODUCTS = (replace(BOMBA, description="Bomba de drenagem"), replace(RETENTOR, description="Retentor da bomba"))
 NAMES = {X: PRODUCTS[0].description, Y: PRODUCTS[1].description, OTHER: "Filtro de água"}
@@ -104,6 +122,13 @@ RULES = {  # escolhas desta demonstração, e não de uma empresa
 }  # fmt: skip
 # Quantos dias atrás, o produto, a quantidade e o valor. Só uma vez por produto em cada dia.
 SOLD = ((1, X, 4, 602), (1, Y, 9, 180), (1, OTHER, 2, 90))
+# Em bilionésimos de dólar: US$ 0,05 por pergunta e US$ 0,50 enquanto a demonstração estiver aberta.
+PAID = {
+    "question_limit": 5 * 10**7, "person_day_limit": 5 * 10**8, "company_day_limit": 5 * 10**8,
+    "company_month_limit": 5 * 10**8, "person_minute_calls": 10,
+}  # fmt: skip
+HOSTS = {"anthropic": "api.anthropic.com", "openai": "api.openai.com"}  # os testes não saem daqui; ela, só até estes
+KEYS: dict = {}  # o provedor e a chave digitada, só na memória
 OPTIONS = {"httponly": True, "secure": True, "samesite": "lax", "path": "/"}
 STYLE = """body{font:16px system-ui;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#1c2b26}
 section{border:1px solid #cdd8d3;border-radius:.75rem;padding:1rem;margin:1rem 0}
@@ -141,10 +166,11 @@ class Demo(StoreTestCase):
 
     async def prepare(self) -> None:
         app.state.assistant = ChatAssistant(
-            [SimulatedProvider(), SimulatedProvider("simulado-b")],
+            [SimulatedProvider(), SimulatedProvider("simulado-b"), *(PROVIDERS[one](key) for one, key in KEYS.items())],
             self.products,
             sold=self.sales_of_the_past(),
             knowledge=True,
+            web=own(WebSearchSettings(_env_file=None, search_url=asked.buscador).address()),
         )
         app.state.attachments = True
         self.worker = self.open(WorkerDatabase)
@@ -153,6 +179,10 @@ class Demo(StoreTestCase):
         self.library = LibraryProcessing(self.worker, PretendScanner())
         for company in (A, B):
             approve(self, company, "simulado", "simulado-reserva", fallback=True)
+        if asked.modelo:  # só na loja de Ana, e sem os simulados: a resposta de um não passa pela do outro
+            approve(self, A, *asked.modelo, **PAID)
+        if asked.buscador:
+            await self.search_when_asked()
         self.products.products += (*PRODUCTS, replace(BOMBA, id=OTHER, code="FIL-1", description=NAMES[OTHER]))
         self.products.products += [replace(BOMBA, id=one, code=code, description=name) for one, code, name in SPARE]
         app.state.history_source = self.orders_of_the_past()
@@ -189,6 +219,13 @@ class Demo(StoreTestCase):
         for name, person, unit, code, store, company in people:
             seller = await self.seat(person, unit, code, store, company)
             self.tills.append(Till(name, company, seller, self.last_code))
+
+    async def search_when_asked(self) -> None:
+        """O que Ana faria em Assistente: só quando a pessoa pede, com os limites de sempre."""
+        tab, everyone = await self.page(ANA), [one.value for one in Role]
+        decision = {"versao": 0, "modo": "manual", "perfis": everyone, "pessoa_por_dia": 20, "empresa_por_dia": 50}
+        answer = await tab.post("/assistente/pesquisa", **decision)
+        self.assertEqual(answer.status_code, 200, answer.text)
 
     async def technical_base(self) -> None:
         """A publicação fictícia do contrato, com os candidatos à parte, assinada agora por uma chave de mentira."""
@@ -396,6 +433,12 @@ def busy(port: int) -> bool:
 if __name__ == "__main__":
     if taken := [str(port) for port in (PAGE, REGISTER) if busy(port)]:
         sys.exit(f"A porta {' e a '.join(taken)} já está em uso. Feche a outra demonstração antes.")
+    for model in asked.modelo:
+        typed = SecretStr(getpass.getpass(f"Chave da API para {CATALOG[model].label} (não aparece): ").strip())
+        if not typed.get_secret_value():
+            sys.exit("Sem a chave, nada foi aberto.")
+        KEYS[CATALOG[model].provider] = typed
+    let_out(*(HOSTS[one] for one in KEYS), *("*" if asked.buscador else ""))
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as empty:
         os.chdir(empty)  # uma pasta vazia: nenhum .env é encontrado
         try:

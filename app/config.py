@@ -309,6 +309,53 @@ def load_knowledge_settings(env_file: str | Path | None = ".env") -> KnowledgeSe
     raise KnowledgeConfigurationError(f"configuração inválida ({', '.join(names)}).")
 
 
+class AssistantConfigurationError(Exception):
+    """Mensagem sem valores."""
+
+
+class AssistantSettings(BaseSettings):
+    """O assistente com modelos de verdade (docs/ASSISTANT.md#ligar-neste-computador). Começa desligado."""
+
+    enabled: bool = False
+    # Uma chave de cada provedor, só deste uso: nem a de outro cliente, nem a OPENAI_API_KEY da pergunta avulsa.
+    anthropic_key: SecretStr = SecretStr("")
+    openai_key: SecretStr = SecretStr("")
+
+    model_config = SettingsConfigDict(
+        env_prefix="ASSISTANT_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
+    )
+
+    def keys(self) -> dict[str, SecretStr]:
+        """As preenchidas, pelo nome do provedor."""
+        found = {"anthropic": self.anthropic_key, "openai": self.openai_key}
+        return {name: key for name, key in found.items() if key.get_secret_value()}
+
+    def check(self, access: AccessSettings) -> None:
+        if not self.enabled:
+            return
+        if access.environment == "production":
+            raise AssistantConfigurationError(
+                "ASSISTANT_ENABLED ainda não pode ser ligada em produção: falta a validação real."
+            )
+        if not self.keys():
+            raise AssistantConfigurationError(
+                "ASSISTANT_ENABLED precisa de ASSISTANT_ANTHROPIC_KEY ou de ASSISTANT_OPENAI_KEY."
+            )
+
+
+def load_assistant_settings(env_file: str | Path | None = ".env") -> AssistantSettings:
+    try:
+        return AssistantSettings(_env_file=env_file)
+    except ValidationError as exc:
+        names = sorted({f"ASSISTANT_{str(error['loc'][0]).upper()}" for error in exc.errors(include_input=False)})
+    raise AssistantConfigurationError(f"configuração inválida ({', '.join(names)}).")
+
+
 class WebConfigurationError(Exception):
     """Mensagem sem valores."""
 
@@ -329,7 +376,7 @@ class WebSearchSettings(BaseSettings):
     )
 
     def address(self) -> str:
-        """Conferido. Quem monta o assistente entrega a ele `websearch.service.own(address)`."""
+        """Conferido. Quem o usa é app/assistant/assembly.py."""
         if not self.search_url:
             return ""
         try:
