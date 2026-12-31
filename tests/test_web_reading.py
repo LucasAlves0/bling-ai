@@ -17,7 +17,19 @@ from app.websearch.contracts import Hit, NothingHeard, Seen, WebUnavailable
 from app.websearch.engines import SearXNG, SimulatedEngine
 from app.websearch.excerpt import MOST_CHARS, best, blocks, clean
 from app.websearch.fetch import NotRead, Reader, checked, is_public, lets, rules_of
-from app.websearch.query import EMPTY, INTERNAL, LINK, PERSONAL, SECRET, Refused, asks, asks_both, public
+from app.websearch.query import (
+    EMPTY,
+    INTERNAL,
+    LINK,
+    PERSONAL,
+    SECRET,
+    UNKNOWN,
+    Refused,
+    asks,
+    asks_both,
+    chosen,
+    public,
+)
 from app.websearch.service import WebSearch
 
 COMPANY = uuid.uuid4()
@@ -76,6 +88,43 @@ class QueryTests(unittest.TestCase):
             with self.subTest(message):
                 self.assertEqual(public(message), Refused(why))
 
+    def test_what_is_not_known_as_public_never_leaves_even_when_asked(self) -> None:
+        """Um nome solto não tem como ser reconhecido. Por isso não é o nome que se procura: é a palavra pública."""
+        people = (
+            "Beltrano", "Beltrano da Silva", "BELTRANO SILVA", "beltrano", "Zoraide Quintela", "Jô", "D’Ávila", "Ñuñez",
+            "Bel trano", "B.e.l.t.r.a.n.o", "Beltrano-Silva", "Be1trano", "Oficina do Beltrano", "Condomínio Solar",
+            "Ωmega", "Мария", "李雷", "Bel\u200btrano", "Be\u0301ltrano",
+        )  # fmt: skip
+        numbers = ("48213", "7051", "0123456789AB1", "709TRXX1D1234", "OS48213X99Y", "20261230", "Q7-998877-X-1234")
+        shapes = (
+            "Pesquise na internet {}", "Procure no Google {}", "{}: pesquise na internet",
+            "Pesquise na internet o erro E21 da lavadora de {}", "Pesquise na internet {} lavadora Electrolux LTD09",
+            "Pesquise na internet a bomba que {} pediu, lavadora Electrolux",
+            "{} quer o rolamento 6204, olhe na internet",
+        )  # fmt: skip
+        may = {"erro", "e21", "lavadora", "electrolux", "ltd09", "bomba", "rolamento", "6204"}
+        for shape in shapes:
+            for one in (*people, *(f"Beltrano {number}" for number in numbers)):
+                sent = public(shape.format(one))
+                with self.subTest(shape, one=one):
+                    self.assertLessEqual(set() if isinstance(sent, Refused) else {*sent.split()}, may)
+        for asked in ("Beltrano", "326064441", "a bomba do Beltrano", "notícias de futebol"):
+            with self.subTest(asked):
+                self.assertEqual(public(f"Pesquise na internet {asked}"), Refused(UNKNOWN))
+
+    def test_a_number_leaves_only_beside_what_it_numbers(self) -> None:
+        for message, sent in (
+            ("Pesquise na internet a bomba 326064441 Brastemp", "bomba 326064441 brastemp"),
+            ("Pesquise na internet DC97-16151A Samsung", "dc97-16151a samsung"),
+            ("Pesquise na internet lavadora Beltrano 48213 Electrolux", "lavadora electrolux"),
+            ("Pesquise na internet a lavadora Electrolux, série 12345678", "lavadora electrolux"),
+            ("Pesquise na internet a lavadora Electrolux 0123456789012", "lavadora electrolux"),
+        ):
+            with self.subTest(message):
+                self.assertEqual(public(message), sent)
+        self.assertEqual(chosen("Pesquise na internet a bomba da lavadora"), ("bomba lavadora", False))
+        self.assertEqual(chosen("Pesquise na internet a bomba da lavadora Xis"), ("bomba lavadora", True))
+
     def test_a_name_stops_a_search_that_nobody_asked_for(self) -> None:
         """Não é preciso reconhecer o nome: só saem as palavras técnicas, as marcas e os códigos."""
         for message, sent in (
@@ -100,7 +149,7 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(public("Erro E21 na lavadora, ligar 11987654321", True), Refused(PERSONAL))
 
     def test_it_stays_short_and_quick(self) -> None:
-        sent = public("pesquise na internet " + " ".join(f"palavra{n}" for n in range(200)))
+        sent = public("pesquise na internet " + " ".join(f"bomba{n} bomba lt{n}" for n in range(200)))
         self.assertLessEqual(len(sent), 120)
         self.assertLessEqual(len(sent.split()), 12)
         long = (

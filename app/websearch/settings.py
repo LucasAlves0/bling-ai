@@ -1,5 +1,6 @@
 """O que a empresa decidiu sobre a pesquisa na internet, e o livro do que foi pesquisado. Sem uma decisão, nada sai."""
 
+import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -14,7 +15,12 @@ from app.access.permissions import Permission, Role
 from app.access.team import TeamChanged, administering
 from app.database.engine import Database
 from app.database.models import WebSettings
+from app.jobs.worker import Chore
 from app.websearch.service import Found
+
+logger = logging.getLogger("app.jobs")
+
+BATCH, MOST_BATCHES = 1000, 50  # o resto fica para a próxima vez
 
 
 class Mode(StrEnum):
@@ -130,6 +136,23 @@ async def reserve(database: Database, who: Identity, origin: Origin, words: Sequ
             {"id": made, "origin": origin, "words": list(words)},
         )
     return made if why is None else NotNow(why)
+
+
+async def forget(database: Database) -> None:
+    """Pelo worker: apaga as linhas de mais de 30 dias, em lotes. O prazo é do banco, e foi decidido por Lucas."""
+    gone = 0
+    for _ in range(MOST_BATCHES):
+        async with database.transaction() as session:
+            found = await session.scalar(text("SELECT forget_web_searches(:batch)"), {"batch": BATCH})
+        gone += found
+        if found < BATCH:
+            break
+    if gone:
+        logger.info("Pesquisas na internet apagadas pelo prazo de 30 dias: %d.", gone)
+
+
+def forgetting_chore() -> Chore:
+    return Chore("prazo das pesquisas", 3600, forget)
 
 
 async def settle(database: Database, who: Identity, search: uuid.UUID, found: Found | None) -> None:

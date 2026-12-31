@@ -16,7 +16,7 @@ from app.assistant.phrases import fold
 from app.database.engine import Database
 from app.websearch import settings
 from app.websearch.contracts import Seen, WebUnavailable
-from app.websearch.query import EMPTY, MOST_CHARS, MOST_WORDS, Refused, names_something, public
+from app.websearch.query import EMPTY, MOST_CHARS, MOST_WORDS, UNKNOWN, Refused, chosen, names_something, public
 from app.websearch.service import Found, Reference, WebSearch
 from app.websearch.settings import NotNow, Origin, WebPolicy
 
@@ -29,6 +29,10 @@ NOT_CHECKED = (
 FAILED = "A pesquisa na internet não respondeu agora. Tente de novo em alguns minutos."
 WITHOUT = "Esta instalação ainda não pesquisa na internet."
 CUT = "A busca leva poucas palavras: confira, em “Enviado à busca”, se o principal da pergunta está lá."
+STAYED = (
+    "Só envio palavras que reconheço como públicas: aparelho, peça, marca, modelo, código e defeito. O resto da "
+    "mensagem ficou aqui."
+)
 OFF = "A pesquisa na internet está desligada nesta empresa. Quem a liga é o proprietário."
 REFUSED = {
     NotNow.OFF: OFF,
@@ -55,16 +59,19 @@ class Search:
 
     words: str  # já são só as públicas: é exatamente o que sai
     origin: Origin
+    stayed: bool = False  # se algo da mensagem não saiu
 
 
 def wanted(message: str, continues: bool = False) -> Search | str:
     """A pesquisa que a pessoa pediu, ou a frase que diz por que nada foi enviado."""
-    found = Refused(EMPTY) if continues and not names_something(message) else public(message)
+    found, stayed = (Refused(EMPTY), False) if continues and not names_something(message) else chosen(message)
     if isinstance(found, Refused):
         if found.why == EMPTY:
             return "O que devo pesquisar na internet? Escreva o assunto na mesma mensagem."
+        if found.why == UNKNOWN:
+            return f"Não pesquisei: {found.why}. Escreva de novo com o aparelho, a peça, a marca, o modelo ou o código."
         return f"Não pesquisei: {found.why}. Escreva a pergunta sem isso."
-    return Search(found, Origin.MANUAL)
+    return Search(found, Origin.MANUAL, stayed)
 
 
 def unasked(message: str) -> Search | None:
@@ -137,11 +144,12 @@ def kept(one: Reference) -> dict[str, Any]:
     }  # fmt: skip
 
 
-def detail(found: Found) -> dict[str, Any]:
+def detail(found: Found, stayed: bool = False) -> dict[str, Any]:
     criteria = [["Enviado à busca", found.query], ["Buscador", found.engine]]
     if found.cached:
         criteria.append(["Resultado", "O mesmo de uma pesquisa igual, feita há menos de uma hora"])
     warnings = [CUT] if len(found.query.split()) >= MOST_WORDS or len(found.query) > MOST_CHARS - 20 else []
+    warnings += [STAYED] if stayed else []
     return {
         "criterios": criteria,
         "avisos": warnings,

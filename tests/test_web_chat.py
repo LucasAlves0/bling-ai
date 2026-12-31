@@ -91,10 +91,18 @@ class WebChatTests(unittest.IsolatedAsyncioTestCase):
             ("Pesquise na internet isso", False, "O que devo pesquisar"),
             ("Pesquise na internet o preço de mercado", True, "O que devo pesquisar"),
             ("Pesquise na internet a senha do painel", False, "Não pesquisei"),
+            ("Pesquise na internet Beltrano da Silva", False, "Escreva de novo com o aparelho"),
         ):
             with self.subTest(message):
                 self.assertIn(said, (await self.answer(message, continues)).whole.body)
         self.reserved.assert_not_awaited()
+
+    async def test_what_stayed_here_is_told(self) -> None:
+        outcome = await self.answer("Pesquise na internet o erro E21 da lavadora de Beltrano")
+        self.assertEqual(self.web.asked, ["erro e21 lavadora"])
+        self.assertEqual(outcome.whole.detail["avisos"], [web.STAYED])
+        self.assertNotIn("Beltrano", str(outcome))
+        self.assertNotIn("avisos", (await self.answer()).whole.detail)
 
     async def test_the_reason_for_not_looking_is_said(self) -> None:
         for why in (NotNow.PRIVATE, NotNow.PERSON_DAY, NotNow.COMPANY_DAY):

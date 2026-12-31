@@ -1767,6 +1767,7 @@ class WebSearched(Base):
             ondelete="RESTRICT",
         ),
         Index("ix_web_searches_period", "company_id", "created_at"),
+        Index("ix_web_searches_created_at", "created_at"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True)

@@ -15,7 +15,9 @@ from app.assistant import settings as assistant_settings
 from app.assistant import web as chat
 from app.assistant.engine import ChatAssistant
 from app.assistant.simulated import SimulatedProvider
+from app.config import WorkerDatabase
 from app.database.errors import DatabaseFailure
+from app.websearch import settings as web_settings
 from app.websearch.contracts import Hit, WebUnavailable
 from app.websearch.engines import SimulatedEngine
 from app.websearch.fetch import Reader
@@ -150,9 +152,12 @@ class WebSearchTests(KnowledgeTestCase):
 
     async def test_names_and_store_data_stay_here(self) -> None:
         await self.decide()
-        unit = self.value("SELECT name FROM units WHERE company_id = %s AND name = 'Norte'", A)
+        # Um nome feito de palavras públicas passa pela lista: quem o reconhece é o banco.
+        self.query("UPDATE units SET name = 'Motor Bomba' WHERE company_id = %s AND name = 'Norte'", A)
+        self.addCleanup(self.query, "UPDATE units SET name = 'Norte' WHERE name IN ('Motor Bomba', 'Casa Fria')")
         for message, part in (
-            (f"Pesquise na internet a loja {unit} de lavadoras", chat.REFUSED[chat.NotNow.PRIVATE]),
+            ("Pesquise na internet a loja Motor Bomba de lavadoras", chat.REFUSED[chat.NotNow.PRIVATE]),
+            ("Pesquise na internet a lavadora de Beltrano da Silva 48213", "Escreva de novo com o aparelho"),
             ("Pesquise na internet o telefone 11 98888-7777", "dado pessoal"),
             ("Pesquise na internet quanto vendemos ontem", "dados da empresa"),
             ("Pesquise na internet isso", "Escreva o assunto"),
@@ -163,17 +168,16 @@ class WebSearchTests(KnowledgeTestCase):
                 self.assertEqual(shown, [])
         self.assertEqual(self.engine.asked, [])
         self.assertEqual(self.query("SELECT state FROM web_searches"), [("refused",)])  # a tentativa conta
-        self.query("UPDATE units SET name = 'JL Peças' WHERE company_id = %s AND name = 'Norte'", A)
-        self.addCleanup(self.query, "UPDATE units SET name = 'Norte' WHERE name = 'JL Peças'")
-        answer, _ = await self.replied(self.ana, "Pesquise na internet JL Peças lavadoras")
+        self.query("UPDATE units SET name = 'Casa Fria' WHERE company_id = %s AND name = 'Motor Bomba'", A)
+        answer, _ = await self.replied(self.ana, "Pesquise na internet lavadoras fria")
         self.assertIn(chat.REFUSED[chat.NotNow.PRIVATE], answer["texto"])
         self.assertEqual(self.engine.asked, [])
         await self.decide(version=1, pessoa_por_dia=2)
-        answer, _ = await self.replied(self.ana, "Pesquise na internet JL Peças lavadoras")
+        answer, _ = await self.replied(self.ana, "Pesquise na internet lavadoras fria")
         self.assertIn(chat.REFUSED[chat.NotNow.PERSON_DAY], answer["texto"])  # e não confirma mais nenhum nome
         davi = await self.page(DAVI, B)  # o nome de uma unidade de outra empresa não é segredo desta
         await self.decide(davi)
-        await self.replied(davi, f"Pesquise na internet a loja {unit} de lavadoras")
+        await self.replied(davi, "Pesquise na internet a loja Motor Bomba de lavadoras")
         self.assertEqual(len(self.engine.asked), 1)
 
     async def test_each_person_and_each_company_has_a_limit(self) -> None:
@@ -286,6 +290,27 @@ class WebSearchTests(KnowledgeTestCase):
         answer, shown = await self.replied(self.ana, "Pesquise na internet o erro E98 da lavadora LTD09")
         self.assertNotEqual(answer["estado"], "concluida")
         self.assertEqual(shown, [])
+
+    async def test_after_thirty_days_the_line_is_gone(self) -> None:
+        await self.decide()
+        for number in range(4):
+            await self.replied(self.ana, f"Pesquise na internet o erro E{number}1 da lavadora LTD09")
+        ages = (("29 days 23 hours", 0), ("30 days 1 minute", 1), ("90 days", 2))
+        for age, place in ages:
+            self.query(
+                "UPDATE web_searches SET created_at = now() - %s::interval WHERE id = (SELECT id FROM web_searches "
+                "ORDER BY id OFFSET %s LIMIT 1)", age, place,
+            )  # fmt: skip
+        worker = self.open(WorkerDatabase)
+        with patch.object(web_settings, "BATCH", 1), self.assertLogs("app.jobs", "INFO"):  # um lote por vez, até o fim
+            await web_settings.forget(worker)
+        self.assertEqual(self.value("SELECT count(*) FROM web_searches"), 2)
+        self.assertFalse(self.value("SELECT bool_or(created_at < now() - interval '30 days') FROM web_searches"))
+        await web_settings.forget(worker)  # de novo, não há o que apagar
+        self.assertEqual(self.value("SELECT count(*) FROM web_searches"), 2)
+        with self.assertRaises(DatabaseFailure):  # só o worker apaga
+            async with company_transaction(self.database, identity(ANA)) as operation:
+                await operation.session.execute(text("SELECT forget_web_searches(1)"))
 
     async def test_a_search_that_fails_says_so(self) -> None:
         await self.decide()

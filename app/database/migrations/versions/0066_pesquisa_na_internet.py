@@ -10,6 +10,8 @@ Anterior: 0065
   sem fim conhecido continua contando.
 - A mesma função recusa o nome da empresa, de uma unidade ou de alguém da equipe. Ela devolve só que recusou, porque um
   vendedor não lê os nomes dos colegas.
+- `forget_web_searches` apaga, pelo worker, o que tem mais de 30 dias. O prazo está na função: quem a chama não o
+  encurta. Nenhum limite nem total olha para trás disso.
 - O custo é em bilionésimos de dólar, como em `ai_usage`. Um buscador próprio custa zero.
 """
 
@@ -22,7 +24,7 @@ down_revision = "0065"
 branch_labels = None
 depends_on = None
 
-_API = "bling_ai_api"
+_API, _WORKER = "bling_ai_api", "bling_ai_worker"
 _AUDITED = "'web_settings.changed'"
 _ROLES = "ARRAY['owner'::text, 'admin'::text, 'manager'::text, 'seller'::text]"
 _FUNCTIONS = {
@@ -125,6 +127,25 @@ END $$
 """,
 }
 
+_FORGET = """
+CREATE FUNCTION forget_web_searches(p_batch integer) RETURNS integer
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE gone integer;
+BEGIN
+    IF p_batch IS NULL OR p_batch NOT BETWEEN 1 AND 1000 THEN
+        RAISE EXCEPTION 'Lote fora do permitido.' USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+    WITH old AS (
+        SELECT w.id FROM public.web_searches w
+         WHERE w.created_at < pg_catalog.clock_timestamp() - interval '30 days'
+         ORDER BY w.created_at LIMIT p_batch FOR UPDATE SKIP LOCKED
+    )
+    DELETE FROM public.web_searches w USING old WHERE w.id = old.id;
+    GET DIAGNOSTICS gone = ROW_COUNT;
+    RETURN gone;
+END $$
+"""
+
 
 def _previous(number: str):
     return context.script.get_revision(number).module
@@ -189,12 +210,16 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id", name=op.f("pk_web_searches")),
     )
     op.create_index("ix_web_searches_period", "web_searches", ["company_id", "created_at"])
+    op.create_index("ix_web_searches_created_at", "web_searches", ["created_at"])
 
     _previous("0028")._allow(f"{_known()}, {_AUDITED}")
     for statement in _FUNCTIONS.values():
         op.execute(statement)
     op.execute(f"REVOKE EXECUTE ON FUNCTION {', '.join(_FUNCTIONS)} FROM PUBLIC")
     op.execute(f"GRANT EXECUTE ON FUNCTION {', '.join(_FUNCTIONS)} TO {_API}")
+    op.execute(_FORGET)
+    op.execute("REVOKE EXECUTE ON FUNCTION forget_web_searches(integer) FROM PUBLIC")
+    op.execute(f"GRANT EXECUTE ON FUNCTION forget_web_searches(integer) TO {_WORKER}")
     for table, more in (("web_settings", ""), ("web_searches", " AND (SELECT actor_role()) = 'owner'")):
         op.execute(f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY")
         op.execute(
@@ -206,7 +231,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # A trilha já usada impede a volta: é para antes do primeiro uso.
-    op.execute(f"DROP FUNCTION {', '.join(_FUNCTIONS)}")
+    op.execute(f"DROP FUNCTION forget_web_searches(integer), {', '.join(_FUNCTIONS)}")
     op.drop_table("web_searches")
     op.drop_table("web_settings")
     _previous("0028")._allow(_known())

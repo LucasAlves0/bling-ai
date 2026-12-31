@@ -1286,7 +1286,7 @@ async def online(outcome: Outcome, asked: Asked) -> Outcome:
         # A tela já disse que estava pesquisando, e as palavras podem ter saído: a pessoa fica sabendo das duas coisas.
         return refuse(web.FAILED) if alone else _adding(done, f"Enviei “{search.words}” à busca. {web.FAILED}")
     body = f"{done.whole.body} {web.text(found)}".strip()
-    more = web.detail(found)
+    more = web.detail(found, search.stayed)
     detail = web.beside(done.whole.detail or {}, more, asked.now.isoformat())
     proof = replace(done.whole.proof or Proof(Permission.USE_CHAT, None), web=version)
     return replace(_looked_up(body, detail, proof, done.table), pages=web.table(found))

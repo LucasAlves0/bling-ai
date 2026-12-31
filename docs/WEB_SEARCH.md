@@ -26,11 +26,16 @@ No máximo 12 palavras da mensagem de agora. O histórico, a memória, os arquiv
 | Um endereço de página | a pesquisa é por palavras, e um endereço poderia ser interno |
 | Um nome da casa | o da empresa, de uma unidade ou de alguém da equipe, conferido no banco |
 
-**Quando ninguém pediu a pesquisa, a frase não sai.** Só saem palavras de uma lista: aparelhos, peças, defeitos e medidas, mais as marcas conhecidas e os códigos com algarismos, e são precisas pelo menos duas. O número de série fica. Um nome de gente não está na lista, e por isso não precisa ser reconhecido. Prazo, garantia, devolução e desconto não são procurados: a regra de outra loja enganaria quem pergunta.
+**A frase nunca sai inteira, nem quando a pessoa pede a pesquisa.** Só saem palavras de uma lista de palavras públicas: aparelhos, peças, defeitos, medidas e termos técnicos, mais as marcas conhecidas e os códigos. O nome de um cliente não está na lista, e por isso não precisa ser reconhecido.
+
+- Um código sai se parecer de peça ou de modelo: até 12 letras e algarismos, ou até 9 se forem só algarismos. Só algarismos, ou um código com mais de 8 caracteres, precisam estar ao lado de uma palavra da lista.
+- O número de série e as datas ficam. Um número de pedido ou de telefone, longe de uma palavra técnica, também.
+- Se algo ficou, são precisas pelo menos duas palavras do assunto para pesquisar, e a resposta avisa que parte da mensagem não foi enviada. Se quase nada sobra, a pessoa é convidada a escrever o aparelho, a marca e o defeito.
+- Quando ninguém pediu a pesquisa, são sempre precisas duas palavras. Prazo, garantia, devolução e desconto não são procurados: a regra de outra loja enganaria quem pergunta.
 
 Se a mensagem passar de 12 palavras, os códigos e as marcas têm preferência, e a resposta avisa que a busca leva poucas palavras.
 
-**Limite:** o nome de um cliente, sem nada que o apresente, em uma pesquisa pedida, não tem como ser reconhecido. Por isso a tela mostra o que foi enviado, e o modo automático começa desligado.
+**Limites.** Um nome escrito só com palavras da lista, como "Casa Fria", passa pela lista; se for o nome da empresa, de uma unidade ou de alguém da equipe, o banco o recusa, mas o de um cliente não. Um número curto ao lado de uma palavra técnica pode ser de um pedido, e sai como se fosse de uma peça. E uma palavra técnica que falta na lista não é pesquisada. Por isso a tela mostra o que foi enviado, e o modo automático começa desligado.
 
 ## O que pode ser aberto
 
@@ -73,8 +78,19 @@ Para a loja usar o que foi achado, alguém confere a página e registra em **Bas
 - O mesmo pedido, da mesma empresa, em até uma hora, usa o que já foi lido. Uma empresa não recebe o que outra pesquisou. Isto fica só na memória do processo.
 - Um buscador que falha três vezes descansa um minuto, e o próximo da lista responde. Sem nenhum, a pessoa é avisada; a resposta da base ou da biblioteca sai sem a internet.
 - Uma recusa por nome da casa também conta no limite do dia. Sem isso, daria para descobrir nomes da equipe tentando.
-- `web_searches` guarda quem, quando, por onde, com que resultado e a que custo. **Não guarda as palavras.** O proprietário vê os totais. Uma pesquisa sem fim conhecido continua contando. **Ainda não há prazo para apagar estas linhas**: é uma decisão do proprietário.
+- `web_searches` guarda quem, quando, por onde, com que resultado e a que custo. **Não guarda as palavras.** O proprietário vê os totais. Uma pesquisa sem fim conhecido continua contando.
 - O registro do servidor traz só quantidades e tempo.
+
+### Por quanto tempo cada coisa fica
+
+| O que | Onde | Prazo |
+| --- | --- | --- |
+| Uma linha por pesquisa: quem, quando, por onde, resultado e custo | `web_searches` | **30 dias.** O worker apaga de hora em hora, em lotes. O prazo está na função do banco, e quem a chama não o muda |
+| Os trechos lidos, para não repetir o pedido | Memória da API | Até uma hora, ou até a API reiniciar |
+| A pergunta e a resposta, com as palavras enviadas e os endereços | A conversa da pessoa | O da conversa. Uma conversa temporária não guarda |
+| Quantidades e tempo | Registro do servidor | O do registro do servidor |
+
+Com o worker parado, as linhas passam dos 30 dias, e saem quando ele volta.
 
 ## Antes de ligar de verdade
 

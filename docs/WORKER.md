@@ -2,7 +2,7 @@
 
 Um processo separado, o worker, executa tarefas guardadas em uma fila no PostgreSQL. A API pode reiniciar sem perder tarefas, e uma tarefa demorada não prende uma requisição.
 
-A tarefa `acesso.email` envia convites e confirmações, e `pdv.evento` trata os [avisos do caixa](POS_EVENTS.md). As outras duas, `demo.evento` e `demo.arquivo`, são **fictícias**, para validar e estudar a fila. Nada está ligado à IA nem ao experimento do PDV. De hora em hora, o worker também apaga o que terminou há mais de 30 dias.
+A tarefa `acesso.email` envia convites e confirmações, e `pdv.evento` trata os [avisos do caixa](POS_EVENTS.md). As outras duas, `demo.evento` e `demo.arquivo`, são **fictícias**, para validar e estudar a fila. Nada está ligado à IA nem ao experimento do PDV. De hora em hora, o worker também apaga o que terminou há mais de 30 dias, na fila e no registro de uso da [pesquisa na internet](WEB_SEARCH.md#por-quanto-tempo-cada-coisa-fica).
 
 ## Experimentar
 

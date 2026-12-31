@@ -330,6 +330,7 @@ class PermissionTests(DatabaseTestCase):
                 ("forget_email_proof", False, safe_path, []),
                 ("forget_learning_runs", True, safe_path, worker),
                 ("forget_pos_orders", True, safe_path, worker),
+                ("forget_web_searches", True, safe_path, worker),
                 ("guard_extra_permissions", False, safe_path, []),
                 ("hold_bling", True, safe_path, both),
                 ("housekeeping", True, safe_path, worker),

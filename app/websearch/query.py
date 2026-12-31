@@ -1,7 +1,9 @@
 """O que pode sair daqui para um buscador: poucas palavras públicas, tiradas só da mensagem de agora.
 
-O histórico, a memória, os arquivos, os dados do Bling e a proposta do modelo nunca entram. Na dúvida, nada sai, e a
-pessoa é avisada: um texto recusado custa uma frase a mais, e um dado de cliente enviado não volta.
+O histórico, a memória, os arquivos, os dados do Bling e a proposta do modelo nunca entram. Só sai o que está em uma
+lista de palavras públicas, mesmo quando a pessoa pede a pesquisa: um nome não precisa ser reconhecido para ficar.
+
+Na dúvida, nada sai, e a pessoa é avisada: um texto recusado custa uma frase a mais, e um dado enviado não volta.
 """
 
 import re
@@ -26,6 +28,7 @@ INTERNAL = "a mensagem fala de dados da empresa, que não saem daqui"
 SECRET = "a mensagem parece ter uma senha ou uma chave de acesso"  # noqa: S105 (uma frase)
 LINK = "a mensagem tem um endereço de página, e eu só pesquiso palavras"
 EMPTY = "não achei o que pesquisar"
+UNKNOWN = "só envio palavras que reconheço como públicas, e as desta mensagem não bastam"
 
 _BARE = re.compile(r"\b(?:n[ao]|pela) (?:internet|web|google)\b|\bonline\b")
 _VERB = re.compile(
@@ -123,7 +126,30 @@ _TECHNICAL = (
         """
     )
 )
+# O que mais uma pessoa pede à internet, sem ser um nome. Só vale quando ela pede.
+_GENERAL = listed(
+    """
+    preco precos valor custa comprar compra venda onde loja lojas mercado marca modelo modelos fabricante
+    fabricantes original originais genuino genuina paralelo paralela similar similares equivalencia
+    compatibilidade substituto substituta substituicao trocar troca montar montagem desmontar desmontagem conserto
+    consertar reparo reparar arrumar peca pecas lista catalogo explodida explodido vista pdf foto imagem video
+    ficha especificacao especificacoes dados datasheet pnc revisao versao serve recall aviso norma normas abnt
+    inmetro procel selo certificado certificacao consumo energia eficiencia energetica economia economica garantia
+    fabrica assistencia autorizada autorizadas tecnica tecnico tecnicos oficial site lancamento lancamentos ano
+    novo nova usado usada antigo antiga universal nacional importado importada diferenca comparar comparacao
+    melhor melhores recomendado recomendada opcoes como funciona funcionamento funcao ciclo ciclos programa
+    programas passo passos resolver solucao solucoes corrigir ajustar ajuste regular regulagem calibrar resetar
+    reset reiniciar configurar modo botao botoes tecla teclado cabo fio fios conector chicote tomada disjuntor
+    fusivel ligacao aterramento gas fluido refrigerante oleo graxa lubrificante silicone cola parafuso parafusos
+    chave ferramenta ferramentas inox aluminio cobre plastico quente fria frio alto alta baixo baixa forte fraco
+    grande pequeno pequena cheio vazio aberta aberto fechada fechado parado parada lento lenta rapido rapida
+    externo externa interno interna superior inferior dianteiro traseiro lateral esquerdo direito
+    """
+)
 _CODE = re.compile(r"[a-z]{0,5}[-./]?\d[\w./-]{0,19}")
+_MOST_CODE, _MOST_DIGITS = 12, 9  # de peça ou de modelo; mais do que isso costuma ser série, pedido ou nota
+_SPEAKS_ALONE = 8  # um modelo, como LTD09, diz o que é. Só algarismos, ou um código mais longo, precisam de contexto
+_DISGUISED = re.compile(r"[a-z]+\d[a-z]{4,}")  # uma palavra com uma letra trocada por um algarismo
 _DATE = re.compile(r"\d{1,2}[/.-]\d{1,2}(?:[/.-]\d{2,4})?")
 _SERIAL = re.compile(r"\b(?:n(?:umero|o|\.)? de serie|serie|serial|sn|imei|lote)\W+(?:e\W+)?[\w./-]+")
 # Uma regra desta loja não está na internet: a de outra enganaria quem pergunta.
@@ -195,48 +221,74 @@ def _has_a_person(folded: str) -> bool:
     return False
 
 
-def _is_technical(word: str) -> bool:
+def _is_code(word: str) -> bool:
+    letters = re.sub(r"[\W_]", "", word)
+    most = _MOST_DIGITS if letters.isdigit() else _MOST_CODE
+    if not 1 < len(letters) <= most or _DISGUISED.fullmatch(letters):
+        return False
+    return _CODE.fullmatch(word) is not None and _DATE.fullmatch(word) is None
+
+
+def _is_known(word: str, listed_ones: frozenset[str]) -> bool:
     if word in ("nao", "sem") or word in _BRANDS:
         return True
-    if any(char.isdigit() for char in word):
-        return _CODE.fullmatch(word) is not None and _DATE.fullmatch(word) is None and len(word) > 1
-    return word in _TECHNICAL or all(part in _TECHNICAL for part in re.split(r"[/-]", word))
+    return all(part in listed_ones or part.removesuffix("s") in listed_ones for part in re.split(r"[/-]", word))
+
+
+def _public_ones(words: list[str], unasked: bool) -> list[str]:
+    """As que podem sair. Um número só vale ao lado do que ele numera: “Beltrano 48213” não diz o que é."""
+    listed_ones, kept, before = _TECHNICAL if unasked else _TECHNICAL | _GENERAL, [], None
+    said = [one for one in words if one not in _FILLER or one in listed_ones]
+    for place, one in enumerate(said):
+        if any(char.isdigit() for char in one):
+            after = said[place + 1] if place + 1 < len(said) else ""
+            beside = before if before is not None else _is_known(after, listed_ones) if after else False
+            letters = re.sub(r"[\W_]", "", one)
+            fits = _is_code(one) and (beside or not (letters.isdigit() or len(letters) > _SPEAKS_ALONE))
+        else:
+            fits = _is_known(one, listed_ones)
+        if fits:
+            kept.append(one)
+        before = fits
+    return kept
 
 
 def public(message: str, unasked: bool = False) -> str | Refused:
-    """As palavras que saem, na ordem em que foram escritas. `unasked`: a pessoa não pediu a internet.
+    return chosen(message, unasked)[0]
 
-    Os nomes da empresa, das unidades e da equipe quem confere é o banco, em `reserve_web_search`. O de um cliente sem
-    nada que o apresente não tem como ser reconhecido: por isso a tela mostra o que foi enviado. Quando ninguém pediu a
-    pesquisa, a frase não sai: só as palavras técnicas conhecidas, as marcas e os códigos que estão nela.
+
+def chosen(message: str, unasked: bool = False) -> tuple[str | Refused, bool]:
+    """As palavras que saem, na ordem em que foram escritas, e se alguma ficou. `unasked`: ninguém pediu a internet.
+
+    Só saem palavras conhecidas, marcas e códigos com jeito de peça ou modelo. O resto fica, sem que se precise saber o
+    que é: o nome de um cliente, solto na frase, não tem como ser reconhecido. Os nomes da empresa, das unidades e da
+    equipe, que podem ser feitos de palavras comuns, quem confere é o banco, em `reserve_web_search`.
     """
     folded = fold(message)
     if _LINK.search(folded) and not _EMAIL.search(folded):
-        return Refused(LINK)
+        return Refused(LINK), False
     if _SECRET.search(folded):
-        return Refused(SECRET)
+        return Refused(SECRET), False
     if _EMAIL.search(folded) or _DOCUMENT.search(folded) or _PLACE.search(folded) or _has_a_person(folded):
-        return Refused(PERSONAL)
+        return Refused(PERSONAL), False
     if not unasked and _SOMEONE.search(folded):
-        return Refused(PERSONAL)
+        return Refused(PERSONAL), False
     if unasked and (_MENTIONED.search(folded) or _RULES.search(folded)):  # falou da internet, e não a pediu
-        return Refused(EMPTY)
+        return Refused(EMPTY), False
     # “Pesquise na internet o preço de venda” fala do mercado; “nossas vendas”, da empresa. Não se sabe: nada sai.
     asked = _AMOUNT.sub(" ", _BARE.sub(" ", _VERB.sub(" ", _HOUSE.sub(" ", folded))))
     if _INTERNAL.search(asked):
-        return Refused(INTERNAL)
-    asked = _ASIDE.sub(" ", asked)
-    if unasked:
-        asked = _SERIAL.sub(" ", asked)
-    words = [one.strip("./+-") for one in _WORD.findall(asked)]
-    kept = list(dict.fromkeys(one for one in words if one and one not in _FILLER))
-    if unasked:
-        kept = [one for one in kept if _is_technical(one)]
+        return Refused(INTERNAL), False
+    asked = _SERIAL.sub(" ", _ASIDE.sub(" ", asked))
+    words = [word for one in _WORD.findall(asked) if (word := one.strip("./+-"))]
+    kept = list(dict.fromkeys(_public_ones(words, unasked)))
+    stayed = any(one not in kept and one not in _FILLER for one in words)
     subject = [one for one in kept if len(one) > 2 and one not in _VAGUE]
-    if not subject or (unasked and len(subject) < 2):
-        return Refused(EMPTY)
     if _POINTS.search(asked) and not names_something(asked):
-        return Refused(EMPTY)
+        return Refused(EMPTY), False
+    # Com algo que ficou, uma palavra só já não é a pergunta da pessoa.
+    if len(subject) < (2 if unasked or stayed else 1):
+        return Refused(UNKNOWN if stayed and not unasked else EMPTY), False
     if len(kept) > MOST_WORDS:  # o código e a marca costumam vir no fim de uma pergunta longa
         first = sorted(kept, key=lambda one: not (one in _BRANDS or any(char.isdigit() for char in one)))[:MOST_WORDS]
         kept = [one for one in kept if one in first]
@@ -245,4 +297,4 @@ def public(message: str, unasked: bool = False) -> str | Refused:
         if len(text) + len(one) + 1 > MOST_CHARS:
             break
         text = f"{text} {one}".strip()
-    return text or Refused(EMPTY)
+    return text, stayed
