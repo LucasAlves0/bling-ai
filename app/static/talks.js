@@ -186,6 +186,8 @@ export function createTalks({
           update({ writing: { ...writing, turn, answer: data.resposta } });
         } else if (kind === "texto") {
           update({ writing: { ...writing, text: writing.text + data.texto } });
+        } else if (kind === "andamento") {
+          update({ writing: { ...writing, doing: data.etapa } });
         } else if (kind === "dados") {
           update({ writing: { ...writing, tables: [...writing.tables, data] } });
         } else if (kind === "fim") {

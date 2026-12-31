@@ -255,6 +255,7 @@
             <button id="talk-send" type="submit" class="round" aria-label="Enviar a pergunta" disabled><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#send"></use></svg></button>
             <button id="talk-stop" type="button" class="round" aria-label="Parar a resposta" hidden><svg class="icon" aria-hidden="true"><use href="/static/icons.svg#close"></use></svg></button>
           </div>
+          <button id="talk-web" type="button" class="secondary composer-option" hidden>Pesquisar na internet</button>
           <label id="talk-model-row" class="composer-option" hidden>Modelo <select id="talk-model" aria-describedby="talk-model-absent"></select></label>
           <p id="talk-model-absent" class="hint" hidden></p>
           <p id="talk-help" class="help">Só você vê suas conversas. Evite escrever dados de clientes.</p>
@@ -854,6 +855,26 @@
             <p class="hint">É uma estimativa. A cobrança certa está no painel de cada provedor. Nenhuma pergunta aparece aqui.</p>
             <div id="assistant-usage" class="stack"></div>
           </section>
+          <form id="web-form" class="stack card" method="post" aria-label="Configurar a pesquisa na internet">
+            <h3>Pesquisa na internet</h3>
+            <p id="web-state" class="message"></p>
+            <p id="web-help" class="hint">Só saem palavras da própria pergunta, e a pessoa vê quais foram. Uma mensagem com dado de cliente, senha, nome da equipe ou assunto da empresa não é pesquisada. O que volta nunca entra na base técnica sozinho.</p>
+            <label>Quando pesquisar <select name="modo" aria-describedby="web-help"><option value="off">Nunca</option><option value="manual">Só quando a pessoa pedir</option><option value="automatic">Também quando a base e a biblioteca não tiverem a resposta</option></select></label>
+            <fieldset>
+              <legend>Quem pode pesquisar</legend>
+              <label class="choice"><input name="perfis" type="checkbox" value="owner"> Proprietário</label>
+              <label class="choice"><input name="perfis" type="checkbox" value="admin"> Administrador</label>
+              <label class="choice"><input name="perfis" type="checkbox" value="manager"> Gerente</label>
+              <label class="choice"><input name="perfis" type="checkbox" value="seller"> Vendedor</label>
+            </fieldset>
+            <div class="filters">
+              <label>Pesquisas de cada pessoa, por dia <input name="pessoa_por_dia" type="number" min="1" max="5000" step="1" inputmode="numeric" required></label>
+              <label>Pesquisas da empresa, por dia <input name="empresa_por_dia" type="number" min="1" max="5000" step="1" inputmode="numeric" required></label>
+            </div>
+            <p id="web-usage" class="hint"></p>
+            <p id="web-form-error" class="warning" role="alert"></p>
+            <div class="actions"><button type="submit">Gravar</button></div>
+          </form>
         </div>
       </div>
 

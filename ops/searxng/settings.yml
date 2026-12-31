@@ -1,0 +1,30 @@
+# O SearXNG da decisão 0009. O que não está aqui segue o padrão dele.
+use_default_settings:
+  engines:
+    keep_only: [duckduckgo, bing, startpage, mojeek]
+
+general:
+  instance_name: "Teseu"
+  debug: false
+  enable_metrics: false
+
+search:
+  safe_search: 1
+  autocomplete: ""
+  default_lang: "pt-BR"
+  formats: [html, json]
+
+server:
+  limiter: false  # só esta máquina o alcança
+  image_proxy: false
+  method: "POST"  # as palavras não ficam em um endereço
+
+outgoing:
+  request_timeout: 4.0
+  max_request_timeout: 5.0
+
+engines:
+  - {name: duckduckgo, disabled: false}
+  - {name: bing, disabled: false}
+  - {name: startpage, disabled: false}
+  - {name: mojeek, disabled: false}

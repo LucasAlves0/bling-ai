@@ -19,6 +19,7 @@ from app.knowledge.contract import Channel
 from app.knowledge.published import current
 from app.mcp_auth import ConnectionChanged
 from app.sales_service import Company
+from app.websearch.settings import read_in
 
 Needs = Permission | tuple[Permission, ...]
 
@@ -35,13 +36,14 @@ def written(needs: Needs | None) -> str | None:
 @dataclass(frozen=True)
 class Proof:
     needs: Needs  # todas as que a leitura usou: perder uma basta para a resposta não valer
-    generation: int | None  # a conexão do Bling em que tudo foi lido; sem nenhuma das três fontes, a prova não vale
+    generation: int | None  # a conexão do Bling em que tudo foi lido; sem nenhuma fonte, a prova não vale
     deposits: DepositScope | None = None  # só o estoque é separado por unidade
     unit: uuid.UUID | None = None
     rules: int | None = None  # a versão da regra, se a resposta só vale por ela
     base: uuid.UUID | None = None  # a publicação da base técnica: revogada ou trocada, a resposta não sai
     documents: tuple[tuple[uuid.UUID, int], ...] = ()  # os da biblioteca, com a versão citada de cada um
     owners: frozenset[uuid.UUID] = frozenset()  # as unidades desses documentos
+    web: int | None = None  # se há algo da internet, a versão da decisão do proprietário que a permitiu
 
     @property
     def units(self) -> frozenset[uuid.UUID] | None:
@@ -57,8 +59,12 @@ async def holds(operation: Operation, proof: Proof) -> bool:
     """Se o que foi lido ainda vale, na transação de quem vai entregar. Perder e recuperar também muda a prova."""
     if any(refusal(operation.access, one) for one in each(proof.needs)):
         return False
-    if proof.generation is None and proof.base is None and not proof.documents:
+    if proof.generation is None and proof.base is None and not proof.documents and proof.web is None:
         return False
+    if proof.web is not None:
+        policy = await read_in(operation.session, operation.access.company_id)
+        if policy.version != proof.web or not policy.lets(operation.access.role):
+            return False
     if proof.generation is not None and await connection_generation(operation) != proof.generation:
         return False
     if proof.base is not None:

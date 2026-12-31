@@ -57,7 +57,10 @@ class SettingsTests(AssistantTestCase):
         return (await (tab or self.ana).get("/assistente/modelos")).json()
 
     async def test_nothing_is_on_until_the_owner_decides(self):
-        self.assertEqual(await self.choices(), {"ligado": False, "anexos": False, "modelos": [], "indisponiveis": []})
+        self.assertEqual(
+            await self.choices(),
+            {"ligado": False, "anexos": False, "internet": False, "modelos": [], "indisponiveis": []},
+        )
         conversation = await self.new()
         refused = await self.ana.post(
             f"/conversas/{conversation}/perguntas", chave=str(uuid.uuid4()), mensagem="Quanto vendemos?"

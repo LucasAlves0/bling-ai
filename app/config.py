@@ -309,6 +309,42 @@ def load_knowledge_settings(env_file: str | Path | None = ".env") -> KnowledgeSe
     raise KnowledgeConfigurationError(f"configuração inválida ({', '.join(names)}).")
 
 
+class WebConfigurationError(Exception):
+    """Mensagem sem valores."""
+
+
+class WebSearchSettings(BaseSettings):
+    """A pesquisa na internet (docs/WEB_SEARCH.md). Sem um buscador, ela não existe nesta instalação."""
+
+    # O endereço de um SearXNG deste operador. Nem a página, nem o modelo, nem o banco podem mudá-lo.
+    search_url: str = ""
+
+    model_config = SettingsConfigDict(
+        env_prefix="WEB_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        env_ignore_empty=True,
+        hide_input_in_errors=True,
+    )
+
+    def address(self) -> str:
+        """Conferido. Quem monta o assistente entrega a ele `websearch.service.own(address)`."""
+        if not self.search_url:
+            return ""
+        try:
+            address = urlsplit(self.search_url)
+            host, port = address.hostname, address.port
+        except ValueError:
+            host = port = None
+        # Fora deste computador, as palavras pesquisadas só andam cifradas.
+        local = host in ("127.0.0.1", "::1") and port is not None
+        plain = address.username or address.password or address.query or address.fragment if host else True
+        if plain or not (address.scheme == "https" or (address.scheme == "http" and local)):
+            raise WebConfigurationError("WEB_SEARCH_URL precisa ser https, ou http://127.0.0.1 com a porta.")
+        return self.search_url
+
+
 class ChatConfigurationError(Exception):
     """Mensagem sem valores."""
 

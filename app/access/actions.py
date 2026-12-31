@@ -27,6 +27,7 @@ class Resource(StrEnum):
     OFFER_RULE = "offer_rule"  # quem leva X pode precisar de Y
     OFFER_SETTINGS = "offer_settings"  # se as vendas são avaliadas; o registro é o da empresa
     ASSISTANT_SETTINGS = "assistant_settings"  # os modelos aprovados; o registro é o da empresa
+    WEB_SETTINGS = "web_settings"  # se a loja pesquisa na internet; o registro é o da empresa
     ALERT_RULE = "alert_rule"  # quando avisar quem acompanha a loja
     ALERT_SETTINGS = "alert_settings"  # se a loja recebe alertas; o registro é o da empresa
     LEARNING = "learning"  # o que as vendas passadas sugerem: a análise, a decisão ou a publicação
@@ -83,6 +84,7 @@ class Action(StrEnum):
     OFFER_RULE_ARCHIVED = "offer_rule.archived"
     OFFER_SETTINGS_CHANGED = "offer_settings.changed"
     ASSISTANT_SETTINGS_CHANGED = "assistant_settings.changed"
+    WEB_SETTINGS_CHANGED = "web_settings.changed"
     ALERT_RULE_SAVED = "alert_rule.saved"  # uma versão nova, ainda parada
     ALERT_RULE_ACTIVATED = "alert_rule.activated"
     ALERT_RULE_PAUSED = "alert_rule.paused"
