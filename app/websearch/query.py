@@ -99,12 +99,12 @@ _OURS = re.compile(
 # “A OS da lavadora LTD09 é 48213”: não se sabe qual número é da loja, e nenhum número solto sai. O artigo “os” se
 # escreve igual: conta a sigla em maiúsculas, ou “a os”.
 _OURS_SAID = re.compile(
-    r"\bOS\b|\bO\.\s?S\.|\bNF-?(?:[CS]?-?[Ee])?\b|\b(?i:(?:a|as|da|das|na|nas|uma|essa|esta|minha) os)\b|"
+    r"\bOS\b|\bO\.\s?S\.|\b(?i:nf-?(?:[cs]?-?e)?)\b|\b(?i:(?:a|as|da|das|na|nas|uma|essa|esta|minha) os|os d[aeo])\b|"
     r"\b(?i:ordem de servi[cç]o|chamado|protocolo|ticket|nota|recibo|cadastro)\b"
 )
-_LOOSE = re.compile(r"(?<![\w./-])\d{3,}(?:[/.-]\d+)*(?![\w/-]|\.\w)")
+_LOOSE = re.compile(r"(?<![\w./-])(?:\d{3,}|\d{1,3}(?:\.\d{3})+)(?:[/.-]\w+)*(?!\w)")
 _OUR_CODE = re.compile(
-    r"(?:os|nf[cs]?e?|ped|pedido|orc|oc|pv|ov)[-./]?\d{3,}(?:[-./]\d+)*"
+    r"(?:no?|os|nf[cs]?e?|ped|pedido|orc|oc|pv|ov)[-./]?\d{3,}(?:[-./]\d+)*"
 )  # “OS-48213/26”, “NFe48213”
 _FILLER = listed(
     """
@@ -117,8 +117,8 @@ _FILLER = listed(
     """
 )
 _ASIDE = re.compile(
-    r"\bnao (?:sei|entend[io]|entendo|achei|achamos|encontrei|encontramos|lembro|tenho|temos|conheco|conhecemos|"
-    r"sabemos|consigo (?:achar|encontrar))\b"
+    r"\bnao (?:sei|entend[io]|entendo|achei|achamos|encontrei|encontramos|lembro|conheco|conhecemos|"
+    r"sabemos|(?:tenho|temos)(?= (?:os?|as?|uma?) )|consigo (?:achar|encontrar))\b"
 )
 # “E quanto custa?” e “procure de novo”: sozinhas, não dizem de que se fala.
 _VAGUE = listed(

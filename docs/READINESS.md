@@ -36,6 +36,20 @@ Todo o código desta página está **implementado e integrado** à `main`. Integ
 | 16.4 | Publicar, restaurar e voltar | Simulado | O ensaio, `test_backup.py`, `test_offsite.py` | Um ensaio no servidor escolhido. Lugar externo da cópia, chaves e perda aceitável |
 
 
+## Para começar a homologação local (13.5)
+
+O código da Frente A está integrado, testado com dados inventados e desligado por padrão. A homologação local pode começar com a [demonstração](DEMO.md). O que só o proprietário faz ou decide, e o que cada item destrava:
+
+| Item | Sem ele | Quem e como |
+| --- | --- | --- |
+| Conectar a conta do Bling neste computador, em pessoa | Tudo do Bling continua simulado | Proprietário. Antes de guardar um dado real valem a DT-27 e a DT-41. Depois, a [conferência](BLING_MODULES.md#para-ligar-a-conferência-em-uma-conta-real) e o lote de até 30 produtos |
+| Credencial de um modelo | O assistente responde com regras, e não com um modelo | Proprietário, com o [comando da comparação](EVALUATION.md#a-comparação-autorizada). Texto livre continua bloqueado (DT-55) |
+| Quem opera o buscador | A pesquisa na internet não responde | Proprietário. O [SearXNG local](WEB_SEARCH.md#a-primeira-medição) basta para experimentar |
+| Máquina Linux para os anexos | Fotos e PDFs continuam desligados | Proprietário (DT-52) |
+| Registros verificados por uma pessoa, e a chave de publicação | A base técnica responde que não sabe | Proprietário e revisores que ele autorizar, na base privada |
+
+Nenhum deles impede de percorrer as telas, os perfis e os fluxos com dados fictícios.
+
 ## O que foi tentado de propósito
 
 | Situação | O que se espera | Prova |
