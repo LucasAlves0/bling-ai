@@ -76,9 +76,11 @@ Vulnerabilidades conhecidas. O `pip-audit` fica em um ambiente próprio para nã
 ```powershell
 py -3.12 -m venv .venv-audit
 .\.venv-audit\Scripts\python.exe -m pip install pip-audit==2.10.1
-.\.venv-audit\Scripts\pip-audit.exe -r requirements-dev.txt --no-deps --disable-pip
+.\.venv-audit\Scripts\python.exe -m tools.audit
 npm audit
 ```
+
+O comando confere os dois arquivos de dependências e falha se algum pacote fixado não foi lido. Um aviso sem correção publicada pode ser aceito em `tools/audit.py`, com a data e o motivo. A exceção cai sozinha: quando sair a correção, a verificação falha até o pacote ser atualizado.
 
 ## O que cada arquivo cobre
 
