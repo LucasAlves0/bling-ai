@@ -13,4 +13,5 @@ Formato sugerido: identificador permanente, título, data, estado (proposto/acei
 | [0006 · Roteamento por regras, contexto por necessidade e nenhum cache de respostas](0006-roteamento-contexto-e-cache.md) | Proposta. Só com modelos simulados |
 | [0007 · Respostas gerais só com uma fonte escrita](0007-respostas-gerais-com-fonte.md) | Proposta. O texto livre continua bloqueado |
 | [0008 · O caminho de volta de quem perdeu todas as provas](0008-recuperacao-humana.md) | Proposta. Nada existe no código |
+| [0009 · Pesquisa na internet com um buscador próprio](0009-pesquisa-na-internet.md) | Proposta. O código está desligado |
 | [0003 · Leitura das conversas de alguém por quem administra](0003-leitura-de-conversas.md) | Proposta. Nada foi habilitado |

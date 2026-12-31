@@ -1,0 +1,45 @@
+# O buscador próprio da decisão 0009, só para medir nesta máquina. Não faz parte de nenhum ambiente: docs/WEB_SEARCH.md.
+# Só esta máquina o alcança. Ele precisa da internet, e por isso também alcança as portas abertas desta máquina, como a
+# de um banco: a rede só dele não impede isso no Docker Desktop. Meça com os bancos desligados.
+services:
+  searxng:
+    image: searxng/searxng@sha256:98cd9865379b7e9140baffe5f2f6682a707ace5360c1f8dc4b47ae94f3790fa8  # 2026.12.29
+    user: "977:977"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    init: true
+    # A chave só assina os endereços de imagens, que não usamos. É outra a cada início, e não fica em lugar nenhum.
+    entrypoint:
+      - sh
+      - -c
+      - export SEARXNG_SECRET="$$(head -c 32 /dev/urandom | base64 | tr -dc 'a-zA-Z0-9')";
+        exec /usr/local/searxng/entrypoint.sh
+    environment:
+      GRANIAN_HOST: 0.0.0.0
+      GRANIAN_BLOCKING_THREADS: "4"
+    configs: [{source: settings, target: /etc/searxng/settings.yml}]
+    tmpfs:
+      - "/tmp:size=16m,mode=1777,noexec,nosuid,nodev"
+      - "/var/cache/searxng:size=64m,uid=977,gid=977,mode=0700,noexec,nosuid,nodev"
+    ports: ["127.0.0.1:8088:8080"]
+    networks: [busca]
+    pids_limit: 128
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 1
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8080/healthz | grep -q OK"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    logging:
+      driver: none  # o registro dele poderia ter as palavras pesquisadas
+
+configs:
+  settings: {file: ./ops/searxng/settings.yml}
+
+networks:
+  busca:

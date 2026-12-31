@@ -201,7 +201,14 @@ def before(turns: Sequence[Turn]) -> Before:
             return Before(lost=True)
         if (kept := (answer.detail or {}).get("consulta")) is not None:
             return Before(read(kept))  # uma que não pôde ser lida não faz valer outra, mais antiga
+        if only_the_web(answer.detail):  # “e ela serve?” fala do que foi pesquisado, e não da peça de antes
+            return Before()
     return Before()
+
+
+def only_the_web(detail: dict[str, Any] | None) -> bool:
+    """Uma pesquisa na internet não deixa nada a continuar: o que as páginas dizem não fica guardado."""
+    return "referencias" in (detail or {}) and "consulta" not in detail
 
 
 # --- unidades --------------------------------------------------------------------------------

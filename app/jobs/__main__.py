@@ -60,6 +60,7 @@ from app.mail import SmtpMailer
 from app.offers.push import OfferPusher, push_transport
 from app.pos.worker import offer_evaluator, pos_chores, pos_projection, register_pos_tasks, service_connections
 from app.runtime import run
+from app.websearch.settings import forgetting_chore
 
 _SIGNALS = [signal.SIGINT, signal.SIGTERM, *([signal.SIGBREAK] if sys.platform == "win32" else [])]
 _WAITING_CONSTRAINT = "procrastinate_jobs_queueing_lock_idx_v1"
@@ -111,6 +112,7 @@ async def work(
         *pos_chores(projection, offers, pusher),
         *retention_chores(chat.retention_days),
         usage_chore(),
+        forgetting_chore(),
         cleaning_chore(chat.file_retention_days),
         alert_chore(),
         # Nenhuma fonte de vendas passadas foi comprovada: sem ela, a API nem aceita o pedido.

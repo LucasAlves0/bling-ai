@@ -15,6 +15,8 @@ const STATES = {
   interrompida: "A resposta foi interrompida antes de terminar.",
   falhou: "A resposta não pôde ser concluída.",
 };
+const DOING = { pesquisando: "Pesquisando na internet…" };
+const ASK_WEB = "Pesquise na internet: ";
 const OFF = "O assistente está desligado nesta empresa. Você ainda pode ler suas conversas.";
 const NO_FILES = { state: { kept: [] }, ready: () => [], blocked: () => false, load: async () => {}, clear: () => {} };
 const BUSY = "Espere a análise dos arquivos, ou tire os que foram recusados.";
@@ -52,6 +54,19 @@ export function sources(details) {
   const list = el("dl", {}, ...lines.filter(([, value]) => value).flatMap(([name, value]) => [el("dt", { textContent: name }), el("dd", { textContent: value })]));
   const notes = avisos.map((text) => el("p", { className: "message warning", textContent: text }));
   return el("details", { className: "sources" }, el("summary", { textContent: "De onde veio" }), list, ...notes);
+}
+
+// As páginas em que a resposta se apoia. O endereço vem de fora: só https vira um link, e a página aberta não sabe de onde.
+export function references(details) {
+  const pages = (details?.referencias ?? []).filter(({ url }) => /^https:\/\/[^\s]+$/i.test(url));
+  if (!pages.length) return null;
+  const line = ({ titulo, site, url, acessada_em, lida }) => el("li", {},
+    el("a", { href: url, target: "_blank", rel: "noopener noreferrer nofollow", textContent: titulo || site }),
+    ` ${site} · ${lida ? "aberta" : "vista no buscador"} em ${moment(acessada_em)}`);
+  return el("div", { className: "stack" },
+    el("p", { className: "hint", textContent: "Páginas da internet, sem conferência da loja. Os links abrem fora do Teseu." }),
+    el("ol", { className: "references" }, ...pages.map(line)),
+    el("p", { className: "hint", textContent: "Se servir para a loja, confira e registre em Base técnica, com o endereço da página." }));
 }
 
 export function installTalksView(talks, { enterSends = () => true, clipboard = globalThis.navigator?.clipboard, confirm = (text) => window.confirm(text), remember = () => {}, files = NO_FILES } = {}) {
@@ -109,6 +124,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     return reply(
       el("p", { className: "message answer", textContent: answer.texto }),
       ...(answer.tabelas ?? []).map(table),
+      references(answer.detalhes),
       answer.detalhes?.origem ? el("p", { className: "hint", textContent: origin(answer.detalhes.origem) }) : null,
       note ? el("p", { className: "hint", textContent: note }) : null,
       answer.detalhes?.memoria ? el("p", { className: "hint", textContent: "Usou o que está na sua memória." }) : null,
@@ -208,7 +224,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
       live.scrollIntoView?.({ block: "nearest" }); // a pergunta que acabou de ser feita, em uma conversa longa
     }
     $("talk-progress").hidden = Boolean(writing.text);
-    $("talk-progress").textContent = writing.stopping ? "Parando…" : "Pensando na resposta…";
+    $("talk-progress").textContent = writing.stopping ? "Parando…" : (DOING[writing.doing] ?? "Pensando na resposta…");
     if ($("talk-text").textContent !== writing.text) $("talk-text").textContent = writing.text;
     if ($("talk-tables").childElementCount !== writing.tables.length) $("talk-tables").replaceChildren(...writing.tables.map(table));
   }
@@ -250,6 +266,7 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
   function renderModels({ models, model }) {
     // Com um só modelo não há o que escolher, e o nome dele aparece em cada resposta.
     $("talk-model-row").hidden = !((models?.modelos.length ?? 0) > 1);
+    $("talk-web").hidden = !models?.internet;
     if (drawn.models !== models) {
       drawn.models = models;
       $("talk-model").replaceChildren(el("option", { value: "", textContent: "Automático" }),
@@ -328,6 +345,11 @@ export function installTalksView(talks, { enterSends = () => true, clipboard = g
     void send();
   });
   box.addEventListener("input", () => render(talks.state));
+  $("talk-web").addEventListener("click", () => {
+    if (!box.value.startsWith(ASK_WEB)) box.value = `${ASK_WEB}${box.value}`.slice(0, box.maxLength);
+    box.focus();
+    render(talks.state);
+  });
   $("talk-model").addEventListener("change", (event) => talks.choose(event.target.value));
   $("talk-stop").addEventListener("click", () => void talks.stop());
   $("talk-new").addEventListener("click", () => {

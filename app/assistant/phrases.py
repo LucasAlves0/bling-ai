@@ -3,6 +3,7 @@
 import unicodedata
 from datetime import date
 from decimal import Decimal
+from itertools import filterfalse
 
 from app.sales_service import SalesOrdersResponse, SalesTotalResponse
 
@@ -10,7 +11,7 @@ from app.sales_service import SalesOrdersResponse, SalesTotalResponse
 def fold(text: str) -> str:
     """Sem acentos e em minúsculas, para comparar o que a pessoa escreveu."""
     decomposed = unicodedata.normalize("NFKD", text.lower())
-    return "".join(char for char in decomposed if not unicodedata.combining(char))
+    return "".join(filterfalse(unicodedata.combining, decomposed))
 
 
 def br(day: date) -> str:

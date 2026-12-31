@@ -403,6 +403,37 @@ test("uma conversa temporária que cai devolve a pergunta para a caixa", async (
   assert.equal(calls.at(-1)[1], "/conversa-temporaria/r1/parada");
 });
 
+test("a pesquisa na internet mostra o que faz e de que páginas veio, sem abrir nada além de https", async () => {
+  let go;
+  const page = (url, more = {}) => ({ titulo: HOSTILE, site: "exemplo.com.br", url, acessada_em: "2026-12-30T12:00:00Z", lida: true, ...more });
+  const referencias = [page("https://exemplo.com.br/a"), page("https://exemplo.com.br/b", { titulo: "", lida: false }), page("javascript:alert(1)"), page("http://exemplo.com.br/")];
+  events = [START, { kind: "andamento", data: { etapa: "pesquisando" } }, () => new Promise((resolve) => { go = () => resolve(end({ tipo: "consulta", detalhes: { fonte: "Internet", referencias } })); })];
+  routes.set("GET /assistente/modelos", { ligado: true, internet: true, modelos: [MODEL] });
+  talks.reset();
+  await talks.open();
+  assert.equal($("talk-web").hidden, false);
+  type("erro E21");
+  $("talk-web").click();
+  $("talk-web").click();
+  assert.equal($("talk-question").value, "Pesquise na internet: erro E21");
+  submit();
+  await settle();
+  assert.equal($("talk-progress").textContent, "Pesquisando na internet…");
+  go();
+  await settle();
+  const links = [...$("talk-turns").querySelectorAll(".references a")];
+  assert.deepEqual(links.map((one) => one.href), ["https://exemplo.com.br/a", "https://exemplo.com.br/b"]);
+  assert.deepEqual(links.map((one) => [one.target, one.rel]), Array(2).fill(["_blank", "noopener noreferrer nofollow"]));
+  assert.equal(links[0].textContent, HOSTILE);
+  assert.match(shown(), /vista no buscador/);
+  assert.equal($("talk-turns").querySelectorAll("img").length, 0);
+});
+
+test("sem a pesquisa ligada, o botão dela não aparece", async () => {
+  await talks.open();
+  assert.equal($("talk-web").hidden, true);
+});
+
 test("a memória usada é dita na resposta", async () => {
   events = [START, end({ detalhes: { memoria: 2 } })];
   type("Oi");

@@ -6,14 +6,17 @@ from typing import Annotated, Literal, Self
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
+from app.access.permissions import Role
 from app.assistant import settings, usage
 from app.assistant.catalog import CATALOG, Model, Status
 from app.assistant.contracts import Capability
 from app.assistant.routing import available, missing
 from app.assistant.settings import Limits
 from app.assistant.usage import Total
-from app.routers.guard import AccessRefused, Reason, database_of
+from app.routers.guard import AccessRefused, Reason, company_use, database_of
 from app.routers.team import Done, identity_of, team_refusals
+from app.websearch import settings as web
+from app.websearch.settings import Mode, Used, WebPolicy
 
 router = APIRouter(prefix="/assistente", tags=["assistente"])
 
@@ -40,6 +43,7 @@ class Absent(BaseModel):
 class Choices(BaseModel):
     ligado: bool
     anexos: bool = Field(description="Se esta instalação recebe e analisa arquivos.")
+    internet: bool = Field(description="Se esta pessoa pode pedir uma pesquisa na internet agora.")
     modelos: list[Choice] = Field(description="Os aprovados e disponíveis agora, na ordem do modo automático.")
     indisponiveis: list[Absent] = Field(description="Os aprovados que este servidor não consegue usar.")
 
@@ -131,6 +135,16 @@ def _providers(request: Request) -> frozenset[str]:
     return assistant.providers if assistant else frozenset()
 
 
+def _searches(request: Request) -> bool:
+    assistant = request.app.state.assistant
+    return assistant is not None and assistant.searches
+
+
+async def _may_search(request: Request) -> bool:
+    access = await company_use(request).access()
+    return (await web.read(database_of(request), identity_of(request))).lets(access.role)
+
+
 def _view(model: Model) -> dict:
     return {
         "id": model.key,
@@ -150,6 +164,7 @@ async def list_models(request: Request) -> Choices:
     return Choices(
         ligado=policy.enabled,
         anexos=request.app.state.attachments,
+        internet=policy.enabled and _searches(request) and await _may_search(request),
         modelos=[Choice(**_view(one), instavel=one.provider in resting) for one in found],
         indisponiveis=[
             Absent(nome=one.label, motivo=why.value)
@@ -200,6 +215,74 @@ async def change_settings(wanted: NewSettings, request: Request) -> Done:
             models=wanted.modelos,
             limits=wanted.limites.limits() if wanted.limites else None,
         )
+    return Done()
+
+
+class WebUsed(BaseModel):
+    pesquisas: int
+    sem_resposta: int = Field(description="O buscador não respondeu. Contam no limite.")
+    repetidas: int = Field(description="Respondidas com o que já tinha sido lido há menos de uma hora.")
+    custo: Decimal = Field(description="Em dólares. Zero com um buscador próprio.")
+
+
+class WebView(BaseModel):
+    versao: int
+    instalada: bool = Field(description="false: falta o buscador no servidor, e nada é pesquisado.")
+    modo: Mode
+    perfis: list[Role] = Field(description="Quem pode pesquisar.")
+    pessoa_por_dia: int
+    empresa_por_dia: int
+    dia: WebUsed
+    mes: WebUsed
+
+
+class NewWeb(BaseModel):
+    versao: int = Field(ge=0, description="A que a página mostrava. Se mudou, nada é gravado.")
+    modo: Mode
+    perfis: list[Role] = Field(min_length=1, max_length=len(Role))
+    pessoa_por_dia: int = Field(ge=1, le=5000)
+    empresa_por_dia: int = Field(ge=1, le=5000)
+
+    @model_validator(mode="after")
+    def in_order(self) -> Self:
+        if self.pessoa_por_dia > self.empresa_por_dia:
+            raise ValueError("O limite de cada pessoa precisa caber no da empresa.")
+        return self
+
+
+def _web_used(found: Used) -> WebUsed:
+    return WebUsed(
+        pesquisas=found.searches, sem_resposta=found.failed, repetidas=found.cached, custo=dollars(found.cost)
+    )
+
+
+@router.get("/pesquisa")
+async def read_web(request: Request) -> WebView:
+    """O que foi decidido e quantas pesquisas saíram. O que foi pesquisado não aparece aqui nem no banco."""
+    database, who = database_of(request), identity_of(request)
+    policy = await web.read(database, who)
+    with team_refusals():
+        day, month = await web.used(database, who, usage.DAY), await web.used(database, who, usage.MONTH)
+    return WebView(
+        versao=policy.version,
+        instalada=_searches(request),
+        modo=policy.mode,
+        perfis=list(policy.roles),
+        pessoa_por_dia=policy.person_day,
+        empresa_por_dia=policy.company_day,
+        dia=_web_used(day),
+        mes=_web_used(month),
+    )
+
+
+@router.post("/pesquisa")
+async def change_web(wanted: NewWeb, request: Request) -> Done:
+    if wanted.modo is not Mode.OFF and not _searches(request):
+        raise AccessRefused(422, Reason.REJECTED, "Esta instalação ainda não tem um buscador configurado.")
+    roles = tuple(one for one in Role if one in wanted.perfis)
+    policy = WebPolicy(wanted.modo, roles, wanted.pessoa_por_dia, wanted.empresa_por_dia, wanted.versao)
+    with team_refusals():
+        await web.save(database_of(request), identity_of(request), policy)
     return Done()
 
 

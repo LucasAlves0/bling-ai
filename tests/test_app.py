@@ -116,6 +116,8 @@ PUBLIC_API = {
     ("POST", "/assistente/configuracao"),
     ("POST", "/assistente/desligamento"),
     ("GET", "/assistente/consumo"),
+    ("GET", "/assistente/pesquisa"),
+    ("POST", "/assistente/pesquisa"),
     ("POST", "/conversas/{id_conversa}/anexos"),
     ("GET", "/conversas/{id_conversa}/anexos"),
     ("GET", "/anexos/{id_anexo}/conteudo"),

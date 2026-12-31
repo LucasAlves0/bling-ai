@@ -206,6 +206,7 @@ A lista completa está em [docs/TECHNICAL_DEBT.md](docs/TECHNICAL_DEBT.md).
 - [Colaboração](docs/COLLABORATION.md), [gestão de tarefas](docs/TASK_MANAGEMENT.md) e [instruções dos agentes](AGENTS.md)
 - [Ambiente de desenvolvimento](docs/DEVELOPMENT.md) e [proteções de implementação](docs/IMPLEMENTATION_GUARDS.md)
 - [Base técnica: compatibilidade, equivalências e contribuições](docs/KNOWLEDGE_BASE.md)
+- [Pesquisa na internet pelo assistente](docs/WEB_SEARCH.md)
 
 - [Roadmap](docs/ROADMAP.md): as 17 entregas e o progresso
 - [Arquitetura](docs/ARCHITECTURE.md)

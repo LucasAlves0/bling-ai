@@ -19,7 +19,7 @@ from app.access.capabilities import NO_UNITS_YET, UNIT_NOT_SEPARATED, refusal
 from app.access.context import Identity, company_transaction
 from app.access.links import deposit_scope
 from app.access.permissions import Access, AccessDenied, Permission
-from app.assistant import analysis, erp, erp_answers, guidance, heard, library, meaning, planning, technical
+from app.assistant import analysis, erp, erp_answers, guidance, heard, library, meaning, planning, technical, web
 from app.assistant.context import Before, Lookup, Place, pick, places, which
 from app.assistant.contracts import ToolSpec
 from app.assistant.conversations import Kind, Whole
@@ -32,6 +32,7 @@ from app.assistant.planning import ANALYSIS, Ask, Waits
 from app.assistant.proof import Proof, Witness
 from app.assistant.speech import NOT_LOOKED, Subject, subject
 from app.assistant.technical import TECHNICAL
+from app.assistant.web import WEB
 from app.bling_mcp import BlingReading
 from app.business_rules.policy import Relative
 from app.business_rules.versions import RulesVersion
@@ -61,6 +62,9 @@ from app.sales_service import (
     periods_of,
     total_of,
 )
+from app.websearch.query import asks, asks_both
+from app.websearch.service import WebSearch
+from app.websearch.settings import Mode, NotNow, WebPolicy
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -88,6 +92,8 @@ class Use(Company, Protocol):
 class Outcome:
     whole: Whole
     table: dict[str, Any] | None = None  # para a tela, e não para guardar
+    search: web.Search | None = None  # o que ainda falta procurar na internet: quem faz é `online`
+    pages: dict[str, Any] | None = None  # os trechos das páginas, também só para a tela
 
 
 @dataclass(frozen=True)
@@ -108,6 +114,8 @@ class Asked:
     knowledge: bool = False  # se esta instalação usa a base técnica e a biblioteca
     erp: bool = False  # se esta instalação consulta os outros módulos do Bling
     embedder: Embedder | None = None  # a busca por significado, se houver um modelo neste computador
+    web: WebSearch | None = None  # a internet, se quem opera o servidor a ligou
+    policy: WebPolicy | None = None  # o que o proprietário decidiu sobre ela
 
     def earlier(self, found: "_Continues") -> Lookup | None:
         """A consulta que esta continua, se o modelo entendeu que continua uma."""
@@ -220,6 +228,10 @@ class _Technical(_Arguments):
 class _Library(_Arguments):
     continua: bool = False
     texto: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)] | None = None
+
+
+class _Web(_Arguments):
+    continua: bool = False
 
 
 class _Erp(_Period):
@@ -978,7 +990,8 @@ async def _technical(asked: Asked, found: _Technical) -> Outcome:
     detail = _detail(
         asked, source, asked.now, criteria, lookup, avisos=warnings, simulada=simulated, base=str(publication.id),
     )  # fmt: skip
-    return _looked_up(text, detail, proof, table)
+    done = _looked_up(text, detail, proof, table)
+    return await _or_outside(done, asked) if answer.state is State.UNPROVEN else done
 
 
 def _sources(answer: answers.Answer) -> str:
@@ -1210,7 +1223,11 @@ async def _library(asked: Asked, found: _Library) -> Outcome:
     logger.info("Biblioteca: %d documentos, %.0f ms.", len(used), (time.monotonic() - started) * 1000)
     lookup = Lookup(LIBRARY, technical=library.kept(sought))
     if not used:
-        return clarify(library.nothing(sought), lookup)
+        nothing = clarify(library.nothing(sought), lookup)
+        # Só o que tem cara de técnico: uma regra da loja não está na internet.
+        outside = sought.asked.codes or sought.only.brand or sought.only.category
+        outside = outside and sought.only.kind is not shelves.Kind.PROCEDURE
+        return await _or_outside(nothing, asked) if outside else nothing
     asked.reused.extend(sought.reused)
     criteria = [*sought.criteria]
     if listing:
@@ -1229,6 +1246,66 @@ async def _library(asked: Asked, found: _Library) -> Outcome:
     proof = Proof(Permission.USE_CHAT, None, documents=used, owners=owners)
     detail = _detail(asked, "Biblioteca da loja", asked.now, criteria, lookup, avisos=warnings)
     return _looked_up(text, detail, proof, table)
+
+
+# --- internet -------------------------------------------------------------------------------------
+
+
+async def _web(asked: Asked, found: _Web) -> Outcome:
+    """O modelo só diz que a pergunta pede a internet. O que sai é lido na mensagem, e procurado por `online`."""
+    if (why := await _closed(asked)) is not None:
+        return refuse(why)
+    if not asks(asked.message):  # só foi oferecida se a pessoa pediu
+        return clarify("Para eu pesquisar na internet, peça com o assunto na mesma mensagem.")
+    search = web.wanted(asked.message, found.continua)
+    return clarify(search) if isinstance(search, str) else Outcome(clarify("").whole, search=search)
+
+
+async def _closed(asked: Asked) -> str | None:
+    """Por que esta pessoa não pesquisa na internet, se for o caso."""
+    policy = asked.policy or WebPolicy()
+    if asked.web is None:
+        return web.WITHOUT
+    if policy.mode is Mode.OFF:
+        return web.OFF
+    return None if policy.lets((await asked.use.access()).role) else web.REFUSED[NotNow.ROLE]
+
+
+async def _or_outside(done: Outcome, asked: Asked) -> Outcome:
+    """A casa procurou e não tem a resposta. Se o proprietário deixou, a internet é procurada sem ninguém pedir."""
+    if web.automatic(asked.policy, (await asked.use.access()).role):
+        return replace(done, search=web.unasked(asked.message))
+    return done
+
+
+async def _also_outside(done: Outcome, asked: Asked) -> Outcome:
+    """A pessoa pediu a casa e a internet na mesma frase: uma não toma o lugar da outra."""
+    why = await _closed(asked) or web.wanted(asked.message)
+    return _adding(done, why) if isinstance(why, str) else replace(done, search=why)
+
+
+def _adding(done: Outcome, sentence: str) -> Outcome:
+    return replace(done, whole=replace(done.whole, body=f"{done.whole.body} {sentence}".strip()))
+
+
+async def online(outcome: Outcome, asked: Asked) -> Outcome:
+    """Faz a pesquisa que uma consulta deixou pendente. O que a consulta já respondeu continua valendo sem ela."""
+    search, done = outcome.search, replace(outcome, search=None)
+    if search is None or asked.web is None:
+        return done
+    alone = not done.whole.body
+    version = (asked.policy or WebPolicy()).version
+    found = await web.look(asked.web, asked.use.database, asked.who, search, version, asked.still)
+    if isinstance(found, NotNow):
+        return refuse(web.REFUSED[found]) if alone else _adding(done, web.REFUSED[found])
+    if found is None:
+        # A tela já disse que estava pesquisando, e as palavras podem ter saído: a pessoa fica sabendo das duas coisas.
+        return refuse(web.FAILED) if alone else _adding(done, f"Enviei “{search.words}” à busca. {web.FAILED}")
+    body = f"{done.whole.body} {web.text(found)}".strip()
+    more = web.detail(found, search.stayed)
+    detail = web.beside(done.whole.detail or {}, more, asked.now.isoformat())
+    proof = replace(done.whole.proof or Proof(Permission.USE_CHAT, None), web=version)
+    return replace(_looked_up(body, detail, proof, done.table), pages=web.table(found))
 
 
 async def _missing(_: Asked, found: _Missing) -> Outcome:
@@ -1358,6 +1435,19 @@ REGISTRY: Mapping[str, Tool] = {
             Permission.USE_CHAT,
             _library,
         ),
+        Tool(
+            ToolSpec(
+                WEB,
+                "Procura em páginas públicas da internet. Leva só a escolha: quem tira da mensagem as palavras que "
+                "saem é a aplicação.",
+                _schema(
+                    continua={"type": "boolean", "description": "true se a mensagem depende da anterior."},
+                ),
+            ),
+            _Web,
+            Permission.USE_CHAT,
+            _web,
+        ),
         # O esquema muda com a pessoa: quem o monta é `offered`. Cada operação confere a própria permissão.
         Tool(ToolSpec(ANALYSIS, "", {}), _Analysis, Permission.USE_CHAT, _analysis),
         Tool(_erp_spec(tuple(Topic)), _Erp, Permission.USE_CHAT, _erp),
@@ -1371,6 +1461,7 @@ def offered(
     sold: SoldSource | None = None,
     knowledge: bool = False,
     others: bool = False,
+    internet: bool = False,
 ) -> tuple[ToolSpec, ...]:
     """Só o que o perfil permite e a instalação sabe fazer. O modelo não fica sabendo do resto."""
     found = tuple(
@@ -1379,6 +1470,7 @@ def offered(
         if refusal(access, tool.needs) is None
         and not (name == PRODUCT and products is None)
         and not (name in (TECHNICAL, LIBRARY) and not knowledge)
+        and not (name == WEB and not internet)
         and name not in (ANALYSIS, ERP)
     )
     more = [_analysis_spec(access, products, sold)]
@@ -1391,8 +1483,15 @@ def narrowed(allowed: tuple[ToolSpec, ...], message: str, earlier: Before) -> tu
     """Das permitidas, só as que a aplicação aceitaria para esta mensagem. Cada uma custa texto em toda pergunta.
 
     Não é um palpite sobre a intenção: é a mesma leitura que depois recusaria a proposta. Na dúvida, vão todas.
+    A internet é a exceção: ela só vai se a pessoa a pediu, e então vai sozinha. Quando a base e a biblioteca não têm a
+    resposta, quem a procura é a aplicação.
     """
     names = {one.name for one in allowed}
+    if WEB in names:
+        house = asks_both(message) and names & {TECHNICAL, LIBRARY}
+        if asks(message) and not house:  # também desligada: a resposta diz quem a liga
+            return tuple(one for one in allowed if one.name == WEB)
+        allowed = tuple(one for one in allowed if one.name != WEB)
     if ERP in names:
         was = earlier.lookup is not None and earlier.lookup.tool == ERP
         before = Topic(dict(earlier.lookup.erp)["assunto"]) if was else None
@@ -1459,7 +1558,8 @@ async def run(name: str, arguments: dict[str, Any], asked: Asked) -> Outcome:
     if isinstance(found, _Continues) and found.continua and asked.before.lost:
         return clarify(LOST)
     try:
-        return await tool.run(asked, found)
+        done = await tool.run(asked, found)
+        return await _also_outside(done, asked) if name in (TECHNICAL, LIBRARY) and asks_both(asked.message) else done
     except QueryFailed as exc:
         if exc.kind in (Failure.INVALID, Failure.RECONNECT):
             return refuse(exc.shown)
