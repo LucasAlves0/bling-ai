@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import date
 from typing import Any
 
-from app.assistant import library, meaning, technical
+from app.assistant import erp, library, meaning, technical
 from app.assistant.contracts import (
     Ended,
     Finish,
@@ -24,7 +24,7 @@ from app.assistant.contracts import (
     ToolProposed,
     Usage,
 )
-from app.assistant.heard import Time, When
+from app.assistant.heard import Time, When, read_when
 from app.assistant.phrases import fold
 
 _MONTHS = [
@@ -182,6 +182,31 @@ def _of_the_library(message: str, last: str | None) -> bool:
     return library.asks(message) or (library.may_ask(message) or follows or counter) and not technical.asks(message)
 
 
+def _of_the_bling(
+    message: str, names: Sequence[str], before: Sequence[Message], last: str | None, start: str | None, end: str | None
+) -> ToolProposed | None:
+    """O assunto da frase, o da consulta anterior ou o da pergunta que a aplicação devolveu."""
+    made = next((one.text for one in reversed(before) if _MADE.match(one.text)), "") if last == erp.ERP else ""
+    kept = next((one for one in erp.Topic if f"assunto {one.value}" in made), None)
+    if kept is None and len(before) > 1 and not _MADE.match(before[-1].text):
+        waiting = _of_the_bling(before[-2].text, names, before[:-2], None, None, None)
+        kept = erp.Topic(waiting.arguments["assunto"]) if waiting else None
+    read = erp.read(message, kept)
+    topic = read.topic
+    if topic is None:
+        return None
+    if start is None and (when := read_when(read.left)).time is Time.DATES:
+        start, end = when.start.isoformat(), when.end.isoformat()
+    named = next((name for word, name in _NAMES if word in fold(message)), None)
+    return ToolProposed(
+        erp.ERP,
+        {
+            "assunto": topic.value, "continua": topic is kept, "unidade": None, "data_inicial": start,
+            "data_final": end, "periodo": None if start else named,
+        },
+    )  # fmt: skip
+
+
 def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) -> ToolProposed | str:
     """A consulta que a frase pede, entre as oferecidas, ou um texto."""
     said = fold(message)
@@ -199,6 +224,8 @@ def propose(message: str, names: Sequence[str], before: Sequence[Message] = ()) 
     if technical.TECHNICAL in names and source:
         return ToolProposed(technical.TECHNICAL, {"continua": True, "assunto": "compatibilidade"})
     if technical.TECHNICAL in names and (asked := _technical(message, before, last)):
+        return asked
+    if erp.ERP in names and (asked := _of_the_bling(message, names, before, last, start, end)):
         return asked
     if ANALYSIS in names and (analysis := _analyse(message, names, before, last)):
         return analysis

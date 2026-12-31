@@ -38,6 +38,7 @@ flowchart LR
 | `app/bling_failures.py` | Falhas do Bling com dois textos fixos: o do log e o da pessoa |
 | `app/integrations/` | O que uma conexão guarda e informa (`contracts.py`), a cifra (`secrets.py`) e o armazenamento no banco (`storage.py`). [Detalhes](BLING.md#onde-o-acesso-fica). `catalog.py` confere o contrato das ferramentas, e `resilience.py`, o ritmo e as novas tentativas ([detalhes](INTEGRATIONS.md)). `destination.py` escolhe o computador de um aviso, para as entregas 8 e 9 |
 | `app/keyring.py` | Chaves com versão, fora do banco. Usado pelo segundo fator e pelo Bling, cada um com a sua |
+| `app/erp/` | A leitura dos outros módulos do Bling, desligada. [Detalhes](BLING_MODULES.md#o-leitor-dos-outros-módulos) |
 | `app/tool_response.py` | Leitura comum das respostas das ferramentas MCP |
 | `app/sales_orders.py` | Listagem, detalhe e situações: parâmetros e seleção de campos |
 | `app/sales_totals.py` | A soma de um período, com `Decimal` |

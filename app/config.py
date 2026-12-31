@@ -1,13 +1,14 @@
 import re
 from pathlib import Path
-from typing import ClassVar, Literal, Self
+from typing import Annotated, Any, ClassVar, Literal, Self
 from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, ValidationError, field_validator, model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from sqlalchemy import URL
 
 from app.access.factor_keys import FactorKeys
+from app.erp.coverage import Data
 from app.integrations.secrets import ConnectionKeys
 from app.keyring import parse_keys, read_keys
 from app.knowledge.contract import read_public_keys
@@ -51,6 +52,10 @@ class BlingSettings(BaseSettings):
     # "read_write" aceita também a permissão de escrita, se o Bling não separar as duas (DT-07). READ_TOOLS continua
     # impedindo a escrita, mas o acesso guardado passa a permiti-la: é uma decisão, não um padrão.
     scope: Literal["read", "read_write"] = "read"
+    # Os tipos de dado do Bling ligados além das vendas, separados por vírgula (docs/BLING_COVERAGE.md). Vazio até a
+    # conferência autorizada em uma conta real: ligar um tipo deixa a aplicação consultá-lo, e a permissão da pessoa
+    # continua valendo.
+    reads: Annotated[frozenset[Data], NoDecode] = frozenset()
     # As chaves que cifram o acesso de cada empresa, como versão:chave. Sem elas, nenhuma empresa conecta.
     token_keys: SecretStr = SecretStr("")
 
@@ -62,6 +67,11 @@ class BlingSettings(BaseSettings):
         env_ignore_empty=True,
         hide_input_in_errors=True,
     )
+
+    @field_validator("reads", mode="before")
+    @classmethod
+    def _named_reads(cls, value: Any) -> Any:
+        return [one.strip() for one in value.split(",") if one.strip()] if isinstance(value, str) else value
 
     @field_validator("token_keys")
     @classmethod

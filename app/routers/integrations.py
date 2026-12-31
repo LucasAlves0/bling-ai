@@ -77,7 +77,7 @@ def _bling(view: ConnectionView) -> ConnectorView:
         contrato=Contract(
             conferido_em=health.checked_at,
             mudou_em=health.changed_at,
-            paradas=sorted({CAPABILITIES[name] for name in health.broken}),
+            paradas=sorted({CAPABILITIES.get(name, "Outras consultas do Bling") for name in health.broken}),
         ),
     )
 
