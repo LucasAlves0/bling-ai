@@ -190,14 +190,22 @@ def _said(found: Collection[str]) -> set[str]:
 # As marcas que uma página pode citar no lugar da pedida, mesmo sem serem vendidas aqui.
 _MAKERS = BRANDS | listed("ariston hotpoint indesit haier hisense tcl beko miele siemens aeg zanussi komeco daikin")
 _NEVER_STOPS = re.compile(r"\bnao para de \w+")
+_DENIED = re.compile(r"\b(?:nao|sem|parou de) (\w+)")
+_DENIES = re.compile(r"\b(?:nao|sem|nunca|nem|parou|deixou|falta|(?:para|deixa) de)\b")
+_ENDING = r"(?:ando|endo|indo|ar|er|ir|am|em|ou|a|e)"  # “gela”, “gelar”, “gelando”
 
 
-_DENIES = re.compile(r"\b(?:nao|sem|nunca|nem|parou|para|deixou|deixa|falta)\b")
+def _forms(word: str) -> re.Pattern[str]:
+    return re.compile(rf"\b{re.escape(re.sub(_ENDING + '$', '', word))}{_ENDING}\b")
 
 
 def _written(code: str, text: str) -> bool:
     """“OE” ou “dE”, como um visor mostra. O “De” que abre uma frase não é um código."""
-    return any(one[-1].isupper() for one in re.findall(rf"(?<!\w){re.escape(code)}(?!\w)", text, re.IGNORECASE))
+    for one in re.finditer(rf"(?<!\w){re.escape(code)}(?!\w)(?:\W+(\w{{3,}}))?", text, re.IGNORECASE):
+        shouting = one[1] is not None and one[1].isupper() and one[1].isalpha()  # “CÓDIGO DE ERRO 4E”
+        if one[0][len(code) - 1].isupper() and not (shouting and code in ("de", "se", "te")):
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -208,7 +216,7 @@ class _Wanted:
     letters: frozenset[str]
     brands: frozenset[str]
     never: str | None  # “nao para de gelar”
-    denied: bool  # “nao gela”
+    denied: tuple[re.Pattern[str], ...]  # “nao gela”
 
     def fits(self, text: str) -> bool:
         has, said = _said(words(text)), " ".join(words(text))
@@ -219,7 +227,9 @@ class _Wanted:
         if self.never is not None:
             return self.never in said
         # “Não gela” não se responde com “gela demais”, nem com “não para de gelar”.
-        return not self.denied or _DENIES.search(_NEVER_STOPS.sub(" ", said)) is not None
+        # “Falha na drenagem” explica o “não drena”, e fica.
+        plain = _NEVER_STOPS.sub(" sempre ", said) if self.denied else ""
+        return not any(one.search(said) for one in self.denied) or _DENIES.search(plain) is not None
 
 
 def best(found: Sequence[str], query: str) -> str | None:
@@ -232,7 +242,7 @@ def best(found: Sequence[str], query: str) -> str | None:
         frozenset(letter_codes(query)),
         BRANDS & set(sought),
         never[0] if never else None,
-        never is None and not {"nao", "sem", "parou"}.isdisjoint(sought),
+        () if never else tuple(map(_forms, _DENIED.findall(" ".join(said)))),
     )
     near = {*wanted.letters, *wanted.codes} or ({never[0].split()[-1]} if never else set(sought))
     enough = max(1, (len(sought) + 1) // 2)

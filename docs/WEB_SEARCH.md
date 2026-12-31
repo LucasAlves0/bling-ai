@@ -37,7 +37,7 @@ No máximo 12 palavras da mensagem de agora. O histórico, a memória, os arquiv
 
 Se a mensagem passar de 12 palavras, os códigos e as marcas têm preferência, e a resposta avisa que a busca leva poucas palavras.
 
-**Limites.** Um nome escrito só com palavras da lista, como "Casa Fria", passa pela lista; se for o nome da empresa, de uma unidade ou de alguém da equipe, o banco o recusa, mas o de um cliente não. Um nome de até cinco letras grudado em um número, como "Joana302", tem o desenho de um modelo e sai. Um número curto ao lado de uma palavra técnica, sem nada que diga que é da loja, sai como se fosse de uma peça. E uma palavra técnica que falta na lista não é pesquisada. Por isso a tela mostra o que foi enviado, e o modo automático começa desligado.
+**Limites.** Um nome escrito só com palavras da lista, como "Casa Fria", passa pela lista; se for o nome da empresa, de uma unidade ou de alguém da equipe, o banco o recusa, mas o de um cliente não. Um nome de até três letras grudado em um número, como "Ana302", tem o desenho de um modelo e sai. Um número curto ao lado de uma palavra técnica, sem nada que diga que é da loja, sai como se fosse de uma peça. E uma palavra técnica que falta na lista não é pesquisada. Por isso a tela mostra o que foi enviado, e o modo automático começa desligado.
 
 ## O que pode ser aberto
 

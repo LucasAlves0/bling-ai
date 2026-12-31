@@ -255,6 +255,7 @@ _ORDERS_CAME = _re(
     r"(?<!quanto )recebemos (?:(?!(?:d[eoa]s?|pel[oa]s?|em|com) (?:pedidos?|vendas?)\b)\w+ ){0,3}"
     r"(?:pedidos?(?! de compras?)|vendas?)"
 )
+_HOW_MUCH_CAME = _re(r"quanto(?: (?!pedidos?|vendas?)\w+){0,3} recebemos|recebemos quanto")
 _COURTESY = _re(r"por (?:favor|gentileza)")
 # Só não mudam o que se pede onde são o próprio objeto da conta. Nos outros assuntos, viram pergunta.
 _ABOUT_MONEY = heard.listed("total valor soma some somar")
@@ -320,7 +321,8 @@ def read(message: str, before: Topic | None = None) -> Reading:
             name, unsure = None, name
         text = f"{text[: found.start()]} , {text[found.end() :]}"
     left = _COURTESY.sub(" ", heard.without_everywhere(fold(text)))
-    left = _ORDERS_CAME.sub(lambda said: said[0].replace("recebemos", " "), left)
+    if not _HOW_MUCH_CAME.search(left):
+        left = _ORDERS_CAME.sub(lambda said: said[0].replace("recebemos", " "), left)
     topics: list[Topic] = []
     states: list[str] = []
     for topic, about in ABOUT.items():

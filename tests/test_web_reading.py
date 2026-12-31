@@ -142,18 +142,35 @@ class QueryTests(unittest.TestCase):
             ("a OS da placa da geladeira 48213", "placa geladeira"),
             ("a placa da geladeira NFe48213", "placa geladeira"),
             ("a placa da geladeira Consul 34567890", "placa geladeira consul"),
+            ("a lavadora LTD09, a OS da lavadora LTD09 é 48213", "lavadora ltd09"),
+            ("a OS do rolamento 6203 da lavadora é 48213", "rolamento lavadora"),
+            ("a placa da geladeira das OS 48213 e 48214", "placa geladeira"),
+            ("a placa da geladeira OS-48213/26", "placa geladeira"),
+            ("a placa da geladeira NFSe48213", "placa geladeira"),
+            ("a placa da geladeira, a os é 48213", "placa geladeira"),
+            ("trocar a placa do compressor Embraco por 350", "trocar placa compressor embraco"),
+            ("a placa da geladeira 302Fernanda", "placa geladeira"),
+            ("a placa da geladeira Joana302", "placa geladeira"),
             ("a lavadora Electrolux deu erro Ana pediu retorno", "lavadora electrolux erro"),
             ("a lavadora Electrolux deu erro ANA pediu retorno", "lavadora electrolux erro"),
             ("LAVADORA COM ERRO ANA LIGOU", "lavadora erro"),
         ):  # fmt: skip
-            for message, unasked in ((f"Pesquise na internet {said}", False), (said, True)):
+            for message, unasked in (
+                (f"Pesquise na internet {said}", False), (said, True),
+                (f"Pesquise na internet {said}.", False), (f"{said}. Pode ver?", True),
+            ):  # fmt: skip
                 with self.subTest(message):
                     found, stayed = chosen(message, unasked)
-                    self.assertEqual(set(str(found).split()) - {"custa"}, set(sent.split()))
+                    self.assertEqual(set(str(found).split()) - {"custa", "trocar"}, set(sent.split()) - {"trocar"})
                     self.assertTrue(stayed)  # a pessoa é avisada
+        self.assertNotIn("fernao", str(public("Pesquise na internet a placa da geladeira Fernão+302")))
+        self.assertNotIn("fernao", str(public("Pesquise na internet a placa da geladeira Fernão+LTD09")))
         for unasked in (False, True):
-            phone = public("a placa da geladeira Consul, ligar 3456-7890", unasked)
-            self.assertEqual(phone, Refused(PERSONAL))
+            for phone in ("3456-7890", "3456-7890.", "3456 7890", "3456.7890!"):
+                said = f"a placa da geladeira Consul, ligar {phone}"
+                self.assertEqual(
+                    public(said if unasked else f"Pesquise na internet {said}", unasked), Refused(PERSONAL)
+                )
         for code in ("rolamento 6204", "bomba 326064441 brastemp", "pnc 900277265", "ltd09/ltd11 placa", "gas r134a",
                      "capacitor 45uf", "compressor 220v", "compressor embraco 1/4", "placa dc97-16151a",
                      "placa 34567890"):  # fmt: skip
@@ -182,6 +199,12 @@ class QueryTests(unittest.TestCase):
             ("a lavadora não enche e não centrifuga", "lavadora nao enche nao centrifuga"),
             ("a geladeira não gela nem congela", "geladeira nao gela nao congela"),
             ("a geladeira nunca desliga", "geladeira nao desliga"),
+            ("a geladeira não deixa de gelar", "geladeira nao para de gelar"),
+            ("a geladeira nunca deixou de gelar", "geladeira nao para de gelar"),
+            ("o compressor Embraco não dá partida", "compressor embraco nao partida"),
+            ("não tenho o manual da lavadora Electrolux LTD09", "manual lavadora electrolux ltd09"),
+            ("não conheço esse erro E21 da lavadora", "erro e21 lavadora"),
+            ("o eixo da lavadora de 12,50 milímetros", "eixo lavadora"),
             ("a geladeira parou de gelar", "geladeira parou de gelar"),
             ("a lavadora está sem água", "lavadora sem agua"),
             ("a lavadora não é a LTD09", "lavadora nao ltd09"),
@@ -230,6 +253,9 @@ class QueryTests(unittest.TestCase):
             "piscando, porta trava, tampa solta, modelo LTD09 erro E21"
         )
         self.assertLessEqual({"ltd09", "e21"}, {*public(long).split()})
+        sent = public(long.replace("faz barulho", "não centrifuga, faz barulho")).split()
+        self.assertLessEqual({"ltd09", "e21"}, {*sent})
+        self.assertLessEqual(len(sent), 12)
         started = time.perf_counter()
         for hostile in ("pesquise " * 120, "1 " * 500, "9." * 500, "a" * 1000, "ver por ai, " * 80, "nao e " * 160,
                         "vi na internet " * 70, "a1-" * 330):  # fmt: skip
@@ -485,6 +511,7 @@ class ExcerptTests(unittest.TestCase):
         self.assertEqual(best([other, right], "erro de lavadora samsung"), right)
         opens = "De acordo com a Samsung, o erro 4E da lavadora indica falta de água."
         self.assertIsNone(best([opens], "erro de lavadora samsung"))
+        self.assertIsNone(best(["CÓDIGO DE ERRO 4E DA LAVADORA SAMSUNG: FALTA DE ÁGUA"], "erro de lavadora samsung"))
         self.assertEqual(best([other], "erro lavadora samsung"), other)
 
     def test_the_opposite_fault_is_not_an_answer(self) -> None:
@@ -498,6 +525,11 @@ class ExcerptTests(unittest.TestCase):
             best(["A geladeira Consul gela demais quando o termostato trava."], "geladeira consul nao gela")
         )
         self.assertEqual(best([opposite], "geladeira consul nao gela"), opposite)
+        turn = "A geladeira Consul gela demais: gire o botão do termostato para o mínimo."
+        self.assertIsNone(best([turn], "geladeira consul nao gela"))
+        self.assertIsNone(best([turn], "geladeira consul nao gelando"))
+        cause = "O erro E21 da lavadora Electrolux indica falha na drenagem: verifique a bomba e a mangueira."
+        self.assertEqual(best([cause], "erro e21 lavadora electrolux nao drena"), cause)
         # O que se mostra é um pedaço do bloco, e é nele que a expressão precisa estar.
         far = (
             f"A geladeira Consul não gela? {'Veja a borracha da porta. ' * 40}Se ela não para de gelar, troque a peça."
