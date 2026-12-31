@@ -163,11 +163,12 @@ class ChatAssistant:
         catalog: Mapping[str, Model] = CATALOG,
         sold: SoldSource | None = None,
         knowledge: bool = False,
+        erp: bool = False,
         embedder: Embedder | None = None,
     ) -> None:
         self._providers = {one.name: one for one in providers}
         self._products, self._sold, self._now, self._catalog = products, sold, now, catalog
-        self._knowledge, self._embedder = knowledge, embedder
+        self._knowledge, self._erp, self._embedder = knowledge, erp, embedder
         self._cooldown = Cooldown()
 
     @property
@@ -224,7 +225,7 @@ class ChatAssistant:
         if begun.grant is None:
             begun = replace(begun, grant=(await settings.read(use.database, who)).grant)
         access = await use.access()
-        allowed = tools.offered(access, self._products, self._sold, self._knowledge)
+        allowed = tools.offered(access, self._products, self._sold, self._knowledge, self._erp)
         remembered: tuple[str, ...] = ()
         if begun.before is not None:  # temporária: nem lê nem usa o que está guardado
             before = begun.before
@@ -297,6 +298,7 @@ class ChatAssistant:
             fence,
             sold=self._sold,
             knowledge=self._knowledge,
+            erp=self._erp,
             embedder=self._embedder,
         )
         try:

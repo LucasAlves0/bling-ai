@@ -28,6 +28,12 @@ class Permission(StrEnum):
     VIEW_OPERATIONS = "view_operations"  # as vendas acompanhadas; o vendedor, só as próprias
     VIEW_REVENUE = "view_revenue"
     VIEW_COSTS = "view_costs"
+    # Os módulos sensíveis do Bling. Por enquanto só o proprietário os tem: abrir para outro perfil é decisão dele.
+    VIEW_PURCHASES = "view_purchases"
+    VIEW_FINANCE = "view_finance"
+    VIEW_FISCAL = "view_fiscal"
+    VIEW_CUSTOMERS = "view_customers"
+    VIEW_COMMISSIONS = "view_commissions"
     CURATE = "curate"
     USE_CHAT = "use_chat"
     RECEIVE_RECOMMENDATIONS = "receive_recommendations"

@@ -157,7 +157,7 @@ Dentro da mesma geração, a **versão** muda a cada renovação. Consultas simu
 São três barreiras, e nenhuma confia na outra:
 
 1. **O que é pedido.** O Bling anuncia `bling:read bling:write`. A aplicação pede só `bling:read` e recusa um acesso que venha com mais do que isso.
-2. **O que é executado.** `READ_TOOLS`, em `app/bling_mcp.py`, lista as quatro ferramentas permitidas. Outra é recusada antes de qualquer requisição.
+2. **O que é executado.** `READ_TOOLS`, em `app/bling_mcp.py`, lista as quatro ferramentas permitidas, e `BLING_READS` acrescenta só leituras já classificadas. Outra é recusada antes de qualquer requisição.
 3. **Quem chama.** O modelo propõe uma consulta, e a aplicação escolhe a ferramenta.
 
 **A primeira barreira não foi provada com o Bling real** (DT-07). Se ele não aceitar só a leitura, a conexão falha com uma mensagem clara, em vez de aceitar a escrita em silêncio. `BLING_SCOPE=read_write` volta ao comportamento anterior. É uma decisão do proprietário, e então a conta usada deve ter permissões restritas no próprio Bling.
@@ -168,6 +168,7 @@ São três barreiras, e nenhuma confia na outra:
 | --- | --- | --- |
 | `BLING_CALLBACK_URL` | `http://127.0.0.1:8000/auth/bling/callback` | Para onde o Bling devolve a pessoa. Aceita só este computador ou, com HTTPS, o endereço de `ACCESS_PUBLIC_URL`. Em produção, só o segundo |
 | `BLING_SCOPE` | `read` | O que pedir ao Bling |
+| `BLING_READS` | vazio | Que [outros tipos de dado](BLING_MODULES.md#o-leitor-dos-outros-módulos) esta instalação pode ler, além das vendas. Cada um precisa da autorização do proprietário |
 | `BLING_TOKEN_KEYS` | vazio | [A chave](#a-chave) que cifra o acesso. Sem ela, ninguém conecta |
 
 `ACCESS_BLING_COMPANY`, `BLING_BASE_URL` e `BLING_ACCESS_TOKEN` deixaram de existir. Se ainda estiverem no seu `.env`, são ignoradas e podem ser apagadas.

@@ -162,6 +162,27 @@ Mais vendidos, comparação de dois períodos, maior alta ou queda, média por d
 - "Dele" com mais de um candidato vira pergunta, e uma posição que não existe também.
 - Na conversa temporária, os critérios voltam pela página. Eles passam pelas mesmas conferências, e um valor fora do formato é ignorado.
 
+### Outros módulos do Bling
+
+`consultar_bling` responde sobre contas a pagar e a receber, caixa, notas fiscais, compras, fornecedores, propostas, contatos e cadastros. **Está desligada**: `ChatAssistant(erp=True)` só existe nos testes, e cada tipo de dado ainda depende de `BLING_READS` ([detalhes](BLING_MODULES.md#o-leitor-dos-outros-módulos)).
+
+- **O modelo propõe só o assunto e o período.** Situação, dias de estoque e nome vêm da leitura que a aplicação faz da mensagem, e uma palavra que ela não entendeu vira pergunta, nunca um filtro ignorado.
+- **Vai ao modelo só o assunto lido**, e não os 26: uma pergunta comum não paga por eles.
+- **Uma data dita em uma lista sem período** (categorias, depósitos, vendedores) vira pergunta, assim como dois critérios que não combinam: "vencidas emitidas em novembro".
+- **Sem uma situação, as contas não têm um total único**: cada situação traz a sua soma, para o que já foi pago não parecer devido.
+- "E as canceladas?" depois das contas fala das contas, e não das vendas. "Todas" apaga a situação anterior.
+- **O modelo não recebe a resposta.** A aplicação consulta, soma e escreve. A tabela aparece e não fica guardada; o texto guardado não traz nome de cliente.
+- **As permissões de todas as partes são conferidas antes de cada página lida.** "Vendas x recebimentos" exige ver faturamento e financeiro, e a resposta some para quem perder uma delas.
+
+| Pergunta | Como é calculada |
+| --- | --- |
+| O que preciso comprar | Vendido por dia no período × dias que a pessoa disse − saldo disponível. Quem não tem saldo conhecido é contado à parte, e nunca como zero |
+| O que vende bem e está acabando | Os mais vendidos cujo saldo dura menos do que os dias pedidos |
+| Compras pendentes | Pedidos em uma situação que a conta chama de aberta, com os atrasados contados |
+| Maiores fornecedores | Soma dos pedidos de compra não cancelados, por fornecedor |
+| Vendas x recebimentos | Dois totais lado a lado. A diferença **não** é o que falta receber, e a resposta diz isso |
+| Notas que pedem atenção | Pendentes, rejeitadas, denegadas e sem retorno, nas três listas |
+
 ### O que o modelo escreve antes de aparecer
 
 O modelo não tem os dados da loja, mas pode inventá-los. As orientações pedem que não, e isso não basta. Reconhecer a invenção também não: sempre haverá um jeito novo de escrevê-la.

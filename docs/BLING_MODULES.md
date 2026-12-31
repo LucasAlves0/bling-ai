@@ -6,6 +6,8 @@ Levantamento de 30/12/2026, só com a documentação pública do Bling. **Nenhum
 
 Confirmado no código: `READ_TOOLS`, em `app/bling_mcp.py`, tem **quatro** ferramentas, todas de leitura: `listSalesOrders`, `getSalesOrder`, `listStatusModules` e `listStatusModuleTransitions`. Qualquer outro nome é recusado antes de sair deste computador, e o modelo de IA não escolhe ferramentas do Bling: ele preenche consultas do Teseu.
 
+Desde a entrega 13.6 existe um **leitor para o resto** ([o leitor dos outros módulos](#o-leitor-dos-outros-módulos)), testado com respostas inventadas e desligado. A cobertura, operação por operação, está em [BLING_COVERAGE.md](BLING_COVERAGE.md), que é gerada do código. A tabela de módulos abaixo é a análise de valor e de risco que orientou a ordem; onde ela diz "Ausente", leia "sem leitura real".
+
 | Palavra | Quer dizer |
 | --- | --- |
 | Implementado | Funciona no código, com o contrato lido em uma conta real |
@@ -66,7 +68,9 @@ A documentação do MCP também oferece ferramentas que **escrevem**: criar e al
 
 ## O que foi preparado
 
-`app/products/bling.py` lê produtos, depósitos, saldos, categorias e o código da peça no fornecedor. Segue `ProductSource`, usa a conexão, a permissão e o ritmo que já existem, e **não pode ser chamado**: nenhuma das ferramentas dele está em `READ_TOOLS`, e `create_app` não o recebe. Dois testes garantem isso.
+`app/products/bling.py` lê produtos, depósitos, saldos, categorias e o código da peça no fornecedor. Segue `ProductSource`, usa a conexão, a permissão e o ritmo que já existem, e **não pode ser chamado**: nenhuma das ferramentas dele está em `READ_TOOLS`, e a instalação não liga nenhum tipo de dado (`BLING_READS` vazio). Testes garantem isso.
+
+`/vendedores` é outro ponto a conferir: o contrato público descreve a resposta como um objeto, embora o caminho seja o de uma lista. O leitor espera uma lista e recusa o resto.
 
 A documentação mostrou três enganos fáceis, que o leitor foi escrito para evitar. Só a conta real confirma:
 
@@ -100,7 +104,54 @@ Precisa da autorização de Lucas, com data, conta e pessoas. É a DT-49. Só le
 | Depósito marcado para não contar no saldo | Lucas decide se ele entra |
 | Mais de 100 itens | A última página termina a lista |
 
-4. Só então passar `listProducts`, `listWarehouses` e `getStockBalance` de `PROPOSED` a `USES`, acrescentar os nomes a `READ_TOOLS`, ligar a fonte em `app/main.py` e fechar a DT-49. Categorias e fornecedores ficam fora até terem quem os use, com a permissão conferida no código: a resposta de fornecedores traz custo.
+4. Só então ligar `BLING_READS=cadastro,estoque` na instalação, o que dá à tela Produtos a fonte real, e fechar a DT-49.
+
+### O primeiro contato: o contrato e 30 produtos
+
+A conexão que já existe basta: as ferramentas são do mesmo conector. **Nada disto foi executado em uma conta real.** São duas autorizações, nesta ordem:
+
+| Passo | O que acontece | O que é lido da loja |
+| --- | --- | --- |
+| 1. Contrato | O proprietário conecta de novo na tela e abre `/auth/bling/tools?search=product`. A página mostra os argumentos e o formato de `listProducts`, `getProduct` e `listProductCategories` | Nada: só a descrição das ferramentas |
+| 2. Lote | `python -m ops.catalog_lot`, com até 30 códigos escolhidos pela loja, de uma unidade | Esses produtos e os nomes das categorias. No máximo 72 consultas, sem contar as repetições depois de uma falha |
+
+O passo 2 só vale se o contrato do passo 1 for o esperado. Se ele deixar escolher os campos, o preço nem chega a ser enviado; ajusta-se o pedido antes.
+
+```powershell
+$env:BLING_READS = "cadastro"   # só nesta janela: a API e o worker continuam como estão
+python -m ops.catalog_lot --company <ID da empresa> --unit <ID da unidade> --codes C:\teseu-catalogo\codigos.txt --to C:\teseu-catalogo\catalogo.json
+Remove-Item Env:BLING_READS
+```
+
+- **O que fica no arquivo:** ID, código da loja, nome, marca, categoria, GTIN, NCM e se está ativo. É o formato que a base de conhecimento importa, e a [curadoria](KNOWLEDGE_BASE.md) de sempre vem depois.
+- **O que chega e é descartado na memória:** preço, custo, estoque, observações e fornecedor, porque `getProduct` responde com o cadastro inteiro. Nenhum cliente é consultado.
+- **O código do fabricante não vem.** O contrato público só tem o do fornecedor, que é outro. Quem conhece a peça o preenche na prévia da base.
+- **De quem é o arquivo.** A empresa e a unidade são os IDs delas no Teseu, e não apelidos digitados. A unidade precisa estar ativa e ter um depósito vinculado nesta conexão, que é o que a liga à conta do Bling. O cadastro de produtos é da conta inteira: a unidade diz quem escolheu o lote, e não onde a peça está.
+- **Permissões.** A conexão precisa ter `bling:read` e nada além do que `BLING_SCOPE` aceita. Isso, a geração e o vínculo são conferidos antes de cada consulta e antes de gravar: desconectar ou desfazer o vínculo no meio encerra o lote sem arquivo.
+- Se o Bling devolver um produto que não foi pedido, um detalhe de outro produto ou uma lista incompleta, nada é gravado. Um código que está em mais de um produto fica de fora e é contado.
+- **O arquivo aparece inteiro ou não aparece**, e nunca substitui outro. Ao lado fica `<arquivo>.trilha.json`, com data, empresa, unidade, quantidades e o SHA-256 do lote, e nenhum produto.
+
+## O leitor dos outros módulos
+
+`app/erp/` lê qualquer uma das operações de leitura documentadas, menos as sete deixadas de fora por segurança. Ele não executa o que o modelo pedir: cada resposta do chat é uma função escrita no Teseu, com as operações e os filtros fixos.
+
+| Peça | O que faz |
+| --- | --- |
+| `operations.json` | As 106 operações de leitura do OpenAPI público, com parâmetros e campos. `python -m ops.bling_operations read` refaz o arquivo |
+| `coverage.py` | Que tipo de dado cada operação traz, a ferramenta MCP equivalente, a permissão de cada campo e o que fica de fora. Uma operação sem tipo impede o início |
+| `reader.py` | Confere os parâmetros antes de enviar, lê as páginas e devolve **só os campos conhecidos que a pessoa pode ver**. Um registro fora do período ou da situação pedidos, ou sem a situação, recusa a resposta inteira |
+| `rest.py` | O caminho pela REST, só com `GET` e só para o endereço do Bling. Nada o usa ainda: falta o cadastro de um aplicativo no Bling, que é de Lucas |
+
+- **`BLING_READS`** liga por tipo de dado: `cadastro`, `estoque`, `pedidos`, `compras`, `financeiro`, `fiscal`, `contatos`, `vendedores`, `apoio` e `empresa`, separados por vírgula. O padrão é vazio, e só Lucas autoriza cada um para uma conta real.
+- **Documento, telefone, e-mail, endereço, chave de acesso, XML e links de boleto ou nota nunca são lidos**, com nenhuma permissão. Nome de cliente e de fornecedor, custo e comissão têm permissão própria ([quem vê](ACCESS.md#quem-pode-o-quê)).
+- **Uma lista só está completa com o aviso do Bling ou com uma página vazia.** Passou do limite de páginas, a resposta diz "ao menos" e avisa que não é um total.
+- **Uma lista de várias páginas é conferida enquanto é lida.** Depois de cada página, a anterior é lida de novo: se mudou, um registro pode ter passado sem ser visto, e a resposta diz que a leitura não foi completa.
+- **Uma resposta sem `data` é uma falha, e nunca "nenhuma conta".**
+- **Um período que o registro não prova é avisado.** Nas contas a pagar, por exemplo, o contrato não traz a data de emissão nem a do pagamento.
+- **Cada situação tem a própria soma.** Sem uma situação dita, contas, notas de serviço e propostas não têm um total único: ele juntaria o que vale com o que foi cancelado.
+- **"Notas fiscais" são só as NF-e**, e a resposta diz que NFC-e e NFS-e são consultas à parte.
+- **"A vencer" começa hoje**, e "vencidas" termina ontem. "Emitidas e pagas em novembro" fala de duas datas, e vira pergunta.
+- **Situação de compra e de proposta vem do nome cadastrado na conta.** Se o nome não for reconhecido, a resposta diz que não sabe quais pedidos estão pendentes.
 
 ## A ordem
 
@@ -111,7 +162,7 @@ Precisa da autorização de Lucas, com data, conta e pessoas. É a DT-49. Só le
 5. **Propostas, ordens de serviço e grupos**, se a loja usar.
 6. **Lotes, logística e cadastros de apoio.**
 7. **Contatos.** Antes, uma decisão de privacidade: para quê, quem vê e por quanto tempo.
-8. **Fiscal e financeiro.** Só com uma decisão própria, só leitura e só para o proprietário. Nada foi implementado.
+8. **Fiscal e financeiro.** Só com uma decisão própria, só leitura e só para o proprietário. As respostas do chat estão prontas e desligadas.
 
 ## Fontes
 

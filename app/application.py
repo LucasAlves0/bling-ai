@@ -12,9 +12,11 @@ from app.bling_mcp import BlingConnections
 from app.business_rules.versions import RulesUnreadable
 from app.config import AccessSettings, BlingSettings, KnowledgeSettings, PosSettings
 from app.database.engine import database_lifespan, install_database
+from app.erp.coverage import Data
 from app.http_security import install_http_security
 from app.integrations.storage import DatabaseConnections
 from app.learning.history import HistorySource
+from app.products.bling import BlingProducts
 from app.products.source import ProductSource
 from app.route_rules import RULES, RouteAccess, check_routes
 from app.routers import (
@@ -101,6 +103,8 @@ def create_app(
         **({"docs_url": None, "redoc_url": None, "openapi_url": None} if production else {}),
     )
     app.state.access = settings
+    if product_source is None and {Data.CATALOG, Data.STOCK} <= bling.reads:
+        product_source = BlingProducts()
     app.state.product_source = product_source
     app.state.history_source = history_source  # só diz se há uma: quem lê as vendas passadas é o worker
     app.state.assistant = assistant

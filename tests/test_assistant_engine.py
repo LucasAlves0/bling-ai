@@ -25,6 +25,7 @@ from app.assistant.contracts import (
 )
 from app.assistant.conversations import Answer, Begun, Kind, Opened, State, Summary, Turn, Whole
 from app.assistant.engine import ChatAssistant
+from app.assistant.erp import ERP
 from app.assistant.ledger import Spending
 from app.assistant.library import LIBRARY
 from app.assistant.settings import Grant, Policy
@@ -199,7 +200,7 @@ class PromptTests(EngineTestCase):
 
     async def test_only_what_the_profile_allows_is_offered(self):
         for role, products, names in (
-            (Role.OWNER, SimulatedProducts(), set(tools.REGISTRY) - {TECHNICAL, LIBRARY}),
+            (Role.OWNER, SimulatedProducts(), set(tools.REGISTRY) - {TECHNICAL, LIBRARY, ERP}),
             (Role.OWNER, None, {tools.ORDERS, tools.TOTAL, tools.MISSING, tools.GUIDE}),
             (Role.SELLER, SimulatedProducts(), {tools.PRODUCT, tools.MISSING, tools.GUIDE, tools.ANALYSIS}),
         ):
@@ -208,6 +209,12 @@ class PromptTests(EngineTestCase):
             allowed = tools.offered(await self.use.access(), products)
             self.assertEqual({tool.name for tool in allowed}, names)
             self.assertEqual({tool.name for tool in self.provider.prompts[0].tools}, names - {tools.ANALYSIS})
+
+    async def test_the_other_modules_are_offered_only_where_they_are_on(self):
+        for role, on, offered in ((Role.OWNER, True, True), (Role.OWNER, False, False), (Role.SELLER, True, False)):
+            access = await FakeUse(role).access()
+            found = {one.name for one in tools.offered(access, None, None, False, on)}
+            self.assertEqual(ERP in found, offered, (role, on))
 
     async def test_the_technical_base_is_offered_only_where_there_is_one(self):
         allowed = {
