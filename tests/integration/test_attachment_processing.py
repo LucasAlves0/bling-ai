@@ -11,7 +11,7 @@ from session_support import ANA, FABIO, A, B
 from sqlalchemy import text
 from test_attachments import AttachmentTestCase
 
-from app.attachments import sandbox, store
+from app.attachments import processing, sandbox, store
 from app.attachments.files import FileKind
 from app.attachments.processing import Claimed, Processing, attachment_chore
 from app.attachments.sandbox import Broken, Inspected, ReaderUnavailable
@@ -180,7 +180,7 @@ class ProcessingTests(AttachmentTestCase):
                     await session.execute(text(f"SELECT {call}"))  # noqa: S608
 
     async def test_every_reason_has_words(self):
-        self.assertEqual(set(REASONS), {*sandbox.REASONS, "ameaca"})  # "falha" usa a frase comum
+        self.assertEqual(set(REASONS), {*sandbox.REASONS, *processing.REFUSED.values()})  # "falha" usa a frase comum
 
 
 if __name__ == "__main__":

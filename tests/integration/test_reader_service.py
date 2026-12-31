@@ -27,7 +27,7 @@ WALLS = {
     "disco só de leitura": (["--read-only"], []),
     "sem rede": (["--network", "none"], ["--network", "INTERNA"]),  # sem saída, mas com vizinhos
     "limite de memória": (["--memory", "512m"], []),
-    "limite de processos": (["--pids-limit", "32"], []),
+    "limite de processos": (["--pids-limit", "32"], ["--pids-limit", "4617"]),  # como o systemd deixa
     "limite de processador": (["--cpus", "1"], []),
     "sem outras variáveis": ([], ["--env", "POSTGRES_WORKER_PASSWORD=ficticia"]),
 }

@@ -218,11 +218,21 @@ class WallTests(unittest.TestCase):
         for wall in ("disco só de leitura", "sem rede"):
             self.assertIn(wall, str(refused.exception))
 
-    def test_a_limit_that_cannot_be_read_is_no_limit(self):
-        for said, limited in (("268435456\n", True), ("150000 100000\n", True), ("max\n", False),
-                              ("max 100000\n", False), ("", False)):  # fmt: skip
-            with self.subTest(said), patch("builtins.open", mock_open(read_data=said)):
-                self.assertEqual(remote._limited("memory.max"), limited)
+
+class LimitTests(unittest.TestCase):
+    def test_a_limit_that_cannot_be_read_or_holds_nothing_is_no_limit(self):
+        for name, said, limited in (
+            ("memory.max", "1610612736\n", True),
+            ("memory.max", "17179869184\n", False),
+            ("pids.max", "32\n", True),
+            ("pids.max", "4617\n", False),  # o que o systemd põe sozinho, na máquina da CI
+            ("cpu.max", "150000 100000\n", True),
+            ("cpu.max", "800000 100000\n", False),
+            ("cpu.max", "max 100000\n", False),
+            *((one, said, False) for one in ("memory.max", "pids.max") for said in ("max\n", "0\n", "")),
+        ):
+            with self.subTest(name, said=said), patch("builtins.open", mock_open(read_data=said)):
+                self.assertEqual(remote._limited(name), limited)
         with patch("builtins.open", side_effect=FileNotFoundError):
             self.assertFalse(remote._limited("memory.max"))
 

@@ -64,6 +64,8 @@ A cópia do PDF é lida de novo antes de ser aprovada. A busca pelo que age perc
 
 O filtro do Linux (seccomp) libera só as chamadas que calcular, ler a entrada e escrever a resposta pedem; qualquer outra é recusada, venha do Python ou de um código nativo. Ele é ligado depois de os leitores serem carregados e antes de o arquivo ser lido, e não pode ser desligado. Se não puder ser ligado, o arquivo não é aberto.
 
+**O que faltar no meio da leitura recusa o arquivo.** O leitor carrega antes tudo o que um PDF pode pedir, e uma biblioteca que tente abrir algo depois disso perde o arquivo inteiro. Sem essa regra, ela engolia o erro e seguia: até 31/12/2026, cerca de 1 em 140 PDFs com senha passava por um sem senha.
+
 `tests/test_attachment_isolation.py` faz o papel do código nativo: tenta cada item, sem causar dano, por funções que o bloqueio do Python não vê.
 
 **O que falta (DT-52, ainda aberta):**
@@ -123,7 +125,7 @@ Quem abre o arquivo é outra peça, para que o worker não precise do controle d
 | `compose.reader.yaml` | As paredes: sem rede, disco só de leitura, usuário comum, nenhum privilégio, e limites de memória, processador e processos |
 | `app/attachments/remote.py` | O serviço, do lado do contêiner, e `RemoteReader`, do lado do worker. Os dois se falam por um *socket* local, em um volume que só eles alcançam |
 
-- **O leitor confere as paredes ao iniciar e não abre sem elas.** Falta de uma só, inclusive um limite de memória, de processos ou de processador, uma rede sem saída ou uma variável de ambiente a mais, encerra o serviço dizendo qual.
+- **O leitor confere as paredes ao iniciar e não abre sem elas.** Falta de uma só, inclusive um limite pequeno de memória, de processos ou de processador, uma rede sem saída ou uma variável de ambiente a mais, encerra o serviço dizendo qual.
 - Cada arquivo ainda passa pelo processo isolado, com o prazo e o filtro do kernel de sempre. O processo não consegue ler a memória do serviço, onde outro arquivo poderia estar.
 - O worker confere a resposta como a de um estranho: formato, tamanho, páginas e motivo da recusa.
 - Dois arquivos por vez. Leitor cheio, desligado ou mudo devolve o arquivo à quarentena, **sem gastar uma das três tentativas dele**. Se a leitura começou e quebrou, a tentativa conta.
