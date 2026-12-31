@@ -137,15 +137,26 @@ class QueryTests(unittest.TestCase):
             ("a placa da geladeira Joana-302", "placa geladeira"),
             ("a placa da geladeira 302/Fernanda", "placa geladeira"),
             ("a placa da geladeira 302.fernanda", "placa geladeira"),
+            ("a placa da geladeira OS-48213", "placa geladeira"),
+            ("a placa da geladeira, a OS é 48213", "placa geladeira"),
+            ("a OS da placa da geladeira 48213", "placa geladeira"),
+            ("a placa da geladeira NFe48213", "placa geladeira"),
+            ("a placa da geladeira Consul 34567890", "placa geladeira consul"),
+            ("a lavadora Electrolux deu erro Ana pediu retorno", "lavadora electrolux erro"),
+            ("a lavadora Electrolux deu erro ANA pediu retorno", "lavadora electrolux erro"),
+            ("LAVADORA COM ERRO ANA LIGOU", "lavadora erro"),
         ):  # fmt: skip
             for message, unasked in ((f"Pesquise na internet {said}", False), (said, True)):
                 with self.subTest(message):
-                    self.assertEqual(set(str(public(message, unasked)).split()) - {"custa"}, set(sent.split()))
+                    found, stayed = chosen(message, unasked)
+                    self.assertEqual(set(str(found).split()) - {"custa"}, set(sent.split()))
+                    self.assertTrue(stayed)  # a pessoa é avisada
         for unasked in (False, True):
             phone = public("a placa da geladeira Consul, ligar 3456-7890", unasked)
             self.assertEqual(phone, Refused(PERSONAL))
         for code in ("rolamento 6204", "bomba 326064441 brastemp", "pnc 900277265", "ltd09/ltd11 placa", "gas r134a",
-                     "capacitor 45uf", "compressor 220v", "compressor embraco 1/4", "placa dc97-16151a"):  # fmt: skip
+                     "capacitor 45uf", "compressor 220v", "compressor embraco 1/4", "placa dc97-16151a",
+                     "placa 34567890"):  # fmt: skip
             with self.subTest(code):
                 self.assertEqual(public(f"Pesquise na internet {code}"), code)
 
@@ -162,10 +173,29 @@ class QueryTests(unittest.TestCase):
             ("o mau contato na placa da lavadora", "placa lavadora"),
             ("o depósito de água da geladeira", "agua geladeira"),
             ("a lavadora Electrolux não xablau", "lavadora electrolux"),
+            ("o erro: OE da lavadora LG", "erro oe lavadora lg"),
+            ("os rolamentos 6203 da lavadora", "rolamentos 6203 lavadora"),
+            ("trocar o rolamento 6203 por 6204 na lavadora", "trocar rolamento 6203 6204 lavadora"),
+            ("a geladeira Brastemp não está mais gelando", "geladeira brastemp nao gelando"),
+            ("a geladeira não tá gelando", "geladeira nao gelando"),
+            ("a lavadora não quer mais ligar", "lavadora nao ligar"),
+            ("a lavadora não enche e não centrifuga", "lavadora nao enche nao centrifuga"),
+            ("a geladeira não gela nem congela", "geladeira nao gela nao congela"),
+            ("a geladeira nunca desliga", "geladeira nao desliga"),
+            ("a geladeira parou de gelar", "geladeira parou de gelar"),
+            ("a lavadora está sem água", "lavadora sem agua"),
+            ("a lavadora não é a LTD09", "lavadora nao ltd09"),
+            ("não trouxe a placa da lavadora", "placa lavadora"),
+            ("a LTD09 serve na LTE12 ou não", "ltd09 serve lte12"),
         ):  # fmt: skip
             with self.subTest(said):
                 self.assertEqual(public(f"Pesquise na internet {said}"), sent)
-        self.assertEqual(public("Pesquise na internet: a lavadora Electrolux não para de xablau"), Refused(UNKNOWN))
+        for said in ("a lavadora Electrolux não para de xablau", "a geladeira Consul não para, gela demais",
+                     "a geladeira Consul parou de xablau", "a geladeira gela em cima, embaixo não",
+                     "a geladeira não sabe mais gelando direito"):  # fmt: skip
+            with self.subTest(said):
+                self.assertEqual(public(f"Pesquise na internet: {said}"), Refused(UNKNOWN))
+                self.assertEqual(public(said, True), Refused(EMPTY))
         self.assertEqual(public("Pesquise na internet a placa que seu Fulano quer"), Refused(PERSONAL))
 
     def test_a_name_stops_a_search_that_nobody_asked_for(self) -> None:
@@ -453,6 +483,8 @@ class ExcerptTests(unittest.TestCase):
         right = "O erro dE da lavadora Samsung de carga frontal indica porta aberta."
         self.assertIsNone(best([other], "erro de lavadora samsung"))
         self.assertEqual(best([other, right], "erro de lavadora samsung"), right)
+        opens = "De acordo com a Samsung, o erro 4E da lavadora indica falta de água."
+        self.assertIsNone(best([opens], "erro de lavadora samsung"))
         self.assertEqual(best([other], "erro lavadora samsung"), other)
 
     def test_the_opposite_fault_is_not_an_answer(self) -> None:
@@ -461,6 +493,17 @@ class ExcerptTests(unittest.TestCase):
         right = "A geladeira Consul não para de gelar? O termostato pode estar travado."
         self.assertIsNone(best([opposite], "geladeira consul nao para de gelar"))
         self.assertEqual(best([opposite, right], "geladeira consul nao para de gelar"), right)
+        self.assertIsNone(best([right], "geladeira consul nao gela"))
+        self.assertIsNone(
+            best(["A geladeira Consul gela demais quando o termostato trava."], "geladeira consul nao gela")
+        )
+        self.assertEqual(best([opposite], "geladeira consul nao gela"), opposite)
+        # O que se mostra é um pedaço do bloco, e é nele que a expressão precisa estar.
+        far = (
+            f"A geladeira Consul não gela? {'Veja a borracha da porta. ' * 40}Se ela não para de gelar, troque a peça."
+        )
+        self.assertIn("não para de gelar", best([far], "geladeira consul nao para de gelar"))
+        self.assertNotIn("não para de gelar", best([far], "geladeira consul nao gela"))
 
     def test_the_same_code_of_another_brand_is_not_an_answer(self) -> None:
         """Também da medição: o primeiro trecho do F05 da Brastemp era de uma Ariston."""
