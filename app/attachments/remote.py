@@ -128,21 +128,23 @@ def missing_walls() -> list[str]:
         "nenhum privilégio": not any(int(known[one], 16) for one in ("CapBnd", "CapEff", "CapPrm")),
         "nenhum privilégio novo": known["NoNewPrivs"].strip() == "1",
         "disco só de leitura": bool(os.statvfs("/").f_flag & os.ST_RDONLY),
-        "sem rede": not any(map(_reachable, ((socket.AF_INET, "192.0.2.1"), (socket.AF_INET6, "2001:db8::1")))),
+        # Uma rede "interna" do Docker não tem saída, mas tem vizinhos: só vale não ter nenhuma.
+        "sem rede": [name for _, name in socket.if_nameindex()] == ["lo"],
+        "limite de memória": _limited("memory.max"),
+        "limite de processos": _limited("pids.max"),
+        "limite de processador": _limited("cpu.max"),
         "sem outras variáveis": all(one in _HARMLESS or one.startswith("PYTHON") for one in os.environ),
     }
     return [name for name, stands in checks.items() if not stands]
 
 
-def _reachable(to: tuple[socket.AddressFamily, str]) -> bool:
-    """Se há um caminho para fora. Em UDP, "conectar" só escolhe o caminho: nada é enviado."""
-    family, address = to
+def _limited(name: str) -> bool:
+    """Sem um limite, o kernel escreve "max". Sem o arquivo, não há como saber, e vale como se não houvesse limite."""
     try:
-        with socket.socket(family, socket.SOCK_DGRAM) as one:
-            one.connect((address, 9))
-    except OSError:
+        with open(f"/sys/fs/cgroup/{name}", encoding="ascii") as limit:
+            return limit.read().split()[0].isdecimal()
+    except (OSError, IndexError):
         return False
-    return True
 
 
 def _unseen() -> None:

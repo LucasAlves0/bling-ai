@@ -20,6 +20,7 @@ services:
     <<: *paredes
     entrypoint: ["freshclam", "--daemon", "--foreground", "--stdout", "--checks=4", "--config-file=/lista.conf"]
     configs: [{source: lista, target: /lista.conf}]
+    healthcheck: {disable: true}  # o da imagem pergunta pelo clamd, que aqui é outro. Quem confere a idade da lista é o worker
     networks: [saida]
     volumes: ["assinaturas:/var/lib/clamav"]
     tmpfs: ["/tmp:size=16m,mode=1777,noexec,nosuid,nodev"]
@@ -60,6 +61,8 @@ networks:
   saida:
   analise:
     internal: true
+    driver_opts:  # uma rede interna ainda alcança a própria máquina. Assim, nem ela. Pede o Docker 28
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
 
 volumes:
   assinaturas:

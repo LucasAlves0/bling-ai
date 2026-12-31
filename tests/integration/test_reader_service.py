@@ -25,7 +25,10 @@ WALLS = {
     "nenhum privilégio": (["--cap-drop", "ALL"], []),
     "nenhum privilégio novo": (["--security-opt", "no-new-privileges"], []),
     "disco só de leitura": (["--read-only"], []),
-    "sem rede": (["--network", "none"], []),
+    "sem rede": (["--network", "none"], ["--network", "INTERNA"]),  # sem saída, mas com vizinhos
+    "limite de memória": (["--memory", "512m"], []),
+    "limite de processos": (["--pids-limit", "32"], []),
+    "limite de processador": (["--cpus", "1"], []),
     "sem outras variáveis": ([], ["--env", "POSTGRES_WORKER_PASSWORD=ficticia"]),
 }
 # Faz o papel do worker: outro contêiner, com o mesmo volume.
@@ -124,8 +127,13 @@ class ReaderServiceTests(unittest.TestCase):
         self.assertEqual(self.asked(one)[0][:2], [None, 1])
 
     def test_without_any_one_of_the_walls_it_does_not_start(self):
+        network = f"{self.project}-interna"
+        docker("network", "create", "--internal", network)
+        self.addCleanup(docker, "network", "rm", network)
+
         def without(name: str) -> str:
             around = [part for one, (wall, broken) in WALLS.items() for part in (broken if one == name else wall)]
+            around = [network if part == "INTERNA" else part for part in around]
             ran = docker("run", "--rm", *around, self.image, check=False)
             self.assertEqual(ran.returncode, 1, ran.stderr)
             return ran.stderr.strip()

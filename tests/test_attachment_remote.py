@@ -8,7 +8,7 @@ import json
 import sys
 import unittest
 from contextlib import suppress
-from unittest.mock import patch
+from unittest.mock import mock_open, patch
 
 from attachment_samples import manual
 
@@ -209,11 +209,22 @@ class ServiceTests(RemoteTestCase):
 @unittest.skipUnless(sys.platform == "linux", "o serviço só existe no Linux")
 class WallTests(unittest.TestCase):
     def test_outside_the_container_it_does_not_start(self):
-        # A barreira dos testes não deixa procurar um caminho para fora: aqui, há um.
-        with patch.object(remote, "_reachable", return_value=True), self.assertRaises(SystemExit) as refused:
+        network = [(1, "lo"), (2, "eth0")]
+        with (
+            patch.object(remote.socket, "if_nameindex", return_value=network),
+            self.assertRaises(SystemExit) as refused,
+        ):
             remote.main()
         for wall in ("disco só de leitura", "sem rede"):
             self.assertIn(wall, str(refused.exception))
+
+    def test_a_limit_that_cannot_be_read_is_no_limit(self):
+        for said, limited in (("268435456\n", True), ("150000 100000\n", True), ("max\n", False),
+                              ("max 100000\n", False), ("", False)):  # fmt: skip
+            with self.subTest(said), patch("builtins.open", mock_open(read_data=said)):
+                self.assertEqual(remote._limited("memory.max"), limited)
+        with patch("builtins.open", side_effect=FileNotFoundError):
+            self.assertFalse(remote._limited("memory.max"))
 
 
 if __name__ == "__main__":

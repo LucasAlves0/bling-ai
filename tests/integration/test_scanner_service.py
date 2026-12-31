@@ -12,8 +12,10 @@ import json
 import os
 import shutil
 import subprocess
+import time
 import unittest
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import support
@@ -46,8 +48,8 @@ logging.basicConfig(level=logging.INFO, stream=sys.stdout, format="%(message)s")
 async def main():
     database = Database(WorkerDatabase(_env_file=None, **given["database"]))
     try:
-        chore = attachment_chore(ClamAV(given["scanner"]), inspect=RemoteReader(given["reader"]).inspect)
-        await asyncio.gather(*(chore.do(database) for _ in range(given["workers"])))
+        chore = attachment_chore(ClamAV("clamd"), inspect=RemoteReader("/canal/leitor.sock").inspect)
+        await chore.do(database)
     finally:
         await database.close()
 with asyncio.Runner(loop_factory=new_event_loop) as runner:
@@ -123,6 +125,8 @@ class WallsTests(unittest.TestCase):
                 self.assertEqual(one["security_opt"], ["no-new-privileges:true"])
                 self.assertIn("@sha256:", one["image"])
                 self.assertGreater(int(one["mem_limit"]), 0)
+        options = networks["analise"]["driver_opts"]
+        self.assertEqual(options, {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"})
         self.assertTrue(services["clamd"]["volumes"][0]["read_only"])  # quem lê arquivos não muda a lista
 
     def test_a_scanner_without_the_real_list_approves_nothing(self):
@@ -161,7 +165,7 @@ class WholePathTests(AttachmentTestCase):
     def reader(cls, *arguments: str) -> None:
         docker("compose", "-f", str(ROOT / "compose.reader.yaml"), "-p", cls.project, *arguments)
 
-    def turn(self, *, scanner: str = "clamd", reader: str = "/canal/leitor.sock", workers: int = 1) -> str:
+    def turn(self) -> str:
         """O worker em Linux, com as paredes dele: só a rede do ClamAV, a do banco e o volume do leitor."""
         name = f"teseu-worker-{uuid.uuid4().hex[:8]}"
         database = {
@@ -169,13 +173,21 @@ class WholePathTests(AttachmentTestCase):
             "user": support.VARIABLES["POSTGRES_USER"],
             WorkerDatabase.credential_variable: support.VARIABLES[WorkerDatabase.credential_variable],
         }  # fmt: skip
-        given = json.dumps({"database": database, "scanner": scanner, "reader": reader, "workers": workers})
+        given = json.dumps({"database": database})
         docker("create", "--interactive", "--rm", "--name", name, "--network", f"{support.PROJECT}_default",
                "--user", "10001:10001", "--cap-drop", "ALL", "--read-only", "--security-opt", "no-new-privileges",
                "-v", f"{self.project}_canal:/canal", WORKER_IMAGE, "python", "-c", TURN)  # fmt: skip
         self.addCleanup(docker, "rm", "--force", name, check=False)
         docker("network", "connect", f"{RUNNING}_analise", name)
         return docker("start", "--attach", "--interactive", name, given=given)
+
+    def wait_for(self, name: str) -> None:
+        state = "{{.State.Health.Status}}"
+        for _ in range(120):
+            if docker("inspect", name, "--format", state).strip() == "healthy":
+                return
+            time.sleep(1)
+        self.fail(f"{name} não voltou")
 
     def again(self) -> None:
         self.query("UPDATE attachments SET retry_at = now() - interval '1 second' WHERE state = 'quarantine'")
@@ -197,7 +209,8 @@ class WholePathTests(AttachmentTestCase):
             place = await self.talk("Que peça é esta?")
             for content, _, _ in files[start : start + 4]:
                 await self.send(content, "arquivo", place=place)
-        said = self.turn(workers=2)  # dois ao mesmo tempo, sem que um pegue o do outro
+        with ThreadPoolExecutor(2) as pool:  # dois workers, em dois contêineres, sem que um pegue o do outro
+            said = "".join(pool.map(lambda _: self.turn(), range(2)))
         self.assertEqual(self.states(), [(state, reason, 1) for _, state, reason in files])
         self.assertNotIn("0012", said)
         # O que foi recusado não fica guardado, e do que foi aprovado só há a cópia limpa.
@@ -206,16 +219,33 @@ class WholePathTests(AttachmentTestCase):
         self.assertEqual(self.turn(), "")  # outra volta não acha nada para refazer
 
     async def test_whatever_is_missing_keeps_the_file_in_quarantine(self):
+        """Os serviços de verdade são desligados, e a lista volta a ser carregada quando o ClamAV liga."""
         await self.send(manual("Código: 0012-A"), "comum.pdf")
-        for missing in ({"scanner": "ninguem"}, {"reader": "/canal/outro.sock"}):
+        for missing in (f"{RUNNING}-clamd-1", f"{self.project}-leitor-1"):
             with self.subTest(missing):
-                said = self.turn(**missing)
+                docker("stop", missing)
+                try:
+                    said = self.turn()
+                finally:
+                    docker("start", missing)
+                    self.wait_for(missing)
                 self.assertIn("continua em quarentena", said)
                 self.assertNotIn("0012", said)
                 self.assertEqual(self.states(), [("quarantine", None, 0)])
                 self.again()
         self.turn()
         self.assertEqual(self.states()[0][0], "ready")
+
+    def test_who_receives_files_has_nowhere_to_send_them(self):
+        """De dentro do ClamAV no ar: nenhuma rota para fora, nenhum nome, e nem a máquina que o hospeda."""
+        clamd = f"{RUNNING}-clamd-1"
+        routes = docker("exec", clamd, "cat", "/proc/net/route").splitlines()[1:]
+        self.assertEqual([route.split()[2] for route in routes], ["00000000"])  # só os vizinhos, sem um portão
+        inside = json.loads(docker("network", "inspect", f"{RUNNING}_analise"))[0]
+        self.assertTrue(inside["Internal"])
+        self.assertFalse([one["Gateway"] for one in inside["IPAM"]["Config"] if one.get("Gateway")])
+        found = docker("exec", clamd, "sh", "-c", "nslookup -timeout=2 example.com || echo ninguem", check=False)
+        self.assertIn("ninguem", found)
 
     async def test_who_lost_access_has_nothing_analysed(self):
         place = await self.talk("Oi", who=identity(FABIO))
