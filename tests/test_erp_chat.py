@@ -378,6 +378,12 @@ class FinanceTests(ErpChatCase):
             ("Quanto recebemos dos pedidos de novembro de 2026?", Topic.RECEIVABLE),
             ("Quanto recebemos pelas vendas de novembro de 2026?", Topic.RECEIVABLE),
             ("Dos pedidos de ontem, quanto recebemos?", Topic.RECEIVABLE),
+            ("Quanto recebemos este mês das vendas?", Topic.RECEIVABLE),
+            ("Quanto nós recebemos este mês das vendas?", Topic.RECEIVABLE),
+            ("Quanto recebemos em dezembro pelos pedidos?", Topic.RECEIVABLE),
+            ("Quanto recebemos em vendas hoje?", Topic.RECEIVABLE),
+            ("Quanto recebemos com vendas ontem?", Topic.RECEIVABLE),
+            ("Recebemos mais de 10 pedidos hoje?", None),
             ("Recebemos o pedido de compra de ontem?", Topic.RECEIVABLE),
             ("Contas a receber dos pedidos que recebemos", Topic.RECEIVABLE),
         ):  # fmt: skip
