@@ -11,6 +11,7 @@ import codecs
 import io
 import json
 import sys
+import warnings
 from collections.abc import Iterator
 
 MAX_PIXELS = 24_000_000  # uma foto de celular comum
@@ -101,8 +102,12 @@ def _acts(found: object) -> bool:
 def _pdf(content: bytes) -> tuple[dict, bytes]:
     """Um PDF que age é recusado. Dos outros, só as páginas passam para um arquivo novo."""
     from pypdf import PdfReader, PdfWriter
+    from pypdf.errors import DependencyError
 
-    reader = PdfReader(io.BytesIO(content), strict=False)
+    try:
+        reader = PdfReader(io.BytesIO(content), strict=False)
+    except DependencyError:  # uma cifra que só outra biblioteca abre
+        raise Rejected("protegido") from None
     if reader.is_encrypted:
         raise Rejected("protegido")
     if any(map(_acts, _everything(reader))):
@@ -159,9 +164,12 @@ def _named(entries: dict[str, str]) -> dict:
 
 def _rehearse(kind: str) -> None:
     """Trata um arquivo feito aqui mesmo, para carregar tudo o que o leitor importa só quando precisa."""
+    # Um aviso procura no disco a linha de código que o deu, e isso recusaria uma foto comum.
+    warnings.simplefilter("ignore")
     out = io.BytesIO()
     if kind == "pdf":
-        import pypdf.generic._image_inline  # noqa: F401 (a imagem escrita no meio do texto)
+        import pypdf._crypt_providers._fallback
+        import pypdf.generic._image_inline  # noqa: F401 (a cifra antiga, e a imagem escrita no meio do texto)
         from pypdf import PdfWriter
         from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 

@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from attachment_samples import ACTIVE, GOOD, HARMLESS, SECRET, animation, jpeg, pdf, png
 from PIL import Image
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 
 from app.attachments import inspect_file, sandbox
 from app.attachments.files import FileKind, kind_of
@@ -206,6 +206,27 @@ class SandboxTests(unittest.TestCase):
         """Cerca de 1 em 140 passava por um arquivo sem senha: faltava uma escrita, e o leitor de PDF engolia o erro."""
         files = b"\n".join(base64.b64encode(pdf(password="ficticia")) for _ in range(1500))
         self.assertEqual(self.isolated(LOCKED, files), b"['protegido'] []")
+
+    def test_a_password_is_seen_without_the_library_that_opens_it(self):
+        """A imagem do leitor não leva a `cryptography`."""
+        writer, locked = PdfWriter(), io.BytesIO()
+        writer.add_blank_page(100, 100)
+        writer.encrypt("segredo", algorithm="AES-256")
+        writer.write(locked)
+        code = (
+            SWALLOWED.split("module =")[0]
+            + 'sys.modules["cryptography"] = None\n'
+            + 'module = runpy.run_path(sys.argv[1], run_name="isolado")\n'
+            + 'module["main"]("pdf", sys.argv[2], "20", str(768 * 1024 * 1024))'
+        )
+        self.assertEqual(self.isolated(code, locked.getvalue()), b'{"ok": false, "reason": "protegido"}')
+
+    def test_a_photo_with_a_cut_label_is_still_a_photo(self):
+        photo = io.BytesIO()
+        about = b"Exif\0\0II*\0\x08\0\0\0\x01\0\x0f\x01\x02\0\xff\0\0\0\xff\xff\0\0\0\0\0\0"  # aponta para além do fim
+        Image.new("RGB", (40, 40), "white").save(photo, "JPEG", exif=about)
+        code = SWALLOWED.split("def inspect")[0] + 'module["main"]("jpeg", sys.argv[2], "20", str(768 * 1024 * 1024))'
+        self.assertIn(b'"ok": true', self.isolated(code, photo.getvalue()))
 
     def test_what_was_missing_in_the_middle_refuses_the_file(self):
         self.assertEqual(self.isolated(SWALLOWED, b""), b'{"ok": true, "pages": 1}\n%PDF')
