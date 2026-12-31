@@ -115,6 +115,7 @@ class OpenedView(BaseModel):
     versoes: list[VersionView]
     trechos: list[PassageView]
     tem_mais: bool
+    paginas_sem_texto: list[int]
 
 
 class FoundView(BaseModel):
@@ -194,6 +195,7 @@ def _opened(found: Opened) -> OpenedView:
         ],
         trechos=[PassageView(pagina=one.page, secao=one.section, texto=one.body) for one in found.passages],
         tem_mais=found.more,
+        paginas_sem_texto=list(found.silent),
     )
 
 

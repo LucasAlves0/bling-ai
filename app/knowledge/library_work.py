@@ -15,6 +15,7 @@ from app.attachments.files import FileKind
 from app.attachments.processing import (
     LEASE,
     PER_TURN,
+    REFUSED,
     SCAN_SECONDS,
     WAIT_AGAIN,
     Inspect,
@@ -22,7 +23,7 @@ from app.attachments.processing import (
     ScannerUnavailable,
     Verdict,
 )
-from app.attachments.sandbox import Broken
+from app.attachments.sandbox import Broken, ReaderUnavailable
 from app.database.engine import Database
 from app.jobs.worker import Chore
 from app.knowledge.embeddings import Embedder, NoMeaning
@@ -59,10 +60,14 @@ class LibraryProcessing:
             await self._call("release_library_file(:document, :lease, :seconds)", claimed, seconds=WAIT_AGAIN)
             return
         if verdict is not Verdict.CLEAN:
-            await self._finish(claimed, "ameaca")
+            await self._finish(claimed, REFUSED.get(verdict, "nao_conferido"))
             return
         try:
             found = await self._inspect(FileKind.PDF, claimed.content)
+        except ReaderUnavailable:
+            logger.warning("Leitor de arquivos indisponível. O documento continua em quarentena.")
+            await self._call("release_library_file(:document, :lease, :seconds)", claimed, seconds=WAIT_AGAIN)
+            return
         except Broken:  # outra tentativa vem depois do prazo, e a terceira falha recusa o arquivo
             logger.warning("Um documento não pôde ser aberto pelo processo isolado.")
             return
@@ -88,14 +93,14 @@ class LibraryProcessing:
     async def _call(self, function: str, claimed, **values) -> bool:
         async with self._database.transaction() as session:
             return await session.scalar(
-                text(f"SELECT {function}"),  # noqa: S608 (só as duas chamadas acima)
+                text(f"SELECT {function}"),  # noqa: S608 (só as chamadas acima)
                 {"document": claimed.document, "lease": claimed.lease, **values},
             )
 
 
-def library_chore(scanner: Scanner) -> Chore:
+def library_chore(scanner: Scanner, inspect: Inspect = sandbox.inspect) -> Chore:
     async def do(database: Database) -> None:
-        await LibraryProcessing(database, scanner).turn()
+        await LibraryProcessing(database, scanner, inspect).turn()
 
     return Chore("documentos da biblioteca", 2, do)
 

@@ -138,9 +138,10 @@ test("a busca mostra o trecho como texto, com a referência, e abre o documento"
   assert.equal(document.activeElement.id, "library-found-title");
   const passages = [{ pagina: 3, secao: "Prazo", texto: "Sete dias." }];
   const versoes = [{ versao: 2, titulo: "Troca", edicao: null, situacao: "ready", motivo: null, enviada_em: "2026-12-29T12:00:00Z", por: null }];
-  routes.set(`GET ${SHELF}/d1`, { documento: paper(), versoes, trechos: passages, tem_mais: true });
+  routes.set(`GET ${SHELF}/d1`, { documento: paper(), versoes, trechos: passages, tem_mais: true, paginas_sem_texto: [1, 2, 5] });
   await press("Abrir documento");
   assert.match($("library-open").textContent, /Escrito pela gerência.*Página 3 · Prazo.*Sete dias.*Versão 2, pronta, enviada por alguém que saiu/s);
+  assert.match($("library-open").textContent, /Sem texto nas páginas 1, 2 e 5\. O que está em imagem ali não é lido/);
   await press("Mostrar mais", "library-open");
   assert.equal(calls.at(-1)[0], `GET ${SHELF}/d1?pagina=2`);
   await press("Fechar", "library-open");
