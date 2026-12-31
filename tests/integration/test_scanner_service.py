@@ -141,9 +141,7 @@ class WallsTests(unittest.TestCase):
         docker("run", "--detach", "--name", name, "--network", name, "--network-alias", "clamd", "--user", "100:101",
                "--cap-drop", "ALL", "--read-only", "--tmpfs", "/tmp:size=8m,mode=1777", "--entrypoint", "sh",  # noqa: S108
                self.asked["services"]["clamd"]["image"], "-c", start)  # fmt: skip
-        ready = (
-            "for i in $(seq 60); do echo PING | nc -w 2 127.0.0.1 3310 | grep PONG && exit; sleep 1; done; exit 1"
-        )
+        ready = "for i in $(seq 60); do echo PING | nc -w 2 127.0.0.1 3310 | grep PONG && exit; sleep 1; done; exit 1"
         docker("exec", name, "sh", "-c", ready)
         said = docker("run", "--rm", "-i", "--network", name, WORKER_IMAGE, "python", "-", given=ALONE)
         self.assertEqual(said.split("\n")[:2], ["stream: OK", "indisponivel"])
