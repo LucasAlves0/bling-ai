@@ -3,6 +3,7 @@
 import contextlib
 import io
 import json
+import logging
 import unittest
 from unittest.mock import patch
 
@@ -53,6 +54,7 @@ class RealCommandTests(unittest.TestCase):
                 self.asked.clear()
                 code, said = self.call(name, *BY, "--json")
                 self.assertEqual(code, 2)
+                self.assertTrue(logging.getLogger("uvicorn.error").isEnabledFor(logging.ERROR))
                 self.assertIn("Nenhuma chamada foi respondida", said)
                 self.assertEqual({one.url.host for one in self.asked}, {host})
                 self.assertEqual({json.loads(one.content)["model"] for one in self.asked}, {CATALOG[name].api_name})

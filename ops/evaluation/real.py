@@ -57,9 +57,10 @@ def main(arguments: list[str] | None = None, transport: httpx2.AsyncBaseTranspor
     key = SecretStr(getpass.getpass(f"Chave da API para {model.label} (não aparece): ").strip())
     if not key.get_secret_value():
         parser.error("sem a chave, nada foi enviado")
-    logging.disable(logging.CRITICAL)  # as falhas dos casos são esperadas
     dataset, code = load(SETS[asked.conjunto]), commit()
     allowed = Authorization(asked.autorizado_por, int(asked.teto * NANO))
+    before = logging.root.manager.disable
+    logging.disable(logging.CRITICAL)  # as falhas dos casos são esperadas
     try:
         results = asyncio.run(
             run(
@@ -70,6 +71,8 @@ def main(arguments: list[str] | None = None, transport: httpx2.AsyncBaseTranspor
     except Exhausted:
         print("O teto acabou antes do fim, e uma rodada pela metade não é um resultado. Confira o gasto no provedor.")
         return 2
+    finally:
+        logging.disable(before)
     if not any(one.output_tokens for one in results):
         print("Nenhuma chamada foi respondida: confira a chave e o acesso ao modelo. Isto não é um resultado.")
         return 2
